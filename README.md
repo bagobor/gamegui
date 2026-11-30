@@ -4,23 +4,40 @@ gamegui
 
 Game GUI library.
 
-With Lua sripting support (heavy inspired by World Of Warcraft UI) 
+With Luau scripting support (heavy inspired by World Of Warcraft UI)
+
+
+Scripting
+=======
+
+Widgets are scripted in [Luau](https://github.com/luau-lang/luau); the C++ classes are exposed with
+[LuaBridge3](https://github.com/kunitoki/LuaBridge3). Scripts are compiled to bytecode on first use and
+the bytecode is cached, so an event handler is parsed once. Event handlers see the globals `this`
+(the window, as its real class), `eventArgs`, `gui`, `render` and `log`, and may keep their own fields
+on a window (`this.counter = 1`). The binding code is in `src/guilib/src/systemscript.cpp`.
+
+Luau is close to Lua 5.1 but not identical: there is no `loadstring`, `io` or `os.execute`.
 
 
 Building
 =======
 
-`guilib` (the widget library) builds on Windows, macOS and Linux. The OpenGL renderer (`guiplatform`)
-and the `guitest` sample are Windows only. Two builds are kept side by side:
+`guilib` (the widget library) builds on Windows, macOS and Linux and needs a C++17 compiler. The OpenGL
+renderer (`guiplatform`) and the `guitest` sample are Windows only.
 
-- CMake (3.24 or newer), which downloads zlib, libpng, FreeType, glm, GLFW and efsw at configure time
-  and builds Lua and luabind from `external/`. This is the build CI runs on all three platforms:
+The build is CMake (3.24 or newer). It downloads zlib, libpng, FreeType, glm, Luau, LuaBridge3 and, for
+the sample, GLFW and efsw at configure time. CI runs it on all three platforms:
 
 		cmake -S . -B build/cmake
 		cmake --build build/cmake --config Release
+		ctest --test-dir build/cmake -C Release --output-on-failure
 
-  On Windows, run the `guitest` sample with `bin/` as the working directory.
-- Visual Studio 2017 solution: `build/win/vs/gamegui.sln`, using the libraries vendored in `external/`.
+The test (`tests/script_test.cpp`) loads the sample layout and its scripts without a window or a GPU and
+checks what scripts see of the library. On Windows, run the `guitest` sample with `bin/` as the working
+directory.
+
+The Visual Studio 2017 solution in `build/win/vs` and the Lua 5.1 and luabind sources in `external/`
+predate the move to Luau and no longer build the library.
 
 
 License

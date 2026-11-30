@@ -10,7 +10,7 @@
 #include "align.h"
 #include "renderer.h"
 
-#include <luabind/luabind.hpp>
+#include "scriptbridge.h"
 
 #if defined(_MSC_VER)
 #	pragma warning(push)
@@ -147,7 +147,9 @@ namespace gui
 		point transformToWndCoord(const point& global) const; // translate to parent coords!
 		point transformToRootCoord(const point& local);
 
-		void subscribeNamedEvent(std::string name, WindowBase* sender, luabind::object script_callback);
+		bool pushSelf(lua_State* state) override;
+
+		void subscribeNamedEvent(std::string name, WindowBase* sender, luabridge::LuaRef script_callback);
 		void unsubscribeNamedEvent(std::string name, WindowBase* sender);
 		void sendNamedEvent(std::string name);
 		void onNamedEvent(events::NamedEvent& e);
@@ -215,7 +217,7 @@ namespace gui
 		AfterRenderCallbackFunc m_afterRenderCallback;
 
 		typedef std::pair<std::string, WindowBase*> NamedEventEntry;
-		typedef std::map<NamedEventEntry, luabind::object> NamedEventsMap;
+		typedef std::map<NamedEventEntry, luabridge::LuaRef> NamedEventsMap;
 		NamedEventsMap m_scriptevents;
 		
 		typedef std::unordered_map<std::string, std::string> HandlerMap;

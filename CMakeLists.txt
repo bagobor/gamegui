@@ -1,8 +1,8 @@
 # gamegui - CMake build.
 #
 # Third-party libraries with an upstream CMake build are downloaded at
-# configure time (FetchContent) at pinned release tags. Lua and luabind are
-# still built from external/, because the scripting layer is under review.
+# configure time (FetchContent) at pinned release tags. Scripting uses Luau
+# with LuaBridge3 as the binding layer; both are fetched as well.
 #
 # guilib builds on Windows, macOS and Linux. The OpenGL renderer (guiplatform)
 # and the guitest sample still depend on WGL and Win32 and are Windows only.
@@ -11,9 +11,11 @@ cmake_minimum_required(VERSION 3.24)
 project(gamegui LANGUAGES C CXX)
 
 option(GAMEGUI_BUILD_SAMPLE "Build the guitest sample application (Windows only)" ON)
+option(GAMEGUI_BUILD_TESTS "Build the headless script binding test" ON)
 option(GAMEGUI_ENABLE_KERNING "Use FreeType kerning tables" ON)
 
-set(CMAKE_CXX_STANDARD 14)
+# LuaBridge3 and Luau need C++17.
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -104,39 +106,31 @@ if(GAMEGUI_BUILD_SAMPLE)
 endif()
 
 # ---------------------------------------------------------------------------
-# In-tree dependencies: Lua 5.3 and the boost-free luabind fork
+# Scripting: Luau VM + compiler, LuaBridge3 (header only)
 # ---------------------------------------------------------------------------
-file(GLOB LUA_SOURCES CONFIGURE_DEPENDS external/lua/*.c)
-list(FILTER LUA_SOURCES EXCLUDE REGEX "/(lua|luac)\\.c$")
-add_library(lua STATIC ${LUA_SOURCES})
-target_include_directories(lua PUBLIC external/lua)
-if(MSVC)
-	target_compile_definitions(lua PRIVATE _CRT_SECURE_NO_WARNINGS)
-elseif(UNIX)
-	target_compile_definitions(lua PRIVATE LUA_USE_POSIX)
-endif()
+# Luau is pinned to the release LuaBridge3 is tested against.
+set(LUAU_BUILD_CLI OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(luau
+	GIT_REPOSITORY https://github.com/luau-lang/luau.git
+	GIT_TAG        0.743
+	GIT_SHALLOW    TRUE)
 
-# Same source list as the Visual Studio project (headertest.cpp and
-# operator.cpp are not part of the library).
-set(LUABIND_SOURCES)
-foreach(name
-		class class_info class_registry class_rep create_class error
-		exception_handler function function_introspection inheritance
-		link_compatibility object_rep open pcall scope set_package_preload
-		stack_content_by_name weak_ref wrapper_base)
-	list(APPEND LUABIND_SOURCES external/luabind/src/${name}.cpp)
-endforeach()
-add_library(luabind STATIC ${LUABIND_SOURCES})
-target_include_directories(luabind PUBLIC external/luabind)
-target_link_libraries(luabind PUBLIC lua)
-if(MSVC)
-	target_compile_definitions(luabind PRIVATE _CRT_SECURE_NO_WARNINGS)
-elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-	# Clang rejects an unused partial specialisation in detail/meta.hpp by default.
-	target_compile_options(luabind PUBLIC -Wno-unusable-partial-specialization)
-endif()
+# Only the headers are used, so LuaBridge3's own CMake project (tests,
+# benchmarks, submodules) is skipped by pointing SOURCE_SUBDIR at a directory
+# without a CMakeLists.txt.
+FetchContent_Declare(luabridge3
+	GIT_REPOSITORY https://github.com/kunitoki/LuaBridge3.git
+	GIT_TAG        3.0-rc16
+	GIT_SHALLOW    TRUE
+	GIT_SUBMODULES ""
+	SOURCE_SUBDIR  Documentation)
 
-set_target_properties(lua luabind PROPERTIES FOLDER "Externals")
+FetchContent_MakeAvailable(luau luabridge3)
+
+add_library(luabridge3 INTERFACE)
+target_include_directories(luabridge3 SYSTEM INTERFACE "${luabridge3_SOURCE_DIR}/Source")
+target_link_libraries(luabridge3 INTERFACE Luau.VM)
 
 # ---------------------------------------------------------------------------
 # gamegui
@@ -148,10 +142,14 @@ file(GLOB GUILIB_SOURCES CONFIGURE_DEPENDS
 	src/guilib/xml/*.cpp src/guilib/xml/*.h src/guilib/xml/*.inl)
 add_library(guilib STATIC ${GUILIB_SOURCES})
 target_include_directories(guilib
-	PUBLIC  src external
+	PUBLIC  src
 	PRIVATE src/guilib)
-target_link_libraries(guilib PUBLIC luabind lua freetype)
+target_link_libraries(guilib PUBLIC luabridge3 Luau.VM Luau.Compiler freetype)
 target_precompile_headers(guilib PRIVATE src/guilib/stdafx.h)
+if(MSVC)
+	# The binding file instantiates more templates than a default object file holds.
+	target_compile_options(guilib PRIVATE /bigobj)
+endif()
 target_compile_definitions(guilib PRIVATE
 	_CRT_SECURE_NO_WARNINGS _SCL_SECURE_NO_WARNINGS
 	$<$<BOOL:${GAMEGUI_ENABLE_KERNING}>:GUI_KERNING_ENABLED>)
@@ -182,4 +180,15 @@ if(WIN32)
 			FOLDER "Applications")
 		set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT guitest)
 	endif()
+endif()
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+if(GAMEGUI_BUILD_TESTS)
+	enable_testing()
+	add_executable(script_test tests/script_test.cpp)
+	target_include_directories(script_test PRIVATE src/guilib)
+	target_link_libraries(script_test PRIVATE guilib)
+	add_test(NAME script_test COMMAND script_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 endif()

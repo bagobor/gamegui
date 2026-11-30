@@ -23,7 +23,7 @@ namespace gui
 		void setFont(FontPtr font) { m_font = font; }
 		
 		virtual void setText(const std::string& text);
-		virtual const std::string getText() const { return m_text; }
+		virtual std::string getText() const { return m_text; }
 		virtual void appendText(const std::string& text);
 
 		void setTextFormatting(TextFormatting fmt)

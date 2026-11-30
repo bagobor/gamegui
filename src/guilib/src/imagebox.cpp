@@ -28,7 +28,7 @@ namespace gui
 		invalidate();
 	}
 
-	const std::string ImageBox::getImageset() const
+	std::string ImageBox::getImageset() const
 	{
 		if(m_imgset)
 			return m_imgset->GetName();
@@ -49,7 +49,7 @@ namespace gui
 		invalidate();
 	}
 
-	const std::string ImageBox::getImage() const
+	std::string ImageBox::getImage() const
 	{
 		if(m_img)
 			return m_img->name();

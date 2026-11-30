@@ -25,9 +25,7 @@
 #include <memory>
 
 
-#include <luabind/luabind.hpp>
-#include <luabind/iterator_policy.hpp>
-#include <luabind/out_value_policy.hpp>
+#include "src/scriptbridge.h"
 
 #include <memory>
 //#include <boost/unordered_map.hpp>
