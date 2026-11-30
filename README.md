@@ -7,6 +7,30 @@ Game GUI library.
 With Lua sripting support (heavy inspired by World Of Warcraft UI) 
 
 
+Building
+=======
+
+The library currently compiles with MSVC on Windows only. Two builds are kept side by side:
+
+- Visual Studio 2017 solution: `build/win/vs/gamegui.sln`, using the libraries vendored in `external/`.
+- CMake (3.24 or newer), which downloads zlib, libpng, FreeType, glm, GLFW and efsw at configure time
+  and builds Lua and luabind from `external/`:
+
+		cmake -S . -B build/cmake
+		cmake --build build/cmake --config Release
+
+  Run the `guitest` sample with `bin/` as the working directory. On other platforms CMake builds
+  the dependencies only.
+
+
+License
+=======
+
+Licensed under either of the Apache License, Version 2.0 (`LICENSE-APACHE`) or the MIT license
+(`LICENSE-MIT`), at your option. Libraries in `external/` keep their own licences. The bundled
+DejaVu fonts are covered by `bin/data/font/DejaVu-LICENSE.txt`.
+
+
 XML files structure:
 =======
 
