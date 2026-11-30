@@ -6,7 +6,7 @@
 
 union platform_handle {
 	void* p;
-	size_t id;
+	unsigned int id; // a GLuint object name
 };
 
 typedef std::shared_ptr<struct vertex_buffer> vb_ptr;
