@@ -235,7 +235,7 @@ protected:
 	filesystem_ptr m_filesystem;
 	RenderDevice& m_render_device;
 
-	bool m_needToAddCallback;
+	bool m_needToAddCallback = false;
 	RenderCallbackInfo m_callbackInfo;
 };
 

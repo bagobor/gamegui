@@ -177,7 +177,7 @@ namespace xml
 		{
 		}
 
-		allocator allocator;
+		xml::allocator allocator;
 	};
 }
 
