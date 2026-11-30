@@ -1,6 +1,10 @@
 #pragma once
 
 #include <memory>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 struct lua_State;
 
@@ -45,6 +49,7 @@ namespace gui
 	protected:
 		const std::string& LoadFile(const std::string& filename);
 		std::string GetLuaError();
+		bool Load(const std::string& script, const std::string& filename);
 		bool Execute(const std::string& script, const std::string& filename);
 	
 	private:
@@ -58,5 +63,9 @@ namespace gui
 
 		typedef std::map<std::string, std::string> script_cache_t;
 		script_cache_t m_cache;
+
+		// source text -> Luau bytecode
+		typedef std::unordered_map<std::string, std::string> bytecode_cache_t;
+		bytecode_cache_t m_bytecode;
 	};
 }

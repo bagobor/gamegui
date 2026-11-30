@@ -45,7 +45,7 @@ namespace gui
 		setCaretPos(m_wtext.length());
 	}
 
-	const std::string Editbox::getText() const
+	std::string Editbox::getText() const
 	{
 		return UTF16ToUTF8(m_wtext);
 	}
@@ -275,6 +275,10 @@ namespace gui
 	void Editbox::setCaretPos(size_t offset)
 	{
 		if(m_area.getWidth() <= 0.f)
+			return;
+
+		// An edit box that was never given a font has nothing to measure.
+		if(!m_font)
 			return;
 
 		m_caretPos = offset;

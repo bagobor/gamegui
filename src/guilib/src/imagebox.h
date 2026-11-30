@@ -20,24 +20,24 @@ namespace gui
 		virtual const char* getType() const { return self_t::GetType(); }
 
 		void setImageset(const std::string& set);
-		const std::string getImageset() const;
+		std::string getImageset() const;
 
 		void setImage(const std::string& image);
-		const std::string getImage() const;
+		std::string getImage() const;
 
 		void setVertFormat(const std::string& format)
 		{
 			m_vformat = StringToImageOps(format);
 			invalidate();
 		}
-		const std::string getVertFormat() const { return ImageOpsToString(m_vformat); }
+		std::string getVertFormat() const { return ImageOpsToString(m_vformat); }
 
 		void setHorzFormat(const std::string& format)
 		{
 			m_hformat = StringToImageOps(format);
 			invalidate();
 		}
-		const std::string getHorzFormat() const { return ImageOpsToString(m_hformat); }
+		std::string getHorzFormat() const { return ImageOpsToString(m_hformat); }
 
 		virtual void render(const Rect& finalRect, const Rect& finalClip);
 

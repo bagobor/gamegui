@@ -35,3 +35,6 @@ jobs:
 
       - name: Build
         run: cmake --build build/cmake --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build/cmake -C Release --output-on-failure
