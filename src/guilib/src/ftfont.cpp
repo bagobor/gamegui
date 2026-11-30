@@ -201,8 +201,10 @@ void FreeTypeFont::rasterize (utf32 start_codepoint, utf32 end_codepoint)
 
                     std::string name;
                     name += s->first;
-					cur_glyph.setOffsetX(offset.x);
-					cur_glyph.setOffsetY(offset.y);
+					// the atlas holds device pixels, the glyph is measured in GUI units
+					const float to_units = 1.0f / m_pixelScale;
+					cur_glyph.setOffsetX(offset.x * to_units);
+					cur_glyph.setOffsetY(offset.y * to_units);
 
 					{
 						float width = (float)(glyph_w - INTER_GLYPH_PAD_SPACE);
@@ -215,11 +217,12 @@ void FreeTypeFont::rasterize (utf32 start_codepoint, utf32 end_codepoint)
 						info.m_src = area;
 						Image::SubImages data;
 						data.push_back(info);
+						// the image keeps the size of its texels; the glyph carries the size in GUI units
 						is->DefineImage(name, area.getSize(), data);
 						const Image* img = is->GetImage(name);
 						assert(img);
 						cur_glyph.setImage(img);
-						cur_glyph.SetSize(width, height);
+						cur_glyph.SetSize(width * to_units, height * to_units);
 					}
                     
                     // Advance to next position
@@ -339,8 +342,14 @@ void FreeTypeFont::updateFont()
         throw std::runtime_error("FreeTypeFont::load - The font does not have a Unicode charmap, and cannot be used.");
     }
 
-    unsigned int horzdpi = m_render.getHorzScreenDPI ();
-    unsigned int vertdpi = m_render.getVertScreenDPI ();
+    // Glyphs are rasterised at the display's pixel density and every metric
+    // is converted back to GUI units, so text is sharp on a HiDPI display and
+    // takes the same room as on a plain one.
+    m_pixelScale = m_render.getPixelScale ();
+    const float to_units = 1.0f / m_pixelScale;
+
+    unsigned int horzdpi = (unsigned int)(m_render.getHorzScreenDPI () * m_pixelScale + 0.5f);
+    unsigned int vertdpi = (unsigned int)(m_render.getVertScreenDPI () * m_pixelScale + 0.5f);
 
     float hps = (float)(m_size * 64);
     float vps = (float)(m_size * 64);
@@ -385,6 +394,10 @@ void FreeTypeFont::updateFont()
         m_height = m_fontFace->size->metrics.height * float(FT_POS_COEF);
     }
 
+    m_ascender *= to_units;
+    m_descender *= to_units;
+    m_height *= to_units;
+
     // Create an empty FontGlyph structure for every glyph of the font
     FT_UInt gindex;
     FT_ULong codepoint = FT_Get_First_Char (m_fontFace, &gindex);
@@ -403,7 +416,7 @@ void FreeTypeFont::updateFont()
             continue;
         }
 
-        float adv = std::max<float>(int(m_fontFace->glyph->metrics.horiAdvance * float(FT_POS_COEF)), 2.0f);
+        float adv = std::max<float>(int(m_fontFace->glyph->metrics.horiAdvance * float(FT_POS_COEF)), 2.0f) * to_units;
 
         // create a new empty FontGlyph with given character code
         //m_cp_map[codepoint] = FontGlyph (adv);
@@ -420,7 +433,7 @@ void FreeTypeFont::updateFont()
 				FT_Get_Kerning(m_fontFace, gindex, right, FT_KERNING_DEFAULT, &kern_vect);
 				if (!kern_vect.x)
 					continue;
-				(*glyph_it).second.addKerning(right_code, kern_vect.x * float(FT_POS_COEF));
+				(*glyph_it).second.addKerning(right_code, kern_vect.x * float(FT_POS_COEF) * to_units);
 			}
 		}
 #endif

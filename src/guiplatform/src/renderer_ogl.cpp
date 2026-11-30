@@ -15,7 +15,8 @@
 // for directx
 //#define PixelAligned(x)	( ( (float)(int)(( x ) + (( x ) > 0.0f ? 0.5f : -0.5f)) ) - 0.5f )
 // for opengl, reduce controls blurring
-#define PixelAligned(x)	((float)((int)( x )))
+// truncates a GUI coordinate to the device pixel grid ('ps' device pixels per unit)
+#define PixelAligned(x, ps)	((float)((int)(( x ) * ( ps ))) / ( ps ))
 
 
 // GLSL 3.30 core: the oldest version every OpenGL 3.3 core context accepts,
@@ -359,7 +360,7 @@ namespace gui
 		namespace
 		{
 			// return value = buff offset in QuadInfo
-			inline unsigned int fill_vertex(const QuadInfo& q, QuadVertex*& v, float scaleX, float scaleY)
+			inline unsigned int fill_vertex(const QuadInfo& q, QuadVertex*& v, float scaleX, float scaleY, float ps)
 			{
 				QuadVertex& v0 = *v; ++v;
 				QuadVertex& v1 = *v; ++v;
@@ -367,15 +368,15 @@ namespace gui
 				QuadVertex& v3 = *v; ++v;
 
 				// setup Vertex 1...
-				v0.x = PixelAligned(q.positions[0].x * scaleX);
-				v1.x = PixelAligned(q.positions[1].x * scaleX);
-				v2.x = PixelAligned(q.positions[2].x * scaleX);
-				v3.x = PixelAligned(q.positions[3].x * scaleX);
+				v0.x = PixelAligned(q.positions[0].x * scaleX, ps);
+				v1.x = PixelAligned(q.positions[1].x * scaleX, ps);
+				v2.x = PixelAligned(q.positions[2].x * scaleX, ps);
+				v3.x = PixelAligned(q.positions[3].x * scaleX, ps);
 
-				v0.y = PixelAligned(q.positions[0].y * scaleY);
-				v1.y = PixelAligned(q.positions[1].y * scaleY);
-				v2.y = PixelAligned(q.positions[2].y * scaleY);
-				v3.y = PixelAligned(q.positions[3].y * scaleY);
+				v0.y = PixelAligned(q.positions[0].y * scaleY, ps);
+				v1.y = PixelAligned(q.positions[1].y * scaleY, ps);
+				v2.y = PixelAligned(q.positions[2].y * scaleY, ps);
+				v3.y = PixelAligned(q.positions[3].y * scaleY, ps);
 
 				v0.tu1 = v2.tu1 = q.texPosition.m_left;
 				v0.tv1 = v1.tv1 = q.texPosition.m_top;
@@ -497,7 +498,7 @@ namespace gui
 				//}
 
 				QuadVertex* temp_ptr = (QuadVertex*)buffmem;
-				unsigned int vert_filled = fill_vertex(q, temp_ptr, scaleX, scaleY);
+				unsigned int vert_filled = fill_vertex(q, temp_ptr, scaleX, scaleY, m_pixelScale);
 
 				size_t m_bufferPos = vert_filled;
 
@@ -583,7 +584,7 @@ namespace gui
 					QuadVertex* buff = (QuadVertex*)&(buffmem[0]);
 					for (std::size_t q = 0; q < numQ; ++q, ++quad)
 					{
-						fill_vertex(*quad, buff, scaleX, scaleY);
+						fill_vertex(*quad, buff, scaleX, scaleY, m_pixelScale);
 					}
 
 					m_mesh->update_vb(sizeof(QuadVertex)* 4 * numQ, buffmem, true);

@@ -15,8 +15,8 @@ namespace gui
 	class FontGlyph
 	{
 	public:
-		FontGlyph (){}
-		FontGlyph (float advance) : m_image (0), m_advance (advance), m_isLoaded(false), m_xoffset(0.f), m_yoffset(0.f), m_rect(0.f, 0.f, 0.f, 0.f) {}    
+		FontGlyph () : m_image (0), m_advance (0.f), m_isLoaded(false), m_xoffset(0.f), m_yoffset(0.f), m_rect(0.f, 0.f, 0.f, 0.f), m_width(0.f), m_height(0.f) {}
+		FontGlyph (float advance) : m_image (0), m_advance (advance), m_isLoaded(false), m_xoffset(0.f), m_yoffset(0.f), m_rect(0.f, 0.f, 0.f, 0.f), m_width(0.f), m_height(0.f) {}
 
 		const Image* getImage () const { return m_image; }
 		//const imageset* getImageset () const { return m_image->getImageset (); }
@@ -28,9 +28,9 @@ namespace gui
 			return Size(m_width*x_scale ,m_height*y_scale); 
 		}
 
-		float getWidth (float x_scale) const { return m_image->size().width * x_scale; }
-		float getHeight(float y_scale) const { return m_image->size().height * y_scale; }
-		float getRenderedAdvance(float x_scale) const { return (m_image->size().width + getOffsetX()) * x_scale; }
+		float getWidth (float x_scale) const { return m_width * x_scale; }
+		float getHeight(float y_scale) const { return m_height * y_scale; }
+		float getRenderedAdvance(float x_scale) const { return (m_width + getOffsetX()) * x_scale; }
 		float getAdvance (float x_scale = 1.0) const { return m_advance * x_scale; }
 
 		float getOffsetX() const { return m_xoffset; }

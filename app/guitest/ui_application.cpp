@@ -65,6 +65,10 @@ void ApplicationGUI::createGUISystem()
 	gui::RenderDevice::ViewPort vp = { 0, 0, (unsigned)width(), (unsigned)height() };
 	m_render_device->setViewport(vp);
 	m_render = std::make_shared<gui::Renderer>(*m_render_device, fs);
+	// On a HiDPI display the framebuffer has more pixels than the window has
+	// units: let the fonts rasterise their glyphs at that density.
+	if (width() > 0)
+		m_render->setPixelScale((float)framebufferWidth() / (float)width());
 
 	if(m_system)
 		m_system.reset();

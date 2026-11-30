@@ -437,6 +437,7 @@
 				<MarkupText name="TestMarkup" file="base\markuptext.xml">
 					<Properties>
 						<Area>22 230 280 154</Area>
+						<Margin>6 0 6 0</Margin>
 						<Formatting>LeftAligned</Formatting>
 					</Properties>
 					<Events>

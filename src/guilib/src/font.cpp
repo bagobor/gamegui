@@ -13,6 +13,12 @@
 
 namespace gui
 {
+	// Rounds a GUI coordinate to the nearest device pixel.
+	static inline float snapToPixel(float v, float pixel_scale)
+	{
+		return floorf(v * pixel_scale + 0.5f) / pixel_scale;
+	}
+
 	const argb_t Font::DefaultColour = 0xFFFFFFFF;
 
 	const std::wstring Font::DefaultWhitespace(L" \n\t\r");
@@ -389,6 +395,7 @@ namespace gui
 
 	void Font::drawTextLine(const std::wstring& text,  const Rect& draw_area, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
 	{
+		const float pixel_scale = m_render.getPixelScale();
 		if(Rect(draw_area).getIntersection(clip_rect).empty())
 			return;
 
@@ -401,8 +408,9 @@ namespace gui
 				const Image* img = glyph->getImage();
 
 				Size size = glyph->getSize(x_scale, y_scale);
-				float x = cur_pos.x + glyph->getOffsetX() * x_scale;					  
-				float y = cur_pos.y + glyph->getOffsetY() * y_scale;
+				// glyph bitmaps map one to one onto device pixels: keep them on the pixel grid
+				float x = snapToPixel(cur_pos.x + glyph->getOffsetX() * x_scale, pixel_scale);
+				float y = snapToPixel(cur_pos.y + glyph->getOffsetY() * y_scale, pixel_scale);
 
 				Rect rec (x, y, x + size.width, y + size.height);
 				m_render.draw(*img, rec, cur_pos.z, clip_rect, colours);
@@ -418,6 +426,7 @@ namespace gui
 
 	void Font::drawTextLineJustified (const std::wstring& text, const Rect& draw_area, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
 	{
+		const float pixel_scale = m_render.getPixelScale();
 		if(Rect(draw_area).getIntersection(clip_rect).empty())
 			return;
 
@@ -453,7 +462,9 @@ namespace gui
 					const Image* img = glyph->getImage();
 
 					Size size = glyph->getSize(x_scale, y_scale);
-					Rect rec (cur_pos.x + glyph->getOffsetX() * x_scale, cur_pos.y + glyph->getOffsetY() * y_scale, cur_pos.x + glyph->getOffsetX() * x_scale + size.width, cur_pos.y + glyph->getOffsetY() * y_scale + size.height);
+					float x = snapToPixel(cur_pos.x + glyph->getOffsetX() * x_scale, pixel_scale);
+					float y = snapToPixel(cur_pos.y + glyph->getOffsetY() * y_scale, pixel_scale);
+					Rect rec (x, y, x + size.width, y + size.height);
 
 					m_render.draw(*img, rec, cur_pos.z, clip_rect, colours);
 

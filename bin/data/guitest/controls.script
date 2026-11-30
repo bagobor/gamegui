@@ -100,11 +100,11 @@ click 865 77
 frames 2
 
 # Markup text: both links, then the word with a tooltip
-click 960 281
+click 945 281
 lua Gallery.expect("TestWindow3.MarkupStatus", "clicked link 1")
-click 809 297
+click 789 297
 lua Gallery.expect("TestWindow3.MarkupStatus", "clicked link 2")
-move 962 297
+move 945 297
 frames 45
 lua assert(Gallery.tooltipText == "Tooltip of a [tt] tag", tostring(Gallery.tooltipText))
 #shot lists

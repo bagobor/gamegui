@@ -33,6 +33,7 @@ Renderer::Renderer(RenderDevice& render_device, filesystem_ptr fs) :
 	m_hdpi(96),
 	m_vdpi(96),
 	m_maxTextureSize(4096),
+	m_pixelScale(1.f),
 	m_originalsize(1.f, 1.f),
 	m_texmanager(*this),
 	//m_autoScale(false),

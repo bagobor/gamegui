@@ -37,6 +37,8 @@ namespace gui
 
 		float m_ptSize;
 		bool m_antiAliased;
+		// device pixels per GUI unit the glyphs were rasterised at
+		float m_pixelScale;
 
 		FT_Face m_fontFace;
 		data_ptr m_font_data;

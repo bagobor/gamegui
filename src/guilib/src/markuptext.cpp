@@ -146,6 +146,8 @@ namespace gui
 				// new paragraph
 				currentLine.reset(new TextLine());
 				currentLine->area = m_viewport;
+				// lines are placed inside the window: the viewport is in the parent's space
+				currentLine->area.offset(point(-m_area.m_left, 0.f));
 				currentLine->area.m_top = height;
 				currentLine->area.setHeight(0.f);
 				linespacing = tv->isList ? m_listSpacing : m_textSpacing;
@@ -245,6 +247,8 @@ namespace gui
 							// new line
 							currentLine.reset(new TextLine());
 							currentLine->area = m_viewport;
+							// lines are placed inside the window: the viewport is in the parent's space
+							currentLine->area.offset(point(-m_area.m_left, 0.f));
 							currentLine->area.m_top = height;
 							currentLine->area.setHeight(0.f);
 							linespacing = tv->isList ? m_listSpacing : m_textSpacing;
@@ -300,6 +304,8 @@ namespace gui
 							// new line
 							currentLine.reset(new TextLine());
 							currentLine->area = m_viewport;
+							// lines are placed inside the window: the viewport is in the parent's space
+							currentLine->area.offset(point(-m_area.m_left, 0.f));
 							currentLine->area.m_top = height;
 							currentLine->area.setHeight(0.f);
 							linespacing = tv->isList ? m_listSpacing : m_textSpacing;
@@ -308,7 +314,7 @@ namespace gui
 						}					
 					}
 
-					imgChunk->area.m_left = m_viewport.m_left + xpos;
+					imgChunk->area.m_left = m_viewport.m_left - m_area.m_left + xpos;
 					imgChunk->area.m_top = /*m_viewport.m_top*/ + currentLine->area.m_top;
 					imgChunk->area.m_bottom = imgChunk->area.m_top + imgsize.height;
 					imgChunk->area.m_right = imgChunk->area.m_left + imgsize.width;
