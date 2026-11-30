@@ -21,6 +21,10 @@ namespace gui
 
 		void reset(void);
 
+		/// Drops any reference to a window that is being destroyed.
+		/// Returns true if that window was the one being dragged.
+		bool forgetWindow(WindowBase* wnd);
+
 	protected:
 		WindowBase* m_dragSubject;
 		

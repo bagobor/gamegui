@@ -144,6 +144,10 @@ namespace gui
 		void unsubscribeTick(WindowBase* wnd);
 		void setTickClear() { m_tickClear = true; }
 
+		/// Called by a window that is being destroyed, so the system drops
+		/// every non-owning pointer it still holds to that window.
+		void onWindowDestroyed(WindowBase* wnd);
+
 		void draw();
 
 		WindowBase&	getRootWindow() const { return *(m_rootWindow.get()); }

@@ -7,6 +7,8 @@
 #include "../renderer_ogl.h"
 #include "opengl.h"
 
+#include <climits>
+#include <csetjmp>
 #include "png.h"
 #include "render_gl.h"
 
@@ -224,137 +226,110 @@ namespace gui
 			}
 		}
 
-#define CC_BREAK_IF(cond)            if(cond) break
-		bool TextureOGL::loadPNG(data_ptr data) {
-			void * pData = data->ptr;
-			int nDatalen = data->size;
-#define PNGSIGSIZE  8
-			bool bRet = false;
-			png_byte        header[PNGSIGSIZE] = { 0 };
-			png_structp     png_ptr = 0;
-			png_infop       info_ptr = 0;
+		namespace
+		{
+			// Upper bound for either side of a decoded image. Keeps the size
+			// arithmetic below well inside 32 bits and rejects hostile headers.
+			const png_uint_32 MAX_PNG_DIMENSION = 16384;
 
-			png_byte* m_pData = nullptr;
-			size_t data_size = 0;
-			do
+			// Decodes a PNG held in memory into tightly packed 8-bit RGBA.
+			// All buffers are owned by the caller, so the libpng longjmp on
+			// error never has to unwind an object that owns memory.
+			bool decodePNG(const void* src, size_t src_size,
+				std::vector<png_byte>& pixels, std::vector<png_bytep>& rows,
+				unsigned int& out_width, unsigned int& out_height)
 			{
-				// png header len is 8 bytes
-				CC_BREAK_IF(nDatalen < PNGSIGSIZE);
+				const size_t PNG_SIG_SIZE = 8;
+				if (!src || src_size < PNG_SIG_SIZE) return false;
+				if (src_size > (size_t)INT_MAX) return false;
+				if (png_sig_cmp((png_const_bytep)src, 0, PNG_SIG_SIZE)) return false;
 
-				// check the data is png or not
-				memcpy(header, pData, PNGSIGSIZE);
-				CC_BREAK_IF(png_sig_cmp(header, 0, PNGSIGSIZE));
+				png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, 0, 0, 0);
+				if (!png_ptr) return false;
 
-				// init png_struct
-				png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, 0, 0, 0);
-				CC_BREAK_IF(!png_ptr);
+				png_infop info_ptr = png_create_info_struct(png_ptr);
+				if (!info_ptr)
+				{
+					png_destroy_read_struct(&png_ptr, 0, 0);
+					return false;
+				}
 
-				// init png_info
-				info_ptr = png_create_info_struct(png_ptr);
-				CC_BREAK_IF(!info_ptr);
+				// libpng reports every decode error by jumping back here.
+				if (setjmp(png_jmpbuf(png_ptr)))
+				{
+					png_destroy_read_struct(&png_ptr, &info_ptr, 0);
+					return false;
+				}
 
-#if (CC_TARGET_PLATFORM != CC_PLATFORM_BADA && CC_TARGET_PLATFORM != CC_PLATFORM_NACL)
-				CC_BREAK_IF(setjmp(png_jmpbuf(png_ptr)));
-#endif
-
-				// set the read call back function
 				ImageSource imageSource;
-				imageSource.data = (unsigned char*)pData;
-				imageSource.size = nDatalen;
+				imageSource.data = (unsigned char*)src;
+				imageSource.size = (int)src_size;
 				imageSource.offset = 0;
 				png_set_read_fn(png_ptr, &imageSource, pngReadCallback);
 
-				// read png header info
-
-				// read png file info
 				png_read_info(png_ptr, info_ptr);
 
-				m_size.width = png_get_image_width(png_ptr, info_ptr);
-				m_size.height = png_get_image_height(png_ptr, info_ptr);
-				int m_nBitsPerComponent = png_get_bit_depth(png_ptr, info_ptr);
-				png_uint_32 color_type = png_get_color_type(png_ptr, info_ptr);
+				const png_uint_32 width = png_get_image_width(png_ptr, info_ptr);
+				const png_uint_32 height = png_get_image_height(png_ptr, info_ptr);
+				if (!width || !height || width > MAX_PNG_DIMENSION || height > MAX_PNG_DIMENSION)
+					png_error(png_ptr, "unsupported image size");
 
-				//CCLOG("color type %u", color_type);
+				const int bit_depth = png_get_bit_depth(png_ptr, info_ptr);
+				const int color_type = png_get_color_type(png_ptr, info_ptr);
 
-				// force palette images to be expanded to 24-bit RGB
-				// it may include alpha channel
+				// Request every transformation BEFORE png_read_update_info, so
+				// the row size it reports matches what png_read_image writes.
 				if (color_type == PNG_COLOR_TYPE_PALETTE)
-				{
 					png_set_palette_to_rgb(png_ptr);
-				}
-				// low-bit-depth grayscale images are to be expanded to 8 bits
-				if (color_type == PNG_COLOR_TYPE_GRAY && m_nBitsPerComponent < 8)
-				{
+				if (color_type == PNG_COLOR_TYPE_GRAY && bit_depth < 8)
 					png_set_expand_gray_1_2_4_to_8(png_ptr);
-				}
-				// expand any tRNS chunk data into a full alpha channel
 				if (png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS))
-				{
 					png_set_tRNS_to_alpha(png_ptr);
-				}
-				// reduce images with 16-bit samples to 8 bits
-				if (m_nBitsPerComponent == 16)
-				{
+				if (bit_depth == 16)
 					png_set_strip_16(png_ptr);
-				}
-
-				// Expanded earlier for grayscale, now take care of palette and rgb
-				if (m_nBitsPerComponent < 8) {
+				if (bit_depth < 8)
 					png_set_packing(png_ptr);
-				}
-				// update info
-				png_read_update_info(png_ptr, info_ptr);
-				m_nBitsPerComponent = png_get_bit_depth(png_ptr, info_ptr);
-				color_type = png_get_color_type(png_ptr, info_ptr);
-
-
-				// expand grayscale images to RGB
 				if (color_type == PNG_COLOR_TYPE_GRAY || color_type == PNG_COLOR_TYPE_GRAY_ALPHA)
-				{
 					png_set_gray_to_rgb(png_ptr);
-				}
+				// Images without alpha get an opaque alpha channel; libpng
+				// skips the filler for rows that already carry alpha.
+				png_set_filler(png_ptr, 0xFF, PNG_FILLER_AFTER);
+				png_set_interlace_handling(png_ptr);
 
-				// read png data
-				// m_nBitsPerComponent will always be 8
-				m_nBitsPerComponent = 8;
+				png_read_update_info(png_ptr, info_ptr);
 
-				//png_bytep* row_pointers = (png_bytep*)malloc( sizeof(png_bytep) * m_nHeight );
-				png_bytep* row_pointers = (png_bytep*)alloca(sizeof(png_bytep)* m_size.height);
-				png_uint_32 rowbytes = png_get_rowbytes(png_ptr, info_ptr);
+				const size_t rowbytes = png_get_rowbytes(png_ptr, info_ptr);
+				if (rowbytes != (size_t)width * 4)
+					png_error(png_ptr, "unexpected row size");
 
-				data_size = rowbytes * m_size.height * sizeof(png_byte);
-				m_pData = new png_byte[rowbytes * m_size.height];
-				CC_BREAK_IF(!m_pData);
+				pixels.resize(rowbytes * height);
+				rows.resize(height);
+				for (png_uint_32 i = 0; i < height; ++i)
+					rows[i] = &pixels[0] + (size_t)i * rowbytes;
 
-				for (unsigned short i = 0; i < m_size.height; ++i)
-				{
-					row_pointers[i] = m_pData + i*rowbytes;
-				}
-				png_read_image(png_ptr, row_pointers);
-				png_read_end(png_ptr, NULL);
+				png_read_image(png_ptr, &rows[0]);
+				png_read_end(png_ptr, 0);
 
-				if (row_pointers != nullptr)
-				{
-					//free(row_pointers);
-				}
+				png_destroy_read_struct(&png_ptr, &info_ptr, 0);
 
-				png_uint_32 channel = rowbytes / m_size.width;
-
-				bool m_bHasAlpha = (channel == 4);
-
-				bRet = true;
-			} while (0);
-
-			if (png_ptr)
-			{
-				png_destroy_read_struct(&png_ptr, (info_ptr) ? &info_ptr : 0, 0);
+				out_width = width;
+				out_height = height;
+				return true;
 			}
+		}
 
-			bRet = init(m_pData, data_size, m_size.width, m_size.height, Texture::PF_RGBA8888);
+		bool TextureOGL::loadPNG(data_ptr data) {
+			if (!data || !data->ptr) return false;
 
-			delete[] m_pData;
-			
-			return bRet;
+			std::vector<png_byte> pixels;
+			std::vector<png_bytep> rows;
+			unsigned int width = 0;
+			unsigned int height = 0;
+
+			if (!decodePNG(data->ptr, data->size, pixels, rows, width, height))
+				return false;
+
+			return init(&pixels[0], pixels.size(), width, height, Texture::PF_RGBA8888);
 		}
 
 		bool TextureOGL::init(const std::string& filename) {
