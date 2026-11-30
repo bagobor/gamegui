@@ -5,6 +5,7 @@
 #ifndef LUABIND_CALL2_080911_HPP
 #define LUABIND_CALL2_080911_HPP
 
+#include <limits>
 #include <luabind/config.hpp>
 #include <typeinfo>
 #include <luabind/detail/meta.hpp>

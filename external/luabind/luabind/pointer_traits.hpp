@@ -22,6 +22,7 @@
 
 #ifndef LUABIND_GET_POINTER_051023_HPP
 # define LUABIND_GET_POINTER_051023_HPP
+#include <stdexcept>
 #include <memory>
 
 // TODO: Rename to pointer_traits
