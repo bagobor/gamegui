@@ -4,27 +4,48 @@
 #include "scriptobject.h"
 #include "system.h"
 
-extern "C"
-{
-	#include <lstate.h>
-	#include <lauxlib.h>
-	#include <lua.h>	
-	#include <lualib.h>
-}
+#include <luacode.h>
 
+#include <cstdlib>
 
 namespace gui
 {
 	ScriptObjectBase::ScriptObjectBase(ScriptSystem& script_system)
-		: m_script_system(script_system), m_state(script_system.getLuaState())  {
+		: m_script_system(script_system)
+		, m_state(script_system.getLuaState())
+		, m_fields(script_system.getLuaState())
+	{
 	}
 
-	
+	void ScriptObjectBase::thisset() {
+		if (!m_state) return;
+		if (!pushSelf(m_state))
+			lua_pushnil(m_state);
+		lua_setglobal(m_state, "this");
+	}
 
 	void ScriptObjectBase::thisreset(lua_State* state) {
 		if (!state) return;
-		//m_localtable = luabind::globals(state)["this"];
-		luabind::globals(state)["this"] = 0;
+		lua_pushinteger(state, 0);
+		lua_setglobal(state, "this");
+	}
+
+	luabridge::LuaRef ScriptObjectBase::getScriptRepl() {
+		if (!m_state || !pushSelf(m_state))
+			return luabridge::LuaRef(m_state);
+		return luabridge::LuaRef::fromStack(m_state);
+	}
+
+	luabridge::LuaRef ScriptObjectBase::getScriptField(const luabridge::LuaRef& key, lua_State* L) {
+		if (!m_fields.isTable())
+			return luabridge::LuaRef(L);
+		return m_fields.rawget(key);
+	}
+
+	void ScriptObjectBase::setScriptField(const luabridge::LuaRef& key, const luabridge::LuaRef& value, lua_State* L) {
+		if (!m_fields.isTable())
+			m_fields = luabridge::newTable(L);
+		m_fields[key].rawset(value);
 	}
 
 ScriptStack::ScriptStack()
@@ -47,7 +68,7 @@ void ScriptStack::pop(lua_State* state)
 	{
 		size_t size = m_stack.size();
 		if(size == 1)
-			m_stack[size - 1]->thisreset(state);
+			ScriptObjectBase::thisreset(state);
 
 		m_stack.pop_back();
 		size = m_stack.size();
@@ -66,6 +87,7 @@ ScriptSystem::ScriptSystem(filesystem_ptr fs, lua_State* externalState)
 
 void ScriptSystem::reset(lua_State* externalState) {
 	m_cache.clear();
+	m_bytecode.clear();
 
 	if (!m_ext && m_state)
 		lua_close(m_state);
@@ -83,12 +105,6 @@ void ScriptSystem::reset(lua_State* externalState) {
 	}
 	assert(m_state);
 
-	luabind::open(m_state);
-	luabind::module(m_state)
-		[
-			luabind::class_<ScriptObjectBase>("ScriptObject")
-			.def("scriptState", &ScriptObjectBase::getScriptRepl)
-		];
 }
 
 ScriptSystem::~ScriptSystem()
@@ -120,12 +136,8 @@ bool ScriptSystem::ExecuteString(const std::string& script, const std::string& f
 	bool success = false;
 	if(m_state)
 	{
-		if(int result = luaL_loadbuffer(m_state, script.c_str(), script.length(), filename.c_str()))
-		{
-			m_error = "Can't parse LUA string: ";
-			m_error += GetLuaError();
+		if (!Load(script, filename))
 			return false;
-		}
 
 		try
 		{
@@ -142,6 +154,36 @@ bool ScriptSystem::ExecuteString(const std::string& script, const std::string& f
 		m_error = "LUA state is uninitialized. ScriptSystem isn't available. ";
 	}
 	return success;
+}
+
+bool ScriptSystem::Load(const std::string& script, const std::string& filename)
+{
+	// Event handlers are short strings executed again and again (On_Tick,
+	// On_Draw), so the compiled bytecode is kept per source text.
+	bytecode_cache_t::iterator it = m_bytecode.find(script);
+	if (it == m_bytecode.end())
+	{
+		size_t size = 0;
+		char* bytecode = luau_compile(script.c_str(), script.length(), NULL, &size);
+		if (!bytecode)
+		{
+			m_error = "Can't compile LUA string: out of memory";
+			return false;
+		}
+		it = m_bytecode.insert(std::make_pair(script, std::string(bytecode, size))).first;
+		free(bytecode);
+	}
+
+	// A compile error is carried inside the bytecode and reported by luau_load.
+	const std::string chunkname = "=" + filename;
+	const std::string& bytecode = it->second;
+	if (luau_load(m_state, chunkname.c_str(), bytecode.data(), bytecode.size(), 0) != 0)
+	{
+		m_error = "Can't parse LUA string: ";
+		m_error += GetLuaError();
+		return false;
+	}
+	return true;
 }
 
 bool ScriptSystem::Execute(const std::string& script, const std::string& filename)

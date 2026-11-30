@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+#include "stdafx.h"
 #include "renderer.h"
 #include "renderhelper.h"
 #include "window.h"
@@ -23,640 +23,700 @@
 #include "markuptext.h"
 
 #include "utils.h"
+#include "scriptbinding.h"
 
 namespace gui
 {
 
+namespace
+{
+	struct ScriptConstant
+	{
+		const char* scope;
+		const char* name;
+		int value;
+	};
+
+	// Enumerators exposed as 'Class.Name', as the luabind enum_ blocks did.
+	const ScriptConstant s_constants[] =
+	{
+		{ "Image", "Stretch", static_cast<int>(ImageOps::Stretch) },
+		{ "Image", "Tile", static_cast<int>(ImageOps::Tile) },
+		{ "Button", "Normal", static_cast<int>(Button::Normal) },
+		{ "Button", "Hovered", static_cast<int>(Button::Hovered) },
+		{ "Button", "Pushed", static_cast<int>(Button::Pushed) },
+		{ "Button", "Disabled", static_cast<int>(Button::Disabled) },
+		{ "Font", "LeftAligned", static_cast<int>(LeftAligned) },
+		{ "Font", "RightAligned", static_cast<int>(RightAligned) },
+		{ "Font", "Centred", static_cast<int>(Centred) },
+		{ "Font", "Justified", static_cast<int>(Justified) },
+		{ "Font", "WordWrapLeftAligned", static_cast<int>(WordWrapLeftAligned) },
+		{ "Font", "WordWrapRightAligned", static_cast<int>(WordWrapRightAligned) },
+		{ "Font", "WordWrapCentred", static_cast<int>(WordWrapCentred) },
+		{ "Font", "WordWrapJustified", static_cast<int>(WordWrapJustified) },
+		{ "EventArgs", "Up", static_cast<int>(EventArgs::Up) },
+		{ "EventArgs", "Down", static_cast<int>(EventArgs::Down) },
+		{ "EventArgs", "Left", static_cast<int>(EventArgs::Left) },
+		{ "EventArgs", "Middle", static_cast<int>(EventArgs::Middle) },
+		{ "EventArgs", "Right", static_cast<int>(EventArgs::Right) },
+		{ "EventArgs", "K_LBUTTON", static_cast<int>(EventArgs::K_LBUTTON) },
+		{ "EventArgs", "K_RBUTTON", static_cast<int>(EventArgs::K_RBUTTON) },
+		{ "EventArgs", "K_CANCEL", static_cast<int>(EventArgs::K_CANCEL) },
+		{ "EventArgs", "K_MBUTTON", static_cast<int>(EventArgs::K_MBUTTON) },
+		{ "EventArgs", "K_XBUTTON1", static_cast<int>(EventArgs::K_XBUTTON1) },
+		{ "EventArgs", "K_XBUTTON2", static_cast<int>(EventArgs::K_XBUTTON2) },
+		{ "EventArgs", "K_BACK", static_cast<int>(EventArgs::K_BACK) },
+		{ "EventArgs", "K_TAB", static_cast<int>(EventArgs::K_TAB) },
+		{ "EventArgs", "K_CLEAR", static_cast<int>(EventArgs::K_CLEAR) },
+		{ "EventArgs", "K_RETURN", static_cast<int>(EventArgs::K_RETURN) },
+		{ "EventArgs", "K_SHIFT", static_cast<int>(EventArgs::K_SHIFT) },
+		{ "EventArgs", "K_CONTROL", static_cast<int>(EventArgs::K_CONTROL) },
+		{ "EventArgs", "K_MENU", static_cast<int>(EventArgs::K_MENU) },
+		{ "EventArgs", "K_PAUSE", static_cast<int>(EventArgs::K_PAUSE) },
+		{ "EventArgs", "K_CAPITAL", static_cast<int>(EventArgs::K_CAPITAL) },
+		{ "EventArgs", "K_KANA", static_cast<int>(EventArgs::K_KANA) },
+		{ "EventArgs", "K_HANGUEL", static_cast<int>(EventArgs::K_HANGUEL) },
+		{ "EventArgs", "K_HANGUL", static_cast<int>(EventArgs::K_HANGUL) },
+		{ "EventArgs", "K_JUNJA", static_cast<int>(EventArgs::K_JUNJA) },
+		{ "EventArgs", "K_FINAL", static_cast<int>(EventArgs::K_FINAL) },
+		{ "EventArgs", "K_HANJA", static_cast<int>(EventArgs::K_HANJA) },
+		{ "EventArgs", "K_KANJI", static_cast<int>(EventArgs::K_KANJI) },
+		{ "EventArgs", "K_ESCAPE", static_cast<int>(EventArgs::K_ESCAPE) },
+		{ "EventArgs", "K_CONVERT", static_cast<int>(EventArgs::K_CONVERT) },
+		{ "EventArgs", "K_NONCONVERT", static_cast<int>(EventArgs::K_NONCONVERT) },
+		{ "EventArgs", "K_ACCEPT", static_cast<int>(EventArgs::K_ACCEPT) },
+		{ "EventArgs", "K_MODECHANGE", static_cast<int>(EventArgs::K_MODECHANGE) },
+		{ "EventArgs", "K_SPACE", static_cast<int>(EventArgs::K_SPACE) },
+		{ "EventArgs", "K_PRIOR", static_cast<int>(EventArgs::K_PRIOR) },
+		{ "EventArgs", "K_NEXT", static_cast<int>(EventArgs::K_NEXT) },
+		{ "EventArgs", "K_END", static_cast<int>(EventArgs::K_END) },
+		{ "EventArgs", "K_HOME", static_cast<int>(EventArgs::K_HOME) },
+		{ "EventArgs", "K_LEFT", static_cast<int>(EventArgs::K_LEFT) },
+		{ "EventArgs", "K_UP", static_cast<int>(EventArgs::K_UP) },
+		{ "EventArgs", "K_RIGHT", static_cast<int>(EventArgs::K_RIGHT) },
+		{ "EventArgs", "K_DOWN", static_cast<int>(EventArgs::K_DOWN) },
+		{ "EventArgs", "K_SELECT", static_cast<int>(EventArgs::K_SELECT) },
+		{ "EventArgs", "K_PRINT", static_cast<int>(EventArgs::K_PRINT) },
+		{ "EventArgs", "K_EXECUTE", static_cast<int>(EventArgs::K_EXECUTE) },
+		{ "EventArgs", "K_SNAPSHOT", static_cast<int>(EventArgs::K_SNAPSHOT) },
+		{ "EventArgs", "K_INSERT", static_cast<int>(EventArgs::K_INSERT) },
+		{ "EventArgs", "K_DELETE", static_cast<int>(EventArgs::K_DELETE) },
+		{ "EventArgs", "K_HELP", static_cast<int>(EventArgs::K_HELP) },
+		{ "EventArgs", "K_0", static_cast<int>(EventArgs::K_0) },
+		{ "EventArgs", "K_1", static_cast<int>(EventArgs::K_1) },
+		{ "EventArgs", "K_2", static_cast<int>(EventArgs::K_2) },
+		{ "EventArgs", "K_3", static_cast<int>(EventArgs::K_3) },
+		{ "EventArgs", "K_4", static_cast<int>(EventArgs::K_4) },
+		{ "EventArgs", "K_5", static_cast<int>(EventArgs::K_5) },
+		{ "EventArgs", "K_6", static_cast<int>(EventArgs::K_6) },
+		{ "EventArgs", "K_7", static_cast<int>(EventArgs::K_7) },
+		{ "EventArgs", "K_8", static_cast<int>(EventArgs::K_8) },
+		{ "EventArgs", "K_9", static_cast<int>(EventArgs::K_9) },
+		{ "EventArgs", "K_A", static_cast<int>(EventArgs::K_A) },
+		{ "EventArgs", "K_B", static_cast<int>(EventArgs::K_B) },
+		{ "EventArgs", "K_C", static_cast<int>(EventArgs::K_C) },
+		{ "EventArgs", "K_D", static_cast<int>(EventArgs::K_D) },
+		{ "EventArgs", "K_E", static_cast<int>(EventArgs::K_E) },
+		{ "EventArgs", "K_F", static_cast<int>(EventArgs::K_F) },
+		{ "EventArgs", "K_G", static_cast<int>(EventArgs::K_G) },
+		{ "EventArgs", "K_H", static_cast<int>(EventArgs::K_H) },
+		{ "EventArgs", "K_I", static_cast<int>(EventArgs::K_I) },
+		{ "EventArgs", "K_J", static_cast<int>(EventArgs::K_J) },
+		{ "EventArgs", "K_K", static_cast<int>(EventArgs::K_K) },
+		{ "EventArgs", "K_L", static_cast<int>(EventArgs::K_L) },
+		{ "EventArgs", "K_M", static_cast<int>(EventArgs::K_M) },
+		{ "EventArgs", "K_N", static_cast<int>(EventArgs::K_N) },
+		{ "EventArgs", "K_O", static_cast<int>(EventArgs::K_O) },
+		{ "EventArgs", "K_P", static_cast<int>(EventArgs::K_P) },
+		{ "EventArgs", "K_Q", static_cast<int>(EventArgs::K_Q) },
+		{ "EventArgs", "K_R", static_cast<int>(EventArgs::K_R) },
+		{ "EventArgs", "K_S", static_cast<int>(EventArgs::K_S) },
+		{ "EventArgs", "K_T", static_cast<int>(EventArgs::K_T) },
+		{ "EventArgs", "K_U", static_cast<int>(EventArgs::K_U) },
+		{ "EventArgs", "K_V", static_cast<int>(EventArgs::K_V) },
+		{ "EventArgs", "K_W", static_cast<int>(EventArgs::K_W) },
+		{ "EventArgs", "K_X", static_cast<int>(EventArgs::K_X) },
+		{ "EventArgs", "K_Y", static_cast<int>(EventArgs::K_Y) },
+		{ "EventArgs", "K_Z", static_cast<int>(EventArgs::K_Z) },
+		{ "EventArgs", "K_LWIN", static_cast<int>(EventArgs::K_LWIN) },
+		{ "EventArgs", "K_RWIN", static_cast<int>(EventArgs::K_RWIN) },
+		{ "EventArgs", "K_APPS", static_cast<int>(EventArgs::K_APPS) },
+		{ "EventArgs", "K_SLEEP", static_cast<int>(EventArgs::K_SLEEP) },
+		{ "EventArgs", "K_NUMPAD0", static_cast<int>(EventArgs::K_NUMPAD0) },
+		{ "EventArgs", "K_NUMPAD1", static_cast<int>(EventArgs::K_NUMPAD1) },
+		{ "EventArgs", "K_NUMPAD2", static_cast<int>(EventArgs::K_NUMPAD2) },
+		{ "EventArgs", "K_NUMPAD3", static_cast<int>(EventArgs::K_NUMPAD3) },
+		{ "EventArgs", "K_NUMPAD4", static_cast<int>(EventArgs::K_NUMPAD4) },
+		{ "EventArgs", "K_NUMPAD5", static_cast<int>(EventArgs::K_NUMPAD5) },
+		{ "EventArgs", "K_NUMPAD6", static_cast<int>(EventArgs::K_NUMPAD6) },
+		{ "EventArgs", "K_NUMPAD7", static_cast<int>(EventArgs::K_NUMPAD7) },
+		{ "EventArgs", "K_NUMPAD8", static_cast<int>(EventArgs::K_NUMPAD8) },
+		{ "EventArgs", "K_NUMPAD9", static_cast<int>(EventArgs::K_NUMPAD9) },
+		{ "EventArgs", "K_MULTIPLY", static_cast<int>(EventArgs::K_MULTIPLY) },
+		{ "EventArgs", "K_ADD", static_cast<int>(EventArgs::K_ADD) },
+		{ "EventArgs", "K_SEPARATOR", static_cast<int>(EventArgs::K_SEPARATOR) },
+		{ "EventArgs", "K_SUBTRACT", static_cast<int>(EventArgs::K_SUBTRACT) },
+		{ "EventArgs", "K_DECIMAL", static_cast<int>(EventArgs::K_DECIMAL) },
+		{ "EventArgs", "K_DIVIDE", static_cast<int>(EventArgs::K_DIVIDE) },
+		{ "EventArgs", "K_F1", static_cast<int>(EventArgs::K_F1) },
+		{ "EventArgs", "K_F2", static_cast<int>(EventArgs::K_F2) },
+		{ "EventArgs", "K_F3", static_cast<int>(EventArgs::K_F3) },
+		{ "EventArgs", "K_F4", static_cast<int>(EventArgs::K_F4) },
+		{ "EventArgs", "K_F5", static_cast<int>(EventArgs::K_F5) },
+		{ "EventArgs", "K_F6", static_cast<int>(EventArgs::K_F6) },
+		{ "EventArgs", "K_F7", static_cast<int>(EventArgs::K_F7) },
+		{ "EventArgs", "K_F8", static_cast<int>(EventArgs::K_F8) },
+		{ "EventArgs", "K_F9", static_cast<int>(EventArgs::K_F9) },
+		{ "EventArgs", "K_F10", static_cast<int>(EventArgs::K_F10) },
+		{ "EventArgs", "K_F11", static_cast<int>(EventArgs::K_F11) },
+		{ "EventArgs", "K_F12", static_cast<int>(EventArgs::K_F12) },
+		{ "EventArgs", "K_F13", static_cast<int>(EventArgs::K_F13) },
+		{ "EventArgs", "K_F14", static_cast<int>(EventArgs::K_F14) },
+		{ "EventArgs", "K_F15", static_cast<int>(EventArgs::K_F15) },
+		{ "EventArgs", "K_F16", static_cast<int>(EventArgs::K_F16) },
+		{ "EventArgs", "K_F17", static_cast<int>(EventArgs::K_F17) },
+		{ "EventArgs", "K_F18", static_cast<int>(EventArgs::K_F18) },
+		{ "EventArgs", "K_F19", static_cast<int>(EventArgs::K_F19) },
+		{ "EventArgs", "K_F20", static_cast<int>(EventArgs::K_F20) },
+		{ "EventArgs", "K_F21", static_cast<int>(EventArgs::K_F21) },
+		{ "EventArgs", "K_F22", static_cast<int>(EventArgs::K_F22) },
+		{ "EventArgs", "K_F23", static_cast<int>(EventArgs::K_F23) },
+		{ "EventArgs", "K_F24", static_cast<int>(EventArgs::K_F24) },
+		{ "EventArgs", "K_NUMLOCK", static_cast<int>(EventArgs::K_NUMLOCK) },
+		{ "EventArgs", "K_SCROLL", static_cast<int>(EventArgs::K_SCROLL) },
+		{ "EventArgs", "K_LSHIFT", static_cast<int>(EventArgs::K_LSHIFT) },
+		{ "EventArgs", "K_RSHIFT", static_cast<int>(EventArgs::K_RSHIFT) },
+		{ "EventArgs", "K_LCONTROL", static_cast<int>(EventArgs::K_LCONTROL) },
+		{ "EventArgs", "K_RCONTROL", static_cast<int>(EventArgs::K_RCONTROL) },
+		{ "EventArgs", "K_LMENU", static_cast<int>(EventArgs::K_LMENU) },
+		{ "EventArgs", "K_RMENU", static_cast<int>(EventArgs::K_RMENU) },
+		{ "EventArgs", "K_BROWSER_BACK", static_cast<int>(EventArgs::K_BROWSER_BACK) },
+		{ "EventArgs", "K_BROWSER_FORWARD", static_cast<int>(EventArgs::K_BROWSER_FORWARD) },
+		{ "EventArgs", "K_BROWSER_REFRESH", static_cast<int>(EventArgs::K_BROWSER_REFRESH) },
+		{ "EventArgs", "K_BROWSER_STOP", static_cast<int>(EventArgs::K_BROWSER_STOP) },
+		{ "EventArgs", "K_BROWSER_SEARCH", static_cast<int>(EventArgs::K_BROWSER_SEARCH) },
+		{ "EventArgs", "K_BROWSER_FAVORITES", static_cast<int>(EventArgs::K_BROWSER_FAVORITES) },
+		{ "EventArgs", "K_BROWSER_HOME", static_cast<int>(EventArgs::K_BROWSER_HOME) },
+		{ "EventArgs", "K_VOLUME_MUTE", static_cast<int>(EventArgs::K_VOLUME_MUTE) },
+		{ "EventArgs", "K_VOLUME_DOWN", static_cast<int>(EventArgs::K_VOLUME_DOWN) },
+		{ "EventArgs", "K_VOLUME_UP", static_cast<int>(EventArgs::K_VOLUME_UP) },
+		{ "EventArgs", "K_MEDIA_NEXT_TRACK", static_cast<int>(EventArgs::K_MEDIA_NEXT_TRACK) },
+		{ "EventArgs", "K_MEDIA_PREV_TRACK", static_cast<int>(EventArgs::K_MEDIA_PREV_TRACK) },
+		{ "EventArgs", "K_MEDIA_STOP", static_cast<int>(EventArgs::K_MEDIA_STOP) },
+		{ "EventArgs", "K_MEDIA_PLAY_PAUSE", static_cast<int>(EventArgs::K_MEDIA_PLAY_PAUSE) },
+		{ "EventArgs", "K_LAUNCH_MAIL", static_cast<int>(EventArgs::K_LAUNCH_MAIL) },
+		{ "EventArgs", "K_LAUNCH_MEDIA_SELECT", static_cast<int>(EventArgs::K_LAUNCH_MEDIA_SELECT) },
+		{ "EventArgs", "K_LAUNCH_APP1", static_cast<int>(EventArgs::K_LAUNCH_APP1) },
+		{ "EventArgs", "K_LAUNCH_APP2", static_cast<int>(EventArgs::K_LAUNCH_APP2) },
+		{ "EventArgs", "K_OEM_1", static_cast<int>(EventArgs::K_OEM_1) },
+		{ "EventArgs", "K_OEM_PLUS", static_cast<int>(EventArgs::K_OEM_PLUS) },
+		{ "EventArgs", "K_OEM_COMMA", static_cast<int>(EventArgs::K_OEM_COMMA) },
+		{ "EventArgs", "K_OEM_MINUS", static_cast<int>(EventArgs::K_OEM_MINUS) },
+		{ "EventArgs", "K_OEM_PERIOD", static_cast<int>(EventArgs::K_OEM_PERIOD) },
+		{ "EventArgs", "K_OEM_2", static_cast<int>(EventArgs::K_OEM_2) },
+		{ "EventArgs", "K_OEM_3", static_cast<int>(EventArgs::K_OEM_3) },
+		{ "EventArgs", "K_OEM_4", static_cast<int>(EventArgs::K_OEM_4) },
+		{ "EventArgs", "K_OEM_5", static_cast<int>(EventArgs::K_OEM_5) },
+		{ "EventArgs", "K_OEM_6", static_cast<int>(EventArgs::K_OEM_6) },
+		{ "EventArgs", "K_OEM_7", static_cast<int>(EventArgs::K_OEM_7) },
+		{ "EventArgs", "K_OEM_8", static_cast<int>(EventArgs::K_OEM_8) },
+		{ "EventArgs", "K_OEM_102", static_cast<int>(EventArgs::K_OEM_102) },
+		{ "EventArgs", "K_PROCESSKEY", static_cast<int>(EventArgs::K_PROCESSKEY) },
+		{ "EventArgs", "K_PACKET", static_cast<int>(EventArgs::K_PACKET) },
+		{ "EventArgs", "K_ATTN", static_cast<int>(EventArgs::K_ATTN) },
+		{ "EventArgs", "K_CRSEL", static_cast<int>(EventArgs::K_CRSEL) },
+		{ "EventArgs", "K_EXSEL", static_cast<int>(EventArgs::K_EXSEL) },
+		{ "EventArgs", "K_EREOF", static_cast<int>(EventArgs::K_EREOF) },
+		{ "EventArgs", "K_PLAY", static_cast<int>(EventArgs::K_PLAY) },
+		{ "EventArgs", "K_ZOOM", static_cast<int>(EventArgs::K_ZOOM) },
+		{ "EventArgs", "K_PA1", static_cast<int>(EventArgs::K_PA1) },
+		{ "EventArgs", "K_OEM_CLEAR", static_cast<int>(EventArgs::K_OEM_CLEAR) },
+	};
+
+	void registerConstants(lua_State* L)
+	{
+		for (const ScriptConstant& c : s_constants)
+		{
+			lua_getglobal(L, c.scope);
+			if (lua_istable(L, -1))
+			{
+				lua_pushstring(L, c.name);
+				lua_pushinteger(L, c.value);
+				lua_rawset(L, -3);
+			}
+			lua_pop(L, 1);
+		}
+	}
+}
+
 void System::makeLuaBinding(void)
 {
-	//registry::reg("x", &point::x);
-	//registry::reg("y", &point::y);
-
-	//// fix const ref on set/get function!
-	//registry::reg("type", &Cursor::getType, &Cursor::setType);
-	////registry::reg("position", &Cursor::getPosition, &Cursor::setPosition);
-
 	logEvent(log::system, "Making LUA bindings...");
-	using namespace luabind;
-	module(m_scriptSys.getLuaState())
-		[
-			class_ <System>("System")
-			.property("root", &System::getRootWindow)
-			.property("cursor", &System::getCursor)
-			.property("tooltip", &System::getTooltip)
-			.property("dragcontainer", &System::getDragContainer)
-			.property("menu", &System::getMenu)
-			.property("tooltipdelay", &System::getTooltipDelay, &System::setTooltipDelay)
-			.property("tooltiplifetime", &System::getTooltipLifetime, &System::setTooltipLifetime)
-			.def("getRootWindow", &System::getRootWindow)
-			.def("getRenderer", &System::getRenderer)
-			.def("getWindowManager", &System::getWindowManager)
-			.def("getCursor", &System::getCursor)
-			.def("getWindowWithFocus", &System::getWindowWithFocus)
-			.def("createWindow", &System::createWindow)
-			.def("log", &System::logEvent)
-			.def("find", &System::find)
-			.def("startDrag", &System::startDrag)
-			.def("stopDrag", &System::stopDrag)
-			.def("freezeDrag", &System::freezeDrag)
-			.def("unfreezeDrag", &System::unfreezeDrag)
-			.def("isSysKeyPressed", &System::isSysKeyPressed)
-			.def("loadXml", (WindowBase*(System::*)(const std::string&))&System::loadXml)
-			.def("loadWindow", (WindowBase*(System::*)(WindowBase&, const std::string&))&System::loadXml)
-			.def("queryCaptureInput", &System::queryCaptureInput)
-			.def("getTargetWindow", &System::getTargetWindow)
-			.def("setShowCursor", &System::setShowCursor)
-			,
-			class_ <Cursor>("Cursor")
-			.property("type", &Cursor::getType, &Cursor::setType)
-			.property("position", &Cursor::getPosition, &Cursor::setPosition)
-			.property("visible", &Cursor::isVisible, &Cursor::setVisible)
-			.def("hide", &Cursor::hide)
-			.def("show", &Cursor::show)
-			,
-			class_ <Rect>("Rect")
-			.def(constructor<>())
-			.def(constructor<float, float, float, float>())
-			.def(constructor<point, Size>())
-			.property("position", &Rect::getPosition, &Rect::setPosition)
-			.property("size", &Rect::getSize, &Rect::setSize)
-			.property("width", &Rect::getWidth, &Rect::setWidth)
-			.property("height", &Rect::getHeight, &Rect::setHeight)
-			.def("getPosition", &Rect::getPosition)
-			.def("getWidth", &Rect::getWidth)
-			.def("getHeight", &Rect::getHeight)
-			.def("getSize", &Rect::getSize)
-			.def("setWidth", &Rect::setWidth)
-			.def("setHeight", &Rect::setHeight)
-			.def("setSize", &Rect::setSize)
-			.def("getIntersection", &Rect::getIntersection)
-			.def("offset", &Rect::offset)
-			.def("isPointInRect", &Rect::isPointInRect)
-			.def("scale", &Rect::scale)
-            .def("scale_u", &Rect::scale_u)
-			,
-			class_ <point>("Point")
-			.def(constructor<>())
-			.def(constructor<float, float>())
-			.def_readwrite("x", &point::x)
-			.def_readwrite("y", &point::y)
-			,
-			class_ <Size>("Size")
-			.def(constructor<>())
-			.def(constructor<float, float>())
-			.def_readwrite("width", &Size::width)
-			.def_readwrite("height", &Size::height)
-			,
-			class_ <Color>("Color")
-			.def(constructor<>())
-			.def(constructor<float, float, float, float>())
-			.def(constructor<const Color&>())
-			.property("r", &Color::getRed, &Color::setRed)
-			.property("g", &Color::getGreen, &Color::setGreen)
-			.property("b", &Color::getBlue, &Color::setBlue)
-			.property("a", &Color::getAlpha, &Color::setAlpha)
-			,
-			class_ <log>("LogHelper")
-			.def("warn", &log::wrn)
-			.def("err", &log::err)
-			.def("msg", &log::msg)
-			.def("crit", &log::crit)
-			,
-			class_ <RenderHelper>("RenderHelper")
-			.def("drawImage", &RenderHelper::drawImage)
-			.def("drawText", &RenderHelper::drawText)
-			,
-			class_ <WindowManager>("WindowManager")
-			.def("getImageset", &WindowManager::getImageset)
-			.def("getFont", &WindowManager::getFont)
-			,
-			class_ <Image>("Image")
-			.enum_("ImageOps")
-			[
-				value("Stretch", ImageOps::Stretch),
-				value("Tile", ImageOps::Tile)
-			]
-			.def("getName", &Image::name)
-			.def("getSize", &Image::size)
-			.property("AdditiveBlend", &Image::getAdditiveBlend, &Image::setAdditiveBlend)
-			.def("setAdditiveBlend", &Image::setAdditiveBlend)
-			.def("getAdditiveBlend", &Image::getAdditiveBlend)
-			,
-			class_ <Imageset>("Imageset")
-			.def("getImage", &Imageset::GetImagePtr)
-			.def("getName", &Imageset::GetName)
-			.def("getImageCount", &Imageset::ImagesCount)
-			.def("getImageByIdx", &Imageset::GetImageByIdx)
-			,
-			class_<ScriptObject<WindowBase>, ScriptObjectBase, luabind::wrap_base>("ScriptObjectBaseWindow")
-			,
-			class_ <WindowBase, ScriptObject<WindowBase>, luabind::wrap_base >("BaseWindow")
-			.property("parent", (WindowBase* (WindowBase::*)() const)&WindowBase::getParentConst)			
-			.property("area", &WindowBase::getArea, &WindowBase::setArea)			
-			.property("type", &WindowBase::getType)
-			.property("visible", &WindowBase::getVisible, &WindowBase::setVisible)
-			.property("enabled", &WindowBase::getEnabled, &WindowBase::setEnabled)
-			.property("backcolor", &WindowBase::getBackColor, &WindowBase::setBackColor)
-			.property("forecolor", &WindowBase::getForeColor, &WindowBase::setForeColor)
-			.property("tag", &WindowBase::getUserData, &WindowBase::setUserData)
-			.property("alwaysOnTop", &WindowBase::getAlwaysOnTop, &WindowBase::setAlwaysOnTop)
-			.property("draggable", &WindowBase::isDraggable, &WindowBase::setDraggable)
-			.property("acceptDrop", &WindowBase::isAcceptDrop, &WindowBase::setAcceptDrop)
-			.property("disableRise", &WindowBase::getDisableRise, &WindowBase::setDisableRise)
-			.property("name", &WindowBase::getName, &WindowBase::setName)
-			.def("getName", &WindowBase::getName)
-			.def("setName", &WindowBase::setName)
-			.def("getType", &WindowBase::getType)
-			.def("setArea", &WindowBase::setArea)
-			.def("getArea", &WindowBase::getArea)
-			.def("isCursorInside", &WindowBase::isCursorInside)
-			.def("hitTest", &WindowBase::hitTest)
-			.def("setVisible", &WindowBase::setVisible)
-			.def("getVisible", &WindowBase::getVisible)
-			.def("setEnabled", &WindowBase::setEnabled)
-			.def("getEnabled", &WindowBase::getEnabled)
-			.def("setBackColor", &WindowBase::setBackColor)
-			.def("getBackColor", &WindowBase::getBackColor)			
-			.def("setForeColor", &WindowBase::setForeColor)
-			.def("getForeColor", &WindowBase::getForeColor)			
-			.def("setUserData", &WindowBase::setUserData)
-			.def("getUserData", &WindowBase::getUserData)
-			.def("moveToFront", (void(WindowBase::*)(void))&WindowBase::moveToFront)
-			.def("bringToBack", (void(WindowBase::*)(void))&WindowBase::bringToBack)			
-			.def("setAlwaysOnTop", &WindowBase::setAlwaysOnTop)
-			.def("getAlwaysOnTop", &WindowBase::getAlwaysOnTop)
-			.def("enableTooltip", &WindowBase::enableTooltip)
-			.def("hasTooltip", &WindowBase::hasTooltip)
-			.def("find", &WindowBase::findChildWindow)
-			.def("suspendLayout", &WindowBase::suspendLayout)
-			.def("resumeLayout", &WindowBase::resumeLayout)
-			.def("addChild", &WindowBase::addChildWindow)
-			.def("setInputFocus", &WindowBase::setInputFocus)
-			.def("resetInputFocus", &WindowBase::resetInputFocus)
-			.def("hasInputFocus", &WindowBase::hasInputFocus)
-			.def("setIgnoreInputEvents", &WindowBase::setIgnoreInputEvents)
-			.def("subscribe", &WindowBase::subscribeNamedEvent)
-			.def("unsubscribe", &WindowBase::unsubscribeNamedEvent)
-			.def("send", &WindowBase::sendNamedEvent)
-			.def("addScriptEventHandler", &WindowBase::addScriptEventHandler)
-			.def("startTick", &WindowBase::startTick)
-			.def("stopTick", &WindowBase::stopTick)
-			.def("transformToWndCoord", &WindowBase::transformToWndCoord)
-			.def("transformToRootCoord", &WindowBase::transformToRootCoord)
-			,
-			def("to_label", &window_caster<Label>::apply),
-			def("to_imagebox", &window_caster<ImageBox>::apply),
-			def("to_checkbox", &window_caster<Checkbox>::apply),
-			def("to_editbox", &window_caster<Editbox>::apply),
-			def("to_button", &window_caster<Button>::apply),
-			def("to_imagebutton", &window_caster<ImageButton>::apply),
-			def("to_panel", &window_caster<Panel>::apply),
-			def("to_framewindow", &window_caster<FrameWindow>::apply),
-			def("to_progress", &window_caster<Progress>::apply),
-			def("to_thumb", &window_caster<Thumb>::apply),
-			def("to_slider", &window_caster<Slider>::apply),
-			def("to_scrollbar", &window_caster<ScrollBar>::apply),
-			def("to_scrollpane", &window_caster<ScrollPane>::apply),
-			def("to_list", &window_caster<BaseList>::apply),
-			def("to_listbox", &window_caster<ListBox>::apply),
-			def("to_combobox", &window_caster<Combobox>::apply),
-			def("to_markup", &window_caster<MarkupBase>::apply),
-			def("to_tooltip", &window_caster<Tooltip>::apply),
-			def("to_dragcontainer", &window_caster<DragContainer>::apply),
-			def("to_menu", &window_caster<Menu>::apply),
-			def("to_catlist", &window_caster<CategorizedList>::apply),
-			def("color2hex", &ColorToHexString),
-			def("hex2color", &HexStringToColor)
-			,
-			class_ <Tooltip, bases<WindowBase> >("Tooltip")
-			.property("fadein", &Tooltip::getFadeIn, &Tooltip::setFadeIn)
-			.property("fadeout", &Tooltip::getFadeOut, &Tooltip::setFadeOut)
-			,
-			class_ <DragContainer, bases<WindowBase> >("DragContainer")
-			,
-			class_ <Label, bases<WindowBase> >("StaticText")
-			.property("text", &Label::getText, &Label::setText)
-			.property("spacing", &Label::getSpacing, &Label::setSpacing)
-			.property("formatting", &Label::getTextFormatting, &Label::setTextFormatting)
-			.property("font", &Label::getFontName, (void(Label::*)(const std::string& font))&Label::setFont)
-			.def("setFont", (void(Label::*)(const std::string& font))&Label::setFont)
-			.def("getFont", &Label::getFontName)
-			.def("setText", &Label::setText)
-			.def("appendText", &Label::appendText)
-			.def("getText", &Label::getText)
-			.def("setSpacing", &Label::setSpacing)
-			.def("getSpacing", &Label::getSpacing)
-			.def("setTextFormatting", &Label::setTextFormatting)
-			.def("getTextFormatting", &Label::getTextFormatting)
-			,
-			class_ <ImageBox, bases<WindowBase> >("ImageBox")
-			.property("imageset", &ImageBox::getImageset, &ImageBox::setImageset)
-			.property("image", &ImageBox::getImage, &ImageBox::setImage)
-			.property("vformat", &ImageBox::getVertFormat, &ImageBox::setVertFormat)
-			.property("hformat", &ImageBox::getHorzFormat, &ImageBox::setHorzFormat)
-			.def("setImageset", &ImageBox::setImageset)
-			.def("getImageset", &ImageBox::getImageset)			
-			.def("setImage", &ImageBox::setImage)
-			.def("getImage", &ImageBox::getImage)			
-			.def("setVertFormat", &ImageBox::setVertFormat)
-			.def("getVertFormat", &ImageBox::getVertFormat)
-			.def("setHorzFormat", &ImageBox::setHorzFormat)
-			.def("getHorzFormat", &ImageBox::getHorzFormat)
-			,
-			class_ <Panel, bases<WindowBase> >("Panel")
-			,
-			class_ <FrameWindow, bases<Panel> >("FrameWindow")
-			//.def("setFont", &FrameWindow::setFont)
-			.property("caption", &FrameWindow::getCaption, &FrameWindow::setCaption)
-			.property("movable", &FrameWindow::getMovable, &FrameWindow::setMovable)
-			.property("clamp", &FrameWindow::getClamp, &FrameWindow::setClamp)
-			.property("formatting", &FrameWindow::getCaptionFormatting, &FrameWindow::setCaptionFormatting)
-			.property("captioncolor", &FrameWindow::getCaptionColor, &FrameWindow::setCaptionColor)
-			.def("setCaption", &FrameWindow::setCaption)
-			.def("getCaption", &FrameWindow::getCaption)			
-			.def("setMovable", &FrameWindow::setMovable)
-			.def("getMovable", &FrameWindow::getMovable)
-			.def("setClamp", &FrameWindow::setClamp)
-			.def("getClamp", &FrameWindow::getClamp)			
-			.def("setCaptionFormatting", &FrameWindow::setCaptionFormatting)
-			.def("getCaptionFormatting", &FrameWindow::getCaptionFormatting)			
-			.def("setCaptionColor", &FrameWindow::setCaptionColor)
-			.def("getCaptionColor", &FrameWindow::getCaptionColor)
-			,
-			class_ <Editbox, bases<Label> >("Editbox")
-			.property("text", &Editbox::getText, &Editbox::setText)
-			.def("setText", &Editbox::setText)
-			.def("getText", &Editbox::getText)
-			.property("password", &Editbox::getPassword, &Editbox::setPassword)
-			.def("setPassword", &Editbox::setPassword)
-			.def("getPassword", &Editbox::getPassword)
-			.property("numeric", &Editbox::isNumeric, &Editbox::setNumeric)
-			.def("setNumeric", &Editbox::setNumeric)
-			.def("isNumeric", &Editbox::isNumeric)
-			.def("clearSelection", &Editbox::clearSelection)
-			.def("setSelection", &Editbox::setSelection)
-			.def("setCaretPos", &Editbox::setCaretPos)
-			.def("getMaxLength", &Editbox::getMaxLength)
-			.def("setMaxLength", &Editbox::setMaxLength)
-			,
-			class_ <KeyBinder, bases<Label> >("KeyBinder")
-			,
-			class_ <Combobox, bases<Editbox> >("Combobox")
-			.def("AddItem", &Combobox::AddItem)
-			,
-			class_ <Checkbox, bases<Label> >("Checkbox")
-			.property("checked", &Checkbox::isChecked, &Checkbox::setChecked)
-			.def("isChecked", &Checkbox::isChecked)
-			.def("setChecked", &Checkbox::setChecked)
-			,
-			class_ <Progress, bases<Label> >("Progress")
-			.property("progress", &Progress::getProgress, &Progress::setProgress)
-			.def("getProgress", &Progress::getProgress)
-			.def("setProgress", &Progress::setProgress)
-			,
-			class_ <Thumb, bases<Label> >("Thumb")
-			.property("progress", &Thumb::getProgress, &Thumb::setProgress)
-			.def("getProgress", &Thumb::getProgress)
-			.def("setProgress", &Thumb::setProgress)
-			.property("trackarea", &Thumb::getTrackarea, &Thumb::setTrackarea)
-			.def("getTrackarea", &Thumb::getTrackarea)
-			.def("setTrackarea", &Thumb::setTrackarea)
-			,
-			class_ <ScrollThumb, bases<Thumb> >("ScrollThumb")			
-			,
-			class_ <Button, bases<Label> >("Button")
-			.enum_("States")
-			[
-				value("Normal", Button::Normal),
-				value("Hovered", Button::Hovered),
-				value("Pushed", Button::Pushed),
-				value("Disabled", Button::Disabled)
-			]
-			.property("name", &Button::getName)
-			.def("getState", &Button::getState)
-			,
-			class_<ImageButton, bases<Button> >("ImageButton")
-			.def("getStateImage", &ImageButton::getStateImage)
-			.def("setStateImage", &ImageButton::setStateImage)
-			,
 
-			class_ <Slider, bases<WindowBase> >("Slider")
-			.property("scroll", &Slider::getScrollPosition, &Slider::setScrollPosition)
-			.def("getScroll", &Slider::getScrollPosition)
-			.def("setScroll", &Slider::setScrollPosition)
-			.property("document", &Slider::getDocumentSize, &Slider::setDocumentSize)
-			.def("getDocumentSize", &Slider::getDocumentSize)
-			.def("setDocumentSize", &Slider::setDocumentSize)
-			.property("step", &Slider::getStepSize, &Slider::setStepSize)
-			.def("getStepSize", &Slider::getStepSize)
-			.def("setStepSize", &Slider::setStepSize)
-			,
-			class_ <ScrollBar, bases<Slider> >("ScrollBar")			
-			,
-			class_ <ScrollPane, bases<WindowBase> >("ScrollPane")
-			.def("setTarget", &ScrollPane::setTarget)
-			,
-			class_ <BaseList, bases<WindowBase> >("BaseList")
-			.def("clear", &BaseList::clear)
-			.property("columns", &BaseList::getColumns, &BaseList::setColumns)
-			.def("getColumns", &BaseList::getColumns)
-			.def("setColumns", &BaseList::setColumns)
-			.property("columnwidth", &BaseList::getColumnWidth, &BaseList::setColumnWidth)
-			.def("getColumnWidth", &BaseList::getColumnWidth)
-			.def("setColumnWidth", &BaseList::setColumnWidth)
-			,
-			class_ <ListBox, bases<BaseList> >("ListBox")
-			.def("addItem", &ListBox::addItem)
-			.def("getSelectedItem", &ListBox::getSelectedItem)
-			,
-			class_ <CategorizedList, bases<BaseList> >("CategorizedList")
-			.def("addCategory", &CategorizedList::addCategory)
-			.def("getCategoryByIndex", &CategorizedList::getCategoryByIndex)
-			//.def("GetCategoryByName", &CategorizedList::GetCategoryByName)
-			.def("getCategoryCount", &CategorizedList::getCategoryCount)
-			.def("removeCategory", &CategorizedList::removeCategory)
-			,
-			class_ <CategorizedList::Category>("Category")
-			.def("rename", &CategorizedList::Category::rename)
-			.def("add", &CategorizedList::Category::add)
-			.def("remove", &CategorizedList::Category::remove)
-			.def("getWndByIndex", &CategorizedList::Category::getWndByIndex)
-			.def("getChildrenCount", &CategorizedList::Category::getChildrenCount)
-			.def("collapse", &CategorizedList::Category::collapse)
-			.def("expand", &CategorizedList::Category::expand)
-			.def("isCollapsed", &CategorizedList::Category::isCollapsed)
-			,
-			class_ <MarkupBase, bases<Label> >("MarkupBase")
-			,
-			class_ <MarkupText, bases<MarkupBase> >("MarkupText")
-			,
-			class_ <MenuItem>("MenuItem")
-			.def(constructor<>())
-			.def_readwrite("text", &MenuItem::text)
-			.def_readwrite("icon", &MenuItem::icon)
-			.def_readwrite("col", &MenuItem::col)
-			.def_readwrite("selcol", &MenuItem::selcol)
-			,
-			class_ <Menu, bases<Panel> >("Menu")
-			.def("getItemById", (MenuItem*(Menu::*)(std::string))&Menu::getItem)
-			.def("getItem", (MenuItem*(Menu::*)(size_t))&Menu::getItem)
-			.def("addItem", &Menu::addItem)
-			.def("clear", &Menu::clear)
-			.def("show", &Menu::show)
-			.def("hide", &Menu::reset)
-			.property("fadein", &Menu::getFadeIn, &Menu::setFadeIn)
-			.property("fadeout", &Menu::getFadeOut, &Menu::setFadeOut)
-			,
-			class_ <Font>("Font")
-			.enum_("TextFormatting")
-			[
-				value("LeftAligned", LeftAligned),
-				value("RightAligned", RightAligned),
-				value("Centred", Centred),
-				value("Justified", Justified),
-				value("WordWrapLeftAligned", WordWrapLeftAligned),
-				value("WordWrapRightAligned", WordWrapRightAligned),
-				value("WordWrapCentred", WordWrapCentred),
-				value("WordWrapJustified", WordWrapJustified)
-			]
-			,
-			class_ <EventArgs>("EventArgs")
-			.enum_("ButtonState")
-			[
-				value("Up", EventArgs::Up),
-				value("Down", EventArgs::Down)
-			]
-			.enum_("MouseButtons")
-			[
-				value("Left", EventArgs::Left),
-				value("Middle", EventArgs::Middle),
-				value("Right", EventArgs::Right)
-			]
-			.enum_("Keys")
-			[
-				value("K_LBUTTON", EventArgs::K_LBUTTON),
-				value("K_RBUTTON", EventArgs::K_RBUTTON),
-				value("K_CANCEL", EventArgs::K_CANCEL),
-				value("K_MBUTTON", EventArgs::K_MBUTTON),
-				value("K_XBUTTON1", EventArgs::K_XBUTTON1),
-				value("K_XBUTTON2", EventArgs::K_XBUTTON2),
-				value("K_BACK", EventArgs::K_BACK),
-				value("K_TAB", EventArgs::K_TAB),
-				value("K_CLEAR", EventArgs::K_CLEAR),
-				value("K_RETURN", EventArgs::K_RETURN),
-				value("K_SHIFT", EventArgs::K_SHIFT),
-				value("K_CONTROL", EventArgs::K_CONTROL),
-				value("K_MENU", EventArgs::K_MENU),
-				value("K_PAUSE", EventArgs::K_PAUSE),
-				value("K_CAPITAL", EventArgs::K_CAPITAL),
-				value("K_KANA", EventArgs::K_KANA),
-				value("K_HANGUEL", EventArgs::K_HANGUEL),
-				value("K_HANGUL", EventArgs::K_HANGUL),
-				value("K_JUNJA", EventArgs::K_JUNJA),
-				value("K_FINAL", EventArgs::K_FINAL),
-				value("K_HANJA", EventArgs::K_HANJA),
-				value("K_KANJI", EventArgs::K_KANJI),
-				value("K_ESCAPE", EventArgs::K_ESCAPE),
-				value("K_CONVERT", EventArgs::K_CONVERT),
-				value("K_NONCONVERT", EventArgs::K_NONCONVERT),
-				value("K_ACCEPT", EventArgs::K_ACCEPT),
-				value("K_MODECHANGE", EventArgs::K_MODECHANGE),
-				value("K_SPACE", EventArgs::K_SPACE),
-				value("K_PRIOR", EventArgs::K_PRIOR),
-				value("K_NEXT", EventArgs::K_NEXT),
-				value("K_END", EventArgs::K_END),
-				value("K_HOME", EventArgs::K_HOME),
-				value("K_LEFT", EventArgs::K_LEFT),
-				value("K_UP", EventArgs::K_UP),
-				value("K_RIGHT", EventArgs::K_RIGHT),
-				value("K_DOWN", EventArgs::K_DOWN),
-				value("K_SELECT", EventArgs::K_SELECT),
-				value("K_PRINT", EventArgs::K_PRINT),
-				value("K_EXECUTE", EventArgs::K_EXECUTE),
-				value("K_SNAPSHOT", EventArgs::K_SNAPSHOT),
-				value("K_INSERT", EventArgs::K_INSERT),
-				value("K_DELETE", EventArgs::K_DELETE),
-				value("K_HELP", EventArgs::K_HELP),
-				value("K_0", EventArgs::K_0),
-				value("K_1", EventArgs::K_1),
-				value("K_2", EventArgs::K_2),
-				value("K_3", EventArgs::K_3),
-				value("K_4", EventArgs::K_4),
-				value("K_5", EventArgs::K_5),
-				value("K_6", EventArgs::K_6),
-				value("K_7", EventArgs::K_7),
-				value("K_8", EventArgs::K_8),
-				value("K_9", EventArgs::K_9),
-				value("K_A", EventArgs::K_A),
-				value("K_B", EventArgs::K_B),
-				value("K_C", EventArgs::K_C),
-				value("K_D", EventArgs::K_D),
-				value("K_E", EventArgs::K_E),
-				value("K_F", EventArgs::K_F),
-				value("K_G", EventArgs::K_G),
-				value("K_H", EventArgs::K_H),
-				value("K_I", EventArgs::K_I),
-				value("K_J", EventArgs::K_J),
-				value("K_K", EventArgs::K_K),
-				value("K_L", EventArgs::K_L),
-				value("K_M", EventArgs::K_M),
-				value("K_N", EventArgs::K_N),
-				value("K_O", EventArgs::K_O),
-				value("K_P", EventArgs::K_P),
-				value("K_Q", EventArgs::K_Q),
-				value("K_R", EventArgs::K_R),
-				value("K_S", EventArgs::K_S),
-				value("K_T", EventArgs::K_T),
-				value("K_U", EventArgs::K_U),
-				value("K_V", EventArgs::K_V),
-				value("K_W", EventArgs::K_W),
-				value("K_X", EventArgs::K_X),
-				value("K_Y", EventArgs::K_Y),
-				value("K_Z", EventArgs::K_Z),
-				value("K_LWIN", EventArgs::K_LWIN),
-				value("K_RWIN", EventArgs::K_RWIN),
-				value("K_APPS", EventArgs::K_APPS),
-				value("K_SLEEP", EventArgs::K_SLEEP),
-				value("K_NUMPAD0", EventArgs::K_NUMPAD0),
-				value("K_NUMPAD1", EventArgs::K_NUMPAD1),
-				value("K_NUMPAD2", EventArgs::K_NUMPAD2),
-				value("K_NUMPAD3", EventArgs::K_NUMPAD3),
-				value("K_NUMPAD4", EventArgs::K_NUMPAD4),
-				value("K_NUMPAD5", EventArgs::K_NUMPAD5),
-				value("K_NUMPAD6", EventArgs::K_NUMPAD6),
-				value("K_NUMPAD7", EventArgs::K_NUMPAD7),
-				value("K_NUMPAD8", EventArgs::K_NUMPAD8),
-				value("K_NUMPAD9", EventArgs::K_NUMPAD9),
-				value("K_MULTIPLY", EventArgs::K_MULTIPLY),
-				value("K_ADD", EventArgs::K_ADD),
-				value("K_SEPARATOR", EventArgs::K_SEPARATOR),
-				value("K_SUBTRACT", EventArgs::K_SUBTRACT),
-				value("K_DECIMAL", EventArgs::K_DECIMAL),
-				value("K_DIVIDE", EventArgs::K_DIVIDE),
-				value("K_F1", EventArgs::K_F1),
-				value("K_F2", EventArgs::K_F2),
-				value("K_F3", EventArgs::K_F3),
-				value("K_F4", EventArgs::K_F4),
-				value("K_F5", EventArgs::K_F5),
-				value("K_F6", EventArgs::K_F6),
-				value("K_F7", EventArgs::K_F7),
-				value("K_F8", EventArgs::K_F8),
-				value("K_F9", EventArgs::K_F9),
-				value("K_F10", EventArgs::K_F10),
-				value("K_F11", EventArgs::K_F11),
-				value("K_F12", EventArgs::K_F12),
-				value("K_F13", EventArgs::K_F13),
-				value("K_F14", EventArgs::K_F14),
-				value("K_F15", EventArgs::K_F15),
-				value("K_F16", EventArgs::K_F16),
-				value("K_F17", EventArgs::K_F17),
-				value("K_F18", EventArgs::K_F18),
-				value("K_F19", EventArgs::K_F19),
-				value("K_F20", EventArgs::K_F20),
-				value("K_F21", EventArgs::K_F21),
-				value("K_F22", EventArgs::K_F22),
-				value("K_F23", EventArgs::K_F23),
-				value("K_F24", EventArgs::K_F24),
-				value("K_NUMLOCK", EventArgs::K_NUMLOCK),
-				value("K_SCROLL", EventArgs::K_SCROLL),
-				value("K_LSHIFT", EventArgs::K_LSHIFT),
-				value("K_RSHIFT", EventArgs::K_RSHIFT),
-				value("K_LCONTROL", EventArgs::K_LCONTROL),
-				value("K_RCONTROL", EventArgs::K_RCONTROL),
-				value("K_LMENU", EventArgs::K_LMENU),
-				value("K_RMENU", EventArgs::K_RMENU),
-				value("K_BROWSER_BACK", EventArgs::K_BROWSER_BACK),
-				value("K_BROWSER_FORWARD", EventArgs::K_BROWSER_FORWARD),
-				value("K_BROWSER_REFRESH", EventArgs::K_BROWSER_REFRESH),
-				value("K_BROWSER_STOP", EventArgs::K_BROWSER_STOP),
-				value("K_BROWSER_SEARCH", EventArgs::K_BROWSER_SEARCH),
-				value("K_BROWSER_FAVORITES", EventArgs::K_BROWSER_FAVORITES),
-				value("K_BROWSER_HOME", EventArgs::K_BROWSER_HOME),
-				value("K_VOLUME_MUTE", EventArgs::K_VOLUME_MUTE),
-				value("K_VOLUME_DOWN", EventArgs::K_VOLUME_DOWN),
-				value("K_VOLUME_UP", EventArgs::K_VOLUME_UP),
-				value("K_MEDIA_NEXT_TRACK", EventArgs::K_MEDIA_NEXT_TRACK),
-				value("K_MEDIA_PREV_TRACK", EventArgs::K_MEDIA_PREV_TRACK),
-				value("K_MEDIA_STOP", EventArgs::K_MEDIA_STOP),
-				value("K_MEDIA_PLAY_PAUSE", EventArgs::K_MEDIA_PLAY_PAUSE),
-				value("K_LAUNCH_MAIL", EventArgs::K_LAUNCH_MAIL),
-				value("K_LAUNCH_MEDIA_SELECT", EventArgs::K_LAUNCH_MEDIA_SELECT),
-				value("K_LAUNCH_APP1", EventArgs::K_LAUNCH_APP1),
-				value("K_LAUNCH_APP2", EventArgs::K_LAUNCH_APP2),
-				value("K_OEM_1", EventArgs::K_OEM_1),
-				value("K_OEM_PLUS", EventArgs::K_OEM_PLUS),
-				value("K_OEM_COMMA", EventArgs::K_OEM_COMMA),
-				value("K_OEM_MINUS", EventArgs::K_OEM_MINUS),
-				value("K_OEM_PERIOD", EventArgs::K_OEM_PERIOD),
-				value("K_OEM_2", EventArgs::K_OEM_2),
-				value("K_OEM_3", EventArgs::K_OEM_3),
-				value("K_OEM_4", EventArgs::K_OEM_4),
-				value("K_OEM_5", EventArgs::K_OEM_5),
-				value("K_OEM_6", EventArgs::K_OEM_6),
-				value("K_OEM_7", EventArgs::K_OEM_7),
-				value("K_OEM_8", EventArgs::K_OEM_8),
-				value("K_OEM_102", EventArgs::K_OEM_102),
-				value("K_PROCESSKEY", EventArgs::K_PROCESSKEY),
-				value("K_PACKET", EventArgs::K_PACKET),
-				value("K_ATTN", EventArgs::K_ATTN),
-				value("K_CRSEL", EventArgs::K_CRSEL),
-				value("K_EXSEL", EventArgs::K_EXSEL),
-				value("K_EREOF", EventArgs::K_EREOF),
-				value("K_PLAY", EventArgs::K_PLAY),
-				value("K_ZOOM", EventArgs::K_ZOOM),
-				value("K_PA1", EventArgs::K_PA1),
-				value("K_OEM_CLEAR", EventArgs::K_OEM_CLEAR)
-			]
-			.def_readwrite("name", &EventArgs::name)
-			.def_readwrite("handled", &EventArgs::handled)
-			,
-			class_ <MouseEventArgs, bases<EventArgs> >("MouseEventArgs")
-			.def_readwrite("mbutton", &MouseEventArgs::mbutton)
-			.def_readwrite("mstate", &MouseEventArgs::mstate)
-			.def_readwrite("mouseX", &MouseEventArgs::mouseX)
-			.def_readwrite("mouseY", &MouseEventArgs::mouseY)
-			.def_readwrite("wheelDelta", &MouseEventArgs::wheelDelta)
-			,
-			class_ <MarkupEventArgs, bases<MouseEventArgs> >("MarkupEventArgs")
-			.def_readwrite("id", &MarkupEventArgs::id)
-			.def_readwrite("type", &MarkupEventArgs::type)
-			,
-			class_ <MenuEventArgs, bases<MouseEventArgs> >("MenuEventArgs")
-			.def_readwrite("id", &MenuEventArgs::id)
-			,
-			class_ <KeyEventArgs, bases<EventArgs> >("KeyEventArgs")
-			.def_readwrite("button", &KeyEventArgs::button)
-			.def_readwrite("state", &KeyEventArgs::state)
-			,
-			class_ <DragEventArgs, bases<EventArgs> >("DragEventArgs")
-			.def_readwrite("offset", &DragEventArgs::offset)
-			.def_readwrite("subj", &DragEventArgs::subj)
-			,
-			class_ <TickEventArgs, bases<EventArgs> >("TickEventArgs")
-			.def_readwrite("delta", &TickEventArgs::delta)
-			,
-			class_ <BinderEventArgs, bases<EventArgs> >("BinderEventArgs")
-			.def_readwrite("isMouse", &BinderEventArgs::isMouse)
-			.def_readwrite("isKbd", &BinderEventArgs::isKbd)
-			.def_readwrite("kbutton", &BinderEventArgs::kbutton)
-			.def_readwrite("mbutton", &BinderEventArgs::mbutton)
-			.def_readwrite("systemkey", &BinderEventArgs::systemkey)
-			.def_readwrite("isWheel", &BinderEventArgs::isWheel)
-			.def_readwrite("mwheel", &BinderEventArgs::mwheel)
-			.def_readwrite("doubleClick", &BinderEventArgs::doubleClick)
-			,
-			def("to_mouseargs", &event_caster<MouseEventArgs>::apply),
-			def("to_keyargs", &event_caster<KeyEventArgs>::apply),
-			def("to_dragargs", &event_caster<DragEventArgs>::apply),
-			def("to_markupargs", &event_caster<MarkupEventArgs>::apply),
-			def("to_menuargs", &event_caster<MenuEventArgs>::apply),
-			def("to_tickargs", &event_caster<TickEventArgs>::apply),
-			def("to_bindargs", &event_caster<BinderEventArgs>::apply)
-		];
+	lua_State* L = m_scriptSys.getLuaState();
 
-		globals(m_scriptSys.getLuaState())["gui"] = this;
-		globals(m_scriptSys.getLuaState())["render"] = m_renderHelper.get();
-		globals(m_scriptSys.getLuaState())["log"] = &m_logger;
+	luabridge::getGlobalNamespace(L)
+		.beginClass<System>("System")
+			.addProperty("root", &System::getRootWindow)
+			.addProperty("cursor", +[](const System* self) { return &const_cast<System*>(self)->getCursor(); })
+			.addProperty("tooltip", &System::getTooltip)
+			.addProperty("dragcontainer", &System::getDragContainer)
+			.addProperty("menu", &System::getMenu)
+			.addProperty("tooltipdelay", &System::getTooltipDelay, &System::setTooltipDelay)
+			.addProperty("tooltiplifetime", &System::getTooltipLifetime, &System::setTooltipLifetime)
+			.addFunction("getRootWindow", &System::getRootWindow)
+			.addFunction("getRenderer", &System::getRenderer)
+			.addFunction("getWindowManager", &System::getWindowManager)
+			.addFunction("getCursor", &System::getCursor)
+			.addFunction("getWindowWithFocus", &System::getWindowWithFocus)
+			.addFunction("createWindow", &System::createWindow)
+			.addFunction("log", &System::logEvent)
+			.addFunction("find", &System::find)
+			.addFunction("startDrag", &System::startDrag)
+			.addFunction("stopDrag", &System::stopDrag)
+			.addFunction("freezeDrag", &System::freezeDrag)
+			.addFunction("unfreezeDrag", &System::unfreezeDrag)
+			.addFunction("isSysKeyPressed", &System::isSysKeyPressed)
+			.addFunction("loadXml", (WindowBase*(System::*)(const std::string&))&System::loadXml)
+			.addFunction("loadWindow", (WindowBase*(System::*)(WindowBase&, const std::string&))&System::loadXml)
+			.addFunction("queryCaptureInput", &System::queryCaptureInput)
+			.addFunction("getTargetWindow", &System::getTargetWindow)
+			.addFunction("setShowCursor", &System::setShowCursor)
+		.endClass()
+		.beginClass<Cursor>("Cursor")
+			.addProperty("type", &Cursor::getType, &Cursor::setType)
+			.addProperty("position", &Cursor::getPosition, &Cursor::setPosition)
+			.addProperty("visible", &Cursor::isVisible, &Cursor::setVisible)
+			.addFunction("hide", &Cursor::hide)
+			.addFunction("show", &Cursor::show)
+		.endClass()
+		.beginClass<Rect>("Rect")
+			.addIndexMetaMethod(+[](Rect&, const luabridge::LuaRef& key, lua_State* L) { return script::getObjectField(L, key); })
+			.addNewIndexMetaMethod(+[](Rect&, const luabridge::LuaRef& key, const luabridge::LuaRef& value, lua_State* L) {
+				script::setObjectField(L, key, value);
+				return luabridge::LuaRef(L);
+			})
+			.addConstructor<void(), void(float, float, float, float), void(point, Size)>()
+			.addProperty("position", &Rect::getPosition, &Rect::setPosition)
+			.addProperty("size", &Rect::getSize, &Rect::setSize)
+			.addProperty("width", &Rect::getWidth, &Rect::setWidth)
+			.addProperty("height", &Rect::getHeight, &Rect::setHeight)
+			.addFunction("getPosition", &Rect::getPosition)
+			.addFunction("getWidth", &Rect::getWidth)
+			.addFunction("getHeight", &Rect::getHeight)
+			.addFunction("getSize", &Rect::getSize)
+			.addFunction("setWidth", &Rect::setWidth)
+			.addFunction("setHeight", &Rect::setHeight)
+			.addFunction("setSize", &Rect::setSize)
+			.addFunction("getIntersection", &Rect::getIntersection)
+			.addFunction("offset", &Rect::offset)
+			.addFunction("isPointInRect", &Rect::isPointInRect)
+			.addFunction("scale", &Rect::scale)
+			.addFunction("scale_u", &Rect::scale_u)
+		.endClass()
+		.beginClass<point>("Point")
+			.addIndexMetaMethod(+[](point&, const luabridge::LuaRef& key, lua_State* L) { return script::getObjectField(L, key); })
+			.addNewIndexMetaMethod(+[](point&, const luabridge::LuaRef& key, const luabridge::LuaRef& value, lua_State* L) {
+				script::setObjectField(L, key, value);
+				return luabridge::LuaRef(L);
+			})
+			.addConstructor<void(), void(float, float)>()
+			.addProperty("x", &point::x, &point::x)
+			.addProperty("y", &point::y, &point::y)
+		.endClass()
+		.beginClass<Size>("Size")
+			.addIndexMetaMethod(+[](Size&, const luabridge::LuaRef& key, lua_State* L) { return script::getObjectField(L, key); })
+			.addNewIndexMetaMethod(+[](Size&, const luabridge::LuaRef& key, const luabridge::LuaRef& value, lua_State* L) {
+				script::setObjectField(L, key, value);
+				return luabridge::LuaRef(L);
+			})
+			.addConstructor<void(), void(float, float)>()
+			.addProperty("width", &Size::width, &Size::width)
+			.addProperty("height", &Size::height, &Size::height)
+		.endClass()
+		.beginClass<Color>("Color")
+			.addIndexMetaMethod(+[](Color&, const luabridge::LuaRef& key, lua_State* L) { return script::getObjectField(L, key); })
+			.addNewIndexMetaMethod(+[](Color&, const luabridge::LuaRef& key, const luabridge::LuaRef& value, lua_State* L) {
+				script::setObjectField(L, key, value);
+				return luabridge::LuaRef(L);
+			})
+			.addConstructor<void(), void(float, float, float, float), void(const Color&)>()
+			.addProperty("r", &Color::getRed, &Color::setRed)
+			.addProperty("g", &Color::getGreen, &Color::setGreen)
+			.addProperty("b", &Color::getBlue, &Color::setBlue)
+			.addProperty("a", &Color::getAlpha, &Color::setAlpha)
+		.endClass()
+		.beginClass<log>("LogHelper")
+			.addFunction("warn", &log::wrn)
+			.addFunction("err", &log::err)
+			.addFunction("msg", &log::msg)
+			.addFunction("crit", &log::crit)
+		.endClass()
+		.beginClass<RenderHelper>("RenderHelper")
+			.addFunction("drawImage", &RenderHelper::drawImage)
+			.addFunction("drawText", &RenderHelper::drawText)
+		.endClass()
+		.beginClass<WindowManager>("WindowManager")
+			.addFunction("getImageset", &WindowManager::getImageset)
+			.addFunction("getFont", &WindowManager::getFont)
+		.endClass()
+		.beginClass<Image>("Image")
+			.addFunction("getName", &Image::name)
+			.addFunction("getSize", &Image::size)
+			.addProperty("AdditiveBlend", &Image::getAdditiveBlend, &Image::setAdditiveBlend)
+			.addFunction("setAdditiveBlend", &Image::setAdditiveBlend)
+			.addFunction("getAdditiveBlend", &Image::getAdditiveBlend)
+		.endClass()
+		.beginClass<Imageset>("Imageset")
+			.addFunction("getImage", &Imageset::GetImagePtr)
+			.addFunction("getName", &Imageset::GetName)
+			.addFunction("getImageCount", &Imageset::ImagesCount)
+			.addFunction("getImageByIdx", &Imageset::GetImageByIdx)
+		.endClass()
+		.beginClass<ScriptObjectBase>("ScriptObject")
+			.addFunction("scriptState", &ScriptObjectBase::getScriptRepl)
+		.endClass()
+		.deriveClass<WindowBase, ScriptObjectBase>("BaseWindow")
+			// Anything that is not a bound member is a script-defined field of the window.
+			.addIndexMetaMethod(+[](WindowBase& self, const luabridge::LuaRef& key, lua_State* L) {
+				return self.getScriptField(key, L);
+			})
+			.addNewIndexMetaMethod(+[](WindowBase& self, const luabridge::LuaRef& key, const luabridge::LuaRef& value, lua_State* L) {
+				self.setScriptField(key, value, L);
+				return luabridge::LuaRef(L);
+			})
+			.addProperty("parent", (WindowBase* (WindowBase::*)() const)&WindowBase::getParentConst)
+			.addProperty("area", &WindowBase::getArea, &WindowBase::setArea)
+			.addProperty("type", &WindowBase::getType)
+			.addProperty("visible", &WindowBase::getVisible, &WindowBase::setVisible)
+			.addProperty("enabled", &WindowBase::getEnabled, &WindowBase::setEnabled)
+			.addProperty("backcolor", &WindowBase::getBackColor, &WindowBase::setBackColor)
+			.addProperty("forecolor", &WindowBase::getForeColor, &WindowBase::setForeColor)
+			.addProperty("tag", &WindowBase::getUserData, &WindowBase::setUserData)
+			.addProperty("alwaysOnTop", &WindowBase::getAlwaysOnTop, &WindowBase::setAlwaysOnTop)
+			.addProperty("draggable", &WindowBase::isDraggable, &WindowBase::setDraggable)
+			.addProperty("acceptDrop", &WindowBase::isAcceptDrop, &WindowBase::setAcceptDrop)
+			.addProperty("disableRise", &WindowBase::getDisableRise, &WindowBase::setDisableRise)
+			.addProperty("name", &WindowBase::getName, &WindowBase::setName)
+			.addFunction("getName", &WindowBase::getName)
+			.addFunction("setName", &WindowBase::setName)
+			.addFunction("getType", &WindowBase::getType)
+			.addFunction("setArea", &WindowBase::setArea)
+			.addFunction("getArea", &WindowBase::getArea)
+			.addFunction("isCursorInside", &WindowBase::isCursorInside)
+			.addFunction("hitTest", &WindowBase::hitTest)
+			.addFunction("setVisible", &WindowBase::setVisible)
+			.addFunction("getVisible", &WindowBase::getVisible)
+			.addFunction("setEnabled", &WindowBase::setEnabled)
+			.addFunction("getEnabled", &WindowBase::getEnabled)
+			.addFunction("setBackColor", &WindowBase::setBackColor)
+			.addFunction("getBackColor", &WindowBase::getBackColor)
+			.addFunction("setForeColor", &WindowBase::setForeColor)
+			.addFunction("getForeColor", &WindowBase::getForeColor)
+			.addFunction("setUserData", &WindowBase::setUserData)
+			.addFunction("getUserData", &WindowBase::getUserData)
+			.addFunction("moveToFront", (void(WindowBase::*)(void))&WindowBase::moveToFront)
+			.addFunction("bringToBack", (void(WindowBase::*)(void))&WindowBase::bringToBack)
+			.addFunction("setAlwaysOnTop", &WindowBase::setAlwaysOnTop)
+			.addFunction("getAlwaysOnTop", &WindowBase::getAlwaysOnTop)
+			.addFunction("enableTooltip", &WindowBase::enableTooltip)
+			.addFunction("hasTooltip", &WindowBase::hasTooltip)
+			.addFunction("find", &WindowBase::findChildWindow)
+			.addFunction("suspendLayout", &WindowBase::suspendLayout)
+			.addFunction("resumeLayout", &WindowBase::resumeLayout)
+			.addFunction("addChild", &WindowBase::addChildWindow)
+			.addFunction("setInputFocus", &WindowBase::setInputFocus)
+			.addFunction("resetInputFocus", &WindowBase::resetInputFocus)
+			.addFunction("hasInputFocus", &WindowBase::hasInputFocus)
+			.addFunction("setIgnoreInputEvents", &WindowBase::setIgnoreInputEvents)
+			.addFunction("subscribe", &WindowBase::subscribeNamedEvent)
+			.addFunction("unsubscribe", &WindowBase::unsubscribeNamedEvent)
+			.addFunction("send", &WindowBase::sendNamedEvent)
+			.addFunction("addScriptEventHandler", &WindowBase::addScriptEventHandler)
+			.addFunction("startTick", &WindowBase::startTick)
+			.addFunction("stopTick", &WindowBase::stopTick)
+			.addFunction("transformToWndCoord", &WindowBase::transformToWndCoord)
+			.addFunction("transformToRootCoord", &WindowBase::transformToRootCoord)
+		.endClass()
+		.addFunction("to_label", &window_caster<Label>::apply)
+		.addFunction("to_imagebox", &window_caster<ImageBox>::apply)
+		.addFunction("to_checkbox", &window_caster<Checkbox>::apply)
+		.addFunction("to_editbox", &window_caster<Editbox>::apply)
+		.addFunction("to_button", &window_caster<Button>::apply)
+		.addFunction("to_imagebutton", &window_caster<ImageButton>::apply)
+		.addFunction("to_panel", &window_caster<Panel>::apply)
+		.addFunction("to_framewindow", &window_caster<FrameWindow>::apply)
+		.addFunction("to_progress", &window_caster<Progress>::apply)
+		.addFunction("to_thumb", &window_caster<Thumb>::apply)
+		.addFunction("to_slider", &window_caster<Slider>::apply)
+		.addFunction("to_scrollbar", &window_caster<ScrollBar>::apply)
+		.addFunction("to_scrollpane", &window_caster<ScrollPane>::apply)
+		.addFunction("to_list", &window_caster<BaseList>::apply)
+		.addFunction("to_listbox", &window_caster<ListBox>::apply)
+		.addFunction("to_combobox", &window_caster<Combobox>::apply)
+		.addFunction("to_markup", &window_caster<MarkupBase>::apply)
+		.addFunction("to_tooltip", &window_caster<Tooltip>::apply)
+		.addFunction("to_dragcontainer", &window_caster<DragContainer>::apply)
+		.addFunction("to_menu", &window_caster<Menu>::apply)
+		.addFunction("to_catlist", &window_caster<CategorizedList>::apply)
+		.addFunction("color2hex", &ColorToHexString)
+		.addFunction("hex2color", &HexStringToColor)
+		.deriveClass<Tooltip, WindowBase>("Tooltip")
+			.addProperty("fadein", &Tooltip::getFadeIn, &Tooltip::setFadeIn)
+			.addProperty("fadeout", &Tooltip::getFadeOut, &Tooltip::setFadeOut)
+		.endClass()
+		.deriveClass<DragContainer, WindowBase>("DragContainer")
+		.endClass()
+		.deriveClass<Label, WindowBase>("StaticText")
+			.addProperty("text", &Label::getText, &Label::setText)
+			.addProperty("spacing", &Label::getSpacing, &Label::setSpacing)
+			.addProperty("formatting", &Label::getTextFormatting, &Label::setTextFormatting)
+			.addProperty("font", &Label::getFontName, (void(Label::*)(const std::string& font))&Label::setFont)
+			.addFunction("setFont", (void(Label::*)(const std::string& font))&Label::setFont)
+			.addFunction("getFont", &Label::getFontName)
+			.addFunction("setText", &Label::setText)
+			.addFunction("appendText", &Label::appendText)
+			.addFunction("getText", &Label::getText)
+			.addFunction("setSpacing", &Label::setSpacing)
+			.addFunction("getSpacing", &Label::getSpacing)
+			.addFunction("setTextFormatting", &Label::setTextFormatting)
+			.addFunction("getTextFormatting", &Label::getTextFormatting)
+		.endClass()
+		.deriveClass<ImageBox, WindowBase>("ImageBox")
+			.addProperty("imageset", &ImageBox::getImageset, &ImageBox::setImageset)
+			.addProperty("image", &ImageBox::getImage, &ImageBox::setImage)
+			.addProperty("vformat", &ImageBox::getVertFormat, &ImageBox::setVertFormat)
+			.addProperty("hformat", &ImageBox::getHorzFormat, &ImageBox::setHorzFormat)
+			.addFunction("setImageset", &ImageBox::setImageset)
+			.addFunction("getImageset", &ImageBox::getImageset)
+			.addFunction("setImage", &ImageBox::setImage)
+			.addFunction("getImage", &ImageBox::getImage)
+			.addFunction("setVertFormat", &ImageBox::setVertFormat)
+			.addFunction("getVertFormat", &ImageBox::getVertFormat)
+			.addFunction("setHorzFormat", &ImageBox::setHorzFormat)
+			.addFunction("getHorzFormat", &ImageBox::getHorzFormat)
+		.endClass()
+		.deriveClass<Panel, WindowBase>("Panel")
+		.endClass()
+		.deriveClass<FrameWindow, Panel>("FrameWindow")
+			.addProperty("caption", &FrameWindow::getCaption, &FrameWindow::setCaption)
+			.addProperty("movable", &FrameWindow::getMovable, &FrameWindow::setMovable)
+			.addProperty("clamp", &FrameWindow::getClamp, &FrameWindow::setClamp)
+			.addProperty("formatting", &FrameWindow::getCaptionFormatting, &FrameWindow::setCaptionFormatting)
+			.addProperty("captioncolor", &FrameWindow::getCaptionColor, &FrameWindow::setCaptionColor)
+			.addFunction("setCaption", &FrameWindow::setCaption)
+			.addFunction("getCaption", &FrameWindow::getCaption)
+			.addFunction("setMovable", &FrameWindow::setMovable)
+			.addFunction("getMovable", &FrameWindow::getMovable)
+			.addFunction("setClamp", &FrameWindow::setClamp)
+			.addFunction("getClamp", &FrameWindow::getClamp)
+			.addFunction("setCaptionFormatting", &FrameWindow::setCaptionFormatting)
+			.addFunction("getCaptionFormatting", &FrameWindow::getCaptionFormatting)
+			.addFunction("setCaptionColor", &FrameWindow::setCaptionColor)
+			.addFunction("getCaptionColor", &FrameWindow::getCaptionColor)
+		.endClass()
+		.deriveClass<Editbox, Label>("Editbox")
+			.addProperty("text", &Editbox::getText, &Editbox::setText)
+			.addFunction("setText", &Editbox::setText)
+			.addFunction("getText", &Editbox::getText)
+			.addProperty("password", &Editbox::getPassword, &Editbox::setPassword)
+			.addFunction("setPassword", &Editbox::setPassword)
+			.addFunction("getPassword", &Editbox::getPassword)
+			.addProperty("numeric", &Editbox::isNumeric, &Editbox::setNumeric)
+			.addFunction("setNumeric", &Editbox::setNumeric)
+			.addFunction("isNumeric", &Editbox::isNumeric)
+			.addFunction("clearSelection", &Editbox::clearSelection)
+			.addFunction("setSelection", &Editbox::setSelection)
+			.addFunction("setCaretPos", &Editbox::setCaretPos)
+			.addFunction("getMaxLength", &Editbox::getMaxLength)
+			.addFunction("setMaxLength", &Editbox::setMaxLength)
+		.endClass()
+		.deriveClass<KeyBinder, Label>("KeyBinder")
+		.endClass()
+		.deriveClass<Combobox, Editbox>("Combobox")
+			.addFunction("AddItem", &Combobox::AddItem)
+		.endClass()
+		.deriveClass<Checkbox, Label>("Checkbox")
+			.addProperty("checked", &Checkbox::isChecked, &Checkbox::setChecked)
+			.addFunction("isChecked", &Checkbox::isChecked)
+			.addFunction("setChecked", &Checkbox::setChecked)
+		.endClass()
+		.deriveClass<Progress, Label>("Progress")
+			.addProperty("progress", &Progress::getProgress, &Progress::setProgress)
+			.addFunction("getProgress", &Progress::getProgress)
+			.addFunction("setProgress", &Progress::setProgress)
+		.endClass()
+		.deriveClass<Thumb, Label>("Thumb")
+			.addProperty("progress", &Thumb::getProgress, &Thumb::setProgress)
+			.addFunction("getProgress", &Thumb::getProgress)
+			.addFunction("setProgress", &Thumb::setProgress)
+			.addProperty("trackarea", &Thumb::getTrackarea, &Thumb::setTrackarea)
+			.addFunction("getTrackarea", &Thumb::getTrackarea)
+			.addFunction("setTrackarea", &Thumb::setTrackarea)
+		.endClass()
+		.deriveClass<ScrollThumb, Thumb>("ScrollThumb")
+		.endClass()
+		.deriveClass<Button, Label>("Button")
+			.addProperty("name", &Button::getName)
+			.addFunction("getState", &Button::getState)
+		.endClass()
+		.deriveClass<ImageButton, Button>("ImageButton")
+			.addFunction("getStateImage", &ImageButton::getStateImage)
+			.addFunction("setStateImage", &ImageButton::setStateImage)
+		.endClass()
+		.deriveClass<Slider, WindowBase>("Slider")
+			.addProperty("scroll", &Slider::getScrollPosition, &Slider::setScrollPosition)
+			.addFunction("getScroll", &Slider::getScrollPosition)
+			.addFunction("setScroll", &Slider::setScrollPosition)
+			.addProperty("document", &Slider::getDocumentSize, &Slider::setDocumentSize)
+			.addFunction("getDocumentSize", &Slider::getDocumentSize)
+			.addFunction("setDocumentSize", &Slider::setDocumentSize)
+			.addProperty("step", &Slider::getStepSize, &Slider::setStepSize)
+			.addFunction("getStepSize", &Slider::getStepSize)
+			.addFunction("setStepSize", &Slider::setStepSize)
+		.endClass()
+		.deriveClass<ScrollBar, Slider>("ScrollBar")
+		.endClass()
+		.deriveClass<ScrollPane, WindowBase>("ScrollPane")
+			.addFunction("setTarget", &ScrollPane::setTarget)
+		.endClass()
+		.deriveClass<BaseList, WindowBase>("BaseList")
+			.addFunction("clear", &BaseList::clear)
+			.addProperty("columns", &BaseList::getColumns, &BaseList::setColumns)
+			.addFunction("getColumns", &BaseList::getColumns)
+			.addFunction("setColumns", &BaseList::setColumns)
+			.addProperty("columnwidth", &BaseList::getColumnWidth, &BaseList::setColumnWidth)
+			.addFunction("getColumnWidth", &BaseList::getColumnWidth)
+			.addFunction("setColumnWidth", &BaseList::setColumnWidth)
+		.endClass()
+		.deriveClass<ListBox, BaseList>("ListBox")
+			.addFunction("addItem", &ListBox::addItem)
+			.addFunction("getSelectedItem", &ListBox::getSelectedItem)
+		.endClass()
+		.deriveClass<CategorizedList, BaseList>("CategorizedList")
+			.addFunction("addCategory", &CategorizedList::addCategory)
+			.addFunction("getCategoryByIndex", &CategorizedList::getCategoryByIndex)
+			.addFunction("getCategoryCount", &CategorizedList::getCategoryCount)
+			.addFunction("removeCategory", &CategorizedList::removeCategory)
+		.endClass()
+		.beginClass<CategorizedList::Category>("Category")
+			.addFunction("rename", &CategorizedList::Category::rename)
+			.addFunction("add", &CategorizedList::Category::add)
+			.addFunction("remove", &CategorizedList::Category::remove)
+			.addFunction("getWndByIndex", &CategorizedList::Category::getWndByIndex)
+			.addFunction("getChildrenCount", &CategorizedList::Category::getChildrenCount)
+			.addFunction("collapse", &CategorizedList::Category::collapse)
+			.addFunction("expand", &CategorizedList::Category::expand)
+			.addFunction("isCollapsed", &CategorizedList::Category::isCollapsed)
+		.endClass()
+		.deriveClass<MarkupBase, Label>("MarkupBase")
+		.endClass()
+		.deriveClass<MarkupText, MarkupBase>("MarkupText")
+		.endClass()
+		.beginClass<MenuItem>("MenuItem")
+			.addConstructor<void()>()
+			.addProperty("text", &MenuItem::text, &MenuItem::text)
+			.addProperty("icon", &MenuItem::icon, &MenuItem::icon)
+			.addProperty("col", &MenuItem::col, &MenuItem::col)
+			.addProperty("selcol", &MenuItem::selcol, &MenuItem::selcol)
+		.endClass()
+		.deriveClass<Menu, Panel>("Menu")
+			.addFunction("getItemById", (MenuItem*(Menu::*)(std::string))&Menu::getItem)
+			.addFunction("getItem", (MenuItem*(Menu::*)(size_t))&Menu::getItem)
+			.addFunction("addItem", &Menu::addItem)
+			.addFunction("clear", &Menu::clear)
+			.addFunction("show", &Menu::show)
+			.addFunction("hide", &Menu::reset)
+			.addProperty("fadein", &Menu::getFadeIn, &Menu::setFadeIn)
+			.addProperty("fadeout", &Menu::getFadeOut, &Menu::setFadeOut)
+		.endClass()
+		.beginClass<Font>("Font")
+		.endClass()
+		.beginClass<EventArgs>("EventArgs")
+			.addProperty("name", &EventArgs::name, &EventArgs::name)
+			.addProperty("handled", &EventArgs::handled, &EventArgs::handled)
+		.endClass()
+		.deriveClass<MouseEventArgs, EventArgs>("MouseEventArgs")
+			.addProperty("mbutton", &MouseEventArgs::mbutton, &MouseEventArgs::mbutton)
+			.addProperty("mstate", &MouseEventArgs::mstate, &MouseEventArgs::mstate)
+			.addProperty("mouseX", &MouseEventArgs::mouseX, &MouseEventArgs::mouseX)
+			.addProperty("mouseY", &MouseEventArgs::mouseY, &MouseEventArgs::mouseY)
+			.addProperty("wheelDelta", &MouseEventArgs::wheelDelta, &MouseEventArgs::wheelDelta)
+		.endClass()
+		.deriveClass<MarkupEventArgs, MouseEventArgs>("MarkupEventArgs")
+			.addProperty("id", &MarkupEventArgs::id, &MarkupEventArgs::id)
+			.addProperty("type", &MarkupEventArgs::type, &MarkupEventArgs::type)
+		.endClass()
+		.deriveClass<MenuEventArgs, MouseEventArgs>("MenuEventArgs")
+			.addProperty("id", &MenuEventArgs::id, &MenuEventArgs::id)
+		.endClass()
+		.deriveClass<KeyEventArgs, EventArgs>("KeyEventArgs")
+			.addProperty("button", &KeyEventArgs::button, &KeyEventArgs::button)
+			.addProperty("state", &KeyEventArgs::state, &KeyEventArgs::state)
+		.endClass()
+		.deriveClass<DragEventArgs, EventArgs>("DragEventArgs")
+			.addProperty("offset", &DragEventArgs::offset, &DragEventArgs::offset)
+			.addProperty("subj", &DragEventArgs::subj, &DragEventArgs::subj)
+		.endClass()
+		.deriveClass<TickEventArgs, EventArgs>("TickEventArgs")
+			.addProperty("delta", &TickEventArgs::delta, &TickEventArgs::delta)
+		.endClass()
+		.deriveClass<BinderEventArgs, EventArgs>("BinderEventArgs")
+			.addProperty("isMouse", &BinderEventArgs::isMouse, &BinderEventArgs::isMouse)
+			.addProperty("isKbd", &BinderEventArgs::isKbd, &BinderEventArgs::isKbd)
+			.addProperty("kbutton", &BinderEventArgs::kbutton, &BinderEventArgs::kbutton)
+			.addProperty("mbutton", &BinderEventArgs::mbutton, &BinderEventArgs::mbutton)
+			.addProperty("systemkey", &BinderEventArgs::systemkey, &BinderEventArgs::systemkey)
+			.addProperty("isWheel", &BinderEventArgs::isWheel, &BinderEventArgs::isWheel)
+			.addProperty("mwheel", &BinderEventArgs::mwheel, &BinderEventArgs::mwheel)
+			.addProperty("doubleClick", &BinderEventArgs::doubleClick, &BinderEventArgs::doubleClick)
+		.endClass()
+		.addFunction("to_mouseargs", &event_caster<MouseEventArgs>::apply)
+		.addFunction("to_keyargs", &event_caster<KeyEventArgs>::apply)
+		.addFunction("to_dragargs", &event_caster<DragEventArgs>::apply)
+		.addFunction("to_markupargs", &event_caster<MarkupEventArgs>::apply)
+		.addFunction("to_menuargs", &event_caster<MenuEventArgs>::apply)
+		.addFunction("to_tickargs", &event_caster<TickEventArgs>::apply)
+		.addFunction("to_bindargs", &event_caster<BinderEventArgs>::apply);
+
+	registerConstants(L);
+
+	script::registerWindowType<Tooltip>();
+	script::registerWindowType<DragContainer>();
+	script::registerWindowType<Label>();
+	script::registerWindowType<ImageBox>();
+	script::registerWindowType<Panel>();
+	script::registerWindowType<FrameWindow>();
+	script::registerWindowType<Editbox>();
+	script::registerWindowType<KeyBinder>();
+	script::registerWindowType<Combobox>();
+	script::registerWindowType<Checkbox>();
+	script::registerWindowType<Progress>();
+	script::registerWindowType<Thumb>();
+	script::registerWindowType<ScrollThumb>();
+	script::registerWindowType<Button>();
+	script::registerWindowType<ImageButton>();
+	script::registerWindowType<Slider>();
+	script::registerWindowType<ScrollBar>();
+	script::registerWindowType<ScrollPane>();
+	script::registerWindowType<BaseList>();
+	script::registerWindowType<ListBox>();
+	script::registerWindowType<CategorizedList>();
+	script::registerWindowType<MarkupBase>();
+	script::registerWindowType<MarkupText>();
+	script::registerWindowType<Menu>();
+
+	script::registerEventType<MouseEventArgs>();
+	script::registerEventType<MarkupEventArgs>();
+	script::registerEventType<MenuEventArgs>();
+	script::registerEventType<KeyEventArgs>();
+	script::registerEventType<DragEventArgs>();
+	script::registerEventType<TickEventArgs>();
+	script::registerEventType<BinderEventArgs>();
+
+	luabridge::setGlobal(L, this, "gui");
+	luabridge::setGlobal(L, m_renderHelper.get(), "render");
+	luabridge::setGlobal(L, &m_logger, "log");
 }
 
 }

@@ -1,0 +1,329 @@
+// Headless check of the Luau script bindings: builds a gui::System on a
+// render device that draws nothing, loads the sample layout with its scripts,
+// drives a few frames and input events, and runs assertions written in Luau.
+// Any error the library logs fails the test.
+
+#include "guilib.h"
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace
+{
+	struct NullTexture : gui::Texture
+	{
+		explicit NullTexture(gui::RenderDevice& owner) : gui::Texture(owner)
+		{
+			m_size = gui::Size(256.f, 256.f);
+			m_format = PF_RGBA8888;
+		}
+
+		void update(const void*, size_t, unsigned int width, unsigned int height, PixelFormat format) override
+		{
+			m_size = gui::Size((float)width, (float)height);
+			m_format = format;
+		}
+	};
+
+	struct NullDevice : gui::RenderDevice
+	{
+		NullDevice()
+		{
+			viewport.x = 0; viewport.y = 0; viewport.w = 1024; viewport.h = 768;
+		}
+
+		gui::TexturePtr createTexture(const void* data, size_t size, unsigned int width, unsigned int height, gui::Texture::PixelFormat format) override
+		{
+			gui::TexturePtr t = std::make_shared<NullTexture>(*this);
+			t->update(data, size, width, height, format);
+			return t;
+		}
+
+		gui::TexturePtr createTexture(const std::string&) override
+		{
+			return std::make_shared<NullTexture>(*this);
+		}
+
+		void renderImmediate(const gui::QuadInfo&, gui::Texture*, bool) override {}
+		void render(const gui::Batches&, const gui::Quads&, size_t, gui::Size) override {}
+	};
+
+	struct DiskFilesystem : gui::filesystem
+	{
+		explicit DiskFilesystem(const std::string& root)
+		{
+			m_roots.push_back(root);
+		}
+
+		// The data files name each other with Windows separators.
+		std::string resolve(std::string filename)
+		{
+			for (char& c : filename)
+				if (c == '\\') c = '/';
+			return get_root_dir(0) + filename;
+		}
+
+		bool read(const std::string& filename, std::string& out)
+		{
+			FILE* fp = fopen(resolve(filename).c_str(), "rb");
+			if (!fp) return false;
+			char buffer[4096];
+			size_t n;
+			while ((n = fread(buffer, 1, sizeof(buffer), fp)) > 0)
+				out.append(buffer, n);
+			fclose(fp);
+			return true;
+		}
+
+		std::string load_text(const std::string& filename) override
+		{
+			std::string out;
+			read(filename, out);
+			return out;
+		}
+
+		gui::data_ptr load_binary(const std::string& filename) override
+		{
+			std::string bytes;
+			if (!read(filename, bytes) || bytes.empty())
+				return gui::data_ptr();
+
+			gui::data_ptr out(new gui::data);
+			out->ptr = new char[bytes.size()];
+			out->size = bytes.size();
+			memcpy(out->ptr, bytes.data(), bytes.size());
+			return out;
+		}
+	};
+
+	struct CollectingLog : gui::log
+	{
+		std::vector<std::string> errors;
+		std::vector<std::string> messages;
+
+		void write(level l, const std::string& msg) override
+		{
+			// The sample layout names two scripts that are not in the
+			// repository (base/closebutton.lua, base/menu.lua).
+			if (l >= error && msg.find("not found") != std::string::npos)
+			{
+				printf("[missing file] %s\n", msg.c_str());
+			}
+			else if (l >= error)
+			{
+				errors.push_back(msg);
+				printf("[error] %s\n", msg.c_str());
+			}
+			else if (l != system)
+			{
+				messages.push_back(msg);
+				printf("[log] %s\n", msg.c_str());
+			}
+		}
+	};
+
+	// Assertions on what scripts see. 'this' is the window the chunk runs for.
+	const char* const s_checks = R"lua(
+		assert(this ~= nil, "'this' is not set")
+		assert(this.name == "TestWindow", "bound property on 'this'")
+		assert(gui ~= nil and render ~= nil and log ~= nil, "globals")
+
+		-- script-defined fields live on the window, next to the bound members
+		assert(this.script_value == nil)
+		this.script_value = 42
+		this.script_table = { greeting = "hello" }
+		assert(this.script_value == 42 and this.script_table.greeting == "hello")
+		this.visible = false
+		assert(this.visible == false, "bound property is still a property")
+		this.visible = true
+
+		-- windows come back as their real class, no cast needed
+		local edit = this:find("TestSubWindow.TestSubEditWindow")
+		assert(edit ~= nil, "find")
+		assert(edit.password == true, "Editbox member through a BaseWindow pointer")
+		edit.text = "typed by a script"
+		assert(to_editbox(edit).text == "typed by a script")
+		assert(edit.parent.name == "TestSubWindow")
+		assert(edit.parent.parent.script_value == 42, "same window, same fields")
+
+		-- value types and enumerators
+		local r = Rect(1, 2, 30, 40)
+		assert(r.width == 29 and r.height == 38)
+		local p = Point(3, 4)
+		assert(p.x == 3 and p.y == 4)
+		assert(EventArgs.Up ~= nil and EventArgs.Down ~= nil and EventArgs.Up ~= EventArgs.Down)
+		assert(EventArgs.Left ~= nil and Font.LeftAligned ~= nil and Button.Normal ~= nil)
+		assert(Image.Stretch ~= nil)
+
+		-- scripts may hang their own fields on value objects too
+		r.note = "mine"
+		assert(r.note == "mine" and Rect(0, 0, 1, 1).note == nil)
+		render:drawText(gui:getWindowManager():getFont("default"), "text", r, r, Font.LeftAligned, Color(1, 0, 1, 1))
+
+		log:msg("script checks passed")
+	)lua";
+
+	gui::event mouseMove(int x, int y)
+	{
+		gui::event e = {};
+		e.mouse.type = gui::event_mouse | gui::mouse_move;
+		e.mouse.x = x;
+		e.mouse.y = y;
+		return e;
+	}
+
+	gui::event mouseButton(bool down)
+	{
+		gui::event e = {};
+		e.mouse.type = gui::event_mouse | gui::mouse_button | (down ? gui::event_key_down : gui::event_key_up);
+		e.mouse.button = gui::button_left;
+		return e;
+	}
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2)
+	{
+		fprintf(stderr, "usage: %s <data directory>\n", argv[0]);
+		return 2;
+	}
+
+	setvbuf(stdout, nullptr, _IONBF, 0);
+
+	std::string root = argv[1];
+	if (root.empty() || root[root.size() - 1] != '/')
+		root += '/';
+
+	CollectingLog log;
+	NullDevice device;
+	gui::filesystem_ptr fs = std::make_shared<DiskFilesystem>(root);
+	gui::Renderer renderer(device, fs);
+
+	int failures = 0;
+	{
+		gui::System system(renderer, "default", nullptr, log);
+
+		if (!system.loadXml("guitest/test.xml"))
+		{
+			printf("FAIL: guitest/test.xml did not load\n");
+			return 1;
+		}
+
+		gui::WindowBase* window = system.find("TestWindow");
+		if (!window)
+		{
+			printf("FAIL: TestWindow is missing\n");
+			return 1;
+		}
+
+		gui::ScriptSystem& scripts = system.getScriptSystem();
+		if (!scripts.ExecuteString(s_checks, window, "script_test"))
+		{
+			printf("FAIL: %s\n", scripts.GetLastError().c_str());
+			++failures;
+		}
+
+		// A broken script must be reported, not swallowed or fatal.
+		if (scripts.ExecuteString("this is not a script", window, "syntax_error")
+			|| scripts.GetLastError().empty())
+		{
+			printf("FAIL: a syntax error was not reported\n");
+			++failures;
+		}
+		if (scripts.ExecuteString("error('raised on purpose')", window, "runtime_error")
+			|| scripts.GetLastError().find("raised on purpose") == std::string::npos)
+		{
+			printf("FAIL: a runtime error was not reported\n");
+			++failures;
+		}
+
+		// An event argument arrives as its real class, as luabind delivered
+		// it: handlers read 'eventArgs.mbutton' without a cast.
+		{
+			gui::MouseEventArgs mouse;
+			mouse.name = "On_MouseButton";
+			mouse.mbutton = gui::EventArgs::Right;
+			mouse.mstate = gui::EventArgs::Down;
+			mouse.mouseX = 12;
+
+			gui::EventArgs* base = &mouse;
+			luabridge::setGlobal(scripts.getLuaState(), base, "eventArgs");
+			if (!scripts.ExecuteString(
+					"assert(eventArgs.name == 'On_MouseButton')\n"
+					"assert(eventArgs.mbutton == EventArgs.Right, 'mbutton is ' .. tostring(eventArgs.mbutton) .. ', Right is ' .. tostring(EventArgs.Right))\n"
+					"assert(eventArgs.mstate == EventArgs.Down, 'mstate is ' .. tostring(eventArgs.mstate) .. ', Down is ' .. tostring(EventArgs.Down))\n"
+					"assert(to_mouseargs(eventArgs).mouseX == 12)\n"
+					"eventArgs.handled = true\n"
+					"eventArgs.mouseX = 99\n",
+					window, "event_args"))
+			{
+				printf("FAIL: %s\n", scripts.GetLastError().c_str());
+				++failures;
+			}
+			else if (!mouse.handled || mouse.mouseX != 99)
+			{
+				printf("FAIL: a script's writes to eventArgs did not reach C++\n");
+				++failures;
+			}
+			luabridge::setGlobal(scripts.getLuaState(), 0, "eventArgs");
+		}
+
+		// Frames and input: every handler in the sample layout that the
+		// pointer reaches runs here, with 'eventArgs' set by the library.
+		for (int frame = 0; frame < 3; ++frame)
+		{
+			system.tick(0.016f);
+			system.draw();
+			system.render();
+		}
+
+		for (int y = 8; y < 768; y += 12)
+		{
+			for (int x = 8; x < 1024; x += 12)
+			{
+				system.handle_event(mouseMove(x, y));
+				system.handle_event(mouseButton(true));
+				system.handle_event(mouseButton(false));
+			}
+			system.tick(0.016f);
+			system.draw();
+			system.render();
+		}
+
+		// A full reset closes the script state and opens a new one (the
+		// sample does this to reload edited files); everything must bind again.
+		system.reset();
+		window = system.loadXml("guitest/test.xml") ? system.find("TestWindow") : nullptr;
+		if (!window || !system.getScriptSystem().ExecuteString(s_checks, window, "script_test"))
+		{
+			printf("FAIL: after reset: %s\n", system.getScriptSystem().GetLastError().c_str());
+			++failures;
+		}
+		system.tick(0.016f);
+		system.draw();
+		system.render();
+	}
+
+	int checksRan = 0;
+	for (const std::string& m : log.messages)
+		if (m == "script checks passed")
+			++checksRan;
+
+	if (checksRan != 2)
+	{
+		printf("FAIL: the script checks did not run to the end\n");
+		++failures;
+	}
+
+	if (!log.errors.empty())
+	{
+		printf("FAIL: %d error(s) logged\n", (int)log.errors.size());
+		++failures;
+	}
+
+	printf(failures ? "script_test FAILED\n" : "script_test passed\n");
+	return failures ? 1 : 0;
+}

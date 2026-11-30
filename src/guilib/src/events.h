@@ -52,7 +52,7 @@ namespace gui
 				
 				// check for duplicates
 				subscriptions_list &subs = m_subscriptions[sender];
-				subscriptions_list::iterator i = subs.begin();
+				typename subscriptions_list::iterator i = subs.begin();
 				for (; i != subs.end(); ++i) {
 					if (i->m_listener == listener) {
 						return;
@@ -63,10 +63,10 @@ namespace gui
 			}
 
 			void unsubscribe(details::base_listener *listener) {
-				subcriptions_map::iterator mi = m_subscriptions.begin();
+				typename subcriptions_map::iterator mi = m_subscriptions.begin();
 				for (;mi != m_subscriptions.end(); ++mi) {
 					subscriptions_list &subs = mi->second;
-					subscriptions_list::iterator i = subs.begin();
+					typename subscriptions_list::iterator i = subs.begin();
 					for (;i != subs.end();++i) {
 						if (i->m_listener == listener) {
 							i = subs.erase(i);
@@ -79,7 +79,7 @@ namespace gui
 			void unsubscribe(details::base_listener *listener, void *sender)
 			{
 				subscriptions_list& concrete_subs = m_subscriptions[sender];
-				subscriptions_list::iterator i = concrete_subs.begin();
+				typename subscriptions_list::iterator i = concrete_subs.begin();
 				for (;i != concrete_subs.end(); ++i) {
 					if (i->m_listener == listener) {
 						i = concrete_subs.erase(i);
@@ -92,14 +92,14 @@ namespace gui
 			{
 				subscriptions_list& broadcast_subs = m_subscriptions[0];
 				if (!broadcast_subs.empty()) {
-					subscriptions_list::iterator i = broadcast_subs.begin();
+					typename subscriptions_list::iterator i = broadcast_subs.begin();
 					for(;i != broadcast_subs.end();++i) {
 						i->handler(event);
 					}
 				}
 				subscriptions_list& concrete_subs = m_subscriptions[sender];
 				if (!concrete_subs.empty()) {
-					subscriptions_list::iterator i = concrete_subs.begin();
+					typename subscriptions_list::iterator i = concrete_subs.begin();
 					for(;i != concrete_subs.end();++i) {
 						i->handler(event);
 					}
@@ -171,8 +171,10 @@ namespace gui
 
 			template<typename Event, typename Class, typename EventArg>
 			void subscribe (void (Class::*ptr)(EventArg), void *sender=0) {
-				details::base_listener::subscribe<Event>( 
-					std::bind(ptr, static_cast<Class*>(this), std::placeholders::_1), sender );
+				Class* self = static_cast<Class*>(this);
+				// The handler may take the event by non-const reference, so it gets a local copy.
+				details::base_listener::subscribe<Event>(
+					std::function<void(Event)>([self, ptr](Event e) { (self->*ptr)(e); }), sender );
 			}
 
 			template <typename Event>

@@ -177,7 +177,7 @@ namespace xml
 		{
 		}
 
-		allocator allocator;
+		xml::allocator allocator;
 	};
 }
 
@@ -2775,7 +2775,15 @@ namespace xml
 	*/
 	bool document::load_file(const wchar_t* name, unsigned int options)
 	{
+		#ifdef _WIN32
 		FILE* file = _wfopen(name, L"rb");
+#else
+		// No wide-character fopen outside Windows: convert with the current locale.
+		char narrow[4096];
+		size_t converted = wcstombs(narrow, name, sizeof(narrow));
+		if (converted == (size_t)-1 || converted >= sizeof(narrow)) return false;
+		FILE* file = fopen(narrow, "rb");
+#endif
 		if (!file) return false;
 
 		fseek(file, 0, SEEK_END);

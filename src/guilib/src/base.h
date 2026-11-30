@@ -47,7 +47,7 @@ public:
 	TreeNode() : m_parent(NULL) {}
 	explicit TreeNode(const std::string& name) : m_parent(NULL), m_name(name) {}
 	virtual ~TreeNode() {
-		for (children_t::iterator it = m_children.begin(); it != m_children.end(); ++it)
+		for (typename children_t::iterator it = m_children.begin(); it != m_children.end(); ++it)
 			(*it)->setParent(NULL);
 	}
 
@@ -170,7 +170,7 @@ public:
 	void setName(const std::string& name) { m_name = name; }
 
 	node_ptr ptr() { 
-		return std::static_pointer_cast<T>(shared_from_this());
+		return std::static_pointer_cast<T>(this->shared_from_this());
 	}
 
 protected:

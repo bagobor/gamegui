@@ -1,9 +1,9 @@
-#include "StdAfx.h"
+#include "stdafx.h"
 #include "windowmanager.h"
 
 #include "imagesetmanager.h"
 #include "font.h"
-#include "Renderer.h"
+#include "renderer.h"
 #include "factory.h"
 #include "window.h"
 #include "system.h"

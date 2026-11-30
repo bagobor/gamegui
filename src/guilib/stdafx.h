@@ -10,10 +10,25 @@
 #endif
 
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN		// Exclude rarely-used stuff from Windows headers
 #include <windows.h>
+#endif
 
+// The standard headers the sources use; Lua and luabind used to pull most
+// of them in.
 #include <math.h>
+#include <cassert>
+#include <cfloat>
+#include <climits>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <sstream>
+#include <stdexcept>
+#include <unordered_map>
 #include <vector>
 #include <list>
 #include <map>
@@ -23,9 +38,7 @@
 #include <memory>
 
 
-#include <luabind/luabind.hpp>
-#include <luabind/iterator_policy.hpp>
-#include <luabind/out_value_policy.hpp>
+#include "src/scriptbridge.h"
 
 #include <memory>
 //#include <boost/unordered_map.hpp>

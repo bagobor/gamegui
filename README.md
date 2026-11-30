@@ -4,30 +4,48 @@ gamegui
 
 Game GUI library.
 
-With Lua sripting support (heavy inspired by World Of Warcraft UI) 
+With Luau scripting support (heavy inspired by World Of Warcraft UI)
+
+
+Scripting
+=======
+
+Widgets are scripted in [Luau](https://github.com/luau-lang/luau); the C++ classes are exposed with
+[LuaBridge3](https://github.com/kunitoki/LuaBridge3). Scripts are compiled to bytecode on first use and
+the bytecode is cached, so an event handler is parsed once. Event handlers see the globals `this`
+(the window, as its real class), `eventArgs`, `gui`, `render` and `log`, and may keep their own fields
+on a window (`this.counter = 1`). The binding code is in `src/guilib/src/systemscript.cpp`.
+
+Luau is close to Lua 5.1 but not identical: there is no `loadstring`, `io` or `os.execute`.
 
 
 Building
 =======
 
-The library currently compiles with MSVC on Windows only. Two builds are kept side by side:
+`guilib` (the widget library) builds on Windows, macOS and Linux and needs a C++17 compiler. The OpenGL
+renderer (`guiplatform`) and the `guitest` sample are Windows only.
 
-- Visual Studio 2017 solution: `build/win/vs/gamegui.sln`, using the libraries vendored in `external/`.
-- CMake (3.24 or newer), which downloads zlib, libpng, FreeType, glm, GLFW and efsw at configure time
-  and builds Lua and luabind from `external/`:
+The build is CMake (3.24 or newer). It downloads zlib, libpng, FreeType, glm, Luau, LuaBridge3 and, for
+the sample, GLFW and efsw at configure time. CI runs it on all three platforms:
 
 		cmake -S . -B build/cmake
 		cmake --build build/cmake --config Release
+		ctest --test-dir build/cmake -C Release --output-on-failure
 
-  Run the `guitest` sample with `bin/` as the working directory. On other platforms CMake builds
-  the dependencies only.
+The test (`tests/script_test.cpp`) loads the sample layout and its scripts without a window or a GPU and
+checks what scripts see of the library. On Windows, run the `guitest` sample with `bin/` as the working
+directory.
+
+Dependencies are downloaded by CMake at configure time, at the versions pinned in `CMakeLists.txt`.
+Only the OpenGL extension headers the Windows renderer needs are kept in `external/GL`. For a Visual
+Studio solution, let CMake generate one (`cmake -S . -B build/cmake -G "Visual Studio 17 2022"`).
 
 
 License
 =======
 
 Licensed under either of the Apache License, Version 2.0 (`LICENSE-APACHE`) or the MIT license
-(`LICENSE-MIT`), at your option. Libraries in `external/` keep their own licences. The bundled
+(`LICENSE-MIT`), at your option. The headers in `external/GL` keep their own licences. The bundled
 DejaVu fonts are covered by `bin/data/font/DejaVu-LICENSE.txt`.
 
 

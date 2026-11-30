@@ -20,7 +20,7 @@ namespace gui
 		virtual void render(const Rect& finalRect, const Rect& finalClip);
 
 		virtual void setText(const std::string& text);
-		virtual const std::string getText() const;
+		virtual std::string getText() const;
 
 		void setMaxLength(size_t l);
 		size_t getMaxLength() const { return m_maxLength; };

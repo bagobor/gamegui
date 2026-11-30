@@ -1,4 +1,5 @@
-#include "StdAfx.h"
+#include "stdafx.h"
+#include <stdexcept>
 #include "system.h"
 
 #include "renderer.h"
@@ -150,26 +151,26 @@ void System::reset(bool complete)
 
 	m_rootWindow = std::make_shared<WindowBase>(*this, "systemroot");
 	if(!m_rootWindow)
-		throw std::exception("Couldn't create root window!");
+		throw std::runtime_error("Couldn't create root window!");
 
 	auto drag = std::make_shared<DragContainer>(*this, "systemdrag");
 	m_dragContainer = drag;
 	if (!m_dragContainer)
-		throw std::exception("Couldn't create drag window!");
+		throw std::runtime_error("Couldn't create drag window!");
 
 	drag->reset();
 
 	auto tooltip = std::make_shared<Tooltip>(*this, "systemtooltip");
 	m_tooltipWindow = tooltip;
 	if(!tooltip)
-		throw std::exception("Couldn't create tooltip window!");
+		throw std::runtime_error("Couldn't create tooltip window!");
 	
 	tooltip->reset();
 
 	auto menu = std::make_shared<Menu>(*this, "systemmenu");
 	m_menuWindow = menu;
 	if (!m_menuWindow)
-		throw std::exception("Couldn't create menu window!");
+		throw std::runtime_error("Couldn't create menu window!");
 	m_windowMgr->loadLeafWindow(m_menuWindow, "base/menu.xml");
 	
 	menu->reset();
@@ -564,7 +565,8 @@ void System::handleViewportChange()
 {
 	if(!m_autoScale)
 	{
-		updateSize(m_render.getViewportSize());
+		Size viewport = m_render.getViewportSize();
+		updateSize(viewport);
 	}
 }
 
