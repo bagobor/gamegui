@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+#include "stdafx.h"
 #include "renderer.h"
 #include "renderhelper.h"
 #include "window.h"

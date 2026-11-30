@@ -10,17 +10,17 @@ With Lua sripting support (heavy inspired by World Of Warcraft UI)
 Building
 =======
 
-The library currently compiles with MSVC on Windows only. Two builds are kept side by side:
+`guilib` (the widget library) builds on Windows, macOS and Linux. The OpenGL renderer (`guiplatform`)
+and the `guitest` sample are Windows only. Two builds are kept side by side:
 
-- Visual Studio 2017 solution: `build/win/vs/gamegui.sln`, using the libraries vendored in `external/`.
 - CMake (3.24 or newer), which downloads zlib, libpng, FreeType, glm, GLFW and efsw at configure time
-  and builds Lua and luabind from `external/`:
+  and builds Lua and luabind from `external/`. This is the build CI runs on all three platforms:
 
 		cmake -S . -B build/cmake
 		cmake --build build/cmake --config Release
 
-  Run the `guitest` sample with `bin/` as the working directory. On other platforms CMake builds
-  the dependencies only.
+  On Windows, run the `guitest` sample with `bin/` as the working directory.
+- Visual Studio 2017 solution: `build/win/vs/gamegui.sln`, using the libraries vendored in `external/`.
 
 
 License

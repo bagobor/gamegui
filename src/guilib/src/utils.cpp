@@ -38,7 +38,7 @@ namespace gui
 	std::string PointToString(const point& val)
 	{
 		char buff[128] = {0};
-		_snprintf(buff, sizeof (buff), "%d %d", val.x, val.y);
+		snprintf(buff, sizeof (buff), "%d %d", val.x, val.y);
 		return std::string(buff);
 	}
 
@@ -77,7 +77,7 @@ namespace gui
 	std::string SizeToString(const Size& val)
 	{
 		char buff[128] = {0};
-		_snprintf(buff, sizeof (buff), "%d %d", val.width, val.height);
+		snprintf(buff, sizeof (buff), "%d %d", val.width, val.height);
 		return std::string(buff);
 	}
 
@@ -104,7 +104,7 @@ namespace gui
 	std::string RectToString(const Rect& val)
 	{
 		char buff[128] = {0};
-		_snprintf(buff, sizeof (buff), "%d %d %d %d", val.m_left, val.m_top, val.m_right - val.m_left, val.m_bottom - val.m_top);
+		snprintf(buff, sizeof (buff), "%d %d %d %d", val.m_left, val.m_top, val.m_right - val.m_left, val.m_bottom - val.m_top);
 
 		return std::string(buff);
 	}
@@ -197,7 +197,7 @@ namespace gui
 	std::string ColorToString(const Color& val)
 	{
 		char buff[128] = {0};
-		_snprintf(buff, sizeof (buff), "%f %f %f %f", val.getRed(), val.getGreen(), val.getBlue(), val.getAlpha());
+		snprintf(buff, sizeof (buff), "%f %f %f %f", val.getRed(), val.getGreen(), val.getBlue(), val.getAlpha());
 		return std::string(buff);
 	}
 
@@ -212,7 +212,7 @@ namespace gui
 	std::string ColorToHexString(const Color& val)
 	{
 		char buff[128] = {0};
-		_snprintf(buff, sizeof (buff), "%08x", val.getARGB());
+		snprintf(buff, sizeof (buff), "%08x", val.getARGB());
 		return std::string(buff);
 	}
 }

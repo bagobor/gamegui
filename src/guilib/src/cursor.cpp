@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+#include "stdafx.h"
 #include "renderer.h"
 #include "cursor.h"
 #include "imagesetmanager.h"

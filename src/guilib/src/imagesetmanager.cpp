@@ -210,7 +210,8 @@ namespace gui
 
 	ImagesetPtr ImagesetManager::createEmpty(System& sys, const std::string& name)
 	{
-		return Produce(sys, name, xml::node());
+		xml::node empty;
+		return Produce(sys, name, empty);
 	}
 
 	ImagesetPtr ImagesetManager::create(System& sys, xml::node& imgset)

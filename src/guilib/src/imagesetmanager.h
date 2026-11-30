@@ -1,7 +1,7 @@
 #pragma once
 
 #include "rect.h"
-#include "Size.h"
+#include "size.h"
 #include <memory>
 #include <unordered_map>
 

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <stdexcept>
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -283,7 +284,7 @@ void FreeTypeFont::drawGlyphToBuffer (argb_t *buffer, unsigned int buf_width)
                 break;
 
             default:
-				throw std::exception("Font::drawGlyphToBuffer - The glyph could not be drawn because the pixel mode is unsupported.");
+				throw std::runtime_error("Font::drawGlyphToBuffer - The glyph could not be drawn because the pixel mode is unsupported.");
                 break;
         }
 
@@ -328,14 +329,14 @@ void FreeTypeFont::updateFont()
 
     // create face using input font
     if (FT_New_Memory_Face (ft_lib, (const FT_Byte*)m_font_data->ptr, m_font_data->size, 0, &m_fontFace) != 0)
-		throw std::exception("FreeTypeFont::load - The source font file does not contain a valid FreeType font.");
+		throw std::runtime_error("FreeTypeFont::load - The source font file does not contain a valid FreeType font.");
 
     // check that default Unicode character map is available
     if (!m_fontFace->charmap)
     {
         FT_Done_Face (m_fontFace);
         m_fontFace = 0;
-        throw std::exception("FreeTypeFont::load - The font does not have a Unicode charmap, and cannot be used.");
+        throw std::runtime_error("FreeTypeFont::load - The font does not have a Unicode charmap, and cannot be used.");
     }
 
     unsigned int horzdpi = m_render.getHorzScreenDPI ();
@@ -365,7 +366,7 @@ void FreeTypeFont::updateFont()
         if ((best_size <= 0) ||
             FT_Set_Char_Size (m_fontFace, 0, FT_F26Dot6 (best_size * 64), 0, 0))
         {
-			throw std::exception("FreeTypeFont::load - The font cannot be rasterized at a size of points, and cannot be used.");
+			throw std::runtime_error("FreeTypeFont::load - The font cannot be rasterized at a size of points, and cannot be used.");
         }
     }
 

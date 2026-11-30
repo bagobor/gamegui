@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <stdexcept>
 #include "font.h"
 
 #include "renderer.h"
@@ -283,7 +284,7 @@ namespace gui
 				break;
 
 			default:
-				throw std::exception("Font::drawText - Unknown or unsupported TextFormatting value specified.");
+				throw std::runtime_error("Font::drawText - Unknown or unsupported TextFormatting value specified.");
 			}
 
 			lineCount += thisCount;
@@ -505,7 +506,7 @@ namespace gui
 				break;
 
 			default:
-				throw std::exception("Font::getFormattedTextExtent - Unknown or unsupported TextFormatting value specified.");
+				throw std::runtime_error("Font::getFormattedTextExtent - Unknown or unsupported TextFormatting value specified.");
 			}
 
 			if (lineWidth > widest)

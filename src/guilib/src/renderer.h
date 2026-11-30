@@ -93,7 +93,7 @@ struct RenderDevice {
 		TexturePtr texture;
 	};
 
-	virtual ~RenderDevice() = 0 {};
+	virtual ~RenderDevice() {}
 
 	virtual TexturePtr createTexture(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) = 0;
 	virtual TexturePtr createTexture(const std::string& filename) = 0;
