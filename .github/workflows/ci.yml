@@ -30,6 +30,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install OpenGL and windowing packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl-dev libegl-dev xorg-dev libwayland-dev libxkbcommon-dev \
+            wayland-protocols libgl1-mesa-dri xvfb xauth
+
       - name: Configure
         run: cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
 
@@ -38,3 +46,12 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build/cmake -C Release --output-on-failure
+
+      # Mesa's software renderer gives the Linux runner an OpenGL 3.3 core
+      # context, so the sample can draw a few frames there, and then replay
+      # the input script that exercises every control.
+      - name: Run the sample
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a ./build/cmake/guitest --frames 30
+          xvfb-run -a ./build/cmake/guitest --script guitest/controls.script

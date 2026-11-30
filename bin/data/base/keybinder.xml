@@ -5,9 +5,9 @@
 		<Visible>true</Visible>
 		<Text>Uninitialized key bind!</Text>
 		<FrameImagery imageset="skin">
-			<Left Image="EditboxLeft" />
-			<Right Image="EditboxRight" />
-			<Background Image="EditboxMiddle" />
+			<Left Image="EditFrameLeft" />
+			<Right Image="EditFrameRight" />
+			<Background Image="EditFrameMiddle" />
 		</FrameImagery>
 	</Properties>
 	<Children />

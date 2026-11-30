@@ -549,8 +549,16 @@ bool System::handleKeyboard(EventArgs::Keys key, EventArgs::ButtonState state)
 
 bool System::handleChar(unsigned int code)
 {
+	// Windows take the character as a terminated wide string. wchar_t is
+	// 16 bits wide on Windows and 32 elsewhere, so the code is copied into
+	// one rather than read in place.
+	if (sizeof(wchar_t) == 2 && code > 0xFFFF)
+		return false; // outside the plane the text code handles
+
+	const wchar_t text[2] = { (wchar_t)code, 0 };
+
 	if(m_exclusiveInputWindow)
-		return m_exclusiveInputWindow->onChar((const wchar_t*)&code);
+		return m_exclusiveInputWindow->onChar(text);
 
 	if(!m_focusWindow)
 		return false;
@@ -558,7 +566,7 @@ bool System::handleChar(unsigned int code)
 	if(code <= 31) // skip ctrl codes
 		return true;
 
-	return m_focusWindow->onChar((const wchar_t*)&code);	
+	return m_focusWindow->onChar(text);
 }
 
 void System::handleViewportChange()

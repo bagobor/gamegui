@@ -125,5 +125,136 @@
     <Image id="TextSelectionBrush" width="9.0" height="16.0" >
       <Rect left="80" top="56" right="89" bottom="72" />
     </Image>
+
+    <!-- Panel, list, progress, slider and scroll bar images -->
+    <Image id="WindowFill" width="8" height="8" >
+      <Rect left="2" top="256" right="10" bottom="264" />
+    </Image>
+    <Image id="WindowBorderTop" width="8" height="1" >
+      <Rect left="12" top="256" right="20" bottom="257" />
+    </Image>
+    <Image id="WindowBorderBottom" width="8" height="1" >
+      <Rect left="22" top="256" right="30" bottom="257" />
+    </Image>
+    <Image id="WindowBorderLeft" width="1" height="8" >
+      <Rect left="32" top="256" right="33" bottom="264" />
+    </Image>
+    <Image id="WindowBorderRight" width="1" height="8" >
+      <Rect left="35" top="256" right="36" bottom="264" />
+    </Image>
+    <Image id="WindowBorderTopLeft" width="1" height="1" >
+      <Rect left="38" top="256" right="39" bottom="257" />
+    </Image>
+    <Image id="WindowBorderTopRight" width="1" height="1" >
+      <Rect left="41" top="256" right="42" bottom="257" />
+    </Image>
+    <Image id="WindowBorderBottomLeft" width="1" height="1" >
+      <Rect left="44" top="256" right="45" bottom="257" />
+    </Image>
+    <Image id="WindowBorderBottomRight" width="1" height="1" >
+      <Rect left="47" top="256" right="48" bottom="257" />
+    </Image>
+    <Image id="ProgressBarLeft" width="1" height="16" >
+      <Rect left="50" top="256" right="51" bottom="272" />
+    </Image>
+    <Image id="ProgressBarRight" width="1" height="16" >
+      <Rect left="53" top="256" right="54" bottom="272" />
+    </Image>
+    <Image id="ProgressBarFill" width="8" height="16" >
+      <Rect left="56" top="256" right="64" bottom="272" />
+    </Image>
+    <Image id="GrayImageBar" width="64" height="12" >
+      <Rect left="66" top="256" right="130" bottom="268" />
+    </Image>
+    <Image id="HealthImageBar" width="64" height="12" >
+      <Rect left="132" top="256" right="196" bottom="268" />
+    </Image>
+    <Image id="SliderTrack" width="8" height="4" >
+      <Rect left="198" top="256" right="206" bottom="260" />
+    </Image>
+    <Image id="VScrollThumbNormal" width="10" height="16" >
+      <Rect left="208" top="256" right="218" bottom="272" />
+    </Image>
+    <Image id="VScrollThumbHovered" width="10" height="16" >
+      <Rect left="220" top="256" right="230" bottom="272" />
+    </Image>
+    <Image id="VScrollThumbPushed" width="10" height="16" >
+      <Rect left="232" top="256" right="242" bottom="272" />
+    </Image>
+    <Image id="VScrollFill" width="17" height="8" >
+      <Rect left="244" top="256" right="261" bottom="264" />
+    </Image>
+    <Image id="VScrollLeft" width="17" height="1" >
+      <Rect left="263" top="256" right="280" bottom="257" />
+    </Image>
+    <Image id="VScrollRight" width="17" height="1" >
+      <Rect left="282" top="256" right="299" bottom="257" />
+    </Image>
+    <Image id="VScrollThumbFillNormal" width="17" height="4" >
+      <Rect left="301" top="256" right="318" bottom="260" />
+    </Image>
+    <Image id="VScrollThumbTopNormal" width="17" height="1" >
+      <Rect left="320" top="256" right="337" bottom="257" />
+    </Image>
+    <Image id="VScrollThumbBottomNormal" width="17" height="1" >
+      <Rect left="339" top="256" right="356" bottom="257" />
+    </Image>
+    <Image id="VScrollThumbFillHovered" width="17" height="4" >
+      <Rect left="358" top="256" right="375" bottom="260" />
+    </Image>
+    <Image id="VScrollThumbTopHovered" width="17" height="1" >
+      <Rect left="377" top="256" right="394" bottom="257" />
+    </Image>
+    <Image id="VScrollThumbBottomHovered" width="17" height="1" >
+      <Rect left="396" top="256" right="413" bottom="257" />
+    </Image>
+    <Image id="VScrollThumbFillPushed" width="17" height="4" >
+      <Rect left="415" top="256" right="432" bottom="260" />
+    </Image>
+    <Image id="VScrollThumbTopPushed" width="17" height="1" >
+      <Rect left="434" top="256" right="451" bottom="257" />
+    </Image>
+    <Image id="VScrollThumbBottomPushed" width="17" height="1" >
+      <Rect left="453" top="256" right="470" bottom="257" />
+    </Image>
+    <Image id="VScrollUpNormal" width="17" height="17" >
+      <Rect left="472" top="256" right="489" bottom="273" />
+    </Image>
+    <Image id="VScrollDownNormal" width="17" height="17" >
+      <Rect left="491" top="256" right="508" bottom="273" />
+    </Image>
+    <Image id="VScrollUpHovered" width="17" height="17" >
+      <Rect left="2" top="275" right="19" bottom="292" />
+    </Image>
+    <Image id="VScrollDownHovered" width="17" height="17" >
+      <Rect left="21" top="275" right="38" bottom="292" />
+    </Image>
+    <Image id="VScrollUpPushed" width="17" height="17" >
+      <Rect left="40" top="275" right="57" bottom="292" />
+    </Image>
+    <Image id="VScrollDownPushed" width="17" height="17" >
+      <Rect left="59" top="275" right="76" bottom="292" />
+    </Image>
+    <Image id="PlusNormal" width="16" height="16" >
+      <Rect left="78" top="275" right="94" bottom="291" />
+    </Image>
+    <Image id="MinusNormal" width="16" height="16" >
+      <Rect left="96" top="275" right="112" bottom="291" />
+    </Image>
+    <Image id="ResizeGripNormal" width="10" height="10" >
+      <Rect left="114" top="275" right="124" bottom="285" />
+    </Image>
+    <Image id="ResizeGripHovered" width="10" height="10" >
+      <Rect left="126" top="275" right="136" bottom="285" />
+    </Image>
+    <Image id="ResizeGripPushed" width="10" height="10" >
+      <Rect left="138" top="275" right="148" bottom="285" />
+    </Image>
+    <Image id="TooltipFill" width="8" height="8" >
+      <Rect left="150" top="275" right="158" bottom="283" />
+    </Image>
+    <Image id="TooltipBorder" width="8" height="8" >
+      <Rect left="160" top="275" right="168" bottom="283" />
+    </Image>
   </Images>
 </Imageset>

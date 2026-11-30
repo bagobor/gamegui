@@ -8,7 +8,7 @@
 		<Thumb name ="thumb" file="base\thumb.xml" >
 			<Properties>
 				<Horizontal>true</Horizontal>
-				<Area>0 0 16 16</Area>
+				<Area>0 0 10 16</Area>
 			</Properties>
 			<Children />
 			<Events />

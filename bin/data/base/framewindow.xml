@@ -33,9 +33,8 @@
         <ImageButton name="Resize" file="base\resize_button.xml">
             <Properties>
             	<Stick>bottom | right</Stick>
-				<StickRect>0 1 1 0</StickRect>
-				<Size>8 8</Size>
-                <Align>top | right</Align>
+				<StickRect>0 0 3 3</StickRect>
+                <Align>bottom | right</Align>
             </Properties>
         </ImageButton>        
 <!--         <ImageButton name="Lock" file="base\lockbutton.xml">

@@ -1,43 +1,210 @@
--- function Test()
--- 	--log:msg("Event "..args.name)
--- 	--local test = eventArgs.mbutton
--- 	--log:msg("Mouse "..test)
--- 	local ma = to_mouseargs(eventArgs)
--- 	log:msg("Mouse state "..tostring(ma.mstate))
--- 	if ma.mstate == EventArgs.Up then
--- 		local static = this:find("TestSubStaticWindow")
--- 		local edit = to_editbox(this:find("TestSubEditWindow"))
--- 		edit.password = not edit.password
--- 		to_framewindow(this.parent).movable = not to_framewindow(this.parent).movable
--- 		log:msg("Password mode is "..tostring(edit.password))
--- 		to_statictext(static).text = "After click"
--- 		--to_statictext(static):setText ("After click")
--- 	end
--- end
+-- Script half of guitest/test.xml, the control gallery.
+-- Every handler writes what happened into a status label next to its control,
+-- so a person can see the control work and guitest/controls.script can check it.
 
--- function Hide()
--- 	this.parent.parent.visible = false
--- end
+Gallery = {
+	buttonClicks = 0,
+	imageButtonClicks = 0,
+	menuItems = { "First item", "Second item", "Third item" },
+}
 
-log:msg("Password mode is 5555552777777777");
--- log:msg(this.type);
-function Test()
-	local rect = Rect(1,1,2,2);
-	rect.x111 = 5;
-	rect.width = 412;
-	-- print (rect.x111);
-	log:msg("Password mode is 55555521   " .. rect.x111 .. " --- " .. rect.width);
+local function label(name)
+	return gui:find(name)
 end
 
-Test();
+local function percent(value)
+	return tostring(math.floor(value * 100 + 0.5)) .. "%"
+end
 
-local imageset = gui:getWindowManager():getImageset("skin");
-log:msg('imageset name is ' .. imageset:getName());
+function Gallery.onLoad()
+	gui.tooltipdelay = 0.5
+	gui:loadWindow(gui.tooltip, "guitest/tooltip.xml")
+end
 
-local img = imageset:getImage("Background");
-log:msg('image name is ' .. img:getName() );
+-- Button and image button ----------------------------------------------------
 
+function Gallery.onButton()
+	Gallery.buttonClicks = Gallery.buttonClicks + 1
+	label("TestWindow.ButtonStatus").text = "clicked " .. Gallery.buttonClicks .. " time(s)"
+end
 
-local state = ImageButton.Normal;
+function Gallery.onImageButton()
+	Gallery.imageButtonClicks = Gallery.imageButtonClicks + 1
+	label("TestWindow.ImageButtonStatus").text = "image: clicked " .. Gallery.imageButtonClicks .. " time(s)"
+end
 
---gui:loadXml('guitest/debug_menu.xml')
+-- Check boxes -----------------------------------------------------------------
+
+function Gallery.onCheck()
+	local first = gui:find("TestWindow.TestCheck").checked
+	local second = gui:find("TestWindow.TestCheck2").checked
+	local text = "checked: none"
+	if first and second then
+		text = "checked: both"
+	elseif first then
+		text = "checked: first"
+	elseif second then
+		text = "checked: second"
+	end
+	label("TestWindow.CheckStatus").text = text
+end
+
+-- Key binder ------------------------------------------------------------------
+
+function Gallery.onKeyBind()
+	local args = to_bindargs(eventArgs)
+	local text
+	if args.isKbd then
+		text = "bound to key " .. tostring(args.kbutton)
+	elseif args.isWheel then
+		text = "bound to wheel " .. tostring(args.mwheel)
+	else
+		text = "bound to mouse button " .. tostring(args.mbutton)
+	end
+	this.text = text
+end
+
+-- Combo box -------------------------------------------------------------------
+
+function Gallery.fillCombo()
+	for _, colour in ipairs({ "Red", "Green", "Blue", "Yellow" }) do
+		this:AddItem(colour)
+	end
+end
+
+-- Slider, progress bars and scroll bar ---------------------------------------
+
+function Gallery.onSlider()
+	local value = this.scroll
+	label("TestWindow2.SliderValue").text = percent(value)
+	-- gui:find returns a plain window: cast it to reach the progress property
+	to_progress(gui:find("TestWindow2.TestProgress")).progress = value
+	to_progress(gui:find("TestWindow2.TestSigned")).progress = value * 2 - 1
+	to_progress(gui:find("TestWindow2.TestImageBar")).progress = value
+end
+
+function Gallery.onScroll()
+	label("TestWindow2.ScrollValue").text = "at " .. percent(this.scroll)
+end
+
+-- Lists -----------------------------------------------------------------------
+
+function Gallery.fillList()
+	for _, name in ipairs({ "Apple", "Banana", "Cherry", "Damson", "Elderberry", "Fig" }) do
+		this:addItem(name)
+	end
+end
+
+function Gallery.onListClick()
+	local args = to_mouseargs(eventArgs)
+	if args.mstate ~= EventArgs.Up then return end
+	local item = this:getSelectedItem()
+	if item ~= nil then
+		label("TestWindow3.ListStatus").text = "picked " .. item.text
+	end
+end
+
+function Gallery.fillCategories()
+	local groups = {
+		{ "Fruit", { "Apple", "Banana" } },
+		{ "Vegetables", { "Carrot", "Leek", "Onion" } },
+	}
+	for _, group in ipairs(groups) do
+		local category = this:getCategoryByIndex(this:addCategory(group[1]))
+		for _, name in ipairs(group[2]) do
+			local item = gui:createWindow(this, group[1] .. "." .. name, "Label")
+			item.font = "Default"
+			item.formatting = Font.LeftAligned
+			item.area = Rect(0, 0, 120, 16)
+			item.text = name
+			category:add(item)
+		end
+		category:expand()
+	end
+end
+
+-- Markup text -----------------------------------------------------------------
+
+function Gallery.fillMarkup()
+	this.text = "Markup text mixes styles in one block: "
+		.. "[color=FFC02020]red[/color], [color=FF207020]green[/color] and [color=FF2040C0]blue[/color] words, "
+		.. "[b]bold[/b] and [i]italic[/i] spans, an image [img=skin,PlusNormal][/img] in the line, "
+		.. "a [url=link,1][color=FF2040C0]first link[/color][/url] and a [url=link,2][color=FF2040C0]second link[/color][/url] to click, "
+		.. "and a [tt=1][color=FF806000]word with a tooltip[/color][/tt]."
+		.. "[*]a list item"
+		.. "[*]another list item"
+end
+
+function Gallery.onMarkupClick()
+	local args = to_markupargs(eventArgs)
+	-- take the press too: left unhandled it would start a drag of the frame
+	-- window, and the release would never reach the link
+	args.handled = true
+	if args.mstate ~= EventArgs.Up then return end
+	label("TestWindow3.MarkupStatus").text = "clicked " .. args.type .. " " .. tostring(args.id)
+end
+
+-- Tooltip ---------------------------------------------------------------------
+
+-- The system tooltip is an empty window: guitest/tooltip.xml gives it a panel
+-- and a label, which are sized to the text and put next to the cursor here.
+function Gallery.showTooltip(text)
+	local tooltip = gui.tooltip
+	local panel = tooltip:find("TooltipPanel")
+	if panel == nil then return end
+
+	local caption = panel:find("TooltipText")
+	local width = #text * 6 + 16
+	local pos = gui.cursor.position
+
+	caption.text = text
+	caption.area = Rect(6, 3, width - 6, 19)
+	panel.area = Rect(0, 0, width, 22)
+	tooltip.area = Rect(pos.x + 14, pos.y + 18, pos.x + 14 + width, pos.y + 40)
+	Gallery.tooltipText = text
+end
+
+function Gallery.hideTooltip()
+	Gallery.tooltipText = nil
+end
+
+-- Context menu ----------------------------------------------------------------
+
+function Gallery.onRootMouseButton()
+	local args = to_mouseargs(eventArgs)
+	if args.mbutton == EventArgs.Right and args.mstate == EventArgs.Up then
+		ContextMenu.show(Gallery.menuItems)
+		gui.menu:addScriptEventHandler("On_MenuClicked", "Gallery.onMenu()")
+		args.handled = true
+	end
+end
+
+function Gallery.onMenu()
+	local args = to_menuargs(eventArgs)
+	if args.mstate == EventArgs.Up then
+		local item = gui.menu:getItem(args.id)
+		local text = item ~= nil and item.text or tostring(args.id)
+		label("Notes.MenuStatus").text = "Context menu: chose \"" .. text .. "\""
+		gui.menu:hide()
+	end
+	args.handled = true
+end
+
+-- Checks for guitest/controls.script ------------------------------------------
+
+-- Fails (and so fails the script line) unless the label reads 'text'.
+function Gallery.expect(name, text)
+	local wnd = gui:find(name)
+	assert(wnd ~= nil, "no window named " .. name)
+	assert(wnd.text == text, name .. " reads \"" .. tostring(wnd.text) .. "\", expected \"" .. text .. "\"")
+end
+
+-- Fails unless the first number in the label lies in lo..hi. For values set
+-- by dragging, where the exact figure is not the point.
+function Gallery.expectBetween(name, lo, hi)
+	local wnd = gui:find(name)
+	assert(wnd ~= nil, "no window named " .. name)
+	local value = tonumber(string.match(wnd.text, "%-?%d+"))
+	assert(value ~= nil and value >= lo and value <= hi,
+		name .. " reads \"" .. tostring(wnd.text) .. "\", expected " .. lo .. " to " .. hi)
+end

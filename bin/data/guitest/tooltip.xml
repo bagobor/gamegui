@@ -1,0 +1,30 @@
+<?xml version="1.0" ?>
+<!-- Content of the system tooltip. The tooltip window itself draws nothing:
+     test.lua loads this panel into it and sizes both to the text. -->
+<Panel name="TooltipPanel" file="base\panel.xml">
+	<Properties>
+		<Area>0 0 200 22</Area>
+		<IgnoreInputEvents>true</IgnoreInputEvents>
+		<FrameImagery imageset="skin">
+			<Background Image="TooltipFill" />
+			<Top Image="WindowBorderTop" />
+			<TopLeft Image="WindowBorderTopLeft" />
+			<TopRight Image="WindowBorderTopRight" />
+			<Left Image="WindowBorderLeft" />
+			<Right Image="WindowBorderRight" />
+			<BottomLeft Image="WindowBorderBottomLeft" />
+			<BottomRight Image="WindowBorderBottomRight" />
+			<Bottom Image="WindowBorderBottom" />
+		</FrameImagery>
+	</Properties>
+	<Children>
+		<Label name="TooltipText" file="base\label.xml">
+			<Properties>
+				<Area>6 3 188 16</Area>
+				<Formatting>LeftAligned</Formatting>
+				<IgnoreInputEvents>true</IgnoreInputEvents>
+				<Text />
+			</Properties>
+		</Label>
+	</Children>
+</Panel>

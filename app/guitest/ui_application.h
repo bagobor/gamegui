@@ -4,10 +4,12 @@
 #include "base_application.h"
 #include <efsw/efsw.hpp>
 #include <iostream>
+#include <string>
+#include <vector>
 
 namespace gui
 {
-	namespace platform_win32
+	namespace platform
 	{
 		class log;
 	}
@@ -16,15 +18,30 @@ namespace gui
 class ApplicationGUI : public BaseApplicationGLFW, public efsw::FileWatchListener
 {
 public:
-	ApplicationGUI(int w, int h, const char* title);
+	/// data_dir holds the GUI data (schemes, imagesets, layouts, scripts).
+	ApplicationGUI(int w, int h, const char* title, const std::string& data_dir);
 	~ApplicationGUI();
 
-	void run();
+	/// Runs until the window closes, or for max_frames frames when not zero.
+	void run(size_t max_frames = 0);
+
+	/// Number of errors the GUI has logged so far.
+	unsigned errorCount() const;
+
+	/// Loads an input script (see bin/data/guitest/controls.script for the
+	/// commands). While one is loaded the sample replays it instead of taking
+	/// input from the window, advances the GUI clock by 1/60 s a frame, and
+	/// run() returns when the script ends.
+	bool loadInputScript(const std::string& filename);
+
+	/// Number of script lines that failed: unknown commands or windows, and
+	/// 'lua' lines whose chunk raised an error.
+	unsigned scriptFailures() const { return m_scriptFailures; }
 
 	virtual void createGUISystem();
 	virtual void resetGUISystem();
 
-	virtual bool isFinished();
+	bool isFinished() override;
 
 	bool isInitialized() const { return m_system != 0; }
 
@@ -41,7 +58,8 @@ public:
 	void onMousepos(int x, int y);
 	void onMousewheel(int delta);
 	void onKey(int key, int action);
-	void onChar(int character, int action);
+	void onChar(unsigned int codepoint);
+	void onFocus(bool focused);
 
 protected:
 	virtual void onWindowSize(int w, int h);
@@ -49,21 +67,28 @@ protected:
 	void update();
 	void render();
 
+	void stepScript();
+	bool runScriptLine(const std::string& line, std::string& error);
+	bool scriptTarget(std::istream& args, gui::point& out, std::string& error);
+	void sendMouseMove(const gui::point& pt);
+	void sendMouseButton(int button, bool down);
+
 	const std::string& getActionName(efsw::Action action);
 	// efsw changed the last parameter of this callback from a string to a
-	// const reference between the copy in external/ and the releases CMake
-	// fetches; whichever the base class declares, one of these overrides it.
+	// const reference between releases; whichever the base class declares,
+	// one of these overrides it.
 	void handleFileAction(efsw::WatchID watchid, const std::string& dir, const std::string& filename, efsw::Action action, std::string oldFilename);
 	void handleFileAction(efsw::WatchID watchid, const std::string& dir, const std::string& filename, efsw::Action action, const std::string& oldFilename);
 	void onFileAction(const std::string& dir, const std::string& filename, const std::string& oldFilename, efsw::Action action);
 
 protected:
 	std::string m_filename;
+	std::string m_data_dir;
 
 	gui::RenderDevicePtr m_render_device;
 	std::shared_ptr<gui::Renderer> m_render;
 	std::shared_ptr<gui::System> m_system;
-	std::shared_ptr<gui::log> m_log;
+	std::shared_ptr<gui::platform::log> m_log;
 
 	unsigned int m_framecount;
 
@@ -74,4 +99,12 @@ protected:
 	efsw::FileWatcher m_fileWatcher;
 	efsw::WatchID m_watchID;
 	bool m_needReload;
+
+	std::string m_scriptName;
+	std::vector<std::string> m_script;
+	size_t m_scriptLine;
+	unsigned m_scriptWait;
+	unsigned m_scriptFailures;
+	bool m_replaying;
+	std::string m_pendingShot;
 };

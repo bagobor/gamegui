@@ -170,7 +170,9 @@ namespace gui
 			}
 
 			template<typename Event, typename Class, typename EventArg>
-			void subscribe (void (Class::*ptr)(EventArg), void *sender=0) {
+			// The sender is typed, not void*: events are keyed by the sender's
+			// base_sender address, which is not the address of the whole object.
+			void subscribe (void (Class::*ptr)(EventArg), details::base_sender *sender=0) {
 				Class* self = static_cast<Class*>(this);
 				// The handler may take the event by non-const reference, so it gets a local copy.
 				details::base_listener::subscribe<Event>(

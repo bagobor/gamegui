@@ -18,7 +18,7 @@
                 <Centred>false</Centred>
                 <Formatting>RightAligned</Formatting>
                 <Backcolor>1 1 1 1</Backcolor>
-                <Font>SmallDefault</Font>
+                <Font>smalldefault</Font>
                 <Visible>false</Visible>
                 <IgnoreInputEvents>true</IgnoreInputEvents>
                 <Area>0 20 32 15</Area>

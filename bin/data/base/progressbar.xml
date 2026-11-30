@@ -6,9 +6,9 @@
 		<Visible>true</Visible>
 		<Text></Text>
 		<Bar imageset="skin">
-			<Left Image="WindowTitlebarLeft" />
-			<Right Image="WindowTitlebarRight" />
-			<Background Image="WindowTitlebarMiddle" />
+			<Left Image="ProgressBarLeft" />
+			<Right Image="ProgressBarRight" />
+			<Background Image="ProgressBarFill" />
 		</Bar>
 	</Properties>
 	<Children />

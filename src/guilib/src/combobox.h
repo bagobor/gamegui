@@ -16,6 +16,7 @@ namespace gui
 		virtual const char* getType() const { return self_t::GetType(); }
 
 		virtual bool onLoad();
+		virtual bool onSized(bool update = true);
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
 		virtual bool onFocusLost(WindowBase* newFocus);
 		void onBtnClick(const events::ClickEvent& e);
@@ -25,6 +26,7 @@ namespace gui
 
 	private:
 		void hideList();
+		void placeButton();
 
 	protected:
 		window_ptr m_btn;

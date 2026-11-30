@@ -14,19 +14,10 @@
             <Bottom Image="WindowBorderBottom" />
         </FrameImagery>
         <SelectImagery imageset="skin" Image="TextSelectionBrush" />
-        <Items>
-            <Item text="File" icon="skin:FileMenuItem" color="0.7 0.7 0.7 1" selcolor="1 1 1 1"/>
-        </Items>
-
     </Properties>
     <Events>
-		  <On_MenuClicked>
-			  --ContextMenu.On_MenuClicked()
-        log:msg('On Menu Load');
-		  </On_MenuClicked>
-      <On_Load>
-        --ContextMenu.On_MenuClicked()
-        log:msg('On Menu Load');
-      </On_Load>
+        <!-- Items are added by script: see ContextMenu in menu.lua. A layout
+             that shows the menu installs its own On_MenuClicked handler. -->
+        <On_MenuClicked>ContextMenu.On_MenuClicked()</On_MenuClicked>
     </Events>
 </Menu>

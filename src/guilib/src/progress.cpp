@@ -171,7 +171,7 @@ void ImageBar::render(const Rect& finalRect, const Rect& finalClip)
 		r.draw(*m_backImg, finalRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
     }
 
-	if (m_backImg)
+	if (m_foreImg)
     {
 		Rect clip(finalClip);
 		if(m_progress < 1.f)

@@ -3,17 +3,15 @@
 	<Properties>
 		<Visible>true</Visible>
 		<TabStop>false</TabStop> 
-    	<Size>44 20</Size>
+    	<Size>10 10</Size>
     	<Spacing>1</Spacing>
-		<States>
-			<Normal image="CloseButton" />
-			<Hovered image="CloseButtonHover" />
-			<Pushed image="CloseButtonPushed" />
+		<States imageset="skin">
+			<Normal image="ResizeGripNormal" />
+			<Hovered image="ResizeGripHovered" />
+			<Pushed image="ResizeGripPushed" />
 		</States>
 	</Properties>
 	<Events>
-		<On_Clicked>ResizeButton.On_Clicked()</On_Clicked>
-        <On_Load>ResizeButton.On_Load()</On_Load>
 		<On_MouseMove>ResizeButton.On_MouseMove()</On_MouseMove>
 		<On_MouseButton>ResizeButton.On_MouseButton()</On_MouseButton>
     </Events>

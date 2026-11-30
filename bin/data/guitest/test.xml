@@ -1,148 +1,512 @@
 <?xml version="1.0" ?>
+<!-- Control gallery: one of every window type the library registers, plus the
+     system-owned context menu and tooltip. The handlers live in test.lua.
+     guitest/controls.script drives this layout and checks each control. -->
 <root>
- 	<Children>
-    <FrameWindow name="TestWindow" file="guitest\testfr.xml" >
-      <Children>
-        <Panel name="TestSubWindow">
-          <Children>
-            <Editbox name="TestSubEditWindow" >
-              <Properties>
-                <Password>true</Password>
-              </Properties>
-            </Editbox>
-          </Children>
-        </Panel>
-      </Children>
-    </FrameWindow>
-
- 		<FrameWindow name="TestWindow2" file="guitest\testfr.xml" >
-      <Properties>
-        <Area>600 20 200 300</Area>
-      </Properties>
+	<Children>
+		<!-- Buttons, check boxes and text input -->
+		<FrameWindow name="TestWindow" file="guitest\testfr.xml" >
+			<Properties>
+				<Area>10 10 330 430</Area>
+				<Title>Basic controls</Title>
+			</Properties>
 			<Children>
-        <ImageButton name="TestCursor">
-          <Properties>
-            <Pos>50 50</Pos>
-            <Visible>true</Visible>
-            <TabStop>false</TabStop> 
-            <Size>12 22</Size>
-            <Spacing>1</Spacing>
-            <States imageset="Cursors">
-              <Normal image="CursorNormal" />
-              <Hovered image="CloseButtonHover" />
-              <Pushed image="CloseButtonPushed" />
-            </States>              
-          </Properties>
-        </ImageButton>
-        <ImageButton name="TestCursor2">
-          <Properties>
-            <Pos>50 80</Pos>
-            <Visible>true</Visible>
-            <TabStop>false</TabStop> 
-            <Size>17 22</Size>
-            <Spacing>1</Spacing>
-            <States imageset="Cursors">
-              <Normal image="CursorAction" />
-              <Hovered image="CloseButtonHover" />
-              <Pushed image="CloseButtonPushed" />
-            </States>              
-          </Properties>
-        </ImageButton>
-        <ImageButton name="TestCursor3">
-          <Properties>
-            <Pos>50 110</Pos>
-            <Visible>true</Visible>
-            <TabStop>false</TabStop> 
-            <Size>23 22</Size>
-            <Spacing>1</Spacing>
-            <States imageset="Cursors">
-              <Normal image="CursorResizerHoriz" />
-              <Hovered image="CloseButtonHover" />
-              <Pushed image="CloseButtonPushed" />
-            </States>              
-          </Properties>
-        </ImageButton>
-        <ImageButton name="TestCursor4">
-          <Properties>
-            <Pos>50 140</Pos>
-            <Visible>true</Visible>
-            <TabStop>false</TabStop> 
-            <Size>11 23</Size>
-            <Spacing>1</Spacing>
-            <States imageset="Cursors">
-              <Normal image="CursorResizerVert" />
-              <Hovered image="CloseButtonHover" />
-              <Pushed image="CloseButtonPushed" />
-            </States>              
-          </Properties>
-        </ImageButton>
-        <ImageButton name="TestCursor5">
-          <Properties>
-            <Pos>50 170</Pos>
-            <Visible>true</Visible>
-            <TabStop>false</TabStop> 
-            <Size>18 23</Size>
-            <Spacing>1</Spacing>
-            <States imageset="Cursors">
-              <Normal image="CursorResizerUpDown" />
-              <Hovered image="CloseButtonHover" />
-              <Pushed image="CloseButtonPushed" />
-            </States>              
-          </Properties>
-        </ImageButton>
+				<Label name="LabelLeft" file="base\label.xml">
+					<Properties>
+						<Area>16 40 298 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Label, left aligned</Text>
+					</Properties>
+				</Label>
+				<Label name="LabelCentred" file="base\label.xml">
+					<Properties>
+						<Area>16 56 298 16</Area>
+						<Formatting>Centred</Formatting>
+						<Forecolor>0.1 0.3 0.7 1</Forecolor>
+						<Text>Label, centred and coloured</Text>
+					</Properties>
+				</Label>
+				<Label name="LabelRight" file="base\label.xml">
+					<Properties>
+						<Area>16 72 298 16</Area>
+						<Formatting>RightAligned</Formatting>
+						<Font>smalldefault</Font>
+						<Text>Label, right aligned, small font</Text>
+					</Properties>
+				</Label>
 
+				<Button name="TestButton" file="base\button.xml">
+					<Properties>
+						<Area>16 98 110 24</Area>
+						<Text>Button</Text>
+						<Tooltip>true</Tooltip>
+					</Properties>
+					<Events>
+						<On_Clicked>Gallery.onButton()</On_Clicked>
+						<On_TooltipShow>Gallery.showTooltip("A tooltip: this button counts its clicks")</On_TooltipShow>
+						<On_TooltipHide>Gallery.hideTooltip()</On_TooltipHide>
+					</Events>
+				</Button>
+				<Label name="ButtonStatus" file="base\label.xml">
+					<Properties>
+						<Area>136 102 178 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>not clicked yet</Text>
+					</Properties>
+				</Label>
+
+				<ImageButton name="TestImageButton" file="base\imagebutton.xml">
+					<Properties>
+						<Area>16 130 44 20</Area>
+					</Properties>
+					<Events>
+						<On_Clicked>Gallery.onImageButton()</On_Clicked>
+					</Events>
+				</ImageButton>
+				<Label name="ImageButtonStatus" file="base\label.xml">
+					<Properties>
+						<Area>136 132 178 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>image: not clicked yet</Text>
+					</Properties>
+				</Label>
+
+				<Checkbox name="TestCheck" file="base\checkbox.xml">
+					<Properties>
+						<Area>16 160 118 13</Area>
+						<Text>Checkbox</Text>
+					</Properties>
+					<Events>
+						<On_StateChanged>Gallery.onCheck()</On_StateChanged>
+					</Events>
+				</Checkbox>
+				<Checkbox name="TestCheck2" file="base\checkbox.xml">
+					<Properties>
+						<Area>16 178 118 13</Area>
+						<Checked>true</Checked>
+						<Text>Checked at start</Text>
+					</Properties>
+					<Events>
+						<On_StateChanged>Gallery.onCheck()</On_StateChanged>
+					</Events>
+				</Checkbox>
+				<Label name="CheckStatus" file="base\label.xml">
+					<Properties>
+						<Area>136 168 178 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>checked: second</Text>
+					</Properties>
+				</Label>
+
+				<Panel name="TestSubWindow" file="base\panel.xml">
+					<Properties>
+						<Area>16 202 298 58</Area>
+					</Properties>
+					<Children>
+						<Label name="PanelLabel" file="base\label.xml">
+							<Properties>
+								<Area>8 5 282 16</Area>
+								<Formatting>LeftAligned</Formatting>
+								<Text>Panel with a password edit box</Text>
+							</Properties>
+						</Label>
+						<Editbox name="TestSubEditWindow" file="base\editbox.xml">
+							<Properties>
+								<Area>8 26 282 24</Area>
+								<Password>true</Password>
+								<Text>secret</Text>
+							</Properties>
+						</Editbox>
+					</Children>
+				</Panel>
+
+				<Label name="EditLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 274 70 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Edit box</Text>
+					</Properties>
+				</Label>
+				<Editbox name="TestEdit" file="base\editbox.xml">
+					<Properties>
+						<Area>90 270 224 24</Area>
+						<Text>Edit me</Text>
+					</Properties>
+				</Editbox>
+
+				<Label name="NumericLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 304 70 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Numeric</Text>
+					</Properties>
+				</Label>
+				<Editbox name="TestNumeric" file="base\editbox.xml">
+					<Properties>
+						<Area>90 300 224 24</Area>
+						<Numeric>true</Numeric>
+						<MaxLength>8</MaxLength>
+						<Text>42</Text>
+					</Properties>
+				</Editbox>
+
+				<Label name="BinderLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 334 70 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Key binder</Text>
+					</Properties>
+				</Label>
+				<KeyBinder name="TestBinder" file="base\keybinder.xml">
+					<Properties>
+						<Area>90 330 224 24</Area>
+						<Text>click, then press a key</Text>
+					</Properties>
+					<Events>
+						<On_KeyBind>Gallery.onKeyBind()</On_KeyBind>
+					</Events>
+				</KeyBinder>
+
+				<Label name="ComboLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 364 70 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Combo box</Text>
+					</Properties>
+				</Label>
+				<Combobox name="TestCombo" file="base\combobox.xml">
+					<Properties>
+						<Area>90 360 224 24</Area>
+						<Text>pick a colour</Text>
+					</Properties>
+					<Events>
+						<On_Load>
+							local area = this.area
+							this.area = area
+							Gallery.fillCombo()
+						</On_Load>
+					</Events>
+				</Combobox>
 			</Children>
 		</FrameWindow>
+
+		<!-- Sliders, progress and scrolling -->
+		<FrameWindow name="TestWindow2" file="guitest\testfr.xml" >
+			<Properties>
+				<Area>350 10 330 430</Area>
+				<Title>Values and scrolling</Title>
+			</Properties>
+			<Children>
+				<Label name="SliderLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 40 298 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Slider (drag it, or use the wheel)</Text>
+					</Properties>
+				</Label>
+				<ImageBox name="SliderTrack">
+					<Properties>
+						<Area>16 66 220 4</Area>
+						<imageset>skin</imageset>
+						<Image>SliderTrack</Image>
+						<IgnoreInputEvents>true</IgnoreInputEvents>
+					</Properties>
+				</ImageBox>
+				<Slider name="TestSlider" file="base\slider.xml">
+					<Properties>
+						<Area>16 60 220 16</Area>
+					</Properties>
+					<Events>
+						<On_Load>to_slider(this).scroll = 0.5</On_Load>
+						<On_Tracked>Gallery.onSlider()</On_Tracked>
+					</Events>
+				</Slider>
+				<Label name="SliderValue" file="base\label.xml">
+					<Properties>
+						<Area>244 60 70 16</Area>
+						<Formatting>RightAligned</Formatting>
+						<Text>50%</Text>
+					</Properties>
+				</Label>
+
+				<Label name="ProgressLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 86 298 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Progress bar (follows the slider)</Text>
+					</Properties>
+				</Label>
+				<ProgressBar name="TestProgress" file="base\progressbar.xml">
+					<Properties>
+						<Area>16 104 298 16</Area>
+						<Progress>0.5</Progress>
+					</Properties>
+				</ProgressBar>
+
+				<Label name="SignedLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 128 298 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Signed progress bar (grows from the middle)</Text>
+					</Properties>
+				</Label>
+				<ProgressBar name="TestSigned" file="base\progressbar.xml">
+					<Properties>
+						<Area>16 146 298 16</Area>
+						<Signed>true</Signed>
+						<Progress>0</Progress>
+					</Properties>
+				</ProgressBar>
+
+				<Label name="ImageBarLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 170 298 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Image bar</Text>
+					</Properties>
+				</Label>
+				<ImageBar name="TestImageBar" file="base\imagebar.xml">
+					<Properties>
+						<Area>16 188 298 12</Area>
+						<Progress>0.5</Progress>
+					</Properties>
+				</ImageBar>
+
+				<Label name="ScrollLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 210 110 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Scroll bar</Text>
+					</Properties>
+				</Label>
+				<ScrollBar name="TestScroll" file="base\scrollbar.xml">
+					<Properties>
+						<Area>16 230 17 180</Area>
+						<Document>720</Document>
+					</Properties>
+					<Events>
+						<On_Tracked>Gallery.onScroll()</On_Tracked>
+					</Events>
+				</ScrollBar>
+				<Label name="ScrollValue" file="base\label.xml">
+					<Properties>
+						<Area>40 230 80 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>at 0%</Text>
+					</Properties>
+				</Label>
+
+				<!-- Image boxes: the cursor images, at their own size and stretched -->
+				<Label name="ImageBoxLabel" file="base\label.xml">
+					<Properties>
+						<Area>40 262 80 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Image boxes</Text>
+					</Properties>
+				</Label>
+				<ImageBox name="TestImage1">
+					<Properties>
+						<Area>40 284 12 22</Area>
+						<imageset>Cursors</imageset>
+						<Image>CursorNormal</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="TestImage2">
+					<Properties>
+						<Area>60 284 17 22</Area>
+						<imageset>Cursors</imageset>
+						<Image>CursorAction</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="TestImage3">
+					<Properties>
+						<Area>85 284 23 22</Area>
+						<imageset>Cursors</imageset>
+						<Image>CursorResizerHoriz</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="TestImage4">
+					<Properties>
+						<Area>40 316 24 46</Area>
+						<imageset>Cursors</imageset>
+						<Image>CursorResizerVert</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="TestImage5">
+					<Properties>
+						<Area>72 316 36 46</Area>
+						<imageset>Cursors</imageset>
+						<Image>CursorResizerUpDown</Image>
+					</Properties>
+				</ImageBox>
+
+				<Label name="PaneLabel" file="base\label.xml">
+					<Properties>
+						<Area>130 210 184 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Scroll pane</Text>
+					</Properties>
+				</Label>
+				<Panel name="PaneFrame" file="base\panel.xml">
+					<Properties>
+						<Area>129 229 186 182</Area>
+						<IgnoreInputEvents>true</IgnoreInputEvents>
+					</Properties>
+				</Panel>
+				<ScrollPane name="TestPane" file="base\scrollpane.xml">
+					<Properties>
+						<Area>130 230 184 180</Area>
+					</Properties>
+					<Children>
+						<Label name="PaneText" file="base\label.xml">
+							<Properties>
+								<Area>0 0 163 420</Area>
+								<Formatting>WordWrapLeftAligned</Formatting>
+								<Text>A scroll pane shows a window that is taller than itself and moves it with its scroll bar. This label is 420 units tall inside a pane of 180. Use the arrows, drag the thumb, click the track or turn the wheel. Line after line of text follows so that there is something to scroll through: one, two, three, four, five, six, seven, eight, nine, ten, eleven, twelve, thirteen, fourteen, fifteen, sixteen, seventeen, eighteen, nineteen, twenty, twenty-one, twenty-two, twenty-three, twenty-four, twenty-five, twenty-six, twenty-seven, twenty-eight, twenty-nine, thirty, thirty-one, thirty-two, thirty-three, thirty-four, thirty-five, thirty-six, thirty-seven, thirty-eight, thirty-nine, forty. The end of the scrolled text.</Text>
+							</Properties>
+						</Label>
+					</Children>
+					<Events>
+						<On_Load>to_scrollpane(this):setTarget(this:find("PaneText"))</On_Load>
+					</Events>
+				</ScrollPane>
+			</Children>
+		</FrameWindow>
+
+		<!-- Lists and formatted text -->
+		<FrameWindow name="TestWindow3" file="guitest\testfr.xml" >
+			<Properties>
+				<Area>690 10 324 430</Area>
+				<Title>Lists and text</Title>
+			</Properties>
+			<Children>
+				<Label name="ListLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 40 140 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>List box</Text>
+					</Properties>
+				</Label>
+				<ListBox name="TestList" file="base\listbox.xml">
+					<Properties>
+						<Area>16 60 140 1</Area>
+						<Borders>4 3 4 3</Borders>
+					</Properties>
+					<Events>
+						<On_Load>Gallery.fillList()</On_Load>
+						<On_Clicked>Gallery.onListClick()</On_Clicked>
+					</Events>
+				</ListBox>
+				<Label name="ListStatus" file="base\label.xml">
+					<Properties>
+						<Area>16 178 140 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>nothing picked</Text>
+					</Properties>
+				</Label>
+
+				<Label name="CatListLabel" file="base\label.xml">
+					<Properties>
+						<Area>168 40 140 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Categorized list</Text>
+					</Properties>
+				</Label>
+				<CategorizedList name="TestCatList" file="base\categorizedlist.xml">
+					<Properties>
+						<Area>168 60 140 1</Area>
+					</Properties>
+					<Events>
+						<On_Load>Gallery.fillCategories()</On_Load>
+					</Events>
+				</CategorizedList>
+
+				<Label name="MarkupLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 204 292 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Markup text</Text>
+					</Properties>
+				</Label>
+				<Panel name="MarkupFrame" file="base\panel.xml">
+					<Properties>
+						<Area>16 224 292 166</Area>
+						<IgnoreInputEvents>true</IgnoreInputEvents>
+					</Properties>
+				</Panel>
+				<MarkupText name="TestMarkup" file="base\markuptext.xml">
+					<Properties>
+						<Area>22 230 280 154</Area>
+						<Margin>6 0 6 0</Margin>
+						<Formatting>LeftAligned</Formatting>
+					</Properties>
+					<Events>
+						<On_Load>Gallery.fillMarkup()</On_Load>
+						<On_MarkupMouseButton>Gallery.onMarkupClick()</On_MarkupMouseButton>
+						<On_MarkupTooltipShow>Gallery.showTooltip("Tooltip of a [tt] tag")</On_MarkupTooltipShow>
+						<On_MarkupTooltipHide>Gallery.hideTooltip()</On_MarkupTooltipHide>
+					</Events>
+				</MarkupText>
+				<Label name="MarkupStatus" file="base\label.xml">
+					<Properties>
+						<Area>16 396 292 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>no link clicked</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</FrameWindow>
+
+		<!-- A plain window: draws nothing itself, groups the notes below -->
+		<WindowBase name="Notes">
+			<Properties>
+				<Area>10 450 1004 60</Area>
+				<Visible>true</Visible>
+				<IgnoreInputEvents>true</IgnoreInputEvents>
+			</Properties>
+			<Children>
+				<Label name="Hint" file="base\label.xml">
+					<Properties>
+						<Area>0 0 1004 18</Area>
+						<Font>Default</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>Right-click the background for a menu, hover the button for a tooltip, drag a window by its title, resize it by its corner grip.</Text>
+					</Properties>
+				</Label>
+				<Label name="MenuStatus" file="base\label.xml">
+					<Properties>
+						<Area>0 24 1004 18</Area>
+						<Font>bigdefault</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 0.9 0.5 1</Forecolor>
+						<Text>Context menu: nothing chosen</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</WindowBase>
 	</Children>
-    <Events>
-        <On_Init>
---            log:msg("On Init");
-        </On_Init>
-        <On_Load>
-           this.script_value = 52;
-           --log:msg("SCRIPT VALUE: " .. this.type);
-           this:send("MAINWINDOW: loaded!");
+	<Events>
+		<On_Load>Gallery.onLoad()</On_Load>
+		<On_MouseButton>Gallery.onRootMouseButton()</On_MouseButton>
+		<TEST_EVENT>
+			log:msg("root handler of TEST_EVENT");
+		</TEST_EVENT>
+		<On_Draw> <!-- debug: the type and name of the window under the cursor -->
+			local font = gui:getWindowManager():getFont("");
 
-           local function TEST()
-           		log:msg("TEST_EVENT TEST_EVENTTEST_EVENT TEST_EVENT");
-           		log:msg(this.type);
-           end
+			local cursor = gui.cursor;
+			local pos = cursor.position;
+			cursor.visible = true;
 
-           --TODO: fix case when THIS pointer is different from THIS of base_window
-           --this:subscribe('TEST_EVENT', this, TEST);
-           this:subscribe('TEST_EVENT', nil, TEST);
+			local window = gui:getTargetWindow(pos);
+			local text = "?";
 
-		      this:send("TEST_EVENT");
-		      this:startTick();
+			if window ~= nil then
+				text = window:getType() .. " :: " .. window:getName();
+			end
 
-		      log:msg("name is " .. this.name);
-		      this.name = "NO PLACE FOR MEN!";
-		      log:msg("name is " .. this.name);
-		      this.disableRise = true;
-        </On_Load>
-
-        <TEST_EVENT>
-        	log:msg("TEST_EVENT TEST_EVENTTEST_EVENT TEST_EVENT");
-        </TEST_EVENT>
-        <On_Tick>
-        </On_Tick>
-        <On_Draw> <!-- debug render of windget name on mouse hover -->
-            --log:msg("On Root Render");
-            local mng = gui:getWindowManager();
-            local font = mng:getFont("");
-
-            local cursor = gui.cursor;
-            local pos = cursor.position;
-            cursor.visible = true;
-
-            local window = gui:getTargetWindow(pos);
-            local text = "?";
-
-            if window ~= nil then
-                text = window:getType() .. " :: " .. window:getName();
-            end
-
-            render:drawText(font, text, Rect(pos.x+20, pos.y, pos.x+600, pos.y+600), Rect(0, 0, 5000, 5000), Font.LeftAligned, Color(1,0,1,1));
-        </On_Draw>
-    </Events>
+			render:drawText(font, text, Rect(pos.x+20, pos.y, pos.x+600, pos.y+600), Rect(0, 0, 5000, 5000), Font.LeftAligned, Color(1,0,1,1));
+		</On_Draw>
+	</Events>
 </root>

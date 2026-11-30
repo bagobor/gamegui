@@ -4,13 +4,13 @@
 # configure time (FetchContent) at pinned release tags. Scripting uses Luau
 # with LuaBridge3 as the binding layer; both are fetched as well.
 #
-# guilib builds on Windows, macOS and Linux. The OpenGL renderer (guiplatform)
-# and the guitest sample still depend on WGL and Win32 and are Windows only.
+# guilib, the OpenGL renderer (guiplatform) and the guitest sample build on
+# Windows, macOS and Linux.
 cmake_minimum_required(VERSION 3.24)
 
 project(gamegui LANGUAGES C CXX)
 
-option(GAMEGUI_BUILD_SAMPLE "Build the guitest sample application (Windows only)" ON)
+option(GAMEGUI_BUILD_SAMPLE "Build the guitest sample application" ON)
 option(GAMEGUI_BUILD_TESTS "Build the headless script binding test" ON)
 option(GAMEGUI_ENABLE_KERNING "Use FreeType kerning tables" ON)
 
@@ -20,10 +20,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
-
-if(NOT WIN32)
-	set(GAMEGUI_BUILD_SAMPLE OFF)
-endif()
 
 # ---------------------------------------------------------------------------
 # Fetched dependencies
@@ -154,32 +150,41 @@ target_compile_definitions(guilib PRIVATE
 	_CRT_SECURE_NO_WARNINGS _SCL_SECURE_NO_WARNINGS
 	$<$<BOOL:${GAMEGUI_ENABLE_KERNING}>:GUI_KERNING_ENABLED>)
 
+# The renderer: OpenGL 3.3 core profile, on whatever context the application
+# makes current.
+file(GLOB GUIPLATFORM_SOURCES CONFIGURE_DEPENDS
+	src/guiplatform/*.cpp src/guiplatform/*.h
+	src/guiplatform/src/*.cpp src/guiplatform/src/*.h)
+add_library(guiplatform STATIC ${GUIPLATFORM_SOURCES})
+target_include_directories(guiplatform
+	PUBLIC  src
+	PRIVATE src/guiplatform)
+target_link_libraries(guiplatform PUBLIC guilib glm::glm png_static)
 if(WIN32)
-	file(GLOB GUIPLATFORM_SOURCES CONFIGURE_DEPENDS
-		src/guiplatform/*.cpp src/guiplatform/*.h
-		src/guiplatform/src/*.cpp src/guiplatform/src/*.h)
-	add_library(guiplatform STATIC ${GUIPLATFORM_SOURCES})
-	target_include_directories(guiplatform
-		PUBLIC  src external
-		PRIVATE src/guiplatform)
-	target_link_libraries(guiplatform PUBLIC guilib glm::glm png_static opengl32 glu32)
-	target_precompile_headers(guiplatform PRIVATE src/guiplatform/stdafx.h)
-	target_compile_definitions(guiplatform PRIVATE _CRT_SECURE_NO_WARNINGS)
+	# Windows ships no core profile header; external/GL has the Khronos one.
+	target_include_directories(guiplatform PUBLIC external)
+	target_link_libraries(guiplatform PUBLIC opengl32)
+else()
+	find_package(OpenGL REQUIRED)
+	target_link_libraries(guiplatform PUBLIC OpenGL::GL)
+endif()
+target_precompile_headers(guiplatform PRIVATE src/guiplatform/stdafx.h)
+target_compile_definitions(guiplatform PRIVATE _CRT_SECURE_NO_WARNINGS)
 
-	if(GAMEGUI_BUILD_SAMPLE)
-		file(GLOB GUITEST_SOURCES CONFIGURE_DEPENDS
-			app/win32/guitest/*.cpp app/win32/guitest/*.h
-			app/win32/common/*.h)
-		add_executable(guitest ${GUITEST_SOURCES})
-		target_link_libraries(guitest PRIVATE guilib guiplatform glfw efsw)
-		target_compile_definitions(guitest PRIVATE
-			_CRT_SECURE_NO_DEPRECATE STRSAFE_NO_DEPRECATE)
-		# The sample loads its data relative to bin/.
-		set_target_properties(guitest PROPERTIES
-			VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/bin"
-			FOLDER "Applications")
-		set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT guitest)
-	endif()
+if(GAMEGUI_BUILD_SAMPLE)
+	file(GLOB GUITEST_SOURCES CONFIGURE_DEPENDS
+		app/guitest/*.cpp app/guitest/*.h
+		app/common/*.h)
+	add_executable(guitest ${GUITEST_SOURCES})
+	target_link_libraries(guitest PRIVATE guilib guiplatform glfw efsw)
+	target_compile_definitions(guitest PRIVATE
+		_CRT_SECURE_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE STRSAFE_NO_DEPRECATE
+		# Where the sample looks for its data when ./data is not there.
+		GAMEGUI_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/bin/data")
+	set_target_properties(guitest PROPERTIES
+		VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/bin"
+		FOLDER "Applications")
+	set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT guitest)
 endif()
 
 # ---------------------------------------------------------------------------

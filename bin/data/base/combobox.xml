@@ -9,34 +9,27 @@
 		<ReadOnly>true</ReadOnly>
 		<Text />
 		<FrameImagery imageset="skin">
-			<Left Image="EditboxLeft" />
-			<Right Image="EditboxRight" />
-			<Background Image="EditboxMiddle" />
-			<Caret Image="EditboxCaret" />
+			<Left Image="EditFrameLeft" />
+			<Right Image="EditFrameRight" />
+			<Background Image="EditFrameMiddle" />
+			<Caret Image="EditBoxCarat" />
 			<Selection Image="TextSelectionBrush" />
 		</FrameImagery>
 	</Properties>
 	<Children>
 		<ImageButton name="_Btn" file="base\imagebutton.xml" >
 			<Properties>
-				<Area>0 0 16 16</Area>
+				<Area>0 0 17 17</Area>
 				<Visible>true</Visible>
 				<TabStop>true</TabStop>
-				<Align>right|bottom</Align>
-				<Stick>right|bottom</Stick>
-				<StateImagery imageset="skin">
-					<State Type="Normal" Image="VScrollDownNormal" />
-					<State Type="Hovered" Image="VScrollDownHovered" />
-					<State Type="Pushed" Image="VScrollDownPushed" />
-				</StateImagery>
+				<States imageset="skin">
+					<Normal image="VScrollDownNormal" />
+					<Hovered image="VScrollDownHovered" />
+					<Pushed image="VScrollDownPushed" />
+				</States>
 			</Properties>
 			<Children />
-			<Events>
-				<On_Load>
-					local area = this.area
-					this.area = area
-				</On_Load>
-			</Events>
+			<Events />
 		</ImageButton>
 		<ListBox name ="_List" file="base\listbox.xml" >
 			<Properties>

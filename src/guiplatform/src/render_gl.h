@@ -70,6 +70,7 @@ public:
 	void unbind();
 	void draw(draw_mode_t mode);
 	void setShader(gpu_program_ptr shader);
+	~mesh();
 
 	vb_ptr vb;
 	ib_ptr ib;

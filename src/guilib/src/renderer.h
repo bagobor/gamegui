@@ -101,6 +101,13 @@ struct RenderDevice {
 	virtual void renderImmediate(const QuadInfo& q, Texture* texture, bool isAdditive = false) = 0;
 	virtual void render(const Batches& batches, const Quads& quads, size_t num_batches, Size scale = Size(1.0f, 1.0f)) = 0;
 
+	// device pixels per GUI unit: quads are aligned to this grid
+	void setPixelScale(float scale) { m_pixelScale = scale > 0.f ? scale : 1.f; }
+	float getPixelScale() const { return m_pixelScale; }
+protected:
+	float m_pixelScale = 1.f;
+public:
+
 	const ViewPort& getViewport() const { return viewport; }
 	virtual void setViewport(const ViewPort& vp) { viewport = vp; }
 
@@ -156,6 +163,12 @@ public:
 	unsigned int getHorzScreenDPI(void) const { return m_hdpi; }
 	unsigned int getVertScreenDPI(void) const { return m_vdpi; }
 
+	// Device pixels per GUI unit: 2 on a HiDPI display whose framebuffer is
+	// twice the size of the window. Fonts rasterise their glyphs at this
+	// scale, so set it before the fonts are loaded.
+	float	getPixelScale(void) const { return m_pixelScale; }
+	void	setPixelScale(float scale) { m_pixelScale = scale > 0.f ? scale : 1.f; m_render_device.setPixelScale(m_pixelScale); }
+
 	void	setOriginalSize(const Size& sz) { m_originalsize = sz; }
 
 	void	resetZValue()				{m_current_z = GuiZInitialValue;}
@@ -206,6 +219,7 @@ protected:
 	unsigned int m_hdpi;
 	unsigned int m_vdpi;
 	unsigned int m_maxTextureSize;
+	float m_pixelScale;
 
 	bool m_isQueueing;
 	//bool m_autoScale;

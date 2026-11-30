@@ -1,8 +1,6 @@
 #include "stdafx.h"
 
 #include <guilib/guilib.h>
-#include <GL/GL.h>
-#include <GL/glu.h>
 
 #include "../renderer_ogl.h"
 #include "opengl.h"
@@ -17,78 +15,39 @@
 // for directx
 //#define PixelAligned(x)	( ( (float)(int)(( x ) + (( x ) > 0.0f ? 0.5f : -0.5f)) ) - 0.5f )
 // for opengl, reduce controls blurring
-#define PixelAligned(x)	((float)((int)( x )))
+// truncates a GUI coordinate to the device pixel grid ('ps' device pixels per unit)
+#define PixelAligned(x, ps)	((float)((int)(( x ) * ( ps ))) / ( ps ))
 
 
-void CheckOpenGLError(const char* stmt, const char* fname, int line)
-{
-	GLenum err = glGetError();
-	if (err != GL_NO_ERROR)
-	{
-		const char* err_string = (const char*)gluErrorString(err);
-		printf("[GL ERROR]  %s [%08x]\n%s\nat %s:%i\n", err_string, err, stmt, fname, line);
-		abort();
-	}
-}
-
-#ifdef _DEBUG
-#define GL_CHECK(stmt) do { \
-	stmt; \
-	CheckOpenGLError(#stmt, __FILE__, __LINE__); \
-} while (0)
-#else
-#define GL_CHECK(stmt) stmt
-#endif
-
-//#define GLErrCheck() 
-//GLenum errCode = glGetError();
-//if (errCode != GL_NO_ERROR) {
-//	const char* error_str = (const char*)gluErrorString(errCode);
-//	printf("[GL ERROR] %s", error_str);
-//}
-
-
+// GLSL 3.30 core: the oldest version every OpenGL 3.3 core context accepts,
+// and the newest one macOS offers a shader language for alongside 4.1.
 const char* vertex_shader_src =
-"#version 330 \n"
-" \n"
+"#version 330 core\n"
+"\n"
 "in vec2 a_position;\n"
 "in vec2 a_texCoord;\n"
 "in vec4 a_color;\n"
-
-"#ifdef GL_ES\n"
-"uniform lowp vec2 v_viewportSize;\n"
-"out lowp vec4 v_fragmentColor;\n"
-"out mediump vec2 v_texCoord;\n"
-"#else\n"
-"uniform vec2 v_viewportSize; \n"
-"out vec4 v_fragmentColor; \n"
-"out vec2 v_texCoord; \n"
-"#endif\n"
+"uniform vec2 v_viewportSize;\n"
+"out vec4 v_fragmentColor;\n"
+"out vec2 v_texCoord;\n"
 
 "void main()\n"
 "{\n"
 "    gl_Position = vec4(\n"
-//"		a_position.x,\n"
-//"		a_position.y,\n"
-// "		a_position.x / v_viewportSize.x,\n"
-//"		a_position.y / v_viewportSize.y,\n"
-"		(2.0f * a_position.x / v_viewportSize.x) - 1.0f,\n"
-"		1.0f - (2.0f * a_position.y / v_viewportSize.y),\n"
-"		0.5f,\n"
-"		1.0f\n"
+"		(2.0 * a_position.x / v_viewportSize.x) - 1.0,\n"
+"		1.0 - (2.0 * a_position.y / v_viewportSize.y),\n"
+"		0.5,\n"
+"		1.0\n"
 "	);\n"
 "\n"
-"	v_fragmentColor = a_color;\n"
+"	// colours arrive as packed ARGB words: the bytes read b, g, r, a\n"
+"	v_fragmentColor = a_color.bgra;\n"
 "	v_texCoord = a_texCoord;\n"
 "}\n";
 
 
 const char* fragment_shader_src =
-"#version 330\n"
-"\n"
-"#ifdef GL_ES\n"
-"precision lowp float;\n"
-"#endif\n"
+"#version 330 core\n"
 "\n"
 "in vec4 v_fragmentColor;\n"
 "in vec2 v_texCoord;\n"
@@ -97,7 +56,7 @@ const char* fragment_shader_src =
 "\n"
 "void main()\n"
 "{\n"
-"	color = v_fragmentColor * texture2D(Texture0, v_texCoord);\n"
+"	color = v_fragmentColor * texture(Texture0, v_texCoord);\n"
 "}\n";
 
 namespace gui
@@ -144,7 +103,7 @@ namespace gui
 		}
 
 		void TextureOGL::bind(size_t slot){
-			GL_CHECK(glActiveTexture(GL_TEXTURE0 + slot));
+			GL_CHECK(glActiveTexture((GLenum)(GL_TEXTURE0 + slot)));
 			GL_CHECK(glBindTexture(GL_TEXTURE_2D, m_gl_handler));
 		}
 
@@ -401,7 +360,7 @@ namespace gui
 		namespace
 		{
 			// return value = buff offset in QuadInfo
-			/*__inline */__forceinline unsigned int fill_vertex(const QuadInfo& q, QuadVertex*& v, float scaleX, float scaleY)
+			inline unsigned int fill_vertex(const QuadInfo& q, QuadVertex*& v, float scaleX, float scaleY, float ps)
 			{
 				QuadVertex& v0 = *v; ++v;
 				QuadVertex& v1 = *v; ++v;
@@ -409,15 +368,15 @@ namespace gui
 				QuadVertex& v3 = *v; ++v;
 
 				// setup Vertex 1...
-				v0.x = PixelAligned(q.positions[0].x * scaleX);
-				v1.x = PixelAligned(q.positions[1].x * scaleX);
-				v2.x = PixelAligned(q.positions[2].x * scaleX);
-				v3.x = PixelAligned(q.positions[3].x * scaleX);
+				v0.x = PixelAligned(q.positions[0].x * scaleX, ps);
+				v1.x = PixelAligned(q.positions[1].x * scaleX, ps);
+				v2.x = PixelAligned(q.positions[2].x * scaleX, ps);
+				v3.x = PixelAligned(q.positions[3].x * scaleX, ps);
 
-				v0.y = PixelAligned(q.positions[0].y * scaleY);
-				v1.y = PixelAligned(q.positions[1].y * scaleY);
-				v2.y = PixelAligned(q.positions[2].y * scaleY);
-				v3.y = PixelAligned(q.positions[3].y * scaleY);
+				v0.y = PixelAligned(q.positions[0].y * scaleY, ps);
+				v1.y = PixelAligned(q.positions[1].y * scaleY, ps);
+				v2.y = PixelAligned(q.positions[2].y * scaleY, ps);
+				v3.y = PixelAligned(q.positions[3].y * scaleY, ps);
 
 				v0.tu1 = v2.tu1 = q.texPosition.m_left;
 				v0.tv1 = v1.tv1 = q.texPosition.m_top;
@@ -433,16 +392,23 @@ namespace gui
 			}
 		}
 
-		RenderDeviceGL::RenderDeviceGL(filesystem_ptr fs, unsigned int max_quads)
+		RenderDeviceGL::RenderDeviceGL(filesystem_ptr fs, unsigned int max_quads, GetProcAddress get_proc)
 			: filesystem(fs)
 		{
 			viewport.x = viewport.y = 0;
 			viewport.w = 1024;
 			viewport.h = 768;
 
-			init_gl();			
+			if (!init_gl(get_proc)) {
+				printf("[GL ERROR] The OpenGL context lacks functions the renderer needs; nothing will be drawn.\n");
+				return;
+			}
 
 			m_shader = gpu_program::create(vertex_shader_src, fragment_shader_src);
+			if (!m_shader) {
+				printf("[GL ERROR] The GUI shader did not build; nothing will be drawn.\n");
+				return;
+			}
 			
 			unsigned short* data = new unsigned short[INDEXBUFFER_CAPACITY];
 
@@ -496,7 +462,7 @@ namespace gui
 
 		void RenderDeviceGL::renderImmediate(const QuadInfo& q, Texture* texture, bool isAdditive)
 		{
-			if (!m_small_mesh)
+			if (!m_small_mesh || !m_shader || !texture)
 				return;
 
 			GL_CHECK(glDisable(GL_CULL_FACE));
@@ -532,7 +498,7 @@ namespace gui
 				//}
 
 				QuadVertex* temp_ptr = (QuadVertex*)buffmem;
-				unsigned int vert_filled = fill_vertex(q, temp_ptr, scaleX, scaleY);
+				unsigned int vert_filled = fill_vertex(q, temp_ptr, scaleX, scaleY, m_pixelScale);
 
 				size_t m_bufferPos = vert_filled;
 
@@ -556,7 +522,7 @@ namespace gui
 			m_shader->end();
 		}
 		
-		QuadVertex buffmem[10000 * VERTEX_PER_QUAD];
+		QuadVertex buffmem[QUADS_BUFFER * VERTEX_PER_QUAD];
 
 		void RenderDeviceGL::render(const Batches& _batches, const Quads& _quads, size_t num_batches, Size scale)
 		{
@@ -580,7 +546,6 @@ namespace gui
 			GL_CHECK(glEnable(GL_BLEND));
 			
 
-			static unsigned long s_quadOffset = 0;	// buffer offset in quads			
 			
 			static const unsigned int quad_size = VERTEX_PER_QUAD * sizeof(QuadVertex);
 
@@ -591,9 +556,6 @@ namespace gui
 			for (std::size_t b = 0; b < num_batches; ++b)
 			{
 				const BatchInfo& batch = batches[b];
-				if ( VERTEX_PER_QUAD * (batch.numQuads + s_quadOffset) >= VERTEXBUFFER_CAPACITY)
-					s_quadOffset = 0;
-
 				GL_CHECK(glBlendFunc(GL_SRC_ALPHA, (batch.isAdditiveBlend ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)));
 				//glBlendFunc(GL_SRC_ALPHA, GL_ONE);
 
@@ -607,30 +569,34 @@ namespace gui
 				//if (!buffmem)
 				//	break;
 
-				const std::size_t numQ = batch.numQuads;
-
-				QuadVertex* buff = (QuadVertex*)&(buffmem[0]);
-				const QuadInfo* quad = &quads[batch.startQuad];
-				for (std::size_t q = 0; q < numQ; ++q, ++quad)
-				{
-					fill_vertex(*quad, buff, scaleX, scaleY);
-				}
-
-
 				TextureOGL* texture = (TextureOGL*)batch.texture;
 				m_shader->set("Texture0", texture);
-				
-				m_mesh->update_vb(sizeof(QuadVertex)* 4 * numQ, buffmem, true);				
-
 				m_shader->set("v_viewportSize", viewport_size);
 
-				m_mesh->bind();
-				
-				GL_CHECK(glDrawElements(GL_TRIANGLES, numQ * 6, GL_UNSIGNED_SHORT, 0));
+				// The vertex and index buffers hold QUADS_BUFFER quads, so a
+				// larger batch is drawn in several pieces.
+				const QuadInfo* quad = &quads[batch.startQuad];
+				std::size_t remaining = batch.numQuads;
+				while (remaining > 0)
+				{
+					const std::size_t numQ = remaining < (std::size_t)QUADS_BUFFER ? remaining : (std::size_t)QUADS_BUFFER;
 
-				m_mesh->unbind();
+					QuadVertex* buff = (QuadVertex*)&(buffmem[0]);
+					for (std::size_t q = 0; q < numQ; ++q, ++quad)
+					{
+						fill_vertex(*quad, buff, scaleX, scaleY, m_pixelScale);
+					}
 
-				s_quadOffset += (DWORD)numQ;
+					m_mesh->update_vb(sizeof(QuadVertex)* 4 * numQ, buffmem, true);
+
+					m_mesh->bind();
+
+					GL_CHECK(glDrawElements(GL_TRIANGLES, (GLsizei)(numQ * 6), GL_UNSIGNED_SHORT, 0));
+
+					m_mesh->unbind();
+
+					remaining -= numQ;
+				}
 
 				if (batch.callbackInfo.window && batch.callbackInfo.afterRenderCallback)
 				{

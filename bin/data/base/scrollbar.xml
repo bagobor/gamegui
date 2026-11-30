@@ -4,7 +4,7 @@
 		<Visible>true</Visible>
 		<TabStop>false</TabStop>
 		<Horizontal>false</Horizontal>
-		<Size>19 48</Size>
+		<Size>17 48</Size>
 		<Step>0.1</Step>
 		<Frame imageset="skin">
 			<Left Image="VScrollLeft" />
@@ -16,7 +16,7 @@
 		<ScrollThumb name ="thumb" file="base\scrollthumb.xml" >
 			<Properties>
 				<Horizontal>false</Horizontal>
-				<Area>0 16 19 16</Area>
+				<Area>0 17 17 16</Area>
 				<Align>hcenter</Align>
 				<Stick>hcenter</Stick>
 			</Properties>
@@ -25,30 +25,30 @@
 		</ScrollThumb>
 		<ImageButton name="inc" file="base\imagebutton.xml" >
 			<Properties>
-				<Area>0 32 19 17</Area>
+				<Area>0 31 17 17</Area>
 				<TabStop>false</TabStop>
 				<Align>bottom | hcenter</Align>
 				<Stick>bottom | hcenter</Stick>
-				<StateImagery imageset="skin">
-					<State Type="Normal" Image="VScrollDownNormal" />
-					<State Type="Hovered" Image="VScrollDownHovered" />
-					<State Type="Pushed" Image="VScrollDownPushed" />
-				</StateImagery>
+				<States imageset="skin">
+					<Normal image="VScrollDownNormal" />
+					<Hovered image="VScrollDownHovered" />
+					<Pushed image="VScrollDownPushed" />
+				</States>
 			</Properties>
 			<Children />
 			<Events />
 		</ImageButton>
 		<ImageButton name="dec" file="base\imagebutton.xml" >
 			<Properties>
-				<Area>0 0 19 17</Area>
+				<Area>0 0 17 17</Area>
 				<TabStop>false</TabStop>
 				<Align>top | hcenter</Align>
 				<Stick>top | hcenter</Stick>
-				<StateImagery imageset="skin">
-					<State Type="Normal" Image="VScrollUpNormal" />
-					<State Type="Hovered" Image="VScrollUpHovered" />
-					<State Type="Pushed" Image="VScrollUpPushed" />
-				</StateImagery>
+				<States imageset="skin">
+					<Normal image="VScrollUpNormal" />
+					<Hovered image="VScrollUpHovered" />
+					<Pushed image="VScrollUpPushed" />
+				</States>
 			</Properties>
 			<Children />
 			<Events />

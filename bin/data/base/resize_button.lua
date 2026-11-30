@@ -1,64 +1,32 @@
+-- Script half of base/resize_button.xml: a grip in the bottom right corner
+-- of a window. Dragging it resizes the parent window.
 ResizeButton = {
-	State = {
-	}
+	-- the parent never gets smaller than this
+	MinWidth = 120,
+	MinHeight = 60,
 }
 
+function ResizeButton.On_MouseButton()
+	local args = to_mouseargs(eventArgs);
+	if args.mbutton ~= EventArgs.Left then return end
 
-local startResizePos;
-
-local counter = 0;
-counter = counter + 1;
-print("Close button is created "..counter);
-
-function ResizeButton.On_Clicked()
-	print("ResizeButton.On_Clicked");
-	counter = counter + 1;
-	print("ResizeButton.On_Clicked "..counter);
-end	
-
-function ResizeButton.On_Load()
-	counter = 1;
-	print("ResizeButton.On_Load");
-
-	local area = this.parent.area;
-	local newSize = Size(area.size.width*2, area.size.height*2);
-	local newRect = Rect(area.position, newSize);
-
-	this.parent.area = newRect;
-
-end	
-
-function  ResizeButton.On_MouseMove()
-	print("ResizeButton.On_MouseMove");
-
-	local wnd_pos = this.parent.area.pos;
-	
-
-    local cursor = gui.cursor;
-    local pos = cursor.position;
-    local deltaPos = Point(pos.x-startResizePos.x, pos.y-startResizePos.y);
-	-- local deltaPos =  - startResizePos;
-	startResizePos = pos;
-
-	local area = this.parent.area;
-	local newSize = Size(area.size.width + deltaPos.x, area.size.height + deltaPos.y);
-	local newRect = Rect(area.position, newSize);
-	cursor.visible = true;
-	this.parent.area = newRect;
-
-	gui.cursor.type = "CursorResizerUpDown";
-	--/.setSize(size);
-
+	if args.mstate == EventArgs.Down then
+		-- remember where the drag started and how large the parent was
+		local pos = gui.cursor.position;
+		local size = this.parent.area.size;
+		this.resizeFrom = { x = pos.x, y = pos.y, width = size.width, height = size.height };
+	else
+		this.resizeFrom = nil;
+	end
 end
 
-function ResizeButton.On_MouseButton()
-	print("ResizeButton.On_MouseButton");
+function ResizeButton.On_MouseMove()
+	local from = this.resizeFrom;
+	if from == nil or this:getState() ~= Button.Pushed then return end
 
-    local cursor = gui.cursor;
-    local pos = cursor.position;
-
-	startResizePos = pos;
-
-	-- local pos = Point(x, y)
- --    wnd.area = Rect(pos, area.size)
+	local pos = gui.cursor.position;
+	local area = this.parent.area;
+	local width = math.max(ResizeButton.MinWidth, from.width + pos.x - from.x);
+	local height = math.max(ResizeButton.MinHeight, from.height + pos.y - from.y);
+	this.parent.area = Rect(area.position, Size(width, height));
 end
