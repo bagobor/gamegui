@@ -30,7 +30,7 @@
 					<Properties>
 						<Area>16 72 298 16</Area>
 						<Formatting>RightAligned</Formatting>
-						<Font>SmallDefault</Font>
+						<Font>smalldefault</Font>
 						<Text>Label, right aligned, small font</Text>
 					</Properties>
 				</Label>
@@ -477,7 +477,7 @@
 				<Label name="MenuStatus" file="base\label.xml">
 					<Properties>
 						<Area>0 24 1004 18</Area>
-						<Font>BigDefault</Font>
+						<Font>bigdefault</Font>
 						<Formatting>LeftAligned</Formatting>
 						<Forecolor>1 0.9 0.5 1</Forecolor>
 						<Text>Context menu: nothing chosen</Text>
