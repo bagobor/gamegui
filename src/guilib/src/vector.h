@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+
 namespace gui
 {
 	/*!
@@ -83,7 +85,7 @@ namespace gui
 
 	inline void normalize(vec2& v)
 	{
-		v /= sqrtf(v.x*v.x + v.y*v.y);
+		v /= std::sqrt(v.x*v.x + v.y*v.y);
 	}
 
 	inline vec2 make_normal(const vec2& v)

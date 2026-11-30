@@ -2,10 +2,20 @@
 
 // Single include point for the scripting backend: the Luau VM and LuaBridge3.
 
+// windows.h defines min and max as macros, which breaks std::numeric_limits
+// calls inside LuaBridge; hide them for the duration of these includes.
+#pragma push_macro("min")
+#pragma push_macro("max")
+#undef min
+#undef max
+
 #include <lua.h>
 #include <lualib.h>
 
 #include <LuaBridge/LuaBridge.h>
+
+#pragma pop_macro("max")
+#pragma pop_macro("min")
 
 namespace gui
 {
