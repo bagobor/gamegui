@@ -22,8 +22,6 @@
 				<Area>0 0 17 17</Area>
 				<Visible>true</Visible>
 				<TabStop>true</TabStop>
-				<Align>right|bottom</Align>
-				<Stick>right|bottom</Stick>
 				<States imageset="skin">
 					<Normal image="VScrollDownNormal" />
 					<Hovered image="VScrollDownHovered" />
@@ -31,12 +29,7 @@
 				</States>
 			</Properties>
 			<Children />
-			<Events>
-				<On_Load>
-					local area = this.area
-					this.area = area
-				</On_Load>
-			</Events>
+			<Events />
 		</ImageButton>
 		<ListBox name ="_List" file="base\listbox.xml" >
 			<Properties>

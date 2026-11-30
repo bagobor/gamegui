@@ -45,7 +45,9 @@ namespace gui
 			m_list->setVisible(false);
 			subscribe<events::ClickEvent, Combobox> (&Combobox::onListClick, m_list.get());
 		}
-		return Editbox::onLoad();
+		bool res = Editbox::onLoad();
+		placeButton();
+		return res;
 	}
 
 	void Combobox::onBtnClick(const events::ClickEvent& e) 
@@ -103,6 +105,28 @@ namespace gui
 			hideList();
 
 		return Editbox::onFocusLost(newFocus);
+	}
+
+	bool Combobox::onSized(bool update)
+	{
+		bool res = Editbox::onSized(update);
+		placeButton();
+		return res;
+	}
+
+	// The drop-down button sits inside the frame: against the right border and
+	// centred vertically, on whole units so that its image stays sharp.
+	void Combobox::placeButton()
+	{
+		if (!m_btn)
+			return;
+
+		const float border = 2.f;
+		Size box = m_area.getSize();
+		Size btn = m_btn->getSize();
+		float x = box.width - btn.width - border;
+		float y = (float)(int)((box.height - btn.height) / 2.f);
+		m_btn->setPosition(point(x, y));
 	}
 
 	void Combobox::hideList()
