@@ -43,3 +43,14 @@ build/win/vs/.vs/gamegui/v15/Browse.VC.db
 *.opendb
 *.db-shm
 build/win/vs/.vs/gamegui/v15/Solution.VC.db
+
+# IDE and editor state
+.vs/
+*.db-wal
+*.sublime-workspace
+*.bak
+
+# CMake build trees
+/build/cmake*/
+/cmake-build*/
+/out/
