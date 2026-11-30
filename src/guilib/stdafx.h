@@ -15,7 +15,20 @@
 #include <windows.h>
 #endif
 
+// The standard headers the sources use; Lua and luabind used to pull most
+// of them in.
 #include <math.h>
+#include <cassert>
+#include <cfloat>
+#include <climits>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <sstream>
+#include <stdexcept>
+#include <unordered_map>
 #include <vector>
 #include <list>
 #include <map>
