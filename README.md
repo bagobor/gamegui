@@ -36,15 +36,16 @@ The test (`tests/script_test.cpp`) loads the sample layout and its scripts witho
 checks what scripts see of the library. On Windows, run the `guitest` sample with `bin/` as the working
 directory.
 
-The Visual Studio 2017 solution in `build/win/vs` and the Lua 5.1 and luabind sources in `external/`
-predate the move to Luau and no longer build the library.
+Dependencies are downloaded by CMake at configure time, at the versions pinned in `CMakeLists.txt`.
+Only the OpenGL extension headers the Windows renderer needs are kept in `external/GL`. For a Visual
+Studio solution, let CMake generate one (`cmake -S . -B build/cmake -G "Visual Studio 17 2022"`).
 
 
 License
 =======
 
 Licensed under either of the Apache License, Version 2.0 (`LICENSE-APACHE`) or the MIT license
-(`LICENSE-MIT`), at your option. Libraries in `external/` keep their own licences. The bundled
+(`LICENSE-MIT`), at your option. The headers in `external/GL` keep their own licences. The bundled
 DejaVu fonts are covered by `bin/data/font/DejaVu-LICENSE.txt`.
 
 
