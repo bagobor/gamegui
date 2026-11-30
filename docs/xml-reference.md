@@ -1,0 +1,101 @@
+# XML layout reference
+
+A layout file describes a tree of windows. The `root` window is created by the system; every other
+window is its descendant. `bin/data/guitest/test.xml` uses every window type and is the best
+worked example.
+
+```xml
+<root>
+	<Children>
+		<FrameWindow name="TestWindow" file="guitest\testfr.xml">
+			<Properties>
+				<Area>10 10 330 430</Area>
+				<Title>Basic controls</Title>
+			</Properties>
+			<Children>
+				<Button name="TestButton" file="base\button.xml">
+					<Properties>
+						<Area>16 98 110 24</Area>
+						<Text>Button</Text>
+					</Properties>
+					<Events>
+						<On_Clicked>Gallery.onButton()</On_Clicked>
+					</Events>
+				</Button>
+			</Children>
+		</FrameWindow>
+	</Children>
+</root>
+```
+
+Each window element is named after its type and has three optional sections: `Properties`,
+`Events` and `Children`. The `file` attribute loads a template first (for example
+`base\button.xml`), so the element only needs to state what differs from it. A window is found from
+script by its dotted path, e.g. `gui:find("TestWindow.TestButton")`. A layout `name.xml` runs the
+script `name.lua` next to it, if there is one, before its handlers fire.
+
+## Window types
+
+`WindowBase` (draws nothing; groups children), `Label`, `ImageBox`, `Button`, `ImageButton`,
+`Checkbox`, `Editbox`, `KeyBinder`, `Combobox`, `Thumb`, `ScrollThumb`, `Slider`, `ScrollBar`,
+`ScrollPane`, `Progress`, `ProgressBar`, `ImageBar`, `Panel`, `FrameWindow`, `BaseList`, `ListBox`,
+`CategorizedList`, `MarkupBase`, `MarkupText`. The system also owns a tooltip window and a context
+menu (`gui.tooltip`, `gui.menu`).
+
+## Common properties
+
+Every window accepts these properties; the types above add their own (`Text`, `Font`,
+`Formatting`, `Title`, imagery and so on — see the templates in `bin/data/base`).
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Area` | `x y width height` | Position and size relative to the parent |
+| `Pos` | `x y` | Position only |
+| `Size` | `width height` | Size only |
+| `Visible` | bool | Shows or hides the window and its children |
+| `Align` | flags | Edges that follow the parent when it resizes |
+| `Stick` | flags | Edges pinned to the parent when the layout loads |
+| `StickRect` | `x y width height` | Region the window sticks to |
+| `Backcolor` | `r g b a` | Background colour, components 0–1 |
+| `Forecolor` | `r g b a` | Foreground (content) colour, components 0–1 |
+| `TabStop` | bool | Takes part in focus cycling |
+| `Draggable` | bool | Can be dragged |
+| `AcceptDrop` | bool | Accepts dropped windows |
+| `AlwaysOnTop` | bool | Stays above its siblings |
+| `DisableRise` | bool | Does not come to the front when clicked |
+| `Tooltip` | bool | Raises tooltip events when hovered |
+| `IgnoreInputEvents` | bool | Lets input pass through to the windows below |
+
+Booleans are `true`, `false`, `1` or `0`. `Align` and `Stick` take a list of `left`, `top`, `right`,
+`bottom`, `hcenter` and `vcenter`, separated by `|` or `,` (case-insensitive first letter), for
+example `<Align>bottom | right</Align>`.
+
+## Events
+
+An event element holds a Luau chunk that runs when the event fires. Inside it, `this` is the window
+(as its real class) and `eventArgs` the event data; every event has `eventArgs.name` and
+`eventArgs.handled`. Set `handled` to `true` to stop the event from reaching other windows.
+Typed arguments are reached with a cast, e.g. `to_mouseargs(eventArgs)`.
+
+**Every window:** `On_Load` (after the window and its children are created), `On_Draw`,
+`On_Tick` (each update, once started with `startTick`), `On_Show`, `On_Hide`, `On_Sized`,
+`On_Moved`, `On_MouseEnter`, `On_MouseLeave`, `On_MouseMove`, `On_MouseWheel`, `On_MouseButton`,
+`On_MouseDouble`, `On_Char`, `On_KeyboardButton`, `On_FocusGained`, `On_FocusLost`,
+`On_CaptureGained`, `On_CaptureLost`, `On_SuspendLayout`, `On_ResumeLayout`, `On_TooltipShow`,
+`On_TooltipHide`, `On_DragStarted`, `On_DragStopped`, `On_DragDropped`.
+
+**Specific windows:**
+
+| Event | Raised by |
+| --- | --- |
+| `On_Clicked` | `Button`, `ImageButton`, list items |
+| `On_StateChanged` | `Checkbox` |
+| `On_Tracked` | `Slider`, `ScrollBar` |
+| `On_KeyBind` | `KeyBinder` |
+| `On_Move` | `FrameWindow` while dragged |
+| `On_MarkupMouseButton`, `On_MarkupTooltipShow`, `On_MarkupTooltipHide` | `MarkupText` links and `[tt]` spans |
+| `On_MenuClicked` | the context menu |
+| `On_Init` | the root window, once the system starts |
+
+Script can attach a handler at run time as well, as the gallery does for the context menu:
+`gui.menu:addScriptEventHandler("On_MenuClicked", "Gallery.onMenu()")`.

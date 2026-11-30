@@ -6,6 +6,8 @@ Gallery = {
 	buttonClicks = 0,
 	imageButtonClicks = 0,
 	menuItems = { "First item", "Second item", "Third item" },
+	-- the root window prints the type and name of the window under the cursor
+	showWindowNames = true,
 }
 
 local function label(name)

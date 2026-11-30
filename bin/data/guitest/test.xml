@@ -493,6 +493,7 @@
 			log:msg("root handler of TEST_EVENT");
 		</TEST_EVENT>
 		<On_Draw> <!-- debug: the type and name of the window under the cursor -->
+			if not Gallery.showWindowNames then return end
 			local font = gui:getWindowManager():getFont("");
 
 			local cursor = gui.cursor;
