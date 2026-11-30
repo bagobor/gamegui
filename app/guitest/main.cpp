@@ -1,0 +1,106 @@
+#include "ui_application.h"
+#include "../common/gui_filesystem.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+namespace
+{
+	void usage()
+	{
+		printf(
+			"guitest [options]\n"
+			"  --data <dir>         GUI data directory (default: ./data, then the source tree's bin/data)\n"
+			"  --size <w> <h>       window size (default 1024 768)\n"
+			"  --frames <n>         draw n frames, then exit\n"
+			"  --screenshot <file>  save the last frame as a PNG before exiting (implies --frames 30)\n"
+			"Exits with 1 if the GUI logged an error and --frames was given.\n"
+			"F5 reloads the layout; edits to files in the data directory reload it too.\n");
+	}
+
+	// The scheme every layout starts from; its presence marks a data directory.
+	bool isDataDir(const std::string& dir)
+	{
+		return gui::platform::filesystem::exists(dir + "/scheme/default.scheme");
+	}
+
+	std::string findDataDir()
+	{
+		if (isDataDir("data")) return "data";
+		if (isDataDir("bin/data")) return "bin/data";
+#ifdef GAMEGUI_DATA_DIR
+		if (isDataDir(GAMEGUI_DATA_DIR)) return GAMEGUI_DATA_DIR;
+#endif
+		return std::string();
+	}
+}
+
+int main(int argc, char** argv)
+{
+	int width = 1024;
+	int height = 768;
+	size_t frames = 0;
+	std::string screenshot;
+	std::string data_dir;
+
+	for (int i = 1; i < argc; ++i)
+	{
+		const std::string arg = argv[i];
+		if (arg == "--data" && i + 1 < argc) {
+			data_dir = argv[++i];
+		}
+		else if (arg == "--size" && i + 2 < argc) {
+			width = atoi(argv[++i]);
+			height = atoi(argv[++i]);
+		}
+		else if (arg == "--frames" && i + 1 < argc) {
+			frames = (size_t)atoi(argv[++i]);
+		}
+		else if (arg == "--screenshot" && i + 1 < argc) {
+			screenshot = argv[++i];
+		}
+		else {
+			usage();
+			return arg == "--help" || arg == "-h" ? 0 : 2;
+		}
+	}
+
+	if (width <= 0 || height <= 0) {
+		usage();
+		return 2;
+	}
+	if (!screenshot.empty() && !frames)
+		frames = 30;
+
+	if (data_dir.empty())
+		data_dir = findDataDir();
+	if (data_dir.empty() || !isDataDir(data_dir)) {
+		fprintf(stderr, "No GUI data found. Pass the data directory with --data <dir>.\n");
+		return 2;
+	}
+	printf("GUI data: %s\n", data_dir.c_str());
+
+	int result = 0;
+	{
+		ApplicationGUI sample(width, height, "GUI sample", data_dir);
+		sample.run(frames);
+
+		if (!screenshot.empty()) {
+			if (sample.saveScreenshot(screenshot.c_str()))
+				printf("Saved %s\n", screenshot.c_str());
+			else {
+				fprintf(stderr, "Could not save %s\n", screenshot.c_str());
+				result = 1;
+			}
+		}
+
+		if (frames && sample.errorCount()) {
+			fprintf(stderr, "The GUI logged %u error(s).\n", sample.errorCount());
+			result = 1;
+		}
+	}
+
+	return result;
+}

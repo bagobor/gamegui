@@ -22,8 +22,10 @@ Luau is close to Lua 5.1 but not identical: there is no `loadstring`, `io` or `o
 Building
 =======
 
-`guilib` (the widget library) builds on Windows, macOS and Linux and needs a C++17 compiler. The OpenGL
-renderer (`guiplatform`) and the `guitest` sample are Windows only.
+`guilib` (the widget library), the OpenGL renderer (`guiplatform`) and the `guitest` sample build on
+Windows, macOS and Linux and need a C++17 compiler. The renderer uses the OpenGL 3.3 core profile.
+On Linux, install the OpenGL and windowing headers first (on Debian or Ubuntu: `libgl-dev libegl-dev
+xorg-dev libwayland-dev libxkbcommon-dev wayland-protocols`).
 
 The build is CMake (3.24 or newer). It downloads zlib, libpng, FreeType, glm, Luau, LuaBridge3 and, for
 the sample, GLFW and efsw at configure time. CI runs it on all three platforms:
@@ -33,11 +35,19 @@ the sample, GLFW and efsw at configure time. CI runs it on all three platforms:
 		ctest --test-dir build/cmake -C Release --output-on-failure
 
 The test (`tests/script_test.cpp`) loads the sample layout and its scripts without a window or a GPU and
-checks what scripts see of the library. On Windows, run the `guitest` sample with `bin/` as the working
-directory.
+checks what scripts see of the library.
+
+The `guitest` sample opens a window and shows the layout in `bin/data/guitest`. It looks for the data in
+`data`, then `bin/data`, then the source tree it was built from, so it runs from any directory:
+
+		build/cmake/guitest
+
+Options: `--data <dir>` picks the data directory, `--size <width> <height>` the window size,
+`--frames <n>` exits after `n` frames (with exit code 1 if the GUI logged an error) and
+`--screenshot <file.png>` saves the last frame. F5 reloads the layout.
 
 Dependencies are downloaded by CMake at configure time, at the versions pinned in `CMakeLists.txt`.
-Only the OpenGL extension headers the Windows renderer needs are kept in `external/GL`. For a Visual
+Only the OpenGL core profile header the Windows renderer needs is kept in `external/GL`. For a Visual
 Studio solution, let CMake generate one (`cmake -S . -B build/cmake -G "Visual Studio 17 2022"`).
 
 

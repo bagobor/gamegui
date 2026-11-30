@@ -105,13 +105,7 @@ namespace
 
 		void write(level l, const std::string& msg) override
 		{
-			// The sample layout names two scripts that are not in the
-			// repository (base/closebutton.lua, base/menu.lua).
-			if (l >= error && msg.find("not found") != std::string::npos)
-			{
-				printf("[missing file] %s\n", msg.c_str());
-			}
-			else if (l >= error)
+			if (l >= error)
 			{
 				errors.push_back(msg);
 				printf("[error] %s\n", msg.c_str());

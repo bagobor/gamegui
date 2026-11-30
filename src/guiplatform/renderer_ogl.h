@@ -41,7 +41,14 @@ namespace gui
 		class RenderDeviceGL : public RenderDevice
 		{
 		public:
-			RenderDeviceGL(filesystem_ptr fs, unsigned int max_quads);
+			/// Looks an OpenGL function up by name in the current context;
+			/// glfwGetProcAddress and SDL_GL_GetProcAddress both fit after a cast.
+			typedef void* (*GetProcAddress)(const char* name);
+
+			/// Needs a current OpenGL 3.3 (or newer) core profile context.
+			/// get_proc is only used on Windows, where OpenGL functions newer
+			/// than 1.1 have to be looked up; left null, WGL is asked directly.
+			RenderDeviceGL(filesystem_ptr fs, unsigned int max_quads, GetProcAddress get_proc = nullptr);
 			~RenderDeviceGL();
 
 			TexturePtr createTexture(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format);

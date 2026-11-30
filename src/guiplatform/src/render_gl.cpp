@@ -1,25 +1,11 @@
 #include "stdafx.h"
 
-#include <GL/gl.h>
 #include "opengl.h"
 
 #include "../renderer_ogl.h"
 #include "render_gl.h"
 
-
-void CheckOpenGLError(const char* stmt, const char* fname, int line);
-
-#ifdef _DEBUG
-#define GL_CHECK(stmt) do { \
-	stmt; \
-	CheckOpenGLError(#stmt, __FILE__, __LINE__); \
-} while (0)
-#else
-#define GL_CHECK(stmt) stmt
-#endif
-
-
-#define BUFFER_OFFSET(i) ((char *)NULL + (i))
+#define BUFFER_OFFSET(i) ((const char*)nullptr + (i))
 
 int get_gl_shader_type(int type) {
 	static const int gl_types[] = {
@@ -71,17 +57,28 @@ bool gpu_program::load(shader_desc* desc) {
 
 	if (fail) {
 		GL_CHECK(glDeleteProgram(prog.id));
-		prog.id = -1;
+		prog.id = 0;
 		return false;
 	}
 
 	GL_CHECK(glLinkProgram(prog.id));
 
+	GLint linked = 0;
+	GL_CHECK(glGetProgramiv(prog.id, GL_LINK_STATUS, &linked));
+	if (!linked) {
+		static char infoLog[2048];
+		GLint len = 0;
+		GL_CHECK(glGetProgramInfoLog(prog.id, sizeof(infoLog), &len, infoLog));
+		printf("Shader link errors:\n %s", infoLog);
+		GL_CHECK(glDeleteProgram(prog.id));
+		prog.id = 0;
+		return false;
+	}
+
 	GLint num_attribs = -1, num_uniforms = -1;
 	GL_CHECK(glGetProgramiv(prog.id, GL_ACTIVE_ATTRIBUTES, &num_attribs));
 	GL_CHECK(glGetProgramiv(prog.id, GL_ACTIVE_UNIFORMS, &num_uniforms));
 
-	printf("Program info:\nAtrribs:\n");
 	for(int i = 0; i < num_attribs; ++i){
 		char infoLog[2048];
 		GLsizei length;
@@ -95,11 +92,8 @@ bool gpu_program::load(shader_desc* desc) {
 
 		m_attribs[infoLog] = location_id;
 
-		//const char* param_type_str = to_str(attrib_type);
-		printf("#:%d name:%s type:%s size:%d\n", i, infoLog, "", attrib_size);
 	}
 
-	printf("Uniforms:\n");
 	for(int i = 0; i < num_uniforms; ++i){
 		char infoLog[2048];
 		GLsizei length = 0;
@@ -112,8 +106,6 @@ bool gpu_program::load(shader_desc* desc) {
 		GL_CHECK(location_id = glGetUniformLocation(prog.id, infoLog));
 		m_uniforms[infoLog] = location_id;
 
-		//const char* param_type_str = to_str(attrib_type);
-		printf("name:%s type:%s size:%d\n", infoLog, "", attrib_size);
 	}
 	return true;
 }
@@ -126,6 +118,7 @@ gpu_program::gpu_program(const char* vertex, const char* fragment)
 		{}
 	};
 
+	prog.p = 0;
 	if (!load(desc))
 		prog.p = 0;
 }
@@ -147,7 +140,7 @@ gpu_program::handle gpu_program::get_handle(const char* name) {
 void gpu_program::set(const char* name, const float* v, size_t size) {
 	handle p = get_handle(name);
 	if (p.id < 0) return;
-	GL_CHECK(glUniform1fv(p.id, size, v));
+	GL_CHECK(glUniform1fv(p.id, (GLsizei)size, v));
 }
 
 void gpu_program::set(const char* name, const glm::mat4& m) {
@@ -181,7 +174,7 @@ void gpu_program::set(handle p, const glm::vec4& v) {
 
 void gpu_program::set(handle p, const glm::vec2& v) {
 	if (p.id < 0) return;
-	GL_CHECK(glUniform2fv(p.id, 2, &v[0]));
+	GL_CHECK(glUniform2fv(p.id, 1, &v[0]));
 }
 
 void gpu_program::set(handle p, const float* v, size_t size) {
@@ -213,13 +206,13 @@ void gpu_program::set(handle p, gui::ogl_platform::TextureOGL* t) {
 	}
 
 	t->bind(texture_slot);
-	GL_CHECK(glUniform1i(p.id, texture_slot));
+	GL_CHECK(glUniform1i(p.id, (GLint)texture_slot));
 }
 
 void gpu_program::set(handle p, gui::ogl_platform::TextureOGL* t, size_t slot) {
 	if (p.id < 0) return;
 	t->bind(slot);
-	GL_CHECK(glUniform1i(p.id, slot));
+	GL_CHECK(glUniform1i(p.id, (GLint)slot));
 }
 
 void gpu_program::set(const char* name, gui::ogl_platform::TextureOGL* t, size_t slot) {
@@ -238,11 +231,14 @@ index_buffer::index_buffer(size_t size, void* ib_data) : gpu_buffer(size) {
 
 void index_buffer::update(size_t size, void* ib_data) {
 	this->size = size;
-	bind();
 	if (size > 0) {
-		GL_CHECK(glBufferData(GL_ELEMENT_ARRAY_BUFFER, size, ib_data, GL_STATIC_DRAW));
+		// In a core profile the element array binding is part of the bound
+		// vertex array object, and none may be bound here. Uploading through
+		// the array buffer target fills the same buffer without one.
+		GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, h.id));
+		GL_CHECK(glBufferData(GL_ARRAY_BUFFER, size, ib_data, GL_STATIC_DRAW));
+		GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, 0));
 	}
-	unbind();
 }
 
 void index_buffer::bind() {
@@ -307,6 +303,12 @@ mesh::mesh(const vertex_atrib* va, vb_ptr _vb, ib_ptr _ib) : vb(_vb), ib(_ib) {
 	}
 }
 
+mesh::~mesh() {
+	if (vdecl.id > 0) {
+		GL_CHECK(glDeleteVertexArrays(1, &vdecl.id));
+	}
+}
+
 void mesh::update_ib(size_t size, void* ib_data) {
 	if (!ib)
 		ib = index_buffer::create(size, ib_data);
@@ -327,7 +329,7 @@ void mesh::bind() {
 }
 
 void mesh::unbind() {
-	ib->unbind();
+	// The index buffer stays attached to the vertex array object.
 	GL_CHECK(glBindVertexArray(0));
 }
 
@@ -360,7 +362,7 @@ void mesh::draw(draw_mode_t mode) {
 	size_t num_primitives = (ib->size / sizeof(unsigned short))*mode;
 	GLenum gl_mode = gl_modes[mode];
 	bind();
-	GL_CHECK(glDrawElements(gl_mode, num_primitives, GL_UNSIGNED_SHORT, 0));
+	GL_CHECK(glDrawElements(gl_mode, (GLsizei)num_primitives, GL_UNSIGNED_SHORT, 0));
 	unbind();
 }
 
