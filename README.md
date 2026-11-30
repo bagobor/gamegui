@@ -46,6 +46,21 @@ Options: `--data <dir>` picks the data directory, `--size <width> <height>` the 
 `--frames <n>` exits after `n` frames (with exit code 1 if the GUI logged an error) and
 `--screenshot <file.png>` saves the last frame. F5 reloads the layout.
 
+The layout is a gallery of every control the library registers: labels, buttons, check boxes, edit
+boxes, a key binder, a combo box, a slider, progress bars, a scroll bar, a scroll pane, image boxes,
+a list box, a categorized list and markup text in three frame windows, plus a tooltip and a context
+menu (right-click the background).
+
+`--script <file>` replays input from a text file and exits when it ends, with exit code 1 if a line
+failed or the GUI logged an error. `bin/data/guitest/controls.script` drives every control of the
+gallery and checks the result:
+
+		build/cmake/guitest --script guitest/controls.script
+
+A script line is one of `frames <n>`, `move|click|rclick <x y | Window.Path [dx dy]>`,
+`down|up [left|right|middle]`, `wheel <n>`, `key <name>`, `text <characters>`, `lua <chunk>`
+(a failed chunk fails the line), `shot <file.png>` or a `#` comment.
+
 Dependencies are downloaded by CMake at configure time, at the versions pinned in `CMakeLists.txt`.
 Only the OpenGL core profile header the Windows renderer needs is kept in `external/GL`. For a Visual
 Studio solution, let CMake generate one (`cmake -S . -B build/cmake -G "Visual Studio 17 2022"`).

@@ -226,7 +226,7 @@ bool Menu::onMouseMove(void)
 	float item = pt.y / (2 * m_margin + m_itemHeight);
 	m_selected = (size_t)item;
 	
-	if(m_selected > m_items.size())
+	if(pt.y < 0.f || m_selected >= m_items.size())
 		m_selected = (size_t)-1;
 
 	invalidate();

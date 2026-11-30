@@ -301,7 +301,10 @@ namespace gui
 
 		if (word_start == std::wstring::npos)
 		{
-			word_start = start_idx;
+			// only delimiters are left (text ending in a full stop): they are the
+			// last word. Returning nothing here would stall the callers' loops.
+			out_string = in_string.substr(std::min(start_idx, in_string.length()));
+			return out_string.length();
 		}
 
 		std::wstring::size_type	word_end = in_string.find_first_of(DefaultWrapDelimiters, word_start);
@@ -311,6 +314,15 @@ namespace gui
 			word_end = in_string.length();
 			if ((word_end - start_idx) > max_length)
 				word_end = start_idx + max_length;
+		}
+		else
+		{
+			// punctuation stays with the word it follows, so that a line never
+			// starts with a comma or a full stop
+			while (word_end < in_string.length()
+				&& DefaultWrapDelimiters.find(in_string[word_end]) != std::wstring::npos
+				&& DefaultWhitespace.find(in_string[word_end]) == std::wstring::npos)
+				++word_end;
 		}
 
 		out_string = in_string.substr(start_idx, (word_end - start_idx));

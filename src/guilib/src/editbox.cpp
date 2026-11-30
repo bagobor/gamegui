@@ -661,7 +661,9 @@ namespace gui
 			clip.m_top += 1.f;
 			clip.m_bottom -= 1.f;
 			
-			m_font->drawText(m_text, dest, 1.0f, clip, m_format, m_backColor, 1.f, 1.f);
+			// centre the line vertically, as the edit box does
+			dest.offset(point(0.f, (dest.getHeight() - m_font->getLineSpacing()) / 2));
+			m_font->drawText(m_text, dest, 1.0f, clip, m_format, m_foreColor, 1.f, 1.f);
 		}
 	}
 

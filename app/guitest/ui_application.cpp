@@ -5,6 +5,8 @@
 #include <GLFW/glfw3.h>
 
 #include <iostream>
+#include <fstream>
+#include <sstream>
 #include <functional>
 
 #include "../common/gui_filesystem.h"
@@ -22,6 +24,10 @@ ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::strin
 	, mouse_y(0)
 	, m_watchID(0)
 	, m_needReload(false)
+	, m_scriptLine(0)
+	, m_scriptWait(0)
+	, m_scriptFailures(0)
+	, m_replaying(false)
 {
 	m_filename = "guitest/test.xml";
 }
@@ -97,7 +103,11 @@ void ApplicationGUI::update()
 	m_framecount++;
 	if(m_system)
 	{
-		m_system->tick(frameDt());
+		if (m_replaying)
+			stepScript();
+
+		// A replayed script counts frames, so the GUI clock follows them.
+		m_system->tick(m_replaying ? 1.f / 60.f : (float)frameDt());
 		m_system->draw();
 	}	
 }
@@ -112,10 +122,257 @@ void ApplicationGUI::render()
 	{
 		m_system->render();
 	}
+
+	if (!m_pendingShot.empty())
+	{
+		if (!saveScreenshot(m_pendingShot.c_str()))
+		{
+			fprintf(stderr, "%s: could not save %s\n", m_scriptName.c_str(), m_pendingShot.c_str());
+			++m_scriptFailures;
+		}
+		m_pendingShot.clear();
+	}
 }
 
 bool ApplicationGUI::isFinished()
 {
+	return m_replaying && m_scriptLine >= m_script.size() && !m_scriptWait;
+}
+
+bool ApplicationGUI::loadInputScript(const std::string& filename)
+{
+	std::ifstream in(filename.c_str());
+	if (!in) return false;
+
+	m_script.clear();
+	std::string line;
+	while (std::getline(in, line))
+	{
+		if (!line.empty() && line[line.size() - 1] == '\r')
+			line.erase(line.size() - 1);
+		m_script.push_back(line);
+	}
+
+	m_scriptName = filename;
+	m_scriptLine = 0;
+	m_scriptWait = 0;
+	m_replaying = true;
+	return true;
+}
+
+// Runs script lines until one asks to wait for frames or the script ends.
+void ApplicationGUI::stepScript()
+{
+	if (m_scriptWait)
+	{
+		--m_scriptWait;
+		return;
+	}
+
+	while (m_scriptLine < m_script.size() && !m_scriptWait && m_pendingShot.empty())
+	{
+		const std::string& line = m_script[m_scriptLine++];
+		std::string error;
+		if (!runScriptLine(line, error))
+		{
+			fprintf(stderr, "%s:%u: %s\n", m_scriptName.c_str(), (unsigned)m_scriptLine, error.c_str());
+			++m_scriptFailures;
+		}
+	}
+}
+
+void ApplicationGUI::sendMouseMove(const gui::point& pt)
+{
+	gui::event e = {0};
+	e.type = gui::event_mouse | gui::mouse_move;
+	e.mouse.x = (int)pt.x;
+	e.mouse.y = (int)pt.y;
+	m_system->handle_event(e);
+}
+
+void ApplicationGUI::sendMouseButton(int button, bool down)
+{
+	gui::event e = {0};
+	e.type = gui::event_mouse | gui::mouse_button;
+	e.type |= down ? gui::event_key_down : gui::event_key_up;
+	e.mouse.button = button;
+	m_system->handle_event(e);
+}
+
+// Reads where a mouse command points: "<x> <y>", or "<window> [<dx> <dy>]"
+// for the middle of a window or an offset from its top left corner. A window
+// is named by its path from the root, as in TestWindow.TestButton.
+bool ApplicationGUI::scriptTarget(std::istream& args, gui::point& out, std::string& error)
+{
+	std::string first;
+	if (!(args >> first))
+	{
+		error = "expected a window name or x y";
+		return false;
+	}
+
+	char* end = 0;
+	const float x = strtof(first.c_str(), &end);
+	if (end && !*end)
+	{
+		float y = 0;
+		if (!(args >> y))
+		{
+			error = "expected y after x";
+			return false;
+		}
+		out = gui::point(x, y);
+		return true;
+	}
+
+	gui::WindowBase* wnd = m_system->find(first);
+	if (!wnd)
+	{
+		error = "no window named " + first;
+		return false;
+	}
+
+	const gui::Rect area = wnd->getArea();
+	out = wnd->transformToRootCoord(area.getPosition());
+
+	float dx = 0, dy = 0;
+	if (args >> dx >> dy)
+		out += gui::point(dx, dy);
+	else
+		out += gui::point(floorf(area.getWidth() / 2), floorf(area.getHeight() / 2));
+	return true;
+}
+
+bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
+{
+	std::istringstream args(line);
+	std::string cmd;
+	if (!(args >> cmd) || cmd[0] == '#')
+		return true;
+
+	if (cmd == "frames")
+	{
+		unsigned n = 1;
+		args >> n;
+		m_scriptWait = n;
+		return true;
+	}
+	if (cmd == "shot")
+	{
+		// taken after this frame is drawn
+		if (!(args >> m_pendingShot))
+		{
+			error = "shot needs a file name";
+			return false;
+		}
+		return true;
+	}
+	if (cmd == "lua")
+	{
+		std::string chunk;
+		std::getline(args, chunk);
+		gui::ScriptSystem& scripts = m_system->getScriptSystem();
+		if (!scripts.ExecuteString(chunk, m_scriptName))
+		{
+			error = scripts.GetLastError();
+			return false;
+		}
+		return true;
+	}
+	if (cmd == "move" || cmd == "click" || cmd == "rclick")
+	{
+		gui::point pt;
+		if (!scriptTarget(args, pt, error))
+			return false;
+		sendMouseMove(pt);
+		if (cmd != "move")
+		{
+			const int button = cmd == "click" ? gui::button_left : gui::button_right;
+			sendMouseButton(button, true);
+			sendMouseButton(button, false);
+		}
+		return true;
+	}
+	if (cmd == "down" || cmd == "up")
+	{
+		std::string which;
+		args >> which;
+		int button = gui::button_left;
+		if (which == "right") button = gui::button_right;
+		else if (which == "middle") button = gui::button_middle;
+		sendMouseButton(button, cmd == "down");
+		return true;
+	}
+	if (cmd == "wheel")
+	{
+		int delta = 0;
+		if (!(args >> delta))
+		{
+			error = "wheel needs a number";
+			return false;
+		}
+		gui::event e = {0};
+		e.type = gui::event_mouse | gui::mouse_wheel;
+		e.mouse.delta = delta;
+		m_system->handle_event(e);
+		return true;
+	}
+	if (cmd == "key")
+	{
+		// a letter or digit, one of the names below, or a key code
+		static const struct { const char* name; int key; } names[] = {
+			{ "RETURN", gui::EventArgs::K_RETURN }, { "BACK", gui::EventArgs::K_BACK },
+			{ "DELETE", gui::EventArgs::K_DELETE }, { "TAB", gui::EventArgs::K_TAB },
+			{ "ESCAPE", gui::EventArgs::K_ESCAPE }, { "SPACE", gui::EventArgs::K_SPACE },
+			{ "LEFT", gui::EventArgs::K_LEFT }, { "RIGHT", gui::EventArgs::K_RIGHT },
+			{ "UP", gui::EventArgs::K_UP }, { "DOWN", gui::EventArgs::K_DOWN },
+			{ "HOME", gui::EventArgs::K_HOME }, { "END", gui::EventArgs::K_END },
+		};
+
+		std::string name;
+		if (!(args >> name))
+		{
+			error = "key needs a key";
+			return false;
+		}
+
+		int key = 0;
+		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+			if (name == names[i].name)
+				key = names[i].key;
+		if (!key && name.size() == 1 && isalnum((unsigned char)name[0]))
+			key = toupper((unsigned char)name[0]);
+		if (!key)
+			key = atoi(name.c_str());
+		if (!key)
+		{
+			error = "unknown key " + name;
+			return false;
+		}
+
+		gui::event e = {0};
+		e.type = gui::event_keyboard | gui::event_key_down;
+		e.keyboard.key = (gui::EventArgs::Keys)key;
+		m_system->handle_event(e);
+		e.type = gui::event_keyboard | gui::event_key_up;
+		m_system->handle_event(e);
+		return true;
+	}
+	if (cmd == "text")
+	{
+		std::string text;
+		std::getline(args, text);
+		for (size_t i = text.find_first_not_of(' '); i < text.size(); ++i)
+		{
+			gui::event e = {0};
+			e.type = gui::event_char;
+			e.text.code = (unsigned char)text[i];
+			m_system->handle_event(e);
+		}
+		return true;
+	}
+
+	error = "unknown command " + cmd;
 	return false;
 }
 
@@ -167,7 +424,7 @@ bool ApplicationGUI::handleMouseButton(EventArgs::MouseButtons btn, EventArgs::B
 }
 
 void ApplicationGUI::onMousebutton(int button, int action) {
-	if (!m_system || button > 2 || action > 1) return;
+	if (!m_system || m_replaying || button > 2 || action > 1) return;
 
 	int gui_buttons_map[] = { gui::button_left, gui::button_right, gui::button_middle };
 	gui::event_type gui_actions_map[] = { gui::event_key_up, gui::event_key_down };
@@ -183,7 +440,7 @@ void ApplicationGUI::onMousepos(int x, int y) {
 	mouse_x = x;
 	mouse_y = y;
 
-	if (!m_system) return;
+	if (!m_system || m_replaying) return;
 
 	gui::event e = {0};
 	e.type = gui::event_mouse | gui::mouse_move;
@@ -193,7 +450,7 @@ void ApplicationGUI::onMousepos(int x, int y) {
 }
 
 void ApplicationGUI::onMousewheel(int delta) {
-	if (!m_system) return;
+	if (!m_system || m_replaying) return;
 
 	gui::event e = {0};
 	e.type = gui::event_mouse | gui::mouse_wheel;
@@ -302,7 +559,7 @@ void ApplicationGUI::onKey(int key, int action) {
 		return;
 	}
 
-	if (!m_system) return;
+	if (!m_system || m_replaying) return;
 
 	gui::EventArgs::Keys gui_key;
 	if (!translateKey(key, gui_key)) return;
@@ -316,7 +573,7 @@ void ApplicationGUI::onKey(int key, int action) {
 }
 
 void ApplicationGUI::onChar(unsigned int codepoint) {
-	if (!m_system) return;
+	if (!m_system || m_replaying) return;
 
 	gui::event e = { 0 };
 	e.type = gui::event_char;
@@ -325,7 +582,7 @@ void ApplicationGUI::onChar(unsigned int codepoint) {
 }
 
 void ApplicationGUI::onFocus(bool focused) {
-	if (!m_system || focused) return;
+	if (!m_system || focused || m_replaying) return;
 
 	gui::event e = { 0 };
 	e.type = gui::event_focus;

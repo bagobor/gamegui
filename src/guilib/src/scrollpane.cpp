@@ -24,7 +24,8 @@ void ScrollPane::setTarget(WindowBase* target)
 	m_target = target;
 	if(target && m_scroll)
 	{
-		add(window_ptr(target));
+		// share the window's existing ownership instead of creating a second owner
+		addChildWindow(target);
 		bringToBack(target);
 		layoutTarget();
 		subscribe<events::SizedEvent, ScrollPane> (&ScrollPane::onTargetSized, m_target);				

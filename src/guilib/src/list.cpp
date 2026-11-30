@@ -230,6 +230,12 @@ namespace gui
 	{
 		if(state == EventArgs::Up)
 		{
+			// the item under the cursor is the selected one at this point
+			MouseEventArgs m;
+			m.name = "On_Clicked";
+			m.mbutton = btn;
+			m.mstate = state;
+			callHandler(&m);
 			send(events::ClickEvent());
 		}
 		return true;
@@ -339,7 +345,7 @@ namespace gui
 				s.m_left += p->area.m_left;
 				s.m_top += p->area.m_top;
 
-				m_font->drawText(p->name, s, 1.0f, finalClip, LeftAligned, m_backColor, 1.f, 1.f);
+				m_font->drawText(p->name, s, 1.0f, finalClip, LeftAligned, m_foreColor, 1.f, 1.f);
 
 				s.m_left = finalRect.m_left;
 				s.setSize(Size(m_indent, m_indent));

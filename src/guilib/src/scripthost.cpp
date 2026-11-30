@@ -202,8 +202,8 @@ bool ScriptSystem::Execute(const std::string& script, const std::string& filenam
 bool ScriptSystem::ExecuteFile(const std::string& filename, ScriptObjectBase* obj) {
 	const std::string& script = LoadFile(filename);
 	
-	if (script.empty()) {		
-		return false;
+	if (script.empty()) {
+		return true; // a layout need not have a script file (same as the overload below)
 	}
 		
 	return ExecuteString(script, obj, filename);

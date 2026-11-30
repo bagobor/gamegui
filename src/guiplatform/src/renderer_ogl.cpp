@@ -39,7 +39,8 @@ const char* vertex_shader_src =
 "		1.0\n"
 "	);\n"
 "\n"
-"	v_fragmentColor = a_color;\n"
+"	// colours arrive as packed ARGB words: the bytes read b, g, r, a\n"
+"	v_fragmentColor = a_color.bgra;\n"
 "	v_texCoord = a_texCoord;\n"
 "}\n";
 

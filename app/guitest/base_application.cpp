@@ -128,7 +128,7 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 
 		// Stop before the swap, so the back buffer still holds this frame
 		// for saveScreenshot().
-		if (max_frames && ++frame >= max_frames)
+		if ((max_frames && ++frame >= max_frames) || isFinished())
 			break;
 
 		glfwSwapBuffers(window);

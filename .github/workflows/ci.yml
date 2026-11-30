@@ -48,7 +48,10 @@ jobs:
         run: ctest --test-dir build/cmake -C Release --output-on-failure
 
       # Mesa's software renderer gives the Linux runner an OpenGL 3.3 core
-      # context, so the sample can draw a few frames there.
+      # context, so the sample can draw a few frames there, and then replay
+      # the input script that exercises every control.
       - name: Run the sample
         if: runner.os == 'Linux'
-        run: xvfb-run -a ./build/cmake/guitest --frames 30
+        run: |
+          xvfb-run -a ./build/cmake/guitest --frames 30
+          xvfb-run -a ./build/cmake/guitest --script guitest/controls.script

@@ -4,6 +4,8 @@
 #include "base_application.h"
 #include <efsw/efsw.hpp>
 #include <iostream>
+#include <string>
+#include <vector>
 
 namespace gui
 {
@@ -26,10 +28,20 @@ public:
 	/// Number of errors the GUI has logged so far.
 	unsigned errorCount() const;
 
+	/// Loads an input script (see bin/data/guitest/controls.script for the
+	/// commands). While one is loaded the sample replays it instead of taking
+	/// input from the window, advances the GUI clock by 1/60 s a frame, and
+	/// run() returns when the script ends.
+	bool loadInputScript(const std::string& filename);
+
+	/// Number of script lines that failed: unknown commands or windows, and
+	/// 'lua' lines whose chunk raised an error.
+	unsigned scriptFailures() const { return m_scriptFailures; }
+
 	virtual void createGUISystem();
 	virtual void resetGUISystem();
 
-	virtual bool isFinished();
+	bool isFinished() override;
 
 	bool isInitialized() const { return m_system != 0; }
 
@@ -54,6 +66,12 @@ protected:
 
 	void update();
 	void render();
+
+	void stepScript();
+	bool runScriptLine(const std::string& line, std::string& error);
+	bool scriptTarget(std::istream& args, gui::point& out, std::string& error);
+	void sendMouseMove(const gui::point& pt);
+	void sendMouseButton(int button, bool down);
 
 	const std::string& getActionName(efsw::Action action);
 	// efsw changed the last parameter of this callback from a string to a
@@ -81,4 +99,12 @@ protected:
 	efsw::FileWatcher m_fileWatcher;
 	efsw::WatchID m_watchID;
 	bool m_needReload;
+
+	std::string m_scriptName;
+	std::vector<std::string> m_script;
+	size_t m_scriptLine;
+	unsigned m_scriptWait;
+	unsigned m_scriptFailures;
+	bool m_replaying;
+	std::string m_pendingShot;
 };

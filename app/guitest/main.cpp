@@ -16,7 +16,10 @@ namespace
 			"  --size <w> <h>       window size (default 1024 768)\n"
 			"  --frames <n>         draw n frames, then exit\n"
 			"  --screenshot <file>  save the last frame as a PNG before exiting (implies --frames 30)\n"
-			"Exits with 1 if the GUI logged an error and --frames was given.\n"
+			"  --script <file>      replay an input script, then exit; looked up in the data\n"
+			"                       directory too (try guitest/controls.script)\n"
+			"Exits with 1 if the GUI logged an error and --frames or --script was given,\n"
+			"or if a script line failed.\n"
 			"F5 reloads the layout; edits to files in the data directory reload it too.\n");
 	}
 
@@ -43,6 +46,7 @@ int main(int argc, char** argv)
 	int height = 768;
 	size_t frames = 0;
 	std::string screenshot;
+	std::string script;
 	std::string data_dir;
 
 	for (int i = 1; i < argc; ++i)
@@ -61,6 +65,9 @@ int main(int argc, char** argv)
 		else if (arg == "--screenshot" && i + 1 < argc) {
 			screenshot = argv[++i];
 		}
+		else if (arg == "--script" && i + 1 < argc) {
+			script = argv[++i];
+		}
 		else {
 			usage();
 			return arg == "--help" || arg == "-h" ? 0 : 2;
@@ -71,7 +78,7 @@ int main(int argc, char** argv)
 		usage();
 		return 2;
 	}
-	if (!screenshot.empty() && !frames)
+	if (!screenshot.empty() && !frames && script.empty())
 		frames = 30;
 
 	if (data_dir.empty())
@@ -85,6 +92,12 @@ int main(int argc, char** argv)
 	int result = 0;
 	{
 		ApplicationGUI sample(width, height, "GUI sample", data_dir);
+		if (!script.empty()
+			&& !sample.loadInputScript(script)
+			&& !sample.loadInputScript(data_dir + "/" + script)) {
+			fprintf(stderr, "Could not read the script %s\n", script.c_str());
+			return 2;
+		}
 		sample.run(frames);
 
 		if (!screenshot.empty()) {
@@ -96,10 +109,16 @@ int main(int argc, char** argv)
 			}
 		}
 
-		if (frames && sample.errorCount()) {
+		if ((frames || !script.empty()) && sample.errorCount()) {
 			fprintf(stderr, "The GUI logged %u error(s).\n", sample.errorCount());
 			result = 1;
 		}
+		if (sample.scriptFailures()) {
+			fprintf(stderr, "%u script line(s) failed.\n", sample.scriptFailures());
+			result = 1;
+		}
+		else if (!script.empty())
+			printf("Script %s finished.\n", script.c_str());
 	}
 
 	return result;

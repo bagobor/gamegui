@@ -4,11 +4,6 @@ if counter == nil then
 	counter = 1;
 end
 counter = counter + 1;
-print ('Hello from Testfr.lua !  ' .. tostring(counter));
-
-print ('Hello from Testfr.lua !  ' .. this.type);
-print ('Hello from Testfr.lua !  ' .. this:getName());
-
 function Test()
 	--log:msg("Event "..args.name)
 	--local test = eventArgs.mbutton

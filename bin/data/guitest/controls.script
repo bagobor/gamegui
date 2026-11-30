@@ -1,0 +1,140 @@
+# Drives the control gallery (guitest/test.xml) and checks that every control
+# reacts to input. Run it with: guitest --script guitest/controls.script
+# The process exits with 1 if a line fails or the GUI logs an error.
+# Positions are in GUI units (the window is 1024x768).
+frames 5
+
+# Button and image button
+click TestWindow.TestButton
+click TestWindow.TestButton
+lua Gallery.expect("TestWindow.ButtonStatus", "clicked 2 time(s)")
+click TestWindow.TestImageButton
+lua Gallery.expect("TestWindow.ImageButtonStatus", "image: clicked 1 time(s)")
+
+# Check boxes
+click TestWindow.TestCheck 6 6
+lua Gallery.expect("TestWindow.CheckStatus", "checked: both")
+click TestWindow.TestCheck2 6 6
+lua Gallery.expect("TestWindow.CheckStatus", "checked: first")
+
+# Edit boxes: plain, numeric (letters are refused) and password
+click TestWindow.TestEdit 200 12
+text 123
+key BACK
+lua Gallery.expect("TestWindow.TestEdit", "Edit me12")
+click TestWindow.TestNumeric 200 12
+text a1b2
+lua Gallery.expect("TestWindow.TestNumeric", "4212")
+click TestWindow.TestSubWindow.TestSubEditWindow 200 12
+text x
+lua Gallery.expect("TestWindow.TestSubWindow.TestSubEditWindow", "secretx")
+
+# Key binder
+click TestWindow.TestBinder
+key K
+lua Gallery.expect("TestWindow.TestBinder", "bound to key 75")
+
+# Combo box: open the list, pick the second row
+click TestWindow.TestCombo 214 12
+frames 2
+#shot combo-open
+click 150 418
+frames 2
+lua Gallery.expect("TestWindow.TestCombo", "Green")
+# open it again and click elsewhere: the list closes without a pick
+click TestWindow.TestCombo 214 12
+frames 2
+click TestWindow.LabelLeft
+frames 2
+lua Gallery.expect("TestWindow.TestCombo", "Green")
+#shot combo-closed
+
+# Tooltip of the button
+move TestWindow.TestButton
+frames 45
+lua assert(gui.tooltip.visible, "tooltip not shown")
+lua assert(Gallery.tooltipText == "A tooltip: this button counts its clicks", tostring(Gallery.tooltipText))
+#shot tooltip
+
+# Slider: drag the thumb right, then one wheel step back. The progress bars follow.
+move 476 78
+down
+move 500 78
+move 520 78
+up
+lua Gallery.expectBetween("TestWindow2.SliderValue", 68, 74)
+lua local p = to_progress(gui:find("TestWindow2.TestProgress")).progress assert(p > 0.67 and p < 0.75, "progress bar at " .. p)
+lua local p = to_progress(gui:find("TestWindow2.TestSigned")).progress assert(p > 0.35 and p < 0.5, "signed bar at " .. p)
+lua local p = to_progress(gui:find("TestWindow2.TestImageBar")).progress assert(p > 0.67 and p < 0.75, "image bar at " .. p)
+wheel 1
+lua Gallery.expectBetween("TestWindow2.SliderValue", 67, 73)
+
+# Scroll bar: arrow buttons, thumb drag, wheel
+click TestWindow2.TestScroll.inc
+lua Gallery.expect("TestWindow2.ScrollValue", "at 10%")
+click TestWindow2.TestScroll.inc
+click TestWindow2.TestScroll.dec
+lua Gallery.expect("TestWindow2.ScrollValue", "at 10%")
+move TestWindow2.TestScroll.thumb
+down
+move 374 360
+up
+lua Gallery.expectBetween("TestWindow2.ScrollValue", 70, 85)
+move 374 300
+wheel 1
+lua Gallery.expectBetween("TestWindow2.ScrollValue", 60, 75)
+
+# Scroll pane: the wheel and the arrow move the label up
+move 540 330
+wheel -1
+wheel -1
+lua Gallery.paneY = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(Gallery.paneY < 0, "pane did not scroll: " .. Gallery.paneY)
+click TestWindow2.TestPane.scrollbar.inc
+lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(y < Gallery.paneY, "pane arrow did not scroll: " .. y)
+#shot values
+
+# List box and categorized list
+click 750 107
+lua Gallery.expect("TestWindow3.ListStatus", "picked Cherry")
+click 865 77
+frames 2
+
+# Markup text: both links, then the word with a tooltip
+click 960 281
+lua Gallery.expect("TestWindow3.MarkupStatus", "clicked link 1")
+click 809 297
+lua Gallery.expect("TestWindow3.MarkupStatus", "clicked link 2")
+move 962 297
+frames 45
+lua assert(Gallery.tooltipText == "Tooltip of a [tt] tag", tostring(Gallery.tooltipText))
+#shot lists
+
+# Context menu
+rclick 500 600
+frames 2
+lua assert(gui.menu.visible, "menu not shown")
+#shot menu
+click 555 626
+frames 2
+lua Gallery.expect("Notes.MenuStatus", "Context menu: chose \"Second item\"")
+lua assert(not gui.menu.visible, "menu still visible")
+
+# Frame window: drag by the title, resize by the grip, close
+move 850 24
+down
+move 850 44
+move 850 64
+up
+lua local y = gui:find("TestWindow3").area.position.y assert(y == 50, "window top at " .. y)
+move TestWindow2.Resize
+down
+move 700 460
+move 720 480
+up
+lua local a = gui:find("TestWindow2").area assert(a.width > 360 and a.height > 460, "window is " .. a.width .. " x " .. a.height)
+frames 2
+#shot frames
+click TestWindow.Close
+frames 2
+lua assert(not gui:find("TestWindow").visible, "window still visible after Close")
+frames 2

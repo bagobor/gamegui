@@ -35,6 +35,8 @@ public:
 
 protected:
 	virtual void render() {}
+	/// The frame loop ends after a frame for which this returns true.
+	virtual bool isFinished() { return false; }
 	virtual void update() {}
 
 	virtual void onWindowSize(int w, int h);

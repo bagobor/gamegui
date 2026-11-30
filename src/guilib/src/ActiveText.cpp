@@ -221,7 +221,8 @@ namespace gui
 				applyFormatting(chunk, node->parent);
 			}
 
-			if(node->param.empty())
+			// [b], [i] and [*] take no parameter; the other tags mean nothing without one
+			if(node->param.empty() && node->type != BoldTag && node->type != ItalicTag)
 				return;
 
 			switch(node->type)
