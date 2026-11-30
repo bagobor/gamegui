@@ -32,6 +32,24 @@ namespace gui
 		setPosition(pt - m_childOffset);
 	}
 
+	bool DragContainer::forgetWindow(WindowBase* wnd)
+	{
+		if (m_dropTarget == wnd)
+			m_dropTarget = 0;
+
+		if (m_dragSubject != wnd)
+			return false;
+
+		// The window being dragged is gone: abandon the drag. This runs from
+		// a window destructor, so the state is cleared directly instead of
+		// through reset(), which would call script handlers.
+		m_dragSubject = 0;
+		m_dropTarget = 0;
+		m_visible = false;
+		m_ignoreInputEvents = true;
+		return true;
+	}
+
 	void DragContainer::reset(void)
 	{
 		setVisible(false);

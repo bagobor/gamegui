@@ -396,7 +396,11 @@ void FreeTypeFont::updateFont()
         // load-up required glyph metrics (don't render)
         if (FT_Load_Char(m_fontFace, codepoint,
                          FT_LOAD_DEFAULT | FT_LOAD_FORCE_AUTOHINT))
-            continue; // glyph error
+        {
+            // glyph error: skip it, but still advance to the next one
+            codepoint = FT_Get_Next_Char (m_fontFace, codepoint, &gindex);
+            continue;
+        }
 
         float adv = std::max<float>(int(m_fontFace->glyph->metrics.horiAdvance * float(FT_POS_COEF)), 2.0f);
 

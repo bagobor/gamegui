@@ -111,6 +111,7 @@ void WindowBase::bringToBack()
 
 WindowBase::~WindowBase()
 {
+	m_system.onWindowDestroyed(this);
 	m_system.getRenderer().clearCache(this);
 }
 
@@ -189,7 +190,10 @@ WindowBase* WindowBase::findChildWindow(const std::string& name)
 
 void WindowBase::addChildWindow(WindowBase* wnd)
 {
-	if(wnd) add(window_ptr(wnd));
+	// 'wnd' must already be owned by a shared_ptr (every window made by the
+	// factory is). Reuse that ownership: wrapping the raw pointer in a new
+	// shared_ptr would create a second owner and delete the window twice.
+	if(wnd) add(wnd->ptr());
 }
 
 void WindowBase::callHandler(EventArgs* arg)
@@ -355,7 +359,7 @@ bool WindowBase::onSized(bool update)
 {
 	if(update)
 	{
-		Align();
+		align();
 		if(m_alignment)
 			onMoved();
 	}

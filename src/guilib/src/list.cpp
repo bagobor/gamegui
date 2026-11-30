@@ -162,10 +162,10 @@ namespace gui
 			float w = m_area.getWidth() - m_borders.m_left - m_borders.m_right;
 			float h = m_font->getLineSpacing();
 			
-			Label* st = new Label(m_system);
+			std::shared_ptr<Label> st = std::make_shared<Label>(m_system);
 			st->setSize(Size(w, h));
 
-			addChildWindow(st);
+			add(st);
 			st->setFont(m_font);
 			st->setText(name);
 			st->setIgnoreInputEvents(true);
@@ -425,7 +425,10 @@ namespace gui
 
 	unsigned int CategorizedList::Category::add(WindowBase* wnd)
 	{
-		children.push_back(window_ptr(wnd));
+		if(!wnd) return 0;
+
+		// share the window's existing ownership instead of creating a second owner
+		children.push_back(wnd->ptr());
 		if(collapsed)
 			wnd->setVisible(false);
 		

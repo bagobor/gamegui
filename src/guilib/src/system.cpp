@@ -41,6 +41,7 @@ System::System(Renderer& render, const std::string& scheme,
 	m_ttdelay(2.f),
 	m_ttlifetime(0.f),
 	m_tttime(0.f),
+	m_activateTooltip(false),
 	m_isContextMenu(false),
 	m_renderHelper(new RenderHelper(render)),
 	m_scriptSys(render.filesystem(), externalLua),
@@ -58,6 +59,58 @@ System::System(Renderer& render, const std::string& scheme,
 
 System::~System(void)
 {
+	// Destroy the window tree while the rest of the system is still alive:
+	// window destructors call back into onWindowDestroyed().
+	m_tickedWnd.clear();
+	m_subscribeTickWnd.clear();
+	m_focusWindow = 0;
+	m_captureWindow = 0;
+	m_containsMouse = 0;
+	m_exclusiveInputWindow = 0;
+	m_dragWindow = 0;
+
+	m_rootWindow.reset();
+	m_dragContainer.reset();
+	m_tooltipWindow.reset();
+	m_menuWindow.reset();
+}
+
+void System::onWindowDestroyed(WindowBase* wnd)
+{
+	if (!wnd) return;
+
+	// No handlers are called here: the window is already half destroyed.
+	if (m_focusWindow == wnd) m_focusWindow = 0;
+	if (m_captureWindow == wnd) m_captureWindow = 0;
+	if (m_containsMouse == wnd)
+	{
+		m_containsMouse = 0;
+		m_activateTooltip = false;
+	}
+	if (m_exclusiveInputWindow == wnd) m_exclusiveInputWindow = 0;
+	if (m_dragWindow == wnd)
+	{
+		m_dragWindow = 0;
+		m_dragging = false;
+	}
+
+	if (m_dragContainer && m_dragContainer.get() != wnd)
+	{
+		if (getDragContainer()->forgetWindow(wnd))
+			m_dragfired = false;
+	}
+
+	if (m_inTick)
+	{
+		// tick() is iterating m_tickedWnd: blank the slot instead of
+		// erasing it; tick() skips and removes empty slots.
+		std::replace(m_tickedWnd.begin(), m_tickedWnd.end(), wnd, (WindowBase*)0);
+	}
+	else
+	{
+		m_tickedWnd.erase(std::remove(m_tickedWnd.begin(), m_tickedWnd.end(), wnd), m_tickedWnd.end());
+	}
+	m_subscribeTickWnd.erase(std::remove(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), wnd), m_subscribeTickWnd.end());
 }
 
 void System::reset()
@@ -521,6 +574,35 @@ void System::handleFocusLost()
 	queryInputFocus(0);
 }
 
+namespace
+{
+	// Returns the next (or previous) sibling of 'from' that is a tab stop,
+	// wrapping around the parent's child list. Returns 0 if there is none.
+	WindowBase* findTabStopSibling(WindowBase* from, bool backward)
+	{
+		WindowBase* parent = from ? from->getParentConst() : 0;
+		if (!parent) return 0;
+
+		WindowBase::children_t& children = parent->getChildren();
+		const size_t count = children.size();
+		size_t index = 0;
+		while (index < count && children[index].get() != from)
+			++index;
+		if (index == count) return 0;
+
+		for (size_t step = 1; step < count; ++step)
+		{
+			const size_t i = backward
+				? (index + count - step) % count
+				: (index + step) % count;
+			WindowBase* candidate = children[i].get();
+			if (candidate && candidate->isTabStop())
+				return candidate;
+		}
+		return 0;
+	}
+}
+
 bool System::proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state)
 {
 	switch(key)
@@ -528,28 +610,12 @@ bool System::proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state)
 		case EventArgs::K_TAB:
 			if(m_focusWindow && state == EventArgs::Down)
 			{
-				if(m_sytemkeys & SHIFT)
-				{
-					window_ptr sibling = m_focusWindow->prevSibling();
-					while(!sibling->isTabStop())
-					{
-						if(sibling.get() == m_focusWindow)
-							break;
-						sibling = sibling->prevSibling();
-					}
-					queryInputFocus(sibling.get());
-				}
-				else
-				{
-					window_ptr sibling = m_focusWindow->nextSibling();
-					while(!sibling->isTabStop())
-					{
-						if(sibling.get() == m_focusWindow)
-							break;
-						sibling = sibling->nextSibling();
-					}
-					queryInputFocus(sibling.get());
-				}
+				// Walk the siblings in tab order, wrapping around at either
+				// end, until the next tab stop is found. The focus stays put
+				// when no other sibling accepts it.
+				const bool backward = (m_sytemkeys & SHIFT) != 0;
+				if (WindowBase* next = findTabStopSibling(m_focusWindow, backward))
+					queryInputFocus(next);
 			}
 
 			break;
@@ -691,34 +757,34 @@ namespace
 	struct tickClear{
 		bool operator()(WindowBase* obj) 
 		{
-			return obj->isUnsubscribePending();
+			// empty slots are windows destroyed during the tick
+			return !obj || obj->isUnsubscribePending();
 		}
 	};
 }
 void System::tick(float delta)
 {
 	m_inTick = true;
-	std::vector<WindowBase*>::iterator i = m_tickedWnd.begin();
-	std::vector<WindowBase*>::iterator end = m_tickedWnd.end();
-	std::vector<WindowBase*>::size_type subscribeTickWndSize = m_subscribeTickWnd.size();
-	while(i != end)
+	// While m_inTick is set nothing adds to or erases from m_tickedWnd:
+	// new subscribers wait in m_subscribeTickWnd and destroyed windows only
+	// blank their slot. Index-based on purpose, so a handler can never
+	// leave this loop holding a stale iterator.
+	for (std::vector<WindowBase*>::size_type n = 0; n < m_tickedWnd.size(); ++n)
 	{
-		WindowBase* wnd = (*i);
+		WindowBase* wnd = m_tickedWnd[n];
 		if(wnd)
 			wnd->onTick(delta);
-		++i;
 	}
-	if(m_tickClear)
-	{
-		m_tickedWnd.erase(std::remove_if(m_tickedWnd.begin(), end, tickClear()), end);
-		m_tickClear = false;
-	}
+	m_inTick = false;
 
-	if(subscribeTickWndSize)
+	// Always sweep: drops unsubscribed windows and slots blanked by
+	// windows destroyed during the loop above.
+	m_tickedWnd.erase(std::remove_if(m_tickedWnd.begin(), m_tickedWnd.end(), tickClear()), m_tickedWnd.end());
+	m_tickClear = false;
+
+	if(!m_subscribeTickWnd.empty())
 	{
-		std::vector<WindowBase*>::size_type tickedWndSize = m_tickedWnd.size();
-		m_tickedWnd.resize(tickedWndSize + subscribeTickWndSize);
-		std::copy(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), m_tickedWnd.begin() + tickedWndSize);
+		m_tickedWnd.insert(m_tickedWnd.end(), m_subscribeTickWnd.begin(), m_subscribeTickWnd.end());
 		m_subscribeTickWnd.clear();
 	}
 
@@ -742,8 +808,6 @@ void System::tick(float delta)
 			hideTooltip(m_containsMouse);
 		}
 	}
-
-	m_inTick = false;
 }
 
 void System::draw()
