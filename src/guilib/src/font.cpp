@@ -4,6 +4,7 @@
 
 #include "renderer.h"
 #include "utils.h"
+#include "memorystats.h"
 
 // amount of bits in a unsigned int
 #define BITS_PER_UINT   (sizeof (unsigned int) * 8)
@@ -43,6 +44,20 @@ namespace gui
 	Font::~Font(void)
 	{
 		delete [] m_glyphPageLoaded;
+	}
+
+	size_t Font::memoryUsage() const
+	{
+		typedef std::pair<const utf32, float> KerningEntry;
+		size_t bytes = sizeof(*this) + m_name.capacity() + m_fileName.capacity();
+		for (const auto& glyph : m_cp_map)
+		{
+			bytes += sizeof(glyph) + kTreeNodeOverhead;
+			bytes += glyph.second.kerningCount() * (sizeof(KerningEntry) + kTreeNodeOverhead);
+		}
+		bytes += m_cp_map_index.size() * (sizeof(CodepointMapIndex::value_type) + kHashNodeOverhead);
+		bytes += m_cp_map_index.bucket_count() * sizeof(void*);
+		return bytes;
 	}
 
 	void Font::setMaxCodepoint (utf32 codepoint)

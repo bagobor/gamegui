@@ -156,8 +156,49 @@ namespace
 		assert(r.note == "mine" and Rect(0, 0, 1, 1).note == nil)
 		render:drawText(gui:getWindowManager():getFont("default"), "text", r, r, Font.LeftAligned, Color(1, 0, 1, 1))
 
+		-- memory statistics reach scripts
+		local mem = gui:memoryStats()
+		assert(mem.fonts.count > 0 and mem.fonts.bytes > 0, "font memory")
+		assert(mem.imagesets.count > 0 and mem.imagesets.bytes > 0, "imageset memory")
+		assert(mem.textures.count > 0 and mem.scriptBytes > 0)
+		assert(mem.total == mem.textures.bytes + mem.cachedTextures.bytes + mem.fonts.bytes
+			+ mem.imagesets.bytes + mem.scriptBytes, "total")
+
 		log:msg("script checks passed")
 	)lua";
+
+	// What System::getMemoryStats() must report for the loaded sample.
+	int checkMemoryStats(gui::System& system)
+	{
+		int failures = 0;
+		auto fail = [&](const char* what) { printf("FAIL: memory stats: %s\n", what); ++failures; };
+		const gui::MemoryStats mem = system.getMemoryStats();
+		printf("[memory] textures %zu (%zu bytes), cached %zu, fonts %zu (%zu bytes), imagesets %zu (%zu bytes), script %zu bytes, total %zu\n",
+			mem.textures.count, mem.textures.bytes, mem.cachedTextures.count, mem.fonts.count, mem.fonts.bytes,
+			mem.imagesets.count, mem.imagesets.bytes, mem.scriptBytes, mem.total());
+
+		// NullDevice file textures are 256x256 RGBA
+		if (mem.textures.count == 0 || mem.textures.bytes != mem.textures.count * 256 * 256 * 4)
+			fail("file textures");
+		// the sample uses default, smalldefault and bigdefault, each once
+		if (mem.fonts.count < 3)
+			fail("font count");
+		// every font has at least one glyph atlas texture and its font file
+		if (mem.fonts.bytes < mem.fonts.count * 64 * 1024)
+			fail("font bytes");
+		if (mem.imagesets.count == 0 || mem.imagesets.bytes == 0)
+			fail("imagesets");
+		if (mem.scriptBytes == 0)
+			fail("script heap");
+		if (mem.total() != mem.textures.bytes + mem.cachedTextures.bytes + mem.fonts.bytes + mem.imagesets.bytes + mem.scriptBytes)
+			fail("total");
+
+		// fonts are counted once each, however many names they are registered under
+		gui::Font* font = system.getWindowManager().getFont("default");
+		if (!font || font->memoryUsage() > mem.fonts.bytes)
+			fail("default font");
+		return failures;
+	}
 
 	gui::event mouseMove(int x, int y)
 	{
@@ -286,6 +327,8 @@ int main(int argc, char** argv)
 			system.draw();
 			system.render();
 		}
+
+		failures += checkMemoryStats(system);
 
 		// A full reset closes the script state and opens a new one (the
 		// sample does this to reload edited files); everything must bind again.

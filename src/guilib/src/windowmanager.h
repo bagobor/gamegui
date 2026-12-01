@@ -21,6 +21,7 @@ namespace gui
 	typedef std::shared_ptr<WindowBase> window_ptr;
 
 	class WindowFactory;
+	struct MemoryStats;
 
 	class  WindowManager
 	{
@@ -41,6 +42,9 @@ namespace gui
 		void loadLeafWindow(window_ptr wnd, const std::string& xml);
 
 		void reset(bool complete);
+
+		// Adds the loaded fonts and imagesets to the stats.
+		void collectMemoryStats(MemoryStats& stats) const;
 
 	protected:
 		typedef std::vector<window_ptr> WindowVector;

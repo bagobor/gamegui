@@ -272,6 +272,24 @@ void System::makeLuaBinding(void)
 			.addFunction("createWindow", &System::createWindow)
 			.addFunction("log", &System::logEvent)
 			.addFunction("find", &System::find)
+			// { textures = { count, bytes }, cachedTextures, fonts, imagesets, scriptBytes, total }
+			.addFunction("memoryStats", +[](System* self, lua_State* L) {
+				const MemoryStats stats = self->getMemoryStats();
+				luabridge::LuaRef out = luabridge::newTable(L);
+				auto group = [L](const MemoryStats::Group& g) {
+					luabridge::LuaRef t = luabridge::newTable(L);
+					t["count"] = (double)g.count;
+					t["bytes"] = (double)g.bytes;
+					return t;
+				};
+				out["textures"] = group(stats.textures);
+				out["cachedTextures"] = group(stats.cachedTextures);
+				out["fonts"] = group(stats.fonts);
+				out["imagesets"] = group(stats.imagesets);
+				out["scriptBytes"] = (double)stats.scriptBytes;
+				out["total"] = (double)stats.total();
+				return out;
+			})
 			.addFunction("startDrag", &System::startDrag)
 			.addFunction("stopDrag", &System::stopDrag)
 			.addFunction("freezeDrag", &System::freezeDrag)

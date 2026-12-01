@@ -12,6 +12,9 @@ namespace gui
 	typedef std::weak_ptr<Texture> TextureWeakPtr;
 	typedef std::shared_ptr<Texture> TexturePtr;
 
+	// Approximate memory a texture takes: its pixels in its pixel format.
+	std::size_t textureMemoryBytes(const Texture& tex);
+
 	// Textures loaded from files, shared by file name.
 	class TextureCache
 	{
