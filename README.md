@@ -55,7 +55,7 @@ handlers in markup, and small scripts glue them together.
 | --- | --- | --- | --- | --- |
 | OpenGL 3.3 core | Windows, macOS, Linux | `guiplatform` | always built | `guitest --renderer gl` |
 | Metal | macOS | `guiplatform_metal` | `GAMEGUI_RENDERER_METAL` | `guitest --renderer metal` |
-| Vulkan 1.0 | Windows, Linux, macOS (MoltenVK) | `guiplatform_vulkan` | `GAMEGUI_RENDERER_VULKAN` | `guitest --renderer vulkan` |
+| Vulkan 1.0 | Linux, macOS (MoltenVK); Windows untested | `guiplatform_vulkan` | `GAMEGUI_RENDERER_VULKAN` | `guitest --renderer vulkan` |
 
 Each one implements the same `RenderDevice` interface and draws the same pixels. These three
 captures come from the same input replay, and the files are identical:
