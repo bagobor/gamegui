@@ -161,7 +161,7 @@ namespace gui
 				adv_extent += glyph->getAdvance(x_scale);
 	#ifdef GUI_KERNING_ENABLED
 				if( c < (size-1) )
-					adv_extent += glyph->getKerning(text[c+1]) * x_scale;
+					adv_extent += getKerning(text[c], *glyph, text[c+1]) * x_scale;
 	#endif
 			}
 		}
@@ -193,7 +193,7 @@ namespace gui
 				cur_extent += glyph->getAdvance(x_scale);
 	#ifdef GUI_KERNING_ENABLED
 				if (c < text.length() - 1)
-					cur_extent += glyph->getKerning(text[c+1]) * x_scale;
+					cur_extent += getKerning(text[c], *glyph, text[c+1]) * x_scale;
 	#endif
 				if (pixel < cur_extent)
 					return c;
@@ -570,7 +570,7 @@ namespace gui
 				cur_pos.x += glyph->getAdvance(x_scale);
 	#ifdef GUI_KERNING_ENABLED
 				if (c < text.length() - 1)
-					cur_pos.x += glyph->getKerning(text[c+1]) * x_scale;
+					cur_pos.x += getKerning(text[c], *glyph, text[c+1]) * x_scale;
 	#endif
 			}
 		}
@@ -615,7 +615,7 @@ namespace gui
 					cur_pos.x += glyph->getAdvance(x_scale);
 	#ifdef GUI_KERNING_ENABLED
 					if (c < text.length() - 1)
-						cur_pos.x += glyph->getKerning(text[c+1]) * x_scale;
+						cur_pos.x += getKerning(text[c], *glyph, text[c+1]) * x_scale;
 	#endif
 					// That's where we adjust the size of each space character
 					if ((text[c] == ' ') || (text[c] == '\t'))
