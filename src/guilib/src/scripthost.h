@@ -37,6 +37,16 @@ namespace gui
 
 		lua_State* getLuaState();
 
+		/// Locks the standard libraries and every global defined so far (the
+		/// bindings) and gives scripts a shared environment of their own: they
+		/// can add globals, but not replace or change a built-in one. Called by
+		/// System once its bindings are registered, and only for a state the
+		/// script system created itself; a host that passes its own lua_State
+		/// keeps it as it is, or calls this after its own setup.
+		void sandbox();
+		bool isSandboxed() const { return m_sandboxed; }
+		bool ownsState() const { return !m_ext; }
+
 		bool ExecuteString(const std::string& script, ScriptObjectBase* obj, const std::string& filename = "unknown event");
 		bool ExecuteString(const std::string& script, const std::string& filename = "mem buffer");
 		bool ExecuteFile(const std::string& filename);
@@ -58,6 +68,7 @@ namespace gui
 
 		ScriptStack m_thisStack;
 		bool m_ext;
+		bool m_sandboxed = false;
 
 		filesystem_ptr m_filesystem;
 

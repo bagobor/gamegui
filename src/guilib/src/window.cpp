@@ -209,9 +209,9 @@ void WindowBase::callHandler(EventArgs* arg)
 
 	lua_State* L = m_system.getScriptSystem().getLuaState();
 
-	luabridge::setGlobal(L, arg, "eventArgs");
+	setScriptGlobal(L, arg, "eventArgs");
 	executeScript(arg->name, handler);
-	luabridge::setGlobal(L, 0, "eventArgs");
+	setScriptGlobal(L, 0, "eventArgs");
 }
 
 bool WindowBase::pushSelf(lua_State* state)
@@ -716,9 +716,9 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 
 		lua_State* L = m_system.getScriptSystem().getLuaState();
 
-		luabridge::setGlobal(L, &a, "eventArgs");
+		setScriptGlobal(L, &a, "eventArgs");
 		executeScript(a.name, m_drawhandler);
-		luabridge::setGlobal(L, 0, "eventArgs");
+		setScriptGlobal(L, 0, "eventArgs");
 	}
 
 	callAfterRenderCallback(destrect,cliprect);
@@ -801,11 +801,11 @@ void WindowBase::onNamedEvent(events::NamedEvent& e)
 	EventArgs arg("On_ScriptEvent");
 
 	lua_State* L = m_system.getScriptSystem().getLuaState();
-	luabridge::setGlobal(L, &arg, "eventArgs");
+	setScriptGlobal(L, &arg, "eventArgs");
 	auto result = script_callback(std::string(arg.name));
 	if (!result)
 		m_system.logEvent(log::error, std::string("Script event handler failed: ") + result.message());
-	luabridge::setGlobal(L, 0, "eventArgs");
+	setScriptGlobal(L, 0, "eventArgs");
 }
 
 std::string WindowBase::getEventScript(const std::string& ev)
@@ -830,9 +830,9 @@ bool WindowBase::onGameEvent(const std::string& ev)
 
 	lua_State* L = m_system.getScriptSystem().getLuaState();
 
-	luabridge::setGlobal(L, &arg, "gameEventArgs");
+	setScriptGlobal(L, &arg, "gameEventArgs");
 	executeScript(ev, handler);
-	luabridge::setGlobal(L, 0, "gameEventArgs");
+	setScriptGlobal(L, 0, "gameEventArgs");
 	return arg.handled;
 }
 

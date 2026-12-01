@@ -233,7 +233,12 @@ macOS.
 
 ## Scripting notes
 
-Luau is close to Lua 5.1 but sandboxed: there is no `loadstring`, `io` or `os.execute`. Handlers may
+Luau is close to Lua 5.1 but sandboxed: there is no `loadstring`, `io` or `os.execute`, and the GUI
+removes `getfenv` and `setfenv`. The standard libraries and everything the GUI binds (`gui`, `render`,
+`log`, the window classes) are read-only. Scripts share one environment: a global one script defines
+(`Gallery = {}`) is seen by every handler, but a script cannot replace a built-in one, so
+`string.upper = nil` or `FrameWindow = {}` is an error. A host that passes its own `lua_State` to
+`gui::System` keeps it as it is; it can call `ScriptSystem::sandbox()` after its own setup. Handlers may
 keep their own fields on a window (`this.counter = 1`). `gui:find` returns a plain window; cast it
 to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The bindings are in
 `src/guilib/src/systemscript.cpp`.
