@@ -180,6 +180,56 @@ namespace
 		CHECK(d.at(0, 0)[0] == 128 && d.at(3, 0)[1] == 128);
 	}
 
+	void testDistanceFieldQuads()
+	{
+		std::printf("distance field quads draw a sharp edge\n");
+		RenderDeviceSoftware device(nullptr);
+		// A field rising by 64 a texel: the outline (128) lies midway between
+		// the centres of the second and third texels.
+		const uint8_t texels[16] = { 255, 255, 255, 32,   255, 255, 255, 96,   255, 255, 255, 160,   255, 255, 255, 224 };
+		auto tex = device.createTexture(texels, sizeof(texels), 4, 1, gui::Texture::PF_RGBA8888);
+
+		// Four pixels a texel: the outline is at x = 8, and the field changes
+		// by 16 a pixel. Half a pixel of softness either side of the edge.
+		gui::QuadInfo q = quad(0, 0, 16, 1, 0xFFFF0000);
+		q.sdfEdge = 128.f / 255.f;
+		q.sdfSoftness = 8.f / 255.f;
+		Canvas c(16, 1);
+		draw(device, c, { q }, tex.get());
+		for (unsigned x = 0; x < 7; ++x)
+			CHECK(c.at(x, 0)[0] == 0);
+		CHECK(c.at(7, 0)[0] <= 2 && c.at(8, 0)[0] >= 253);
+		for (unsigned x = 9; x < c.w; ++x)
+			CHECK(c.at(x, 0)[0] == 255 && c.at(x, 0)[1] == 0);
+
+		// A lower edge value covers what lies within a distance of the
+		// shape, as an outline does: 96 is half a texel out, at x = 6.
+		q.sdfEdge = 96.f / 255.f;
+		Canvas d(16, 1);
+		draw(device, d, { q }, tex.get());
+		for (unsigned x = 0; x < 5; ++x)
+			CHECK(d.at(x, 0)[0] == 0);
+		CHECK(d.at(5, 0)[0] <= 2 && d.at(6, 0)[0] >= 253);
+		for (unsigned x = 7; x < d.w; ++x)
+			CHECK(d.at(x, 0)[0] == 255);
+
+		// A wide softness fades instead: half covered on the edge itself.
+		q.sdfEdge = 128.f / 255.f;
+		q.sdfSoftness = 32.f / 255.f;
+		Canvas e(16, 1);
+		draw(device, e, { q }, tex.get());
+		CHECK(e.at(5, 0)[0] == 0 && e.at(10, 0)[0] == 255);
+		CHECK(e.at(7, 0)[0] > 60 && e.at(7, 0)[0] < 128);
+		CHECK(e.at(8, 0)[0] > 128 && e.at(8, 0)[0] < 195);
+		CHECK(e.at(7, 0)[0] + e.at(8, 0)[0] >= 254 && e.at(7, 0)[0] + e.at(8, 0)[0] <= 256);
+
+		// With no edge the same quad is an ordinary one: the texels' alpha.
+		q.sdfEdge = q.sdfSoftness = 0.f;
+		Canvas f(16, 1);
+		draw(device, f, { q }, tex.get());
+		CHECK(f.at(1, 0)[0] == 32 && f.at(5, 0)[0] == 96 && f.at(9, 0)[0] == 160 && f.at(14, 0)[0] == 224);
+	}
+
 	void testBgraOrderAndStride()
 	{
 		std::printf("BGRA targets with padded rows\n");
@@ -283,6 +333,7 @@ int main()
 	testAlphaAndAdditiveBlending();
 	testSharedEdgesBlendOnce();
 	testNearestSampling();
+	testDistanceFieldQuads();
 	testBgraOrderAndStride();
 	testViewportScalesToTarget();
 	testThreadsDrawTheSamePixels();

@@ -231,6 +231,11 @@ namespace gui
 			double invArea;
 			bool flatColour;			// one colour at every corner
 			bool additive;
+			// A distance field triangle covers where the texture's alpha is
+			// above sdfEdge, fading over sdfSoftness either side; 0 marks an
+			// ordinary one. See QuadVertex.
+			float sdfEdge;
+			float sdfSoftness;
 			const TextureSoftware* texture;
 		};
 
@@ -256,7 +261,7 @@ namespace gui
 
 			// Sets one triangle of a quad up and queues it; positions are in pixels.
 			void setup(const float (&pos)[3][2], const Attributes (&attr)[3],
-				const TextureSoftware& tex, bool additive)
+				const TextureSoftware& tex, bool additive, float sdfEdge, float sdfSoftness)
 			{
 				// Beyond 2^22 pixels the fixed-point edge products would
 				// overflow; NaN or infinite positions draw nothing.
@@ -306,6 +311,8 @@ namespace gui
 				t.flatColour = t.A.r == t.B.r && t.A.r == t.C.r && t.A.g == t.B.g && t.A.g == t.C.g
 					&& t.A.b == t.B.b && t.A.b == t.C.b && t.A.a == t.B.a && t.A.a == t.C.a;
 				t.additive = additive;
+				t.sdfEdge = sdfEdge;
+				t.sdfSoftness = sdfSoftness;
 				t.texture = &tex;
 				queue.push_back(t);
 			}
@@ -351,6 +358,11 @@ namespace gui
 				const bool additive = t.additive;
 				const bool flat = t.flatColour;
 				const float* unorm = kUnorm8.value;
+				const bool field = t.sdfEdge > 0.f;
+				const float fieldSoft = (std::max)(t.sdfSoftness, 1e-5f);
+				const float fieldLo = t.sdfEdge - fieldSoft;
+				const float fieldInvRange = 1.f / (2.f * fieldSoft);
+				static const uint8_t kWhite[4] = { 255, 255, 255, 255 };
 
 				for (int64_t y = y0; y <= y1; ++y, row0 += dy0, row1 += dy1, row2 += dy2)
 				{
@@ -372,13 +384,43 @@ namespace gui
 
 						const float u = l0 * A.u + l1 * B.u + l2 * C.u;
 						const float v = l0 * A.v + l1 * B.v + l2 * C.v;
-						int tx = (int)std::floor(u * ftw);
-						int ty = (int)std::floor(v * fth);
-						tx = tx < 0 ? 0 : (tx >= tw ? tw - 1 : tx);
-						ty = ty < 0 ? 0 : (ty >= th ? th - 1 : ty);
-						const uint8_t* tp = texels + ((size_t)ty * tw + tx) * 4;
-						if (!tp[3])
-							continue;	// a clear texel leaves the pixel as it is
+						const uint8_t* tp;
+						float ta;	// the texture's alpha, or the field's coverage
+						if (field) {
+							// The field filtered bilinearly, as the GPU devices'
+							// shaders do by hand, then smoothstep around the edge.
+							const float px = u * ftw - 0.5f, py = v * fth - 0.5f;
+							const float flx = std::floor(px), fly = std::floor(py);
+							const float fx = px - flx, fy = py - fly;
+							int tx0 = (int)flx, ty0 = (int)fly;
+							int tx1 = tx0 + 1, ty1 = ty0 + 1;
+							tx0 = tx0 < 0 ? 0 : (tx0 >= tw ? tw - 1 : tx0);
+							tx1 = tx1 < 0 ? 0 : (tx1 >= tw ? tw - 1 : tx1);
+							ty0 = ty0 < 0 ? 0 : (ty0 >= th ? th - 1 : ty0);
+							ty1 = ty1 < 0 ? 0 : (ty1 >= th ? th - 1 : ty1);
+							const float f00 = unorm[texels[((size_t)ty0 * tw + tx0) * 4 + 3]];
+							const float f10 = unorm[texels[((size_t)ty0 * tw + tx1) * 4 + 3]];
+							const float f01 = unorm[texels[((size_t)ty1 * tw + tx0) * 4 + 3]];
+							const float f11 = unorm[texels[((size_t)ty1 * tw + tx1) * 4 + 3]];
+							const float top = f00 + (f10 - f00) * fx;
+							const float bottom = f01 + (f11 - f01) * fx;
+							const float value = top + (bottom - top) * fy;
+							float s = (value - fieldLo) * fieldInvRange;
+							if (!(s > 0.f))
+								continue;	// outside: leaves the pixel as it is
+							if (s > 1.f) s = 1.f;
+							ta = s * s * (3.f - 2.f * s);
+							tp = kWhite;
+						} else {
+							int tx = (int)std::floor(u * ftw);
+							int ty = (int)std::floor(v * fth);
+							tx = tx < 0 ? 0 : (tx >= tw ? tw - 1 : tx);
+							ty = ty < 0 ? 0 : (ty >= th ? th - 1 : ty);
+							tp = texels + ((size_t)ty * tw + tx) * 4;
+							if (!tp[3])
+								continue;	// a clear texel leaves the pixel as it is
+							ta = unorm[tp[3]];
+						}
 
 						float cr, cg, cb, ca;
 						if (flat) {
@@ -390,7 +432,7 @@ namespace gui
 							ca = l0 * A.a + l1 * B.a + l2 * C.a;
 						}
 
-						const float sa = ca * unorm[tp[3]];
+						const float sa = ca * ta;
 						if (!(sa > 0.f))
 							continue;	// leaves the pixel as it is in both blend modes
 						const float sr = cr * unorm[tp[0]];
@@ -465,10 +507,10 @@ namespace gui
 					// The triangles 0-2-1 and 1-2-3, as the GPU devices index them.
 					const float t0[3][2] = { { pos[0][0], pos[0][1] }, { pos[2][0], pos[2][1] }, { pos[1][0], pos[1][1] } };
 					const Attributes a0[3] = { attr[0], attr[2], attr[1] };
-					setup(t0, a0, tex, additive);
+					setup(t0, a0, tex, additive, v[0].sdfEdge, v[0].sdfSoftness);
 					const float t1[3][2] = { { pos[1][0], pos[1][1] }, { pos[2][0], pos[2][1] }, { pos[3][0], pos[3][1] } };
 					const Attributes a1[3] = { attr[1], attr[2], attr[3] };
-					setup(t1, a1, tex, additive);
+					setup(t1, a1, tex, additive, v[0].sdfEdge, v[0].sdfSoftness);
 				}
 			}
 		};

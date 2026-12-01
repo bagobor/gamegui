@@ -4,6 +4,7 @@
 #include "system.h"
 #include "renderer.h"
 #include "memorystats.h"
+#include "utils.h"
 
 namespace gui
 {
@@ -32,6 +33,7 @@ namespace gui
 			info.offset = sb.m_offset;
 			info.crop = sb.m_crop.getPosition();
 			info.isAdditiveBlend = m_isAdditiveBlend;
+			info.field = sb.isField() ? &sb : 0;
 		}
 		return info;
 	}
@@ -134,13 +136,14 @@ namespace gui
 					Image::SubImages subImages;
 
 					xml::node rectnode = imgnode.first_child();
-					while(!rectnode.empty())
+					for(; !rectnode.empty(); rectnode = rectnode.next_sibling())
 					{
 						if (std::string(rectnode.name()) != "Rect") continue;
 						
+						// no texture named: the first one the imageset loaded
 						std::string texname = rectnode["texture"].value();
-						TextureOrdinals::iterator it = texname.empty() ? textureOrdinals.begin() : textureOrdinals.find(texname);
-						if (it == textureOrdinals.end()) {
+						TextureOrdinals::iterator it = textureOrdinals.find(texname);
+						if (texname.empty() ? m_textures.empty() : it == textureOrdinals.end()) {
 							sys.logEvent(log::warning, std::string("The imageset ")
 								+ name + " can't find texture '" + texname + "' for the image '"
 								+ imgname + "'.");
@@ -148,15 +151,15 @@ namespace gui
 						}
 
 						SubImage sub;
-						sub.m_ordinal = it->second;
+						sub.m_ordinal = texname.empty() ? 0 : it->second;
 
 						sub.m_src.m_left = rectnode["left"].as_int();
 						sub.m_src.m_top = rectnode["top"].as_int();
 						sub.m_src.m_right = rectnode["right"].as_int();
 						sub.m_src.m_bottom = rectnode["bottom"].as_int();
 
-						sub.m_offset.x = rectnode["x"].as_int();
-						sub.m_offset.y = rectnode["y"].as_int();
+						sub.m_offset.x = rectnode["x"].as_float();
+						sub.m_offset.y = rectnode["y"].as_float();
 
 						if (!rectnode["CropLeft"].empty())
 						{
@@ -166,9 +169,42 @@ namespace gui
 							float h = rectnode["OrigHeight"].as_int();
 							sub.m_crop = Rect(point(cropx, cropy), Size(w, h));
 						}
+
+						// a distance field layer: field="<spread in texels>"
+						sub.m_fieldSpread = rectnode["field"].as_float();
+						if (sub.isField())
+						{
+							if (sub.m_src.getWidth() <= 2.f * sub.m_fieldSpread || sub.m_src.getHeight() <= 2.f * sub.m_fieldSpread)
+							{
+								sys.logEvent(log::warning, std::string("The imageset ")
+									+ name + ": the field rectangle of the image '" + imgname
+									+ "' is no larger than its margins. Skipping this rectangle...");
+								continue;
+							}
+							// the shape's box in the image: the whole image unless sized
+							const float w = rectnode["width"].empty() ? width - sub.m_offset.x : rectnode["width"].as_float();
+							const float h = rectnode["height"].empty() ? height - sub.m_offset.y : rectnode["height"].as_float();
+							sub.m_fieldBox = Rect(sub.m_offset, Size(w, h));
+
+							if (!rectnode["color"].empty())
+								sub.m_color = StringToColor(rectnode["color"].value());
+							TextEffects& fx = sub.m_effects;
+							if (!rectnode["outline"].empty())
+								fx.outlineColor = StringToColor(rectnode["outline"].value());
+							if (!rectnode["outlineWidth"].empty())
+								fx.outlineWidth = rectnode["outlineWidth"].as_float();
+							if (!rectnode["glow"].empty())
+								fx.glowColor = StringToColor(rectnode["glow"].value());
+							if (!rectnode["glowSize"].empty())
+								fx.glowSize = rectnode["glowSize"].as_float();
+							if (!rectnode["shadow"].empty())
+								fx.shadowColor = StringToColor(rectnode["shadow"].value());
+							if (!rectnode["shadowOffset"].empty())
+								fx.shadowOffset = StringToPoint(rectnode["shadowOffset"].value());
+							if (!rectnode["shadowSoftness"].empty())
+								fx.shadowSoftness = rectnode["shadowSoftness"].as_float();
+						}
 						subImages.push_back(sub);
-						
-						rectnode = rectnode.next_sibling();
 					}
 					if(!subImages.empty())
 					{

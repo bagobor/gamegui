@@ -31,6 +31,12 @@ handlers in markup, and small scripts glue them together.
 Text effects come from the fonts' distance fields: an outline, a glow and a soft shadow, alone or
 together, set in XML or passed to `render:drawText` from a script.
 
+![A check box as a bitmap and as distance field layers at four sizes, and recoloured](docs/images/skin-fields.png)
+
+Skin images can be distance fields too. The check box is two shapes, a box and a tick, stored as
+48 texel fields and coloured in the imageset: it stays sharp at any size, and a theme is the same
+shapes with other colours, outlines, glows and shadows.
+
 ## Features
 
 - **Widgets:** labels, buttons and image buttons, check boxes, edit boxes (plain, numeric, password),
@@ -42,7 +48,10 @@ together, set in XML or passed to `render:drawText` from a script.
   parent's edges when it resizes.
 - **Luau scripting** through [LuaBridge3](https://github.com/kunitoki/LuaBridge3). Handlers are
   compiled to bytecode once and cached.
-- **Skinning** with imagesets (texture atlases) and nine-slice frame imagery.
+- **Skinning** with imagesets (texture atlases) and nine-slice frame imagery. An image can be
+  bitmap layers or [distance field layers](docs/xml-reference.md#distance-field-layers): shapes
+  coloured in the imageset, with an outline, a glow and a shadow, sharp at any size.
+  `tools/make_distance_field.py` makes the fields from masks.
 - **FreeType text** with kerning, rasterised at the display's pixel density, so it stays sharp on
   HiDPI screens.
 - **Text effects:** outline, glow and soft shadow from glyph distance fields, set per window in XML
@@ -53,7 +62,9 @@ together, set in XML or passed to `render:drawText` from a script.
   for reuse within a budget.
 - **Four render devices:** `guilib` talks to a small `RenderDevice` interface, implemented for the
   OpenGL 3.3 core profile, Metal, Vulkan, and a software rasteriser that needs no graphics API.
-  They draw the same pixels: the replay test's screenshots match exactly across all four.
+  They draw the same pixels: the replay test's screenshots match exactly across the three GPU
+  devices, and the software one differs only by one colour level in a few pixels of soft distance
+  field edges.
 - **Tested:** a headless test checks the script bindings, and a replay script drives every control
   of the sample on all three platforms in CI.
 

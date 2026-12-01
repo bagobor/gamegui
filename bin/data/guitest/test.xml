@@ -573,6 +573,121 @@
 				</WindowBase>
 			</Children>
 		</WindowBase>
+		<!-- Skin images as distance field layers: the check box at four sizes,
+		     as the bitmap it replaced and as it is now, then recoloured -->
+		<WindowBase name="SkinFields">
+			<Properties>
+				<Area>10 626 1004 138</Area>
+				<Visible>true</Visible>
+				<IgnoreInputEvents>true</IgnoreInputEvents>
+			</Properties>
+			<Children>
+				<Label name="BitmapLabel" file="base\label.xml">
+					<Properties>
+						<Area>0 0 240 16</Area>
+						<Font>Default</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>Bitmap skin at 1x, 2x, 4x, 8x</Text>
+					</Properties>
+				</Label>
+				<Label name="FieldLabel" file="base\label.xml">
+					<Properties>
+						<Area>250 0 240 16</Area>
+						<Font>Default</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>Distance field skin, same sizes</Text>
+					</Properties>
+				</Label>
+				<Label name="ThemeLabel" file="base\label.xml">
+					<Properties>
+						<Area>500 0 300 16</Area>
+						<Font>Default</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>The same two shapes in other colours</Text>
+					</Properties>
+				</Label>
+				<ImageBox name="Bitmap1x">
+					<Properties>
+						<Area>0 113 13 13</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxCheckedBitmap</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Bitmap2x">
+					<Properties>
+						<Area>21 100 26 26</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxCheckedBitmap</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Bitmap4x">
+					<Properties>
+						<Area>55 74 52 52</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxCheckedBitmap</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Bitmap8x">
+					<Properties>
+						<Area>115 22 104 104</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxCheckedBitmap</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Field1x">
+					<Properties>
+						<Area>250 113 13 13</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxChecked</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Field2x">
+					<Properties>
+						<Area>271 100 26 26</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxChecked</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Field4x">
+					<Properties>
+						<Area>305 74 52 52</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxChecked</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Field8x">
+					<Properties>
+						<Area>365 22 104 104</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxChecked</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="ThemeNight">
+					<Properties>
+						<Area>500 22 85 85</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxThemeNight</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="ThemeParchment">
+					<Properties>
+						<Area>595 22 85 85</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxThemeParchment</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="ThemeLeaf">
+					<Properties>
+						<Area>690 22 85 85</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxThemeLeaf</Image>
+					</Properties>
+				</ImageBox>
+			</Children>
+		</WindowBase>
 	</Children>
 	<Events>
 		<On_Load>Gallery.onLoad()</On_Load>

@@ -251,6 +251,12 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 		if(!info.texture)
 			continue;
 
+		if (info.field && m_sdfEdge == 0.f)
+		{
+			drawFieldLayer(info, sz, dest_rect, z, clip_rect, colors);
+			continue;
+		}
+
 		float orig_scale_x = dest_rect.getWidth() / sz.width;
 		float orig_scale_y = dest_rect.getHeight() / sz.height;
 

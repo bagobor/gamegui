@@ -2,6 +2,8 @@
 
 #include "rect.h"
 #include "size.h"
+#include "color.h"
+#include "texteffects.h"
 #include <memory>
 #include <unordered_map>
 
@@ -19,10 +21,23 @@ namespace gui
 
 	struct SubImage
 	{
-		size_t m_ordinal; // ordinal to texture in atlas
+		size_t m_ordinal = 0; // ordinal to texture in atlas
 		Rect m_src; // area in atlas
 		Rect m_crop; // for a cropped images, offset, and original size
 		point m_offset; // offset in result image
+
+		// A distance field layer. The texels' alpha is the distance to a
+		// shape's outline: 128 on it, more inside, reaching m_fieldSpread
+		// texels either side. m_src is the shape's box plus that many texels
+		// of margin all round. The layer is drawn in m_color over its
+		// effects, the box filling m_fieldBox of the image, and stays sharp
+		// at any size. A spread of 0 marks an ordinary sub-image.
+		float m_fieldSpread = 0.f;
+		Rect m_fieldBox;
+		Color m_color = Color(1.f, 1.f, 1.f, 1.f);
+		TextEffects m_effects;
+
+		bool isField() const { return m_fieldSpread > 0.f; }
 	};
 
 	struct RenderImageInfo
@@ -32,6 +47,7 @@ namespace gui
 		point offset;
 		point crop;
 		bool  isAdditiveBlend;
+		const SubImage* field;	// the distance field layer this is, or null
 	};
 
 	class Image
@@ -100,6 +116,11 @@ namespace gui
 	//			<Rect Texture="UberTex" SrcLeft="0" SrcTop="0" SrcRight="100" SrcBottom="100" XPos="0" YPos="0" />
 	//			<Rect Texture="test1.tga" SrcLeft="0" SrcTop="0" SrcRight="100" SrcBottom="100" XPos="0" YPos="100"
 	//				CropLeft="5" CropTop="5" OrigWidth="110" OrigHeight="110" />
+	//		</Image>
+	//		<!-- distance field layers: see SubImage and docs/xml-reference.md -->
+	//		<Image id="tick box" width="13" height="13">
+	//			<Rect texture="fields" left="0" top="0" right="40" bottom="40" field="4"
+	//				color="1 1 1 1" outline="0.3 0.3 0.3 1" outlineWidth="1" />
 	//		</Image>
 	//	</Images>
 	//</Imageset>

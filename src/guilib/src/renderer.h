@@ -139,6 +139,9 @@ public:
 	
 	void	draw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors);
 	void	draw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors, ImageOps horz, ImageOps vert);
+	// draws a distance field layer of an imageset image (SubImage::isField):
+	// its shadow, glow and outline, then the shape in the layer's colour
+	void	drawFieldLayer(const RenderImageInfo& info, const Size& img_size, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors);
 	// draws img, a distance field, as QuadInfo::sdfEdge describes
 	void	drawDistanceField(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors, float edge, float softness);
 
