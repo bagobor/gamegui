@@ -42,6 +42,12 @@ namespace gui
 	protected:
 		FontPtr m_font;
 		std::string m_text;
+		/// m_text as the font draws it. Converted again only when m_text has
+		/// changed, which is checked against a copy because derived classes
+		/// assign m_text directly.
+		const std::wstring& wideText();
+		std::wstring m_wtext;
+		std::string m_wtextSource;
 		TextFormatting m_format;
 		float m_spacing;
 
