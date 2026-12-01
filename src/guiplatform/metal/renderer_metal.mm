@@ -109,26 +109,46 @@ namespace gui
 				if (!width || !height)
 					return false;
 
-				std::vector<uint8_t> rgba;
-				if (!platform_common::convertToRGBA8(data, size, width, height, format, rgba))
+				// Formats Metal has no match for are widened to RGBA8.
+				std::vector<uint8_t> pixels;
+				MTLPixelFormat native;
+				bool alphaOnly;
+				if (nativeFormat(format, native, alphaOnly))
+				{
+					if (!platform_common::copyPixels(data, size, width, height, format, pixels))
+						return false;
+					return upload(device, pixels, width, height, format);
+				}
+				if (!platform_common::convertToRGBA8(data, size, width, height, format, pixels))
 					return false;
-
-				return upload(device, rgba, width, height, format);
+				return upload(device, pixels, width, height, PF_RGBA8888);
 			}
 
-			bool upload(id<MTLDevice> device, const std::vector<uint8_t>& rgba, unsigned int width, unsigned int height, PixelFormat format)
+			/// pixels: tightly packed rows of format, which must be native.
+			bool upload(id<MTLDevice> device, const std::vector<uint8_t>& pixels, unsigned int width, unsigned int height, PixelFormat format)
 			{
+				MTLPixelFormat native;
+				bool alphaOnly;
+				if (!nativeFormat(format, native, alphaOnly))
+					return false;
+
 				MTLTextureDescriptor* desc = [MTLTextureDescriptor
-					texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+					texture2DDescriptorWithPixelFormat:native
 					width:width height:height mipmapped:NO];
 				desc.usage = MTLTextureUsageShaderRead;
+				if (alphaOnly)
+				{
+					if (@available(macOS 10.15, iOS 13.0, *))
+						desc.swizzle = MTLTextureSwizzleChannelsMake(MTLTextureSwizzleOne, MTLTextureSwizzleOne,
+							MTLTextureSwizzleOne, MTLTextureSwizzleRed);
+				}
 
 				id<MTLTexture> texture = [device newTextureWithDescriptor:desc];
 				if (!texture)
 					return false;
 
 				[texture replaceRegion:MTLRegionMake2D(0, 0, width, height)
-					mipmapLevel:0 withBytes:rgba.data() bytesPerRow:(NSUInteger)width * 4];
+					mipmapLevel:0 withBytes:pixels.data() bytesPerRow:(NSUInteger)width * bytesPerPixel(format)];
 
 				// A frame still on the GPU keeps the old texture alive: command
 				// buffers retain what they reference.
@@ -137,6 +157,29 @@ namespace gui
 				m_size.height = (float)height;
 				m_format = format;
 				return true;
+			}
+
+			/// The Metal format that stores format as it is. alphaOnly: a
+			/// single channel read through a swizzle as white with that alpha.
+			static bool nativeFormat(PixelFormat format, MTLPixelFormat& out, bool& alphaOnly)
+			{
+				alphaOnly = false;
+				switch (format) {
+				case PF_RGBA8888:	out = MTLPixelFormatRGBA8Unorm; return true;
+				case PF_R8:			out = MTLPixelFormatR8Unorm; return true;
+				case PF_RG8:		out = MTLPixelFormatRG8Unorm; return true;
+				case PF_R16F:		out = MTLPixelFormatR16Float; return true;
+				case PF_RGBA16F:	out = MTLPixelFormatRGBA16Float; return true;
+				case PF_A8:
+					if (@available(macOS 10.15, iOS 13.0, *)) {
+						out = MTLPixelFormatR8Unorm;
+						alphaOnly = true;
+						return true;
+					}
+					return false;
+				// The packed 16-bit formats exist only on Apple GPUs.
+				default:			return false;
+				}
 			}
 
 			void setSource(const std::string& filename)

@@ -64,6 +64,8 @@ namespace gui
 		{
 			VulkanInitInfo info;
 			VkPhysicalDeviceMemoryProperties memoryProperties = {};
+			/// Image views may map components other than one to one.
+			bool componentSwizzle = true;
 
 			VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
 			VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
@@ -475,22 +477,38 @@ namespace gui
 			{
 				if (!width || !height)
 					return false;
-				std::vector<uint8_t> rgba;
-				if (!platform_common::convertToRGBA8(data, size, width, height, format, rgba))
+
+				// Formats the device cannot store are widened to RGBA8.
+				std::vector<uint8_t> pixels;
+				VkFormat native;
+				bool alphaOnly;
+				if (nativeFormat(format, native, alphaOnly))
+				{
+					if (!platform_common::copyPixels(data, size, width, height, format, pixels))
+						return false;
+					return upload(pixels, width, height, format);
+				}
+				if (!platform_common::convertToRGBA8(data, size, width, height, format, pixels))
 					return false;
-				return upload(rgba, width, height, format);
+				return upload(pixels, width, height, PF_RGBA8888);
 			}
 
-			// Puts the pixels in a new image. The old one, which a frame in
-			// flight may still sample, is destroyed later.
-			bool upload(const std::vector<uint8_t>& rgba, unsigned int width, unsigned int height, PixelFormat format)
+			// Puts the pixels, tightly packed rows of a native format, in a
+			// new image. The old one, which a frame in flight may still
+			// sample, is destroyed later.
+			bool upload(const std::vector<uint8_t>& pixels, unsigned int width, unsigned int height, PixelFormat format)
 			{
 				RenderDeviceVulkan::Impl& m = m_impl;
 				VkDevice dev = m.device();
 
+				VkFormat native;
+				bool alphaOnly;
+				if (!nativeFormat(format, native, alphaOnly))
+					return false;
+
 				VkImageCreateInfo ici = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
 				ici.imageType = VK_IMAGE_TYPE_2D;
-				ici.format = VK_FORMAT_R8G8B8A8_UNORM;
+				ici.format = native;
 				ici.extent.width = width;
 				ici.extent.height = height;
 				ici.extent.depth = 1;
@@ -518,10 +536,10 @@ namespace gui
 				bool ok = mai.memoryTypeIndex != UINT32_MAX
 					&& check(vkAllocateMemory(dev, &mai, m.alloc(), &r.memory), "vkAllocateMemory")
 					&& check(vkBindImageMemory(dev, r.image, r.memory, 0), "vkBindImageMemory")
-					&& m.createBuffer(rgba.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging);
+					&& m.createBuffer(pixels.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging);
 
 				if (ok) {
-					memcpy(staging.mapped, rgba.data(), rgba.size());
+					memcpy(staging.mapped, pixels.data(), pixels.size());
 					ok = m.submitUpload(staging, r.image, width, height);
 				}
 				m.destroyBuffer(staging);
@@ -530,7 +548,10 @@ namespace gui
 					VkImageViewCreateInfo vci = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
 					vci.image = r.image;
 					vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-					vci.format = VK_FORMAT_R8G8B8A8_UNORM;
+					vci.format = native;
+					if (alphaOnly)
+						vci.components = { VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_ONE,
+							VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_R };
 					vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 					vci.subresourceRange.levelCount = 1;
 					vci.subresourceRange.layerCount = 1;
@@ -566,6 +587,33 @@ namespace gui
 				m_size.height = (float)height;
 				m_format = format;
 				return true;
+			}
+
+			/// The Vulkan format that stores format as it is, when the device
+			/// can sample it. alphaOnly: a single channel read through the
+			/// view's swizzle as white with that alpha.
+			bool nativeFormat(PixelFormat format, VkFormat& out, bool& alphaOnly) const
+			{
+				alphaOnly = false;
+				switch (format) {
+				case PF_RGBA8888:	out = VK_FORMAT_R8G8B8A8_UNORM; break;
+				case PF_R8:			out = VK_FORMAT_R8_UNORM; break;
+				case PF_RG8:		out = VK_FORMAT_R8G8_UNORM; break;
+				case PF_R16F:		out = VK_FORMAT_R16_SFLOAT; break;
+				case PF_RGBA16F:	out = VK_FORMAT_R16G16B16A16_SFLOAT; break;
+				case PF_A8:
+					if (!m_impl.componentSwizzle)
+						return false;
+					out = VK_FORMAT_R8_UNORM;
+					alphaOnly = true;
+					break;
+				// The packed 16-bit formats' bit layouts differ from OpenGL's
+				// or are optional: they are widened.
+				default:			return false;
+				}
+				VkFormatProperties props;
+				vkGetPhysicalDeviceFormatProperties(m_impl.info.physicalDevice, out, &props);
+				return (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
 			}
 
 			void setSource(const std::string& filename)
@@ -654,6 +702,17 @@ namespace gui
 			}
 
 			vkGetPhysicalDeviceMemoryProperties(info.physicalDevice, &m.memoryProperties);
+
+			// A portability device (MoltenVK) has VK_KHR_portability_subset
+			// enabled whenever it offers it, and allows swizzled views only
+			// when the application enabled imageViewFormatSwizzle.
+			uint32_t extCount = 0;
+			vkEnumerateDeviceExtensionProperties(info.physicalDevice, nullptr, &extCount, nullptr);
+			std::vector<VkExtensionProperties> exts(extCount);
+			vkEnumerateDeviceExtensionProperties(info.physicalDevice, nullptr, &extCount, exts.data());
+			for (const VkExtensionProperties& e : exts)
+				if (!strcmp(e.extensionName, "VK_KHR_portability_subset"))
+					m.componentSwizzle = info.portabilitySwizzle;
 
 			VkSamplerCreateInfo sci = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
 			sci.magFilter = VK_FILTER_NEAREST;

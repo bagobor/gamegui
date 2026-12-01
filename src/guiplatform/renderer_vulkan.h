@@ -38,6 +38,11 @@ namespace gui
 			uint32_t         framesInFlight = 2;
 			/// Optional allocation callbacks for every object the device makes.
 			const VkAllocationCallbacks* allocator = nullptr;
+			/// Only for a device with VK_KHR_portability_subset (MoltenVK):
+			/// true when the device was created with its imageViewFormatSwizzle
+			/// feature enabled. Otherwise Texture::PF_A8 textures, which need
+			/// a swizzled view, are stored as RGBA8.
+			bool             portabilitySwizzle = false;
 		};
 
 		class RenderDeviceVulkan : public RenderDevice

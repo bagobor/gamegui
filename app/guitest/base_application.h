@@ -50,6 +50,10 @@ protected:
 	virtual void update() {}
 	/// A screenshot requestScreenshot() asked for was written, or not.
 	virtual void onScreenshot(const std::string& /*filename*/, bool /*ok*/) {}
+	/// When true, run() reads back the last frame and hands its RGBA pixels,
+	/// top row first, to onLastFrame(); empty if they could not be read.
+	virtual bool wantsLastFrame() const { return false; }
+	virtual void onLastFrame(const std::vector<unsigned char>& /*pixels*/, int /*width*/, int /*height*/) {}
 
 	virtual void onWindowSize(int w, int h);
 	virtual void onMousebutton(int /*button*/, int /*action*/) {}

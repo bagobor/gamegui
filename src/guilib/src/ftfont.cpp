@@ -151,15 +151,16 @@ void FreeTypeFont::rasterizeGlyphs (utf32 start_codepoint, utf32 end_codepoint, 
         if (!texsize)
             break;
 
-		TexturePtr p = m_render.createTexture(texsize, texsize, Texture::PF_RGBA8888);
+		TexturePtr p = m_render.createTexture(texsize, texsize, Texture::PF_A8);
 		Imageset *is = new Imageset(field ? "glyphfieldset" : "glyphimgset");
 		size_t ordinal = is->AppendTexture(p);
         m_glyphImages.push_back(is);
 
         // Create a memory buffer where we will render our glyphs
-		const size_t membuffer_size = texsize * texsize * sizeof(argb_t);
-        argb_t *mem_buffer = new argb_t[texsize * texsize];
-        memset (mem_buffer, 0, texsize * texsize * sizeof (argb_t));
+		// one byte of coverage (or distance) per pixel
+		const size_t membuffer_size = texsize * texsize;
+        uint8_t *mem_buffer = new uint8_t[membuffer_size];
+        memset (mem_buffer, 0, membuffer_size);
 
         // Go ahead, line by line, top-left to bottom-right
         unsigned int x = INTER_GLYPH_PAD_SPACE, y = INTER_GLYPH_PAD_SPACE;
@@ -235,7 +236,7 @@ void FreeTypeFont::rasterizeGlyphs (utf32 start_codepoint, utf32 end_codepoint, 
                     if (y_bot > texsize)
                         break;
 
-                    // Copy rendered glyph to memory buffer in RGBA format
+                    // Copy rendered glyph to memory buffer
                     drawGlyphToBuffer (mem_buffer + (y * texsize) + x, texsize);
 
                     // Create a new image in the imageset
@@ -314,7 +315,7 @@ void FreeTypeFont::rasterizeGlyphs (utf32 start_codepoint, utf32 end_codepoint, 
 
         // Copy our memory buffer into the texture and free it
 		auto texture = is->GetTexture(ordinal);
-		m_render.updateTexture(texture, mem_buffer, membuffer_size, texsize, texsize, Texture::PF_RGBA8888);
+		m_render.updateTexture(texture, mem_buffer, membuffer_size, texsize, texsize, Texture::PF_A8);
         delete [] mem_buffer;
 
         if (finished)
@@ -322,7 +323,7 @@ void FreeTypeFont::rasterizeGlyphs (utf32 start_codepoint, utf32 end_codepoint, 
     }
 }
 
-void FreeTypeFont::drawGlyphToBuffer (argb_t *buffer, unsigned int buf_width)
+void FreeTypeFont::drawGlyphToBuffer (uint8_t *buffer, unsigned int buf_width)
 {
     FT_Bitmap *glyph_bitmap = &m_fontFace->glyph->bitmap;
 
@@ -332,22 +333,12 @@ void FreeTypeFont::drawGlyphToBuffer (argb_t *buffer, unsigned int buf_width)
         switch (glyph_bitmap->pixel_mode)
         {
             case FT_PIXEL_MODE_GRAY:
-                {
-                    unsigned char *dst = reinterpret_cast<unsigned char*> (buffer);
-                    for (int j = 0; j < glyph_bitmap->width; ++j)
-                    {
-                        // RGBA
-                        *dst++ = 0xFF;
-                        *dst++ = 0xFF;
-                        *dst++ = 0xFF;
-                        *dst++ = *src++;
-                    }
-                }
+                memcpy (buffer, src, glyph_bitmap->width);
                 break;
 
             case FT_PIXEL_MODE_MONO:
                 for (int j = 0; j < glyph_bitmap->width; ++j)
-                    buffer [j] = (src [j / 8] & (0x80 >> (j & 7))) ? 0xFFFFFFFF : 0x00000000;
+                    buffer [j] = (src [j / 8] & (0x80 >> (j & 7))) ? 0xFF : 0x00;
                 break;
 
             default:

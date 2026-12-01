@@ -123,7 +123,8 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 
 		const bool last = (max_frames && ++frame >= max_frames) || isFinished();
 		const bool exitShot = last && !m_exitShot.empty();
-		const bool capture = !m_shots.empty() || exitShot;
+		const bool lastFrame = last && wantsLastFrame();
+		const bool capture = !m_shots.empty() || exitShot || lastFrame;
 
 		// The last frame is not shown: the program is about to exit.
 		const bool copied = m_graphics->endFrame(!last, capture ? &pixels : nullptr);
@@ -134,6 +135,8 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 			onScreenshot(file, copied && writeScreenshot(file, pixels));
 		if (exitShot)
 			m_exitShotSaved = copied && writeScreenshot(m_exitShot, pixels);
+		if (lastFrame)
+			onLastFrame(copied ? pixels : std::vector<unsigned char>(), m_graphics->frameWidth(), m_graphics->frameHeight());
 
 		if (last)
 			break;

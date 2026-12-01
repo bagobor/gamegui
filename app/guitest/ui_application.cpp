@@ -7,6 +7,9 @@
 #include <fstream>
 #include <sstream>
 #include <functional>
+#include <cstdlib>
+#include <cstring>
+#include <initializer_list>
 
 #include "../common/gui_filesystem.h"
 #include "../common/gui_log.h"
@@ -34,6 +37,9 @@ ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::strin
 ApplicationGUI::~ApplicationGUI()
 {
 	m_fileWatcher.removeWatch(m_watchID);
+	// the swatches' textures must go before their render device
+	m_formatSwatches.clear();
+	m_formatImages.reset();
 	m_system.reset();
 	m_render.reset();
 	m_render_device.reset();
@@ -82,6 +88,9 @@ void ApplicationGUI::createGUISystem()
 
 	m_fileWatcher.watch();
 	load(m_filename);
+
+	if (m_checkFormats)
+		createFormatSwatches();
 }
 
 void ApplicationGUI::resetGUISystem()
@@ -125,6 +134,9 @@ void ApplicationGUI::render()
 	{
 		m_system->render();
 	}
+
+	if (m_checkFormats)
+		drawFormatSwatches();
 
 	// The script waits until the frame is complete and saved.
 	if (!m_pendingShot.empty())
@@ -615,4 +627,158 @@ const std::string& ApplicationGUI::getActionName(efsw::Action action)
 	action = (efsw::Actions::Action)(action < 0 ? 0 : action);
 	action = (efsw::Actions::Action)(action <= efsw::Actions::Moved ? action : 0);
 	return action_names[action];
+}
+
+namespace
+{
+	const char* formatName(Texture::PixelFormat format)
+	{
+		switch (format) {
+		case Texture::PF_RGBA8888:	return "RGBA8888";
+		case Texture::PF_RGB888:	return "RGB888";
+		case Texture::PF_RGB565:	return "RGB565";
+		case Texture::PF_RGBA4444:	return "RGBA4444";
+		case Texture::PF_RGB5A1:	return "RGB5A1";
+		case Texture::PF_A8:		return "A8";
+		case Texture::PF_R8:		return "R8";
+		case Texture::PF_RG8:		return "RG8";
+		case Texture::PF_R16F:		return "R16F";
+		case Texture::PF_RGBA16F:	return "RGBA16F";
+		default:					return "?";
+		}
+	}
+
+	// native-endian bytes of 16-bit words: packed pixels, half floats
+	std::vector<unsigned char> words(std::initializer_list<uint16_t> values)
+	{
+		std::vector<unsigned char> out;
+		for (uint16_t v : values) {
+			unsigned char b[2];
+			memcpy(b, &v, 2);
+			out.insert(out.end(), b, b + 2);
+		}
+		return out;
+	}
+
+	enum Backing { NoBacking, Black, Orange };
+
+	struct FormatCase
+	{
+		const char* name;
+		Texture::PixelFormat format;
+		std::vector<unsigned char> pixel;	// one pixel, repeated over the texture
+		Backing backing;
+		unsigned char expected[3];
+	};
+}
+
+void ApplicationGUI::createFormatSwatches()
+{
+	m_formatSwatches.clear();
+	m_formatImages.reset(new Imageset("formatcheck"));
+
+	const unsigned SIDE = 4;
+	auto define = [&](const std::string& name, const std::vector<unsigned char>& pixel, Texture::PixelFormat format,
+		Texture::PixelFormat* stored) -> const Image*
+	{
+		std::vector<unsigned char> data;
+		for (unsigned i = 0; i < SIDE * SIDE; ++i)
+			data.insert(data.end(), pixel.begin(), pixel.end());
+		TexturePtr tex = m_render->createTexture(data.data(), data.size(), SIDE, SIDE, format);
+		if (!tex)
+			return nullptr;
+		if (stored)
+			*stored = tex->getPixelFormat();
+		SubImage info;
+		info.m_ordinal = m_formatImages->AppendTexture(tex);
+		info.m_src = Rect(0.f, 0.f, (float)SIDE, (float)SIDE);
+		Image::SubImages subs;
+		subs.push_back(info);
+		m_formatImages->DefineImage(name, Size((float)SIDE, (float)SIDE), subs);
+		return m_formatImages->GetImage(name);
+	};
+
+	const Image* backings[3] = {
+		nullptr,
+		define("backing black", { 0, 0, 0, 255 }, Texture::PF_RGBA8888, nullptr),
+		define("backing orange", { 200, 100, 50, 255 }, Texture::PF_RGBA8888, nullptr),
+	};
+
+	// Extreme channel values only for the packed formats, so the expected
+	// bytes do not depend on how a GPU rounds when it widens them.
+	const FormatCase cases[] = {
+		{ "RGBA8888", Texture::PF_RGBA8888, { 200, 100, 50, 255 }, NoBacking, { 200, 100, 50 } },
+		{ "RGB888", Texture::PF_RGB888, { 50, 200, 100 }, NoBacking, { 50, 200, 100 } },
+		{ "RGB565", Texture::PF_RGB565, words({ 0xF81F }), NoBacking, { 255, 0, 255 } },
+		{ "RGBA4444", Texture::PF_RGBA4444, words({ 0x0FFF }), NoBacking, { 0, 255, 255 } },
+		{ "RGB5A1", Texture::PF_RGB5A1, words({ 0xFFC1 }), NoBacking, { 255, 255, 0 } },
+		{ "A8 opaque", Texture::PF_A8, { 255 }, Black, { 255, 255, 255 } },
+		{ "A8 half", Texture::PF_A8, { 128 }, Black, { 128, 128, 128 } },
+		{ "A8 clear", Texture::PF_A8, { 0 }, Orange, { 200, 100, 50 } },
+		{ "R8", Texture::PF_R8, { 255 }, NoBacking, { 255, 0, 0 } },
+		{ "RG8", Texture::PF_RG8, { 0, 255 }, NoBacking, { 0, 255, 0 } },
+		{ "R16F", Texture::PF_R16F, words({ 0x3800 }), NoBacking, { 128, 0, 0 } },
+		{ "RGBA16F", Texture::PF_RGBA16F, words({ 0x0000, 0x3800, 0x3C00, 0x3C00 }), NoBacking, { 0, 128, 255 } },
+	};
+
+	float x = 16.f;
+	for (const FormatCase& c : cases)
+	{
+		FormatSwatch s;
+		s.name = c.name;
+		s.image = define(c.name, c.pixel, c.format, &s.stored);
+		s.backing = backings[c.backing];
+		memcpy(s.expected, c.expected, 3);
+		s.rect = Rect(x, 16.f, x + 28.f, 44.f);
+		m_formatSwatches.push_back(s);
+		x += 36.f;
+	}
+}
+
+void ApplicationGUI::drawFormatSwatches()
+{
+	if (!m_render)
+		return;
+	const Rect clip(0.f, 0.f, (float)width(), (float)height());
+	const ColorRect white(Color(1.f, 1.f, 1.f, 1.f));
+	for (const FormatSwatch& s : m_formatSwatches)
+	{
+		if (s.backing)
+			m_render->immediateDraw(*s.backing, s.rect, 0.f, clip, white);
+		if (s.image)
+			m_render->immediateDraw(*s.image, s.rect, 0.f, clip, white);
+	}
+}
+
+void ApplicationGUI::onLastFrame(const std::vector<unsigned char>& pixels, int fbWidth, int fbHeight)
+{
+	m_formatFailures = 0;
+	if (pixels.size() < (size_t)fbWidth * fbHeight * 4 || fbWidth <= 0 || width() <= 0)
+	{
+		fprintf(stderr, "texture formats: the frame could not be read back\n");
+		m_formatFailures = (unsigned)m_formatSwatches.size();
+		return;
+	}
+
+	const float scale = (float)fbWidth / (float)width();
+	for (const FormatSwatch& s : m_formatSwatches)
+	{
+		if (!s.image)
+		{
+			fprintf(stderr, "texture format %-10s could not be created\n", s.name.c_str());
+			++m_formatFailures;
+			continue;
+		}
+		const int cx = (int)((s.rect.m_left + s.rect.m_right) * 0.5f * scale);
+		const int cy = (int)((s.rect.m_top + s.rect.m_bottom) * 0.5f * scale);
+		const unsigned char* p = &pixels[((size_t)cy * fbWidth + cx) * 4];
+		bool ok = true;
+		for (int c = 0; c < 3; ++c)
+			ok = ok && std::abs((int)p[c] - (int)s.expected[c]) <= 2;
+		if (!ok)
+			++m_formatFailures;
+		fprintf(ok ? stdout : stderr, "texture format %-10s %s: %3u %3u %3u, expected %3u %3u %3u (stored as %s)\n",
+			s.name.c_str(), ok ? "ok    " : "WRONG ", p[0], p[1], p[2],
+			s.expected[0], s.expected[1], s.expected[2], formatName(s.stored));
+	}
 }

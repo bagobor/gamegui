@@ -1,7 +1,9 @@
 #include "image_decode.h"
 
+#include <algorithm>
 #include <cctype>
 #include <climits>
+#include <cmath>
 #include <csetjmp>
 #include <cstring>
 
@@ -129,6 +131,24 @@ namespace gui
 				const unsigned max = (1u << bits) - 1u;
 				return (uint8_t)((value * 255u + max / 2u) / max);
 			}
+
+			// Reads a native-endian IEEE half float, clamped to [0, 1], as 8 bits.
+			inline uint8_t halfToUnorm8(const uint8_t* p)
+			{
+				uint16_t h; memcpy(&h, p, 2);
+				const unsigned exponent = (h >> 10) & 0x1f;
+				const unsigned mantissa = h & 0x3ff;
+				float v;
+				if (exponent == 0)
+					v = std::ldexp((float)mantissa, -24);
+				else if (exponent == 31)
+					v = mantissa ? 0.f : 1.f;	// NaN reads as 0, infinity as the most
+				else
+					v = std::ldexp((float)(mantissa | 0x400), (int)exponent - 25);
+				if (h & 0x8000)
+					v = 0.f;
+				return (uint8_t)(std::min(v, 1.f) * 255.f + 0.5f);
+			}
 		}
 
 		bool decodePNG(const void* src, size_t src_size,
@@ -163,16 +183,9 @@ namespace gui
 			if (!pixels)
 				return false;
 
-			size_t bytes_per_pixel = 0;
-			switch (format) {
-			case Texture::PF_RGBA8888: bytes_per_pixel = 4; break;
-			case Texture::PF_RGB888:   bytes_per_pixel = 3; break;
-			case Texture::PF_RGB565:
-			case Texture::PF_RGBA4444:
-			case Texture::PF_RGB5A1:   bytes_per_pixel = 2; break;
-			default:
+			const size_t bytes_per_pixel = Texture::bytesPerPixel(format);
+			if (!bytes_per_pixel)
 				return false;
-			}
 
 			if (!data)
 				return true;
@@ -226,10 +239,56 @@ namespace gui
 				}
 				break;
 
+			case Texture::PF_A8:
+				for (size_t i = 0; i < pixels; ++i, ++src, dst += 4) {
+					dst[0] = dst[1] = dst[2] = 255;
+					dst[3] = src[0];
+				}
+				break;
+
+			case Texture::PF_R8:
+				for (size_t i = 0; i < pixels; ++i, ++src, dst += 4) {
+					dst[0] = src[0]; dst[3] = 255;
+				}
+				break;
+
+			case Texture::PF_RG8:
+				for (size_t i = 0; i < pixels; ++i, src += 2, dst += 4) {
+					dst[0] = src[0]; dst[1] = src[1]; dst[3] = 255;
+				}
+				break;
+
+			case Texture::PF_R16F:
+				for (size_t i = 0; i < pixels; ++i, src += 2, dst += 4) {
+					dst[0] = halfToUnorm8(src); dst[3] = 255;
+				}
+				break;
+
+			case Texture::PF_RGBA16F:
+				for (size_t i = 0; i < pixels; ++i, src += 8, dst += 4)
+					for (int c = 0; c < 4; ++c)
+						dst[c] = halfToUnorm8(src + c * 2);
+				break;
+
 			default:
 				return false;
 			}
 
+			return true;
+		}
+
+		bool copyPixels(const void* data, size_t size, unsigned int width, unsigned int height,
+			Texture::PixelFormat format, std::vector<uint8_t>& out)
+		{
+			const size_t bytes = (size_t)width * height * Texture::bytesPerPixel(format);
+			out.assign(bytes, 0);
+			if (!bytes)
+				return false;
+			if (!data)
+				return true;
+			if (size && size < bytes)
+				return false;
+			memcpy(&out[0], data, bytes);
 			return true;
 		}
 	}

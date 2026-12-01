@@ -33,7 +33,8 @@ namespace gui
 		void rasterizeGlyphs (utf32 start_codepoint, utf32 end_codepoint, bool field);
 		// loads a glyph and renders its image or its distance field
 		bool renderGlyph (utf32 codepoint, bool field);
-		void drawGlyphToBuffer (argb_t* buffer, unsigned int buf_width);
+		/// Copies the rendered glyph into an A8 buffer.
+		void drawGlyphToBuffer (uint8_t* buffer, unsigned int buf_width);
 		unsigned int getTextureSize (CodepointMap::const_iterator s, CodepointMap::const_iterator e, bool field);
 
 		virtual void updateFont();

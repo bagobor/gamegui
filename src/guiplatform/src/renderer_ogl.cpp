@@ -82,25 +82,34 @@ namespace gui
 {
 	namespace ogl_platform
 	{
-		unsigned int bitsPerPixelForFormat(Texture::PixelFormat format)
+		namespace
 		{
-			switch (format) {
-			case Texture::PF_RGB888:
-			case Texture::PF_RGBA8888:
-				return 32;
-				
-			case Texture::PF_RGB565:
-			case Texture::PF_RGBA4444:
-				return 16;
+			// How OpenGL 3.3 core stores and reads each uncompressed format.
+			struct FormatGL
+			{
+				GLint internalFormat;
+				GLenum format;
+				GLenum type;
+				bool alphaOnly;	// a single channel sampled as white with that alpha
+			};
 
-			case Texture::PF_PVRTC4:
-				return 4;
-
-			case Texture::PF_PVRTC2:
-				return 2;
+			bool formatGL(Texture::PixelFormat format, FormatGL& out)
+			{
+				switch (format) {
+				case Texture::PF_RGBA8888:	out = { GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, false }; return true;
+				case Texture::PF_RGB888:	out = { GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE, false }; return true;
+				case Texture::PF_RGBA4444:	out = { GL_RGBA4, GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4, false }; return true;
+				// GL_RGB565 is an internal format only from OpenGL 4.1
+				case Texture::PF_RGB565:	out = { GL_RGB, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, false }; return true;
+				case Texture::PF_RGB5A1:	out = { GL_RGB5_A1, GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, false }; return true;
+				case Texture::PF_A8:		out = { GL_R8, GL_RED, GL_UNSIGNED_BYTE, true }; return true;
+				case Texture::PF_R8:		out = { GL_R8, GL_RED, GL_UNSIGNED_BYTE, false }; return true;
+				case Texture::PF_RG8:		out = { GL_RG8, GL_RG, GL_UNSIGNED_BYTE, false }; return true;
+				case Texture::PF_R16F:		out = { GL_R16F, GL_RED, GL_HALF_FLOAT, false }; return true;
+				case Texture::PF_RGBA16F:	out = { GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, false }; return true;
+				default:					return false;
+				}
 			}
-
-			return (unsigned)-1;
 		}
 
 		TextureOGL::TextureOGL(RenderDeviceGL& r)
@@ -133,13 +142,13 @@ namespace gui
 			m_format = format;
 			m_image_format = Texture::DF_RAW;
 
-			unsigned int bitsPerPixel = 24;
+			FormatGL gl;
+			if (!formatGL(format, gl))
+				return false;
 
-			if (format != PF_RGB888) {
-				bitsPerPixel = bitsPerPixelForFormat(format);
-			}
-
-			const unsigned int bytesPerRow = width * bitsPerPixel / 8;
+			const unsigned int bytesPerRow = width * Texture::bytesPerPixel(format);
+			if (data && size && size < (size_t)bytesPerRow * height)
+				return false;
 
 			if (bytesPerRow % 8 == 0)
 			{
@@ -160,26 +169,13 @@ namespace gui
 
 			bind(0);
 
-			switch (format) {
-			//case Texture::PF_Default:
-			case Texture::PF_RGBA8888:
-				GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)width, (GLsizei)height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data));
-				return true;
+			GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, gl.internalFormat, (GLsizei)width, (GLsizei)height, 0, gl.format, gl.type, data));
 
-			case Texture::PF_RGB888:
-				GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, (GLsizei)width, (GLsizei)height, 0, GL_RGB, GL_UNSIGNED_BYTE, data));
-				return true;
-
-			case Texture::PF_RGBA4444:
-				GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)width, (GLsizei)height, 0, GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4, data));
-				return true;
-
-			case Texture::PF_RGB565:
-				GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, (GLsizei)width, (GLsizei)height, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, data));
-				return true;
-			}
-
-			return false;
+			// Set on every upload: an update may change the format.
+			const GLint identity[4] = { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA };
+			const GLint alphaOnly[4] = { GL_ONE, GL_ONE, GL_ONE, GL_RED };
+			GL_CHECK(glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, gl.alphaOnly ? alphaOnly : identity));
+			return true;
 		}
 
 		bool TextureOGL::loadPNG(data_ptr data) {
