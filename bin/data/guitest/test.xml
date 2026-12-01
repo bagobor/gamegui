@@ -547,6 +547,30 @@
 						<Text>Small text keeps its outline and shadow: the effects scale with the font, the glyphs stay pixel sharp.</Text>
 					</Properties>
 				</Label>
+				<!-- drawn by its On_Draw handler with render:drawText and the window's own effects -->
+				<WindowBase name="FxScript">
+					<Properties>
+						<Area>0 74 1004 20</Area>
+						<Visible>true</Visible>
+						<TextOutline width="1">0 0.15 0.2 1</TextOutline>
+						<TextGlow size="3">0.2 1 0.8 0.6</TextGlow>
+					</Properties>
+					<Events>
+						<On_Draw>
+							local area = this.area
+							local pos = this:transformToRootCoord(area.position)
+							local w, h = area.width, area.height
+							local rect = Rect(pos.x, pos.y, pos.x + w, pos.y + h)
+							-- the effects reach past the glyphs: leave room for them in the clip
+							local fx = this.textEffects
+							local reach = fx:extent()
+							local clip = Rect(pos.x - reach, pos.y - reach, pos.x + w + reach, pos.y + h + reach)
+							render:drawText(gui:getWindowManager():getFont("default"),
+								"Drawn from script: render:drawText(font, text, area, clip, format, colour, this.textEffects)",
+								rect, clip, Font.LeftAligned, Color(1, 1, 1, 1), fx)
+						</On_Draw>
+					</Events>
+				</WindowBase>
 			</Children>
 		</WindowBase>
 	</Children>
@@ -571,7 +595,7 @@
 				text = window:getType() .. " :: " .. window:getName();
 			end
 
-			render:drawText(font, text, Rect(pos.x+20, pos.y, pos.x+600, pos.y+600), Rect(0, 0, 5000, 5000), Font.LeftAligned, Color(1,0,1,1));
+			render:drawText(font, text, Rect(pos.x+20, pos.y, pos.x+600, pos.y+600), Rect(0, 0, 5000, 5000), Font.LeftAligned, Color(1,0,1,1), Gallery.nameEffects);
 		</On_Draw>
 	</Events>
 </root>

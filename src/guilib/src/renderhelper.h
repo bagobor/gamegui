@@ -1,8 +1,8 @@
-
 #pragma once
 
 #include "font.h"
 #include "imageops.h"
+#include "texteffects.h"
 
 namespace gui
 {
@@ -17,10 +17,15 @@ namespace gui
 			assert(img);
 			m_render.draw(*img, dest, 0.f, clip, ColorRect(col), h, v);
 		}
-		void drawText(Font* font, std::string text, Rect& area, Rect& clip, TextFormatting fmt, Color col)	
+		/// effects may be null (in script: left out or nil) for plain text.
+		/// They are drawn inside clip, and reach past the glyphs by up to
+		/// effects->extent(): leave that much room in clip around area.
+		void drawText(Font* font, std::string text, Rect& area, Rect& clip, TextFormatting fmt, Color col,
+			const TextEffects* effects = nullptr)
 		{
 			if(font && !text.empty())
-				font->drawText(text, area, 0.f, clip, fmt, ColorRect(col));
+				font->drawText(text, area, 0.f, clip, fmt, ColorRect(col), 1.f, 1.f,
+					effects && effects->any() ? effects : nullptr);
 		}
 
 	protected:

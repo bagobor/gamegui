@@ -100,6 +100,26 @@ windows built on them (buttons, check boxes, progress bars) the effects may reac
 area, as far as its parent's; the other windows keep them inside their own area, as they do their
 text.
 
+Text a script draws itself takes effects too. `TextEffects()` makes a set with none drawn; its
+fields are `outlineColor`, `outlineWidth`, `glowColor`, `glowSize`, `shadowColor`, `shadowOffset`
+and `shadowSoftness`, with `any()` and `extent()` (how far the effects reach past the glyphs).
+A window's `textEffects` property reads or sets all of its effects at once. Colours, points and
+`textEffects` come back as copies: change a field, then assign the whole value. Pass the set as
+the last argument of `render:drawText`; leave it out, or pass `nil`, for plain text. The effects
+are drawn inside the clip rectangle, so leave them room:
+
+```lua
+-- in an On_Draw handler
+local area = this.area
+local pos = this:transformToRootCoord(area.position)
+local fx = this.textEffects           -- or TextEffects(), then set its fields
+local e = fx:extent()
+render:drawText(gui:getWindowManager():getFont("default"), "Hello",
+	Rect(pos.x, pos.y, pos.x + area.width, pos.y + area.height),
+	Rect(pos.x - e, pos.y - e, pos.x + area.width + e, pos.y + area.height + e),
+	Font.LeftAligned, Color(1, 1, 1, 1), fx)
+```
+
 ## Events
 
 An event element holds a Luau chunk that runs when the event fires. Inside it, `this` is the window

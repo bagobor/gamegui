@@ -41,7 +41,8 @@ handlers in markup, and small scripts glue them together.
 - **FreeType text** with kerning, rasterised at the display's pixel density, so it stays sharp on
   HiDPI screens.
 - **Text effects:** outline, glow and soft shadow from glyph distance fields, set per window in XML
-  (`<TextOutline>`, `<TextGlow>`, `<TextShadow>`) or from script. The glyphs stay pixel sharp.
+  (`<TextOutline>`, `<TextGlow>`, `<TextShadow>`) or from script, and passed to `render:drawText`
+  for text a script draws. The glyphs stay pixel sharp.
 - **Memory statistics:** `System::getMemoryStats()` (or `gui:memoryStats()` in script) reports what
   textures, fonts, imagesets and the script heap hold; the texture cache can keep released textures
   for reuse within a budget.

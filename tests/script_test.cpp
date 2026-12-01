@@ -172,6 +172,47 @@ namespace
 		assert(plain.textOutlineColor.a == 1 and plain.textOutlineWidth == 2, "outline from a script")
 		assert(plain.textShadowOffset.x == 1.5 and plain.textShadowOffset.y == 2 and plain.textShadowSoftness == 3, "shadow from a script")
 
+		-- text effects as a value, for render:drawText
+		local fx = TextEffects()
+		assert(not fx:any() and fx:extent() == 0, "a new TextEffects draws nothing")
+		fx.outlineColor = Color(0, 0, 0, 1)
+		fx.outlineWidth = 1.5
+		fx.shadowColor = Color(0, 0, 0, 0.5)
+		fx.shadowOffset = Point(2, -1)
+		assert(fx:any() and fx.outlineWidth == 1.5 and fx.outlineColor.a == 1 and fx.shadowOffset.y == -1, "TextEffects fields")
+		assert(fx:extent() == 1.5 + 1.5 + 2, "extent: outline, default softness, largest offset")
+		local copy = TextEffects(fx)
+		copy.outlineWidth = 3
+		local colour = fx.outlineColor
+		colour.a = 0.25
+		assert(fx.outlineWidth == 1.5 and fx.outlineColor.a == 1, "copies and colours are separate values")
+
+		-- a window's effects come back as a copy, and can be set all at once
+		local all = gui:find("TextEffects.FxAll").textEffects
+		assert(all.outlineWidth == 1 and all.glowSize == 4 and all.shadowSoftness == 2.5 and all.shadowOffset.y == 3, "a window's effects")
+		all.glowSize = 2
+		assert(gui:find("TextEffects.FxAll").textGlowSize == 4, "textEffects is a copy")
+		local outlined = gui:find("TextEffects.FxOutline")
+		local saved = outlined.textEffects
+		outlined.textEffects = fx
+		assert(outlined.textOutlineWidth == 1.5 and outlined.textShadowOffset.x == 2, "textEffects sets them all")
+		outlined.textEffects = saved
+		assert(outlined.textShadowColor.a == 0 and outlined.textOutlineWidth == 1.5, "and puts them back")
+
+		-- render:drawText draws them: the first draw with effects makes the
+		-- font's distance fields for those glyphs (nothing has drawn this font
+		-- with effects yet); nil or effects that draw nothing make none
+		local big = gui:getWindowManager():getFont("bigdefault")
+		local wide = Rect(0, 0, 400, 40)
+		local word = "Shield"
+		render:drawText(big, word, wide, wide, Font.LeftAligned, Color(1, 1, 1, 1), nil)
+		local plainBytes = gui:memoryStats().fonts.bytes
+		render:drawText(big, word, wide, wide, Font.LeftAligned, Color(1, 1, 1, 1), TextEffects())
+		render:drawText(big, word, wide, wide, Font.LeftAligned, Color(1, 1, 1, 1))
+		assert(gui:memoryStats().fonts.bytes == plainBytes, "no fields without effects")
+		render:drawText(big, word, wide, wide, Font.LeftAligned, Color(1, 1, 1, 1), fx)
+		assert(gui:memoryStats().fonts.bytes > plainBytes, "render:drawText draws effects")
+
 		-- memory statistics reach scripts
 		local mem = gui:memoryStats()
 		assert(mem.fonts.count > 0 and mem.fonts.bytes > 0, "font memory")
