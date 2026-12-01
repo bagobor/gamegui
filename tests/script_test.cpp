@@ -47,7 +47,19 @@ namespace
 		}
 
 		void renderImmediate(const gui::QuadInfo&, gui::Texture*, bool) override {}
-		void render(const gui::Batches&, const gui::Quads&, size_t, gui::Size) override {}
+		void render(const gui::Batches& batches, const gui::Quads&, size_t num_batches, gui::Size) override
+		{
+			batchesDrawn = num_batches;
+			batchesHeld = batches.size();
+			quadsDrawn = 0;
+			for (size_t i = 0; i < num_batches && i < batches.size(); ++i)
+				quadsDrawn += batches[i].numQuads;
+		}
+
+		// the last frame handed to render()
+		size_t batchesDrawn = 0;
+		size_t batchesHeld = 0;
+		size_t quadsDrawn = 0;
 	};
 
 	struct DiskFilesystem : gui::filesystem
@@ -402,6 +414,41 @@ namespace
 	}
 }
 
+// A frame may need any number of batches: one starts at every texture or
+// blend change and after every after-render callback, so a screen with a
+// few thousand windows has a few thousand of them. The renderer used to
+// keep room for 1000 and write past it.
+static int checkManyBatches(gui::System& system, gui::Renderer& renderer, NullDevice& device, gui::WindowBase* window)
+{
+	gui::Font* font = system.getWindowManager().getFont("default");
+	if (!font)
+	{
+		printf("FAIL: batches: the default font is missing\n");
+		return 1;
+	}
+
+	const size_t count = 2500;
+	const gui::Rect area(0.f, 0.f, 100.f, 30.f);
+	const gui::ColorRect white(gui::Color(1.f, 1.f, 1.f, 1.f));
+
+	renderer.beginBatching();
+	for (size_t i = 0; i < count; ++i)
+	{
+		renderer.addCallback([](gui::WindowBase*, const gui::Rect&, const gui::Rect&) {}, window, area, area);
+		font->drawText("A", area, 1.f, area, gui::LeftAligned, white, 1.f, 1.f);
+	}
+	renderer.endBatching();
+	renderer.doRender();
+
+	if (device.batchesDrawn != count || device.quadsDrawn != count || device.batchesHeld < count)
+	{
+		printf("FAIL: batches: %d batches with %d quads in a list of %d, expected %d of each\n",
+			(int)device.batchesDrawn, (int)device.quadsDrawn, (int)device.batchesHeld, (int)count);
+		return 1;
+	}
+	return 0;
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2)
@@ -514,6 +561,7 @@ int main(int argc, char** argv)
 
 		failures += checkMemoryStats(system);
 		failures += checkSandbox(system);
+		failures += checkManyBatches(system, renderer, device, window);
 
 		// A full reset closes the script state and opens a new one (the
 		// sample does this to reload edited files); everything must bind again.

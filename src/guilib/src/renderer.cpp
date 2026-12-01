@@ -345,6 +345,11 @@ void Renderer::drawFromCache(WindowBase* window)
 			}
 
 			// start next batch:
+			if (m_num_batches >= m_batches.size())
+			{
+				m_batches.resize(m_batches.size() * 2);
+				batches = &m_batches.front();
+			}
 			batches[m_num_batches].texture = cq.texture;
 			batches[m_num_batches].startQuad = m_num_quads;
 			batches[m_num_batches].isAdditiveBlend = cq.isAdditiveBlend;
@@ -548,6 +553,11 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 		q = quad;
 		++(m_currentCapturing->num);
 	}
+
+	// A frame has as many batches as it has texture and blend changes: one
+	// per window or more on a busy screen, with no upper limit.
+	if (m_num_batches >= m_batches.size())
+		m_batches.resize(m_batches.size() * 2);
 
 	BatchInfo* batches = &m_batches[0];
 
