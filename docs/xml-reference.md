@@ -65,10 +65,60 @@ Every window accepts these properties; the types above add their own (`Text`, `F
 | `DisableRise` | bool | Does not come to the front when clicked |
 | `Tooltip` | bool | Raises tooltip events when hovered |
 | `IgnoreInputEvents` | bool | Lets input pass through to the windows below |
+| `TextOutline` | `r g b a`, attribute `width` | Outline around the window's text (default width 1) |
+| `TextGlow` | `r g b a`, attribute `size` | Glow around the text, fading out over `size` (default 4) |
+| `TextShadow` | `r g b a`, attributes `offset`, `softness` | Soft shadow under the text (defaults `2 2` and 1.5) |
 
 Booleans are `true`, `false`, `1` or `0`. `Align` and `Stick` take a list of `left`, `top`, `right`,
 `bottom`, `hcenter` and `vcenter`, separated by `|` or `,` (case-insensitive first letter), for
 example `<Align>bottom | right</Align>`.
+
+### Text effects
+
+`TextOutline`, `TextGlow` and `TextShadow` draw under the text of labels, buttons, edit boxes, lists,
+menus, markup text and frame window captions. They come from the font's distance field, made the
+first time a font draws text with effects, so they work only with scalable (FreeType outline) fonts.
+Sizes are in GUI units and stay below 6 units past the glyphs. A layer is drawn when its colour is
+not fully transparent; the glyphs themselves are drawn exactly as without effects.
+
+```xml
+<Label name="Title" file="base\label.xml">
+	<Properties>
+		<Font>osddefault</Font>
+		<Forecolor>1 1 1 1</Forecolor>
+		<TextOutline width="1">0.6 0.1 0.1 1</TextOutline>
+		<TextGlow size="4">1 0.5 0.1 0.8</TextGlow>
+		<TextShadow offset="2 3" softness="2.5">0 0 0 0.8</TextShadow>
+		<Text>All three</Text>
+	</Properties>
+</Label>
+```
+
+Scripts set them through `textOutlineColor`, `textOutlineWidth`, `textGlowColor`, `textGlowSize`,
+`textShadowColor`, `textShadowOffset` and `textShadowSoftness` on any window. On labels and the
+windows built on them (buttons, check boxes, progress bars) the effects may reach past the window's
+area, as far as its parent's; the other windows keep them inside their own area, as they do their
+text.
+
+Text a script draws itself takes effects too. `TextEffects()` makes a set with none drawn; its
+fields are `outlineColor`, `outlineWidth`, `glowColor`, `glowSize`, `shadowColor`, `shadowOffset`
+and `shadowSoftness`, with `any()` and `extent()` (how far the effects reach past the glyphs).
+A window's `textEffects` property reads or sets all of its effects at once. Colours, points and
+`textEffects` come back as copies: change a field, then assign the whole value. Pass the set as
+the last argument of `render:drawText`; leave it out, or pass `nil`, for plain text. The effects
+are drawn inside the clip rectangle, so leave them room:
+
+```lua
+-- in an On_Draw handler
+local area = this.area
+local pos = this:transformToRootCoord(area.position)
+local fx = this.textEffects           -- or TextEffects(), then set its fields
+local e = fx:extent()
+render:drawText(gui:getWindowManager():getFont("default"), "Hello",
+	Rect(pos.x, pos.y, pos.x + area.width, pos.y + area.height),
+	Rect(pos.x - e, pos.y - e, pos.x + area.width + e, pos.y + area.height + e),
+	Font.LeftAligned, Color(1, 1, 1, 1), fx)
+```
 
 ## Events
 

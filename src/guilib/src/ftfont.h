@@ -23,13 +23,19 @@ namespace gui
 		virtual ~FreeTypeFont();
 
 		virtual void rasterize(utf32 start_codepoint, utf32 end_codepoint);
+		void rasterizeDistanceField(utf32 start_codepoint, utf32 end_codepoint) override;
 
 		// adds the glyph atlas textures and the font file data
 		size_t memoryUsage() const override;
 
 	protected:
-		void drawGlyphToBuffer (argb_t* buffer, unsigned int buf_width);
-		unsigned int getTextureSize (CodepointMap::const_iterator s, CodepointMap::const_iterator e);
+		// packs glyph images, or their distance fields, into new atlases
+		void rasterizeGlyphs (utf32 start_codepoint, utf32 end_codepoint, bool field);
+		// loads a glyph and renders its image or its distance field
+		bool renderGlyph (utf32 codepoint, bool field);
+		/// Copies the rendered glyph into an A8 buffer.
+		void drawGlyphToBuffer (uint8_t* buffer, unsigned int buf_width);
+		unsigned int getTextureSize (CodepointMap::const_iterator s, CodepointMap::const_iterator e, bool field);
 
 		virtual void updateFont();
 		void free();

@@ -29,8 +29,10 @@ namespace
 			"  --screenshot <file>  save the last frame as a PNG before exiting (implies --frames 30)\n"
 			"  --script <file>      replay an input script, then exit; looked up in the data\n"
 			"                       directory too (try guitest/controls.script)\n"
+			"  --check-formats      draw a swatch of every texture format and check the\n"
+			"                       colours read back (implies --frames 3)\n"
 			"Exits with 1 if the GUI logged an error and --frames or --script was given,\n"
-			"or if a script line failed.\n"
+			"if a script line failed, or if a texture format swatch came out wrong.\n"
 			"F5 reloads the layout; edits to files in the data directory reload it too.\n",
 			availableAPIs().c_str());
 	}
@@ -61,6 +63,7 @@ int main(int argc, char** argv)
 	std::string script;
 	std::string data_dir;
 	GraphicsAPI api = GraphicsAPI::OpenGL;
+	bool checkFormats = false;
 
 	for (int i = 1; i < argc; ++i)
 	{
@@ -88,6 +91,9 @@ int main(int argc, char** argv)
 		else if (arg == "--script" && i + 1 < argc) {
 			script = argv[++i];
 		}
+		else if (arg == "--check-formats") {
+			checkFormats = true;
+		}
 		else {
 			usage();
 			return arg == "--help" || arg == "-h" ? 0 : 2;
@@ -100,6 +106,8 @@ int main(int argc, char** argv)
 	}
 	if (!screenshot.empty() && !frames && script.empty())
 		frames = 30;
+	if (checkFormats && !frames && script.empty())
+		frames = 3;
 
 	if (data_dir.empty())
 		data_dir = findDataDir();
@@ -120,6 +128,7 @@ int main(int argc, char** argv)
 		}
 		if (!screenshot.empty())
 			sample.setExitScreenshot(screenshot);
+		sample.setFormatCheck(checkFormats);
 		sample.run(frames);
 
 		if (!screenshot.empty()) {
@@ -145,6 +154,10 @@ int main(int argc, char** argv)
 		}
 		else if (!script.empty())
 			printf("Script %s finished.\n", script.c_str());
+		if (sample.formatFailures()) {
+			fprintf(stderr, "%u texture format swatch(es) came out wrong.\n", sample.formatFailures());
+			result = 1;
+		}
 	}
 
 	return result;

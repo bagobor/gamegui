@@ -40,6 +40,9 @@ handlers in markup, and small scripts glue them together.
 - **Skinning** with imagesets (texture atlases) and nine-slice frame imagery.
 - **FreeType text** with kerning, rasterised at the display's pixel density, so it stays sharp on
   HiDPI screens.
+- **Text effects:** outline, glow and soft shadow from glyph distance fields, set per window in XML
+  (`<TextOutline>`, `<TextGlow>`, `<TextShadow>`) or from script, and passed to `render:drawText`
+  for text a script draws. The glyphs stay pixel sharp.
 - **Memory statistics:** `System::getMemoryStats()` (or `gui:memoryStats()` in script) reports what
   textures, fonts, imagesets and the script heap hold; the texture cache can keep released textures
   for reuse within a budget.
@@ -184,6 +187,15 @@ device->endFrame();
 `app/guitest` is a complete, small host built on GLFW; `graphics_gl.cpp`, `graphics_metal.mm` and
 `graphics_vulkan.cpp` set each API up on its window.
 
+Textures can be created in any uncompressed `Texture::PixelFormat`: the 8-bit RGBA and RGB formats,
+the packed 16-bit ones, the one- and two-channel `PF_A8`, `PF_R8`, `PF_RG8`, and the half-float
+`PF_R16F` and `PF_RGBA16F`. OpenGL stores all of them as given. Metal and Vulkan store the 8-bit
+and half-float ones natively and widen the rest to RGBA8; `getPixelFormat()` reports what was
+stored, and the memory statistics count that. `PF_A8` samples as white with that alpha, through a
+swizzle; the glyph atlases use it, one byte per pixel. Vulkan's portability subset (MoltenVK) only
+swizzles when the device was created with `imageViewFormatSwizzle`: enable that feature and set
+`VulkanInitInfo::portabilitySwizzle`, or `PF_A8` is stored as RGBA8.
+
 ## The sample and its tests
 
 `guitest` shows `bin/data/guitest/test.xml`, a gallery of every control the library registers. It
@@ -198,6 +210,7 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 | `--frames <n>` | Exit after `n` frames; exit code 1 if the GUI logged an error |
 | `--screenshot <file.png>` | Save the last frame |
 | `--script <file>` | Replay input from a script, then exit; exit code 1 if a line failed |
+| `--check-formats` | Draw a swatch of every texture format, read the colours back; exit code 1 if one is wrong |
 
 `bin/data/guitest/controls.script` drives every control of the gallery and checks the result:
 

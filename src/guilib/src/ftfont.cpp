@@ -3,6 +3,7 @@
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_MODULE_H
 
 #include "ftfont.h"
 
@@ -15,6 +16,9 @@
 #define INTER_GLYPH_PAD_SPACE 2
 // A multiplication coefficient to convert FT_Pos values into normal floats
 #define FT_POS_COEF  (1.0/64.0)
+// How far, in GUI units, glyph distance fields reach past the outline: the
+// most a text effect can cover
+#define FIELD_REACH 6.0f
 
 namespace
 {
@@ -49,8 +53,10 @@ FreeTypeFont::~FreeTypeFont ()
         FT_Done_FreeType (ft_lib);
 }
 
-unsigned int FreeTypeFont::getTextureSize (CodepointMap::const_iterator s, CodepointMap::const_iterator e)
+unsigned int FreeTypeFont::getTextureSize (CodepointMap::const_iterator s, CodepointMap::const_iterator e, bool field)
 {
+    // a distance field is larger than the glyph by its spread on every side
+    const unsigned int field_pad = field ? 2 * (unsigned int)m_fieldSpread : 0;
     unsigned int texsize = 32; // start with 32x32
     unsigned int max_texsize = m_render.getMaxTextureSize();
     unsigned int glyph_count = 0;
@@ -63,7 +69,7 @@ unsigned int FreeTypeFont::getTextureSize (CodepointMap::const_iterator s, Codep
         for (CodepointMap::const_iterator c = s; c != e; ++c)
         {
             // skip glyphs that are already rendered
-            if (c->second.getImage ())
+            if (field ? c->second.getDistanceField () != 0 : c->second.getImage () != 0)
                 continue;
 
             // load glyph metrics (don't render)
@@ -72,9 +78,9 @@ unsigned int FreeTypeFont::getTextureSize (CodepointMap::const_iterator s, Codep
                 continue;
 
             unsigned int glyph_w = int (ceil (m_fontFace->glyph->metrics.width * FT_POS_COEF)) +
-                INTER_GLYPH_PAD_SPACE;
+                INTER_GLYPH_PAD_SPACE + field_pad;
             unsigned int glyph_h = int (ceil (m_fontFace->glyph->metrics.height * FT_POS_COEF)) +
-                INTER_GLYPH_PAD_SPACE;
+                INTER_GLYPH_PAD_SPACE + field_pad;
 
             x += glyph_w;
             if (x > texsize)
@@ -103,6 +109,34 @@ too_small:
 
 void FreeTypeFont::rasterize (utf32 start_codepoint, utf32 end_codepoint)
 {
+    rasterizeGlyphs (start_codepoint, end_codepoint, false);
+}
+
+void FreeTypeFont::rasterizeDistanceField (utf32 start_codepoint, utf32 end_codepoint)
+{
+    if (m_fieldSpread > 0.f)
+        rasterizeGlyphs (start_codepoint, end_codepoint, true);
+}
+
+bool FreeTypeFont::renderGlyph (utf32 codepoint, bool field)
+{
+    const FT_Int32 target = m_antiAliased ? FT_LOAD_TARGET_NORMAL : FT_LOAD_TARGET_MONO;
+    if (!field)
+        return FT_Load_Char (m_fontFace, codepoint, FT_LOAD_RENDER | FT_LOAD_FORCE_AUTOHINT | target) == 0;
+
+    // The field comes from the same hinted outline as the glyph image, so
+    // the two line up. FreeType's spread is a library-wide setting: set it
+    // for this font's field each time.
+    FT_Int spread = (FT_Int)m_fieldSpread;
+    FT_Property_Set (ft_lib, "sdf", "spread", &spread);
+    FT_Property_Set (ft_lib, "bsdf", "spread", &spread);
+    return FT_Load_Char (m_fontFace, codepoint, FT_LOAD_DEFAULT | FT_LOAD_FORCE_AUTOHINT | target) == 0
+        && FT_Render_Glyph (m_fontFace->glyph, FT_RENDER_MODE_SDF) == 0
+        && m_fontFace->glyph->bitmap.buffer != 0;
+}
+
+void FreeTypeFont::rasterizeGlyphs (utf32 start_codepoint, utf32 end_codepoint, bool field)
+{
     CodepointMap::iterator s = m_cp_map.lower_bound(start_codepoint);
     if (s == m_cp_map.end ())
         return;
@@ -112,20 +146,21 @@ void FreeTypeFont::rasterize (utf32 start_codepoint, utf32 end_codepoint)
     while (true)
     {
         // Create a new imageset for glyphs
-        unsigned int texsize = getTextureSize (s, e);
+        unsigned int texsize = getTextureSize (s, e, field);
         // If all glyphs were already rendered, do nothing
         if (!texsize)
             break;
 
-		TexturePtr p = m_render.createTexture(texsize, texsize, Texture::PF_RGBA8888);
-		Imageset *is = new Imageset("glyphimgset");
+		TexturePtr p = m_render.createTexture(texsize, texsize, Texture::PF_A8);
+		Imageset *is = new Imageset(field ? "glyphfieldset" : "glyphimgset");
 		size_t ordinal = is->AppendTexture(p);
         m_glyphImages.push_back(is);
 
         // Create a memory buffer where we will render our glyphs
-		const size_t membuffer_size = texsize * texsize * sizeof(argb_t);
-        argb_t *mem_buffer = new argb_t[texsize * texsize];
-        memset (mem_buffer, 0, texsize * texsize * sizeof (argb_t));
+		// one byte of coverage (or distance) per pixel
+		const size_t membuffer_size = texsize * texsize;
+        uint8_t *mem_buffer = new uint8_t[membuffer_size];
+        memset (mem_buffer, 0, membuffer_size);
 
         // Go ahead, line by line, top-left to bottom-right
         unsigned int x = INTER_GLYPH_PAD_SPACE, y = INTER_GLYPH_PAD_SPACE;
@@ -146,23 +181,24 @@ void FreeTypeFont::rasterize (utf32 start_codepoint, utf32 end_codepoint)
         {
             // Check if we finished rendering all the required glyphs
             finished |= (s == e);
+            // Distance fields are slow to make: make only the ones asked for,
+            // not more to fill the texture.
+            if (finished && field)
+                break;
 
 			FontGlyph &cur_glyph = s->second;
 
             // Check if glyph already rendered
-            if (!s->second.getImage())
+            if (field ? !s->second.getDistanceField() : !s->second.getImage())
             {
                 // Render the glyph
-                if (FT_Load_Char (m_fontFace, s->first, FT_LOAD_RENDER | FT_LOAD_FORCE_AUTOHINT |
-                                  (m_antiAliased ? FT_LOAD_TARGET_NORMAL : FT_LOAD_TARGET_MONO)))
+                if (!renderGlyph (s->first, field))
                 {
                     // Create a 'null' image for this glyph so we do not seg later
                     Rect area(0, 0, 0, 0);
                     point offset(0, 0);
                     std::string name;
                     name += s->first;
-					s->second.setOffsetX(offset.x);
-					s->second.setOffsetY(offset.y);
 
 					SubImage info;
 					info.m_ordinal = ordinal;
@@ -170,7 +206,16 @@ void FreeTypeFont::rasterize (utf32 start_codepoint, utf32 end_codepoint)
 					Image::SubImages data;
 					data.push_back(info);
 					is->DefineImage(name, area.getSize(), data);
-                    cur_glyph.setImage(is->GetImage(name));
+					if (field)
+					{
+						cur_glyph.setDistanceField(is->GetImage(name), area);
+					}
+					else
+					{
+						s->second.setOffsetX(offset.x);
+						s->second.setOffsetY(offset.y);
+						cur_glyph.setImage(is->GetImage(name));
+					}
                 }
                 else
                 {
@@ -191,7 +236,7 @@ void FreeTypeFont::rasterize (utf32 start_codepoint, utf32 end_codepoint)
                     if (y_bot > texsize)
                         break;
 
-                    // Copy rendered glyph to memory buffer in RGBA format
+                    // Copy rendered glyph to memory buffer
                     drawGlyphToBuffer (mem_buffer + (y * texsize) + x, texsize);
 
                     // Create a new image in the imageset
@@ -203,14 +248,34 @@ void FreeTypeFont::rasterize (utf32 start_codepoint, utf32 end_codepoint)
                     name += s->first;
 					// the atlas holds device pixels, the glyph is measured in GUI units
 					const float to_units = 1.0f / m_pixelScale;
-					cur_glyph.setOffsetX(offset.x * to_units);
-					cur_glyph.setOffsetY(offset.y * to_units);
 
+					if (field)
 					{
+						// The glyph image is placed by its bearings; the field's
+						// bitmap reaches past them by its spread.
+						const float width = (float)(glyph_w - INTER_GLYPH_PAD_SPACE);
+						const float height = (float)(glyph_h - INTER_GLYPH_PAD_SPACE);
+						const float left = m_fontFace->glyph->bitmap_left - offset.x;
+						const float top = -m_fontFace->glyph->bitmap_top - offset.y;
+
+						Rect src (float(x), float(y), float(x + width), float(y + height));
+						SubImage info;
+						info.m_ordinal = ordinal;
+						info.m_src = src;
+						Image::SubImages data;
+						data.push_back(info);
+						is->DefineImage(name, src.getSize(), data);
+						cur_glyph.setDistanceField(is->GetImage(name),
+							Rect(left * to_units, top * to_units, (left + width) * to_units, (top + height) * to_units));
+					}
+					else
+					{
+						cur_glyph.setOffsetX(offset.x * to_units);
+						cur_glyph.setOffsetY(offset.y * to_units);
 						float width = (float)(glyph_w - INTER_GLYPH_PAD_SPACE);
 						float height = (float)(glyph_h - INTER_GLYPH_PAD_SPACE);
 
-	                    Rect area (float(x), float(y), float(x + width), float(y + height));
+						Rect area (float(x), float(y), float(x + width), float(y + height));
 
 						SubImage info;
 						info.m_ordinal = ordinal;
@@ -250,7 +315,7 @@ void FreeTypeFont::rasterize (utf32 start_codepoint, utf32 end_codepoint)
 
         // Copy our memory buffer into the texture and free it
 		auto texture = is->GetTexture(ordinal);
-		m_render.updateTexture(texture, mem_buffer, membuffer_size, texsize, texsize, Texture::PF_RGBA8888);
+		m_render.updateTexture(texture, mem_buffer, membuffer_size, texsize, texsize, Texture::PF_A8);
         delete [] mem_buffer;
 
         if (finished)
@@ -258,7 +323,7 @@ void FreeTypeFont::rasterize (utf32 start_codepoint, utf32 end_codepoint)
     }
 }
 
-void FreeTypeFont::drawGlyphToBuffer (argb_t *buffer, unsigned int buf_width)
+void FreeTypeFont::drawGlyphToBuffer (uint8_t *buffer, unsigned int buf_width)
 {
     FT_Bitmap *glyph_bitmap = &m_fontFace->glyph->bitmap;
 
@@ -268,22 +333,12 @@ void FreeTypeFont::drawGlyphToBuffer (argb_t *buffer, unsigned int buf_width)
         switch (glyph_bitmap->pixel_mode)
         {
             case FT_PIXEL_MODE_GRAY:
-                {
-                    unsigned char *dst = reinterpret_cast<unsigned char*> (buffer);
-                    for (int j = 0; j < glyph_bitmap->width; ++j)
-                    {
-                        // RGBA
-                        *dst++ = 0xFF;
-                        *dst++ = 0xFF;
-                        *dst++ = 0xFF;
-                        *dst++ = *src++;
-                    }
-                }
+                memcpy (buffer, src, glyph_bitmap->width);
                 break;
 
             case FT_PIXEL_MODE_MONO:
                 for (int j = 0; j < glyph_bitmap->width; ++j)
-                    buffer [j] = (src [j / 8] & (0x80 >> (j & 7))) ? 0xFFFFFFFF : 0x00000000;
+                    buffer [j] = (src [j / 8] & (0x80 >> (j & 7))) ? 0xFF : 0x00;
                 break;
 
             default:
@@ -363,6 +418,12 @@ void FreeTypeFont::updateFont()
     // takes the same room as on a plain one.
     m_pixelScale = m_render.getPixelScale ();
     const float to_units = 1.0f / m_pixelScale;
+
+    // FreeType makes distance fields from outlines, reaching 2 to 32 pixels
+    m_fieldPixelScale = m_pixelScale;
+    m_fieldSpread = (m_fontFace->face_flags & FT_FACE_FLAG_SCALABLE)
+        ? std::min (32.f, std::max (2.f, ceilf (FIELD_REACH * m_pixelScale) + 1.f))
+        : 0.f;
 
     unsigned int horzdpi = (unsigned int)(m_render.getHorzScreenDPI () * m_pixelScale + 0.5f);
     unsigned int vertdpi = (unsigned int)(m_render.getVertScreenDPI () * m_pixelScale + 0.5f);

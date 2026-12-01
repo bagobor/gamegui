@@ -3,6 +3,7 @@
 #include "colorRect.h"
 #include "textformatting.h"
 #include "imagesetmanager.h"
+#include "texteffects.h"
 
 namespace gui
 {
@@ -45,6 +46,14 @@ namespace gui
 
 		void setAdvance (float advance) { m_advance = advance; }
 		void setImage (const Image* image) { m_image = image; }
+
+		/// The glyph's distance field, which text effects are drawn from, or
+		/// null until an effect first needs it. Its area is where the field
+		/// sits relative to the glyph's own image, in GUI units: it is larger
+		/// by the field's reach on every side.
+		const Image* getDistanceField() const { return m_field; }
+		const Rect& getDistanceFieldArea() const { return m_fieldArea; }
+		void setDistanceField(const Image* image, const Rect& area) { m_field = image; m_fieldArea = area; }
 #ifdef GUI_KERNING_ENABLED
 		void	addKerning(utf32 charcode, float kernvalue)
 		{
@@ -79,6 +88,9 @@ namespace gui
 #endif
 		// size in pixels
 		float m_width, m_height;
+
+		const Image* m_field = nullptr;
+		Rect m_fieldArea = Rect(0.f, 0.f, 0.f, 0.f);
 	};
 
 	class  Font
@@ -98,11 +110,27 @@ namespace gui
 			return (it != m_cp_map_index.end()) ? it->second != m_cp_map.end() : false;
 		}
 
+		/// Draws text; with effects, their layers go under all of its glyphs.
 		size_t drawText (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, 
-						TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
+						TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f,
+						const TextEffects* effects = nullptr);
 
-		size_t drawText (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, 
-						 TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
+		size_t drawText (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect,
+						 TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f,
+						 const TextEffects* effects = nullptr);
+
+		/// Draws only the effects' layers of the text, none of its glyphs;
+		/// nothing when effects is null or draws nothing. For text drawn in
+		/// parts, draw every part's effects first and then the parts with
+		/// drawText and no effects, so that no part's effects cover another
+		/// part's glyphs.
+		void drawTextEffects (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect,
+							  TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale,
+							  const TextEffects* effects);
+
+		void drawTextEffects (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect,
+							  TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale,
+							  const TextEffects* effects);
 
 		size_t drawText (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, 
 							TextFormatting fmt, float x_scale = 1.0f, float y_scale = 1.0f)
@@ -162,6 +190,11 @@ namespace gui
 
 		const std::string&	getName(void) const {return m_name;}
 
+		/// How far text effects reach beyond a glyph's outline, in GUI units,
+		/// at scale 1: the distance field holds no more. 0 when the font has
+		/// no distance field, and draws no effects.
+		float getEffectReach() const;
+
 		// Estimated bytes this font holds: glyph and kerning tables here,
 		// plus whatever the implementation adds (glyph textures, font data).
 		virtual size_t memoryUsage() const;
@@ -172,6 +205,10 @@ namespace gui
 
 		virtual void updateFont () = 0;
 
+		// drawText without effects: lays the text out line by line
+		size_t drawLines (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, 
+						  TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale);
+
 		size_t drawWrappedText (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, 
 								TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
 
@@ -180,16 +217,33 @@ namespace gui
 		void drawTextLine (const std::wstring& text, const Rect& draw_area, const vec3& position, const Rect& clip_rect, 
 							const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
 
-		void drawTextLineJustified (const std::wstring& text, const Rect& draw_area, const vec3& position, 
+		void drawTextLineJustified (const std::wstring& text, const Rect& draw_area, const vec3& position,
 							const Rect& clip_rect, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
+
+		// draw_area, grown by as far as the effect layer being drawn reaches
+		// past it: what has to meet the clip for a line to be drawn
+		Rect getCullArea (const Rect& draw_area, float x_scale, float y_scale) const;
 
 		float getWrappedTextExtent (const std::wstring& text, float wrapWidth, float x_scale = 1.0f);
 
+		// draws one glyph whose pen position is 'pen', or its effect layer
+		void drawGlyph (utf32 codepoint, const FontGlyph& glyph, const vec3& pen, const Rect& clip_rect,
+						const ColorRect& colours, float x_scale, float y_scale);
+
 		const FontGlyph* getGlyphData (utf32 codepoint);
+		// getGlyphData, with the glyph's distance field made
+		const FontGlyph* getDistanceFieldGlyph (utf32 codepoint);
 
 		void setMaxCodepoint (utf32 codepoint);
 
 		virtual void rasterize (utf32 start_codepoint, utf32 end_codepoint);
+		// makes the distance fields of these glyphs, at least
+		virtual void rasterizeDistanceField (utf32 start_codepoint, utf32 end_codepoint) {}
+
+		// Sets what drawText draws next: one effect layer, covering the
+		// field beyond 'distance' GUI units past the outline, blended over
+		// 'softness' either side of that, and moved by 'offset'.
+		void beginEffectLayer (const Color& colour, const point& offset, float distance, float softness, float scale);
 
 	protected:
 		typedef std::map<utf32, FontGlyph> CodepointMap;
@@ -214,6 +268,26 @@ namespace gui
 		utf32 m_maxCodepoint;
 
 		unsigned int *m_glyphPageLoaded;
+		/// pages whose distance fields have been made
+		std::vector<bool> m_fieldPageLoaded;
+
+		/// The distance field: a value of 128/255 lies on the outline, and
+		/// it changes by 128/255 over m_fieldSpread texels, which are device
+		/// pixels at m_fieldPixelScale. Set by the implementation; a spread
+		/// of 0 means it cannot make one.
+		float m_fieldSpread = 0.f;
+		float m_fieldPixelScale = 1.f;
+
+		/// the effect layer drawText draws, when active
+		struct EffectLayer
+		{
+			bool active = false;
+			Color colour;
+			point offset;
+			float edge = 0.f;
+			float softness = 0.f;
+		};
+		EffectLayer m_layer;
 
 		Renderer& m_render;
 		unsigned int m_size;

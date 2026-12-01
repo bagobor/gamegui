@@ -70,6 +70,8 @@ namespace gui
 		unsigned int size = (npages + BITS_PER_UINT - 1) / BITS_PER_UINT;
 		m_glyphPageLoaded = new unsigned int [size];
 		memset (m_glyphPageLoaded, 0, size * sizeof (unsigned int));
+
+		m_fieldPageLoaded.assign(npages, false);
 	}
 
 	const FontGlyph *Font::getGlyphData (utf32 codepoint)
@@ -92,6 +94,51 @@ namespace gui
 
 		CodepointMapIndex::const_iterator pos = m_cp_map_index.find (codepoint);
 		return (pos != m_cp_map_index.end()) ? &pos->second->second : 0;
+	}
+
+	const FontGlyph* Font::getDistanceFieldGlyph(utf32 codepoint)
+	{
+		const FontGlyph* glyph = getGlyphData(codepoint);
+		if (!glyph || glyph->getDistanceField())
+			return glyph;
+
+		// fields are made a page at a time, the first time an effect needs one
+		const size_t page = codepoint / GLYPHS_PER_PAGE;
+		if (page < m_fieldPageLoaded.size() && !m_fieldPageLoaded[page])
+		{
+			m_fieldPageLoaded[page] = true;
+			rasterizeDistanceField(codepoint & ~(GLYPHS_PER_PAGE - 1), codepoint | (GLYPHS_PER_PAGE - 1));
+		}
+		return glyph;
+	}
+
+	float Font::getEffectReach() const
+	{
+		// the outermost texel of the field still has to read as "outside"
+		return m_fieldSpread > 1.f ? (m_fieldSpread - 1.f) / m_fieldPixelScale : 0.f;
+	}
+
+	void Font::beginEffectLayer(const Color& colour, const point& offset, float distance, float softness, float scale)
+	{
+		// effect sizes are GUI units on screen; the field's texels are device
+		// pixels of the glyph at scale 1
+		const float texels_per_unit = m_fieldPixelScale / scale;
+		// field value per texel of distance
+		const float per_texel = 128.f / (m_fieldSpread * 255.f);
+		// half a device pixel: the edge of a hard layer is antialiased over one
+		const float aa = 0.5f * m_fieldPixelScale / (m_render.getPixelScale() * scale);
+		const float max_texels = m_fieldSpread - 1.f;
+
+		// at a tiny scale aa outgrows the field: keep the layer outside the glyph
+		float d = std::max(std::min(std::max(distance, 0.f) * texels_per_unit, max_texels - aa), 0.f);
+		float w = std::max(std::max(softness, 0.f) * texels_per_unit, aa);
+		w = std::min(w, max_texels - d);
+
+		m_layer.active = true;
+		m_layer.colour = colour;
+		m_layer.offset = offset;
+		m_layer.edge = (128.f - d * 128.f / m_fieldSpread) / 255.f;
+		m_layer.softness = w * per_texel;
 	}
 
 	float Font::getTextExtent(const std::wstring& text, float x_scale)
@@ -231,12 +278,75 @@ namespace gui
 		return line_count;
 	}
 
-	size_t Font::drawText(const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale)
+	size_t Font::drawText(const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale, const TextEffects* effects)
 	{
-		return drawText(UTF8ToUTF16(text), draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
+		return drawText(UTF8ToUTF16(text), draw_area, z, clip_rect, fmt, colours, x_scale, y_scale, effects);
 	}
 
-	size_t Font::drawText(const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale)
+	size_t Font::drawText(const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale, const TextEffects* effects)
+	{
+		drawTextEffects(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale, effects);
+		return drawLines(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
+	}
+
+	void Font::drawTextEffects(const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale, const TextEffects* effects)
+	{
+		if (effects && effects->any())
+			drawTextEffects(UTF8ToUTF16(text), draw_area, z, clip_rect, fmt, colours, x_scale, y_scale, effects);
+	}
+
+	void Font::drawTextEffects(const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale, const TextEffects* effects)
+	{
+		if (!effects || !effects->any() || getEffectReach() <= 0.f || x_scale <= 0.f || y_scale <= 0.f)
+			return;
+
+		// The layer is the font's state: end it however drawing ends, or a
+		// throw would leave every later text drawn as this layer.
+		struct LayerEnd
+		{
+			bool& active;
+			~LayerEnd() { active = false; }
+		} layerEnd = { m_layer.active };
+
+		// Each layer is drawn for the whole text before the next, and all of
+		// them before the glyphs, so that no layer covers a neighbouring glyph.
+		const float scale = 0.5f * (x_scale + y_scale);
+		const float reach = getEffectReach();
+		const point none(0.f, 0.f);
+		const float outline = effects->hasOutline() ? std::min(effects->outlineWidth, reach) : 0.f;
+
+		if (effects->hasShadow())
+		{
+			// the shadow of the outlined text, half covered at its edge
+			beginEffectLayer(effects->shadowColor, effects->shadowOffset, outline, effects->shadowSoftness, scale);
+			drawLines(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
+		}
+		if (effects->hasGlow())
+		{
+			// opaque at the outline, gone glowSize beyond it
+			const float size = std::min(effects->glowSize, reach - outline);
+			beginEffectLayer(effects->glowColor, none, outline + 0.5f * size, 0.5f * size, scale);
+			drawLines(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
+		}
+		if (effects->hasOutline())
+		{
+			beginEffectLayer(effects->outlineColor, none, outline, 0.f, scale);
+			drawLines(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
+		}
+	}
+
+	Rect Font::getCullArea(const Rect& draw_area, float x_scale, float y_scale) const
+	{
+		if (!m_layer.active || m_fieldPixelScale <= 0.f)
+			return draw_area;
+		// a field quad is larger than its glyph by the spread, then moved
+		const float pad = m_fieldSpread / m_fieldPixelScale;
+		const float rx = pad * x_scale + std::fabs(m_layer.offset.x);
+		const float ry = pad * y_scale + std::fabs(m_layer.offset.y);
+		return Rect(draw_area.m_left - rx, draw_area.m_top - ry, draw_area.m_right + rx, draw_area.m_bottom + ry);
+	}
+
+	size_t Font::drawLines(const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale)
 	{
 		size_t thisCount;
 		size_t lineCount = 0;
@@ -378,7 +488,7 @@ namespace gui
 			if ((getTextExtent(thisLine, x_scale) + getTextExtent(thisWord, x_scale)) > wrap_width)
 			{
 				// output what we had until this new word
-				line_count += drawText(thisLine, dest_area, z, clip_rect, fmt, colours, x_scale, y_scale);
+				line_count += drawLines(thisLine, dest_area, z, clip_rect, fmt, colours, x_scale, y_scale);
 
 				std::wstring::size_type offset = thisWord.find_first_not_of(whitespace);
 				// remove whitespace from next word - it will form start of next line
@@ -401,17 +511,52 @@ namespace gui
 		// Last line is left aligned
 		TextFormatting last_fmt = (fmt == Justified ? LeftAligned : fmt);
 		// output last bit of string
-		line_count += drawText(thisLine, dest_area, z, clip_rect, last_fmt, colours, x_scale, y_scale);
+		line_count += drawLines(thisLine, dest_area, z, clip_rect, last_fmt, colours, x_scale, y_scale);
 
 		return line_count;
 	}
 
 	//#define PixelAligned(x)	( ( (float)(int)(( x ) + (( x ) > 0.0f ? 0.5f : -0.5f)) ) )
 
-	void Font::drawTextLine(const std::wstring& text,  const Rect& draw_area, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
+	void Font::drawGlyph(utf32 codepoint, const FontGlyph& glyph, const vec3& pen, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
 	{
 		const float pixel_scale = m_render.getPixelScale();
-		if(Rect(draw_area).getIntersection(clip_rect).empty())
+		// glyph bitmaps map one to one onto device pixels: keep them on the pixel grid
+		const float x = snapToPixel(pen.x + glyph.getOffsetX() * x_scale, pixel_scale);
+		const float y = snapToPixel(pen.y + glyph.getOffsetY() * y_scale, pixel_scale);
+
+		if (!m_layer.active)
+		{
+			Size size = glyph.getSize(x_scale, y_scale);
+			Rect rec (x, y, x + size.width, y + size.height);
+			m_render.draw(*glyph.getImage(), rec, pen.z, clip_rect, colours);
+			return;
+		}
+
+		const FontGlyph* field = getDistanceFieldGlyph(codepoint);
+		if (!field || !field->getDistanceField())
+			return;
+
+		// the field is larger than the glyph image by whole device pixels
+		const Rect& area = field->getDistanceFieldArea();
+		Rect rec (x + area.m_left * x_scale, y + area.m_top * y_scale,
+				  x + area.m_right * x_scale, y + area.m_bottom * y_scale);
+		rec.offset(m_layer.offset);
+
+		// the layer fades with the text
+		Color tl(m_layer.colour), tr(m_layer.colour), bl(m_layer.colour), br(m_layer.colour);
+		tl.setAlpha(tl.getAlpha() * colours.m_top_left.getAlpha());
+		tr.setAlpha(tr.getAlpha() * colours.m_top_right.getAlpha());
+		bl.setAlpha(bl.getAlpha() * colours.m_bottom_left.getAlpha());
+		br.setAlpha(br.getAlpha() * colours.m_bottom_right.getAlpha());
+
+		m_render.drawDistanceField(*field->getDistanceField(), rec, pen.z, clip_rect, ColorRect(tl, tr, bl, br),
+			m_layer.edge, m_layer.softness);
+	}
+
+	void Font::drawTextLine(const std::wstring& text,  const Rect& draw_area, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
+	{
+		if(getCullArea(draw_area, x_scale, y_scale).getIntersection(clip_rect).empty())
 			return;
 
 		vec3 cur_pos(position);
@@ -420,15 +565,7 @@ namespace gui
 		{ 
 			if (const FontGlyph* glyph = getGlyphData(text[c]))
 			{
-				const Image* img = glyph->getImage();
-
-				Size size = glyph->getSize(x_scale, y_scale);
-				// glyph bitmaps map one to one onto device pixels: keep them on the pixel grid
-				float x = snapToPixel(cur_pos.x + glyph->getOffsetX() * x_scale, pixel_scale);
-				float y = snapToPixel(cur_pos.y + glyph->getOffsetY() * y_scale, pixel_scale);
-
-				Rect rec (x, y, x + size.width, y + size.height);
-				m_render.draw(*img, rec, cur_pos.z, clip_rect, colours);
+				drawGlyph(text[c], *glyph, cur_pos, clip_rect, colours, x_scale, y_scale);
 
 				cur_pos.x += glyph->getAdvance(x_scale);
 	#ifdef GUI_KERNING_ENABLED
@@ -441,8 +578,7 @@ namespace gui
 
 	void Font::drawTextLineJustified (const std::wstring& text, const Rect& draw_area, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
 	{
-		const float pixel_scale = m_render.getPixelScale();
-		if(Rect(draw_area).getIntersection(clip_rect).empty())
+		if(getCullArea(draw_area, x_scale, y_scale).getIntersection(clip_rect).empty())
 			return;
 
 		{
@@ -474,14 +610,7 @@ namespace gui
 
 				if (glyph)
 				{
-					const Image* img = glyph->getImage();
-
-					Size size = glyph->getSize(x_scale, y_scale);
-					float x = snapToPixel(cur_pos.x + glyph->getOffsetX() * x_scale, pixel_scale);
-					float y = snapToPixel(cur_pos.y + glyph->getOffsetY() * y_scale, pixel_scale);
-					Rect rec (x, y, x + size.width, y + size.height);
-
-					m_render.draw(*img, rec, cur_pos.z, clip_rect, colours);
+					drawGlyph(text[c], *glyph, cur_pos, clip_rect, colours, x_scale, y_scale);
 
 					cur_pos.x += glyph->getAdvance(x_scale);
 	#ifdef GUI_KERNING_ENABLED

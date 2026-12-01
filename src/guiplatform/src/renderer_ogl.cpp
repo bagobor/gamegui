@@ -18,9 +18,11 @@ const char* vertex_shader_src =
 "in vec2 a_position;\n"
 "in vec2 a_texCoord;\n"
 "in vec4 a_color;\n"
+"in vec2 a_sdf;\n"
 "uniform vec2 v_viewportSize;\n"
 "out vec4 v_fragmentColor;\n"
 "out vec2 v_texCoord;\n"
+"flat out vec2 v_sdf;\n"
 
 "void main()\n"
 "{\n"
@@ -34,6 +36,7 @@ const char* vertex_shader_src =
 "	// colours arrive as packed ARGB words: the bytes read b, g, r, a\n"
 "	v_fragmentColor = a_color.bgra;\n"
 "	v_texCoord = a_texCoord;\n"
+"	v_sdf = a_sdf;\n"
 "}\n";
 
 
@@ -42,37 +45,71 @@ const char* fragment_shader_src =
 "\n"
 "in vec4 v_fragmentColor;\n"
 "in vec2 v_texCoord;\n"
+"flat in vec2 v_sdf;\n"
 "uniform sampler2D Texture0;\n"
 "out vec4 color;\n"
 "\n"
+"// The texture's alpha at v_texCoord, filtered bilinearly by hand: textures\n"
+"// are sampled nearest, which would make a scaled field blocky.\n"
+"float fieldAt(vec2 uv)\n"
+"{\n"
+"	ivec2 size = textureSize(Texture0, 0);\n"
+"	vec2 p = uv * vec2(size) - 0.5;\n"
+"	vec2 f = fract(p);\n"
+"	ivec2 i = ivec2(floor(p));\n"
+"	ivec2 hi = size - 1;\n"
+"	float a = texelFetch(Texture0, clamp(i, ivec2(0), hi), 0).a;\n"
+"	float b = texelFetch(Texture0, clamp(i + ivec2(1, 0), ivec2(0), hi), 0).a;\n"
+"	float c = texelFetch(Texture0, clamp(i + ivec2(0, 1), ivec2(0), hi), 0).a;\n"
+"	float d = texelFetch(Texture0, clamp(i + ivec2(1, 1), ivec2(0), hi), 0).a;\n"
+"	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n"
+"}\n"
+"\n"
 "void main()\n"
 "{\n"
-"	color = v_fragmentColor * texture(Texture0, v_texCoord);\n"
+"	if (v_sdf.x > 0.0)\n"
+"	{\n"
+"		// distance field: cover above the edge, fading over the softness\n"
+"		float soft = max(v_sdf.y, 1e-5);\n"
+"		float a = smoothstep(v_sdf.x - soft, v_sdf.x + soft, fieldAt(v_texCoord));\n"
+"		color = vec4(v_fragmentColor.rgb, v_fragmentColor.a * a);\n"
+"	}\n"
+"	else\n"
+"		color = v_fragmentColor * texture(Texture0, v_texCoord);\n"
 "}\n";
 
 namespace gui
 {
 	namespace ogl_platform
 	{
-		unsigned int bitsPerPixelForFormat(Texture::PixelFormat format)
+		namespace
 		{
-			switch (format) {
-			case Texture::PF_RGB888:
-			case Texture::PF_RGBA8888:
-				return 32;
-				
-			case Texture::PF_RGB565:
-			case Texture::PF_RGBA4444:
-				return 16;
+			// How OpenGL 3.3 core stores and reads each uncompressed format.
+			struct FormatGL
+			{
+				GLint internalFormat;
+				GLenum format;
+				GLenum type;
+				bool alphaOnly;	// a single channel sampled as white with that alpha
+			};
 
-			case Texture::PF_PVRTC4:
-				return 4;
-
-			case Texture::PF_PVRTC2:
-				return 2;
+			bool formatGL(Texture::PixelFormat format, FormatGL& out)
+			{
+				switch (format) {
+				case Texture::PF_RGBA8888:	out = { GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, false }; return true;
+				case Texture::PF_RGB888:	out = { GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE, false }; return true;
+				case Texture::PF_RGBA4444:	out = { GL_RGBA4, GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4, false }; return true;
+				// GL_RGB565 is an internal format only from OpenGL 4.1
+				case Texture::PF_RGB565:	out = { GL_RGB, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, false }; return true;
+				case Texture::PF_RGB5A1:	out = { GL_RGB5_A1, GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, false }; return true;
+				case Texture::PF_A8:		out = { GL_R8, GL_RED, GL_UNSIGNED_BYTE, true }; return true;
+				case Texture::PF_R8:		out = { GL_R8, GL_RED, GL_UNSIGNED_BYTE, false }; return true;
+				case Texture::PF_RG8:		out = { GL_RG8, GL_RG, GL_UNSIGNED_BYTE, false }; return true;
+				case Texture::PF_R16F:		out = { GL_R16F, GL_RED, GL_HALF_FLOAT, false }; return true;
+				case Texture::PF_RGBA16F:	out = { GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, false }; return true;
+				default:					return false;
+				}
 			}
-
-			return (unsigned)-1;
 		}
 
 		TextureOGL::TextureOGL(RenderDeviceGL& r)
@@ -105,13 +142,13 @@ namespace gui
 			m_format = format;
 			m_image_format = Texture::DF_RAW;
 
-			unsigned int bitsPerPixel = 24;
+			FormatGL gl;
+			if (!formatGL(format, gl))
+				return false;
 
-			if (format != PF_RGB888) {
-				bitsPerPixel = bitsPerPixelForFormat(format);
-			}
-
-			const unsigned int bytesPerRow = width * bitsPerPixel / 8;
+			const unsigned int bytesPerRow = width * Texture::bytesPerPixel(format);
+			if (data && size && size < (size_t)bytesPerRow * height)
+				return false;
 
 			if (bytesPerRow % 8 == 0)
 			{
@@ -132,26 +169,13 @@ namespace gui
 
 			bind(0);
 
-			switch (format) {
-			//case Texture::PF_Default:
-			case Texture::PF_RGBA8888:
-				GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)width, (GLsizei)height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data));
-				return true;
+			GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, gl.internalFormat, (GLsizei)width, (GLsizei)height, 0, gl.format, gl.type, data));
 
-			case Texture::PF_RGB888:
-				GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, (GLsizei)width, (GLsizei)height, 0, GL_RGB, GL_UNSIGNED_BYTE, data));
-				return true;
-
-			case Texture::PF_RGBA4444:
-				GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)width, (GLsizei)height, 0, GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4, data));
-				return true;
-
-			case Texture::PF_RGB565:
-				GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, (GLsizei)width, (GLsizei)height, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, data));
-				return true;
-			}
-
-			return false;
+			// Set on every upload: an update may change the format.
+			const GLint identity[4] = { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA };
+			const GLint alphaOnly[4] = { GL_ONE, GL_ONE, GL_ONE, GL_RED };
+			GL_CHECK(glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, gl.alphaOnly ? alphaOnly : identity));
+			return true;
 		}
 
 		bool TextureOGL::loadPNG(data_ptr data) {
@@ -226,6 +250,7 @@ namespace gui
 			{ "a_position", 2, GL_FLOAT, false, sizeof(QuadVertex), 0 },
 			{ "a_texCoord", 2, GL_FLOAT, false, sizeof(QuadVertex), sizeof(float)* 2 },
 			{ "a_color", 4, GL_UNSIGNED_BYTE, true, sizeof(QuadVertex), sizeof(float)* 4 },
+			{ "a_sdf", 2, GL_FLOAT, false, sizeof(QuadVertex), offsetof(QuadVertex, sdfEdge) },
 			{ 0 }
 		};
 

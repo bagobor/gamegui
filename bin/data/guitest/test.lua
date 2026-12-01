@@ -6,7 +6,8 @@ Gallery = {
 	buttonClicks = 0,
 	imageButtonClicks = 0,
 	menuItems = { "First item", "Second item", "Third item" },
-	-- the root window prints the type and name of the window under the cursor
+	-- the root window prints the type and name of the window under the cursor,
+	-- outlined (Gallery.nameEffects, made in onLoad) so it reads over any control
 	showWindowNames = true,
 }
 
@@ -19,6 +20,10 @@ local function percent(value)
 end
 
 function Gallery.onLoad()
+	local names = TextEffects()
+	names.outlineColor = Color(0, 0, 0, 1)
+	names.outlineWidth = 1
+	Gallery.nameEffects = names
 	gui.tooltipdelay = 0.5
 	gui:loadWindow(gui.tooltip, "guitest/tooltip.xml")
 end

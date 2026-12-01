@@ -423,7 +423,7 @@ namespace gui
 			float offset = (rc.getHeight() - height) / 2;
 			rc.offset(point(0.f, offset));
 
-			m_font->drawText(outtext, rc, 1.0f, clip, m_format, m_foreColor, 1.f, 1.f);
+			m_font->drawText(outtext, rc, 1.0f, clip, m_format, m_foreColor, 1.f, 1.f, textEffects());
 		}	
 
 		if(m_caretImg && m_focus && !m_readOnly)
@@ -663,7 +663,7 @@ namespace gui
 			
 			// centre the line vertically, as the edit box does
 			dest.offset(point(0.f, (dest.getHeight() - m_font->getLineSpacing()) / 2));
-			m_font->drawText(m_text, dest, 1.0f, clip, m_format, m_foreColor, 1.f, 1.f);
+			m_font->drawText(m_text, dest, 1.0f, clip, m_format, m_foreColor, 1.f, 1.f, textEffects());
 		}
 	}
 

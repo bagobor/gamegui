@@ -288,6 +288,15 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 	}
 }
 
+void Renderer::drawDistanceField(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors, float edge, float softness)
+{
+	m_sdfEdge = edge;
+	m_sdfSoftness = softness;
+	draw(img, dest_rect, z, clip_rect, colors);
+	m_sdfEdge = 0.f;
+	m_sdfSoftness = 0.f;
+}
+
 void Renderer::drawFromCache(WindowBase* window)
 {
 	assert(window);
@@ -488,6 +497,8 @@ void Renderer::fillQuad(QuadInfo& quad, const Rect& rc, const Rect& uv, float z,
 	quad.bottomLeftCol	= colors.m_bottom_left.getARGB();
 	quad.bottomRightCol	= colors.m_bottom_right.getARGB();
 	quad.isAdditiveBlend = img.isAdditiveBlend;
+	quad.sdfEdge		= m_sdfEdge;
+	quad.sdfSoftness	= m_sdfSoftness;
 }
 
 void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec2& p3, const Rect& tex_rect, float z, const RenderImageInfo& img, const ColorRect& colors) {
@@ -518,6 +529,8 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 	quad.topRightCol = colors.m_top_right.getARGB();
 	quad.bottomLeftCol = colors.m_bottom_left.getARGB();
 	quad.bottomRightCol = colors.m_bottom_right.getARGB();
+	quad.sdfEdge = m_sdfEdge;
+	quad.sdfSoftness = m_sdfSoftness;
 
 	// if not queering, render directly (as in, right now!)
 	if (!m_isQueueing)
