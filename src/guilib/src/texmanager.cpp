@@ -6,40 +6,37 @@
 namespace gui
 {
 
-TextureCache::TextureCache(Renderer& render) :
-	m_render(render)
+namespace
 {
+	// Approximate memory a texture takes, for the reuse budget.
+	std::size_t textureBytes(const Texture& tex)
+	{
+		const Size& size = tex.getSize();
+		const double pixels = (double)size.width * (double)size.height;
+		double bytesPerPixel = 4.0;
+		switch (tex.getPixelFormat())
+		{
+		case Texture::PF_RGB888:	bytesPerPixel = 3.0; break;
+		case Texture::PF_RGB565:
+		case Texture::PF_RGBA4444:
+		case Texture::PF_RGB5A1:	bytesPerPixel = 2.0; break;
+		case Texture::PF_PVRTC4:	bytesPerPixel = 0.5; break;
+		case Texture::PF_PVRTC2:	bytesPerPixel = 0.25; break;
+		default: break;
+		}
+		return (std::size_t)(pixels * bytesPerPixel);
+	}
 }
 
-TextureCache::~TextureCache()
+TextureCache::TextureCache(Renderer& render) :
+	m_textures([&render](const std::string& filename) { return render.createTextureInstance(filename); },
+		textureBytes)
 {
 }
 
 TexturePtr TextureCache::createTexture(const std::string& filename)
-{	
-	TexturesIter i = m_textures.find(filename);
-	if(i == m_textures.end())
-	{
-		TexturePtr tex = m_render.createTextureInstance(filename);
-		TextureWeakPtr weak_tex = tex;
-		m_textures.insert(std::make_pair(filename, weak_tex));
-		return tex;
-	}
-
-	TextureWeakPtr weak_tex = i->second;
-	if (weak_tex.expired())
-	{
-		TexturePtr tex = m_render.createTextureInstance(filename);
-		weak_tex = tex;
-		return tex;
-	}
-
-	return weak_tex.lock();
-}
-
-void TextureCache::pushTexture(TexturePtr tex)
 {
-	//TODO: add mem statistics
+	return m_textures.get(filename);
 }
 
 void TextureCache::cleanup()
