@@ -13,6 +13,9 @@
 // textures are sampled nearest-neighbour with clamped coordinates, and
 // alpha and additive blending match the GPU blend equations. The sample's
 // control gallery renders the same pixels as with OpenGL, Metal and Vulkan.
+//
+// Quads are queued until render() returns or an after-render callback runs,
+// then drawn by bands of rows on worker threads (see setThreadCount()).
 
 #include <guilib/guilib.h>
 #include <guilib/src/renderer.h>
@@ -58,6 +61,13 @@ namespace gui
 			/// The target passed to beginFrame(), for after-render callbacks
 			/// that draw their own content. Null pixels outside a frame.
 			const Target& currentTarget() const;
+
+			/// Threads that rasterise: the target is cut into bands of rows and
+			/// each band is drawn by one thread, so the pixels are the same
+			/// whatever the count. 0 (the default) uses one per CPU core, up to
+			/// 8; 1 draws on the calling thread only and starts no thread.
+			void setThreadCount(unsigned int count);
+			unsigned int threadCount() const;
 
 			/// Fills a target with one colour (bytes in r, g, b, a order;
 			/// the target's own order is honoured).

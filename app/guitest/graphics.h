@@ -6,6 +6,7 @@
 #include <guilib/guilib.h>
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,11 @@ public:
 	static std::vector<GraphicsAPI> available();
 	static const char* name(GraphicsAPI api);
 	static bool parse(const std::string& text, GraphicsAPI& out);
+
+	/// Whether frames wait for the display's refresh (the default). Set it
+	/// before init(); --bench turns it off to time frames as fast as they go.
+	void setVSync(bool on) { m_vsync = on; }
+	bool vsync() const { return m_vsync; }
 
 	/// Runs before glfwInit().
 	virtual void beforeGlfwInit() {}
@@ -51,7 +57,37 @@ public:
 	/// messages, say). The sample fails when this is not zero.
 	virtual unsigned errors() const { return 0; }
 
+	/// Measures how long the GPU works on each frame, where the API has
+	/// timers (GL timer queries, Metal command buffer times, Vulkan
+	/// timestamps). The results arrive a few frames late.
+	void setGpuTiming(bool on) { m_gpuTiming = on; }
+
+	/// GPU milliseconds of the frames timed since the last call.
+	std::vector<double> takeGpuTimes()
+	{
+		std::lock_guard<std::mutex> lock(m_gpuLog->mutex);
+		std::vector<double> out;
+		out.swap(m_gpuLog->times);
+		return out;
+	}
+
 protected:
+	/// Where GPU times land; shared so that a completion handler on another
+	/// thread can still write after the Graphics is gone.
+	struct GpuTimeLog
+	{
+		std::mutex mutex;
+		std::vector<double> times;
+		void add(double ms)
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			times.push_back(ms);
+		}
+	};
+
+	bool m_vsync = true;
+	bool m_gpuTiming = false;
+	std::shared_ptr<GpuTimeLog> m_gpuLog = std::make_shared<GpuTimeLog>();
 	int m_fb_w = 0;
 	int m_fb_h = 0;
 };

@@ -5,8 +5,13 @@
 #include "../common/quad_vertices.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
+#include <functional>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 namespace
@@ -16,6 +21,9 @@ namespace
 
 	// Vertex positions snap to this many steps per pixel, as on GPUs.
 	const int64_t kSubpixel = 256;
+
+	// Rows per band: the unit of work a thread takes.
+	const int kBandRows = 32;
 
 	struct Point
 	{
@@ -38,11 +46,34 @@ namespace
 		return dy < 0 || (dy == 0 && dx > 0);
 	}
 
+	// Narrows [lo, hi] to the steps i where value + i * step >= 0.
+	inline void clipSpan(int64_t value, int64_t step, int64_t& lo, int64_t& hi)
+	{
+		if (step == 0) {
+			if (value < 0) hi = lo - 1;
+		}
+		else if (step > 0) {
+			if (value < 0) lo = (std::max)(lo, (-value + step - 1) / step);
+		}
+		else {
+			if (value < 0) hi = lo - 1;
+			else hi = (std::min)(hi, value / -step);
+		}
+	}
+
 	struct Attributes
 	{
 		float u, v;
 		float r, g, b, a;	// 0..1
 	};
+
+	// i / 255 for every byte: the GPU's unorm8 to float conversion.
+	struct Unorm8Table
+	{
+		float value[256];
+		Unorm8Table() { for (int i = 0; i < 256; ++i) value[i] = (float)i / 255.f; }
+	};
+	const Unorm8Table kUnorm8;
 
 	inline Attributes attributesOf(const QuadVertex& v)
 	{
@@ -50,10 +81,10 @@ namespace
 		Attributes out;
 		out.u = v.u;
 		out.v = v.v;
-		out.a = (float)((v.color >> 24) & 0xff) / 255.f;
-		out.r = (float)((v.color >> 16) & 0xff) / 255.f;
-		out.g = (float)((v.color >> 8) & 0xff) / 255.f;
-		out.b = (float)(v.color & 0xff) / 255.f;
+		out.a = kUnorm8.value[(v.color >> 24) & 0xff];
+		out.r = kUnorm8.value[(v.color >> 16) & 0xff];
+		out.g = kUnorm8.value[(v.color >> 8) & 0xff];
+		out.b = kUnorm8.value[v.color & 0xff];
 		return out;
 	}
 
@@ -63,6 +94,85 @@ namespace
 		if (x >= 1.f) return 255;
 		return (uint8_t)(x * 255.f + 0.5f);
 	}
+
+	// Worker threads that share out numbered tasks; the calling thread
+	// works too and returns when every task is done.
+	class Workers
+	{
+	public:
+		explicit Workers(unsigned int threads)
+		{
+			for (unsigned int i = 0; i < threads; ++i)
+				m_threads.emplace_back([this] { loop(); });
+		}
+
+		~Workers()
+		{
+			{
+				std::lock_guard<std::mutex> lock(m_mutex);
+				m_stop = true;
+			}
+			m_wake.notify_all();
+			for (std::thread& t : m_threads)
+				t.join();
+		}
+
+		size_t size() const { return m_threads.size(); }
+
+		void run(int tasks, const std::function<void(int)>& fn)
+		{
+			{
+				std::lock_guard<std::mutex> lock(m_mutex);
+				m_fn = &fn;
+				m_tasks = tasks;
+				m_next = 0;
+				m_busy = (int)m_threads.size();
+				++m_generation;
+			}
+			m_wake.notify_all();
+			work();
+			std::unique_lock<std::mutex> lock(m_mutex);
+			m_done.wait(lock, [this] { return m_busy == 0; });
+			m_fn = nullptr;
+		}
+
+	private:
+		void work()
+		{
+			for (int i = m_next++; i < m_tasks; i = m_next++)
+				(*m_fn)(i);
+		}
+
+		void loop()
+		{
+			unsigned long long seen = 0;
+			for (;;) {
+				{
+					std::unique_lock<std::mutex> lock(m_mutex);
+					m_wake.wait(lock, [&] { return m_stop || m_generation != seen; });
+					if (m_stop)
+						return;
+					seen = m_generation;
+				}
+				work();
+				{
+					std::lock_guard<std::mutex> lock(m_mutex);
+					--m_busy;
+				}
+				m_done.notify_one();
+			}
+		}
+
+		std::vector<std::thread> m_threads;
+		std::mutex m_mutex;
+		std::condition_variable m_wake, m_done;
+		const std::function<void(int)>* m_fn = nullptr;
+		int m_tasks = 0;
+		std::atomic<int> m_next{ 0 };
+		int m_busy = 0;
+		unsigned long long m_generation = 0;
+		bool m_stop = false;
+	};
 }
 
 namespace gui
@@ -111,17 +221,41 @@ namespace gui
 			unsigned int m_height = 0;
 		};
 
+		// A triangle set up for drawing: fixed-point corners in clockwise
+		// order, its pixel rows and columns, and what it draws with.
+		struct Triangle
+		{
+			Point a, b, c;
+			Attributes A, B, C;
+			int64_t x0, x1, y0, y1;		// pixels whose centre may be inside
+			double invArea;
+			bool flatColour;			// one colour at every corner
+			bool additive;
+			const TextureSoftware* texture;
+		};
+
 		struct RenderDeviceSoftware::Impl
 		{
 			Target target;
 			std::vector<QuadVertex> scratch;
+			std::vector<Triangle> queue;
+			unsigned int threads = 0;
+			std::unique_ptr<Workers> workers;
 
 			bool active() const { return target.pixels && target.width && target.height; }
 
 			size_t stride() const { return target.stride ? target.stride : (size_t)target.width * 4; }
 
-			// Draws one triangle of a quad; positions are in pixels.
-			void triangle(const float (&pos)[3][2], const Attributes (&attr)[3],
+			unsigned int threadsToUse() const
+			{
+				if (threads)
+					return threads;
+				const unsigned int cores = std::thread::hardware_concurrency();
+				return cores ? (std::min)(cores, 8u) : 1u;
+			}
+
+			// Sets one triangle of a quad up and queues it; positions are in pixels.
+			void setup(const float (&pos)[3][2], const Attributes (&attr)[3],
 				const TextureSoftware& tex, bool additive)
 			{
 				Point p[3];
@@ -139,33 +273,56 @@ namespace gui
 					std::swap(i1, i2);
 					area = -area;
 				}
-				const Point& a = p[i0];
-				const Point& b = p[i1];
-				const Point& c = p[i2];
-				const Attributes& A = attr[i0];
-				const Attributes& B = attr[i1];
-				const Attributes& C = attr[i2];
+
+				Triangle t;
+				t.a = p[i0]; t.b = p[i1]; t.c = p[i2];
+				t.A = attr[i0]; t.B = attr[i1]; t.C = attr[i2];
 
 				// Pixels whose centre can fall inside, clamped to the target.
-				const int64_t minX = (std::min)({ a.x, b.x, c.x }), maxX = (std::max)({ a.x, b.x, c.x });
-				const int64_t minY = (std::min)({ a.y, b.y, c.y }), maxY = (std::max)({ a.y, b.y, c.y });
+				const int64_t minX = (std::min)({ t.a.x, t.b.x, t.c.x }), maxX = (std::max)({ t.a.x, t.b.x, t.c.x });
+				const int64_t minY = (std::min)({ t.a.y, t.b.y, t.c.y }), maxY = (std::max)({ t.a.y, t.b.y, t.c.y });
 				const int64_t half = kSubpixel / 2;
-				int64_t x0 = (minX - half + kSubpixel - 1) / kSubpixel;
-				int64_t y0 = (minY - half + kSubpixel - 1) / kSubpixel;
-				int64_t x1 = (maxX - half) / kSubpixel;
-				int64_t y1 = (maxY - half) / kSubpixel;
-				if (minX - half < 0) x0 = 0;
-				if (minY - half < 0) y0 = 0;
-				x0 = (std::max<int64_t>)(x0, 0);
-				y0 = (std::max<int64_t>)(y0, 0);
-				x1 = (std::min<int64_t>)(x1, (int64_t)target.width - 1);
-				y1 = (std::min<int64_t>)(y1, (int64_t)target.height - 1);
-				if (x0 > x1 || y0 > y1)
+				t.x0 = (minX - half + kSubpixel - 1) / kSubpixel;
+				t.y0 = (minY - half + kSubpixel - 1) / kSubpixel;
+				t.x1 = (maxX - half) / kSubpixel;
+				t.y1 = (maxY - half) / kSubpixel;
+				if (minX - half < 0) t.x0 = 0;
+				if (minY - half < 0) t.y0 = 0;
+				t.x0 = (std::max<int64_t>)(t.x0, 0);
+				t.y0 = (std::max<int64_t>)(t.y0, 0);
+				t.x1 = (std::min<int64_t>)(t.x1, (int64_t)target.width - 1);
+				t.y1 = (std::min<int64_t>)(t.y1, (int64_t)target.height - 1);
+				if (t.x0 > t.x1 || t.y0 > t.y1)
 					return;
+
+				t.invArea = 1.0 / (double)area;
+				t.flatColour = t.A.r == t.B.r && t.A.r == t.C.r && t.A.g == t.B.g && t.A.g == t.C.g
+					&& t.A.b == t.B.b && t.A.b == t.C.b && t.A.a == t.B.a && t.A.a == t.C.a;
+				t.additive = additive;
+				t.texture = &tex;
+				queue.push_back(t);
+			}
+
+			// Draws the rows [rowBegin, rowEnd) of a triangle.
+			void draw(const Triangle& t, int64_t rowBegin, int64_t rowEnd) const
+			{
+				const int64_t y0 = (std::max)(t.y0, rowBegin);
+				const int64_t y1 = (std::min)(t.y1, rowEnd - 1);
+				if (y0 > y1)
+					return;
+
+				const Point& a = t.a;
+				const Point& b = t.b;
+				const Point& c = t.c;
+				const Attributes& A = t.A;
+				const Attributes& B = t.B;
+				const Attributes& C = t.C;
 
 				// Edge functions at the first pixel centre, and their steps.
 				// w0 weighs a (edge b->c), w1 weighs b (edge c->a), w2 weighs c.
-				const Point start = { x0 * kSubpixel + half, y0 * kSubpixel + half };
+				// A pixel is inside when every w + bias >= 0.
+				const int64_t half = kSubpixel / 2;
+				const Point start = { t.x0 * kSubpixel + half, y0 * kSubpixel + half };
 				const int64_t bias0 = isTopLeft(b, c) ? 0 : -1;
 				const int64_t bias1 = isTopLeft(c, a) ? 0 : -1;
 				const int64_t bias2 = isTopLeft(a, b) ? 0 : -1;
@@ -176,55 +333,107 @@ namespace gui
 				const int64_t dx1 = -(a.y - c.y) * kSubpixel, dy1 = (a.x - c.x) * kSubpixel;
 				const int64_t dx2 = -(b.y - a.y) * kSubpixel, dy2 = (b.x - a.x) * kSubpixel;
 
-				const double invArea = 1.0 / (double)area;
+				const double invArea = t.invArea;
+				const TextureSoftware& tex = *t.texture;
 				const uint8_t* texels = tex.m_pixels.data();
 				const int tw = (int)tex.m_width, th = (int)tex.m_height;
-				const bool bgra = target.order == BGRA;
+				const float ftw = (float)tw, fth = (float)th;
+				const int ri = target.order == BGRA ? 2 : 0;
+				const int bi = target.order == BGRA ? 0 : 2;
 				const size_t pitch = stride();
+				const bool additive = t.additive;
+				const bool flat = t.flatColour;
+				const float* unorm = kUnorm8.value;
 
 				for (int64_t y = y0; y <= y1; ++y, row0 += dy0, row1 += dy1, row2 += dy2)
 				{
-					int64_t w0 = row0, w1 = row1, w2 = row2;
-					uint8_t* dst = target.pixels + (size_t)y * pitch + (size_t)x0 * 4;
-					for (int64_t x = x0; x <= x1; ++x, w0 += dx0, w1 += dx1, w2 += dx2, dst += 4)
-					{
-						if (w0 + bias0 < 0 || w1 + bias1 < 0 || w2 + bias2 < 0)
-							continue;
+					// The pixels of this row inside all three edges.
+					int64_t lo = 0, hi = t.x1 - t.x0;
+					clipSpan(row0 + bias0, dx0, lo, hi);
+					clipSpan(row1 + bias1, dx1, lo, hi);
+					clipSpan(row2 + bias2, dx2, lo, hi);
+					if (lo > hi)
+						continue;
 
+					int64_t w0 = row0 + lo * dx0, w1 = row1 + lo * dx1;
+					uint8_t* dst = target.pixels + (size_t)y * pitch + (size_t)(t.x0 + lo) * 4;
+					for (int64_t i = lo; i <= hi; ++i, w0 += dx0, w1 += dx1, dst += 4)
+					{
 						const float l0 = (float)((double)w0 * invArea);
 						const float l1 = (float)((double)w1 * invArea);
 						const float l2 = 1.f - l0 - l1;
 
 						const float u = l0 * A.u + l1 * B.u + l2 * C.u;
 						const float v = l0 * A.v + l1 * B.v + l2 * C.v;
-						int tx = (int)std::floor(u * (float)tw);
-						int ty = (int)std::floor(v * (float)th);
+						int tx = (int)std::floor(u * ftw);
+						int ty = (int)std::floor(v * fth);
 						tx = tx < 0 ? 0 : (tx >= tw ? tw - 1 : tx);
 						ty = ty < 0 ? 0 : (ty >= th ? th - 1 : ty);
-						const uint8_t* t = texels + ((size_t)ty * tw + tx) * 4;
+						const uint8_t* tp = texels + ((size_t)ty * tw + tx) * 4;
+						if (!tp[3])
+							continue;	// a clear texel leaves the pixel as it is
 
-						const float sa = (l0 * A.a + l1 * B.a + l2 * C.a) * ((float)t[3] / 255.f);
+						float cr, cg, cb, ca;
+						if (flat) {
+							cr = A.r; cg = A.g; cb = A.b; ca = A.a;
+						} else {
+							cr = l0 * A.r + l1 * B.r + l2 * C.r;
+							cg = l0 * A.g + l1 * B.g + l2 * C.g;
+							cb = l0 * A.b + l1 * B.b + l2 * C.b;
+							ca = l0 * A.a + l1 * B.a + l2 * C.a;
+						}
+
+						const float sa = ca * unorm[tp[3]];
 						if (!(sa > 0.f))
 							continue;	// leaves the pixel as it is in both blend modes
-						const float sr = (l0 * A.r + l1 * B.r + l2 * C.r) * ((float)t[0] / 255.f);
-						const float sg = (l0 * A.g + l1 * B.g + l2 * C.g) * ((float)t[1] / 255.f);
-						const float sb = (l0 * A.b + l1 * B.b + l2 * C.b) * ((float)t[2] / 255.f);
+						const float sr = cr * unorm[tp[0]];
+						const float sg = cg * unorm[tp[1]];
+						const float sb = cb * unorm[tp[2]];
 
-						uint8_t* pr = bgra ? dst + 2 : dst;
-						uint8_t* pg = dst + 1;
-						uint8_t* pb = bgra ? dst : dst + 2;
-						uint8_t* pa = dst + 3;
-						const float dr = (float)*pr / 255.f, dg = (float)*pg / 255.f;
-						const float db = (float)*pb / 255.f, da = (float)*pa / 255.f;
+						if (sa >= 1.f && !additive) {
+							// Opaque: dst * 0 adds nothing.
+							dst[ri] = toUnorm8(sr);
+							dst[1] = toUnorm8(sg);
+							dst[bi] = toUnorm8(sb);
+							dst[3] = 255;
+							continue;
+						}
 
 						// src * srcAlpha + dst * (1 - srcAlpha), or + dst * 1.
 						const float k = additive ? 1.f : 1.f - sa;
-						*pr = toUnorm8(sr * sa + dr * k);
-						*pg = toUnorm8(sg * sa + dg * k);
-						*pb = toUnorm8(sb * sa + db * k);
-						*pa = toUnorm8(sa * sa + da * k);
+						dst[ri] = toUnorm8(sr * sa + unorm[dst[ri]] * k);
+						dst[1] = toUnorm8(sg * sa + unorm[dst[1]] * k);
+						dst[bi] = toUnorm8(sb * sa + unorm[dst[bi]] * k);
+						dst[3] = toUnorm8(sa * sa + unorm[dst[3]] * k);
 					}
 				}
+			}
+
+			// Draws the queued triangles in order, band by band.
+			void flush()
+			{
+				if (queue.empty())
+					return;
+				const int64_t height = (int64_t)target.height;
+				const int bands = (int)((height + kBandRows - 1) / kBandRows);
+				const unsigned int count = threadsToUse();
+
+				if (count <= 1 || bands <= 1) {
+					for (const Triangle& t : queue)
+						draw(t, 0, height);
+				} else {
+					if (!workers || workers->size() != count - 1)
+						workers.reset(new Workers(count - 1));
+					const std::function<void(int)> band = [this, height](int index) {
+						const int64_t begin = (int64_t)index * kBandRows;
+						const int64_t end = (std::min)(begin + kBandRows, height);
+						for (const Triangle& t : queue)
+							if (t.y1 >= begin && t.y0 < end)
+								draw(t, begin, end);
+					};
+					workers->run(bands, band);
+				}
+				queue.clear();
 			}
 
 			void quads(const RenderDevice& owner, const QuadVertex* v, size_t count, const TextureSoftware& tex, bool additive)
@@ -247,10 +456,10 @@ namespace gui
 					// The triangles 0-2-1 and 1-2-3, as the GPU devices index them.
 					const float t0[3][2] = { { pos[0][0], pos[0][1] }, { pos[2][0], pos[2][1] }, { pos[1][0], pos[1][1] } };
 					const Attributes a0[3] = { attr[0], attr[2], attr[1] };
-					triangle(t0, a0, tex, additive);
+					setup(t0, a0, tex, additive);
 					const float t1[3][2] = { { pos[1][0], pos[1][1] }, { pos[2][0], pos[2][1] }, { pos[3][0], pos[3][1] } };
 					const Attributes a1[3] = { attr[1], attr[2], attr[3] };
-					triangle(t1, a1, tex, additive);
+					setup(t1, a1, tex, additive);
 				}
 			}
 		};
@@ -273,7 +482,18 @@ namespace gui
 
 		void RenderDeviceSoftware::endFrame()
 		{
+			m_impl->flush();
 			m_impl->target = Target();
+		}
+
+		void RenderDeviceSoftware::setThreadCount(unsigned int count)
+		{
+			m_impl->threads = count;
+		}
+
+		unsigned int RenderDeviceSoftware::threadCount() const
+		{
+			return m_impl->threadsToUse();
 		}
 
 		const RenderDeviceSoftware::Target& RenderDeviceSoftware::currentTarget() const
@@ -288,11 +508,15 @@ namespace gui
 			const uint8_t px[4] = {
 				target.order == BGRA ? b : r, g, target.order == BGRA ? r : b, a };
 			const size_t pitch = target.stride ? target.stride : (size_t)target.width * 4;
-			for (unsigned int y = 0; y < target.height; ++y) {
-				uint8_t* row = target.pixels + (size_t)y * pitch;
-				for (unsigned int x = 0; x < target.width; ++x)
-					memcpy(row + (size_t)x * 4, px, 4);
-			}
+			const size_t rowBytes = (size_t)target.width * 4;
+			if (!rowBytes || !target.height)
+				return;
+			// One row by pixels, the rest copied from it.
+			uint8_t* first = target.pixels;
+			for (unsigned int x = 0; x < target.width; ++x)
+				memcpy(first + (size_t)x * 4, px, 4);
+			for (unsigned int y = 1; y < target.height; ++y)
+				memcpy(target.pixels + (size_t)y * pitch, first, rowBytes);
 		}
 
 		TexturePtr RenderDeviceSoftware::createTexture(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format)
@@ -329,6 +553,7 @@ namespace gui
 			QuadVertex* v = vertices;
 			platform_common::fillQuadVertices(q, v, 1.f, 1.f, m_pixelScale);
 			m.quads(*this, vertices, 1, *static_cast<TextureSoftware*>(texture), isAdditive);
+			m.flush();
 		}
 
 		void RenderDeviceSoftware::render(const Batches& batches, const Quads& quads, size_t num_batches, Size scale)
@@ -352,9 +577,13 @@ namespace gui
 						*static_cast<TextureSoftware*>(batch.texture), batch.isAdditiveBlend);
 				}
 
-				if (batch.callbackInfo.window && batch.callbackInfo.afterRenderCallback)
+				if (batch.callbackInfo.window && batch.callbackInfo.afterRenderCallback) {
+					// The callback draws over what came before it.
+					m.flush();
 					batch.callbackInfo.afterRenderCallback(batch.callbackInfo.window, batch.callbackInfo.dest, batch.callbackInfo.clip);
+				}
 			}
+			m.flush();
 		}
 	}
 }

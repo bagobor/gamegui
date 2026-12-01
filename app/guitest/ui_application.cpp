@@ -13,8 +13,8 @@
 
 using namespace gui;
 
-ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api)
-	: BaseApplicationGLFW(w, h, title, api)
+ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api, bool vsync)
+	: BaseApplicationGLFW(w, h, title, api, vsync)
 	, m_data_dir(data_dir)
 	, m_framecount(0)
 	, m_active(true)

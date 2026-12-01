@@ -218,6 +218,51 @@ namespace
 				CHECK(c.at(x, y)[0] == ((x >= 2 && x < 5 && y >= 2 && y < 4) ? 255 : 0));
 	}
 
+	void testThreadsDrawTheSamePixels()
+	{
+		std::printf("bands drawn on threads match one thread\n");
+		// Overlapping blended quads, slanted and textured, over many bands.
+		uint8_t texels[16 * 16 * 4];
+		uint32_t seed = 12345;
+		const auto next = [&seed]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+		for (uint8_t& t : texels)
+			t = (uint8_t)next();
+		gui::Quads quads;
+		for (int i = 0; i < 400; ++i) {
+			const float x = (float)(next() % 300) - 20.f, y = (float)(next() % 260) - 20.f;
+			const float w = (float)(next() % 80) + 0.5f, h = (float)(next() % 80) + 0.25f;
+			gui::QuadInfo q = quad(x, y, x + w, y + h, 0x80000000u | (next() & 0xFFFFFF));
+			q.positions[3].x += (float)(next() % 16) / 3.f;	// not a rectangle
+			q.bottomRightCol = 0xFF000000u | (next() & 0xFFFFFF);
+			quads.push_back(q);
+		}
+
+		std::vector<uint8_t> results[3];
+		const unsigned threads[3] = { 1, 3, 8 };
+		for (int r = 0; r < 3; ++r) {
+			RenderDeviceSoftware device(nullptr);
+			device.setThreadCount(threads[r]);
+			CHECK(device.threadCount() == threads[r]);
+			auto tex = device.createTexture(texels, sizeof(texels), 16, 16, gui::Texture::PF_RGBA8888);
+			Canvas c(256, 230);
+			gui::RenderDevice::ViewPort vp = { 0, 0, c.w, c.h };
+			device.setViewport(vp);
+			gui::Batches batches(2);
+			batches[0].texture = tex.get();
+			batches[0].numQuads = 200;
+			batches[1].texture = tex.get();
+			batches[1].startQuad = 200;
+			batches[1].numQuads = 200;
+			batches[1].isAdditiveBlend = true;
+			device.beginFrame(c.target);
+			device.render(batches, quads, 2, gui::Size(1.f, 1.f));
+			device.endFrame();
+			results[r] = c.pixels;
+		}
+		CHECK(results[0] == results[1]);
+		CHECK(results[0] == results[2]);
+	}
+
 	void testNothingOutsideAFrame()
 	{
 		std::printf("nothing is drawn outside beginFrame/endFrame\n");
@@ -240,6 +285,7 @@ int main()
 	testNearestSampling();
 	testBgraOrderAndStride();
 	testViewportScalesToTarget();
+	testThreadsDrawTheSamePixels();
 	testNothingOutsideAFrame();
 
 	if (g_failures) {

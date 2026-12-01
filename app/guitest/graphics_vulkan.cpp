@@ -46,6 +46,7 @@ namespace
 				if (m_readback) vkDestroyBuffer(m_device, m_readback, nullptr);
 				if (m_readbackMemory) vkFreeMemory(m_device, m_readbackMemory, nullptr);
 				for (uint32_t i = 0; i < FRAMES_IN_FLIGHT; ++i) {
+					if (m_frames[i].queries) vkDestroyQueryPool(m_device, m_frames[i].queries, nullptr);
 					if (m_frames[i].fence) vkDestroyFence(m_device, m_frames[i].fence, nullptr);
 					if (m_frames[i].imageAvailable) vkDestroySemaphore(m_device, m_frames[i].imageAvailable, nullptr);
 				}
@@ -115,6 +116,16 @@ namespace
 
 			Frame& f = m_frames[m_frame];
 			vkWaitForFences(m_device, 1, &f.fence, VK_TRUE, UINT64_MAX);
+			if (f.timed) {
+				// The frame this slot drew last time is finished.
+				uint64_t ts[2] = {};
+				if (vkGetQueryPoolResults(m_device, f.queries, 0, 2, sizeof(ts), ts, sizeof(uint64_t),
+						VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+					const uint64_t ticks = (ts[1] - ts[0]) & m_timestampMask;
+					m_gpuLog->add((double)ticks * m_timestampPeriod / 1e6);
+				}
+				f.timed = false;
+			}
 
 			VkResult r = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, f.imageAvailable, VK_NULL_HANDLE, &m_image);
 			if (r == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -145,6 +156,10 @@ namespace
 			rp.renderArea.extent = m_extent;
 			rp.clearValueCount = 1;
 			rp.pClearValues = &clear;
+			if (m_gpuTiming && f.queries) {
+				vkCmdResetQueryPool(f.cmd, f.queries, 0, 2);
+				vkCmdWriteTimestamp(f.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, f.queries, 0);
+			}
 			vkCmdBeginRenderPass(f.cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
 
 			m_fb_w = (int)m_extent.width;
@@ -161,6 +176,9 @@ namespace
 			if (auto device = m_renderDevice.lock())
 				device->endFrame();
 			vkCmdEndRenderPass(f.cmd);
+			const bool timed = m_gpuTiming && f.queries;
+			if (timed)
+				vkCmdWriteTimestamp(f.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f.queries, 1);
 
 			const bool copy = pixels && m_canReadBack && prepareReadback();
 			if (copy)
@@ -178,6 +196,7 @@ namespace
 			si.signalSemaphoreCount = present ? 1 : 0;
 			si.pSignalSemaphores = &m_images[m_image].renderFinished;
 			bool ok = vkOk(vkQueueSubmit(m_queue, 1, &si, f.fence), "vkQueueSubmit");
+			f.timed = ok && timed;
 
 			if (ok && present) {
 				VkPresentInfoKHR pi = { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
@@ -211,6 +230,8 @@ namespace
 			VkCommandBuffer cmd = VK_NULL_HANDLE;
 			VkFence fence = VK_NULL_HANDLE;
 			VkSemaphore imageAvailable = VK_NULL_HANDLE;
+			VkQueryPool queries = VK_NULL_HANDLE;	// GPU start and end timestamps
+			bool timed = false;
 		};
 
 		struct SwapchainImage
@@ -332,6 +353,10 @@ namespace
 						m_queueFamily = q;
 						VkPhysicalDeviceProperties props;
 						vkGetPhysicalDeviceProperties(pd, &props);
+						const uint32_t bits = families[q].timestampValidBits;
+						m_timestampPeriod = props.limits.timestampPeriod;
+						m_timestampMask = bits >= 64 ? ~0ull : ((1ull << bits) - 1);
+						m_canTimestamp = bits > 0 && m_timestampPeriod > 0.f;
 						printf("Vulkan %u.%u, %s\n", VK_API_VERSION_MAJOR(props.apiVersion),
 							VK_API_VERSION_MINOR(props.apiVersion), props.deviceName);
 						return true;
@@ -447,6 +472,13 @@ namespace
 					|| !vkOk(vkCreateFence(m_device, &fci, nullptr, &f.fence), "vkCreateFence")
 					|| !vkOk(vkCreateSemaphore(m_device, &sci, nullptr, &f.imageAvailable), "vkCreateSemaphore"))
 					return false;
+				if (m_canTimestamp) {
+					VkQueryPoolCreateInfo qpci = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+					qpci.queryType = VK_QUERY_TYPE_TIMESTAMP;
+					qpci.queryCount = 2;
+					if (vkCreateQueryPool(m_device, &qpci, nullptr, &f.queries) != VK_SUCCESS)
+						f.queries = VK_NULL_HANDLE;	// frames go untimed
+				}
 			}
 			return true;
 		}
@@ -461,6 +493,25 @@ namespace
 			m_images.clear();
 			if (m_swapchain) vkDestroySwapchainKHR(m_device, m_swapchain, nullptr);
 			m_swapchain = VK_NULL_HANDLE;
+		}
+
+		// FIFO waits for the display and every device has it. Without vsync,
+		// IMMEDIATE shows each frame at once and MAILBOX replaces the queued
+		// one; either lets frames run as fast as the device draws them.
+		VkPresentModeKHR presentMode()
+		{
+			if (m_vsync)
+				return VK_PRESENT_MODE_FIFO_KHR;
+			uint32_t count = 0;
+			vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &count, nullptr);
+			std::vector<VkPresentModeKHR> modes(count);
+			vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &count, modes.data());
+			for (VkPresentModeKHR wanted : { VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR })
+				for (VkPresentModeKHR mode : modes)
+					if (mode == wanted)
+						return mode;
+			printf("This device has no present mode without vsync; using FIFO.\n");
+			return VK_PRESENT_MODE_FIFO_KHR;
 		}
 
 		bool createSwapchain(int fb_w, int fb_h)
@@ -509,7 +560,7 @@ namespace
 			sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
 			sci.preTransform = caps.currentTransform;
 			sci.compositeAlpha = alpha;
-			sci.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+			sci.presentMode = presentMode();
 			sci.clipped = VK_TRUE;
 			if (!vkOk(vkCreateSwapchainKHR(m_device, &sci, nullptr, &m_swapchain), "vkCreateSwapchainKHR"))
 				return false;
@@ -658,6 +709,9 @@ namespace
 		VkSurfaceKHR m_surface = VK_NULL_HANDLE;
 		VkPhysicalDevice m_physical = VK_NULL_HANDLE;
 		uint32_t m_queueFamily = 0;
+		bool m_canTimestamp = false;
+		float m_timestampPeriod = 0.f;	// nanoseconds per tick
+		uint64_t m_timestampMask = 0;
 		VkDevice m_device = VK_NULL_HANDLE;
 		VkQueue m_queue = VK_NULL_HANDLE;
 		VkSurfaceFormatKHR m_format = {};

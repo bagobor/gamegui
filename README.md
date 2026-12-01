@@ -79,8 +79,41 @@ captures come from the same input replay, and the files are identical:
 The software device rasterises on the CPU into a pixel buffer the host owns, so it suits servers,
 tests, thumbnails and targets without a GPU API. It follows the GPU rules (pixel centres, the
 top-left fill rule on a 1/256 pixel grid, nearest-neighbour sampling, the same blend equations),
-which is why its frames match. It is single-threaded: the 2048x1536 gallery takes about 11 ms a
-frame on an Apple M5 in a Release build.
+which is why its frames match. It draws bands of rows on worker threads (one per core, up to 8;
+`setThreadCount()` changes that), and the pixels are the same whatever the thread count.
+
+## Performance
+
+`tools/benchmark.py build/rel/guitest` times every renderer a build has. These numbers come from a
+Release build on an Apple M5 MacBook Air (10 cores) drawing the sample's gallery in a 1024x768
+window, 2048x1536 pixels, with vsync off. Each is the median milliseconds per frame, best of 3 runs
+of 1000 frames:
+
+| Renderer | GUI update (CPU) | Device draw (CPU) | Submit and present (CPU) | GPU | Frame interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| OpenGL 3.3 | 0.21 | 0.13 | 1.12 | 0.63 | 1.47 |
+| Metal | 0.20 | 0.03 | 0.00 | 0.42 | 1.47 |
+| Vulkan (MoltenVK) | 0.21 | 0.02 | 7.97 | 0.41 | 8.22 |
+| Software, 8 threads | 0.29 | 1.98 | 1.76 | - | 4.21 |
+| Software, 1 thread | 0.28 | 7.14 | 1.72 | - | 9.35 |
+
+- **GUI update** is `gui::System` ticking and building its quads, the same work whatever draws them.
+- **Device draw** is the render device's `render()`: OpenGL calls, encoding Metal or Vulkan
+  commands, or rasterising.
+- **Submit and present** is the sample's end of frame: the OpenGL buffer swap, the queue submit
+  and present, or uploading the software frame to the window.
+- **GPU** is timed by the API: OpenGL timer queries, Metal command buffer times, Vulkan timestamps.
+- **Frame interval** runs from the start of one frame to the start of the next, and says more
+  about the window system than the renderer. With vsync off, macOS still hands Metal and MoltenVK a
+  new drawable only once the compositor lets the last one go, which often pins them to the
+  display's 120 Hz: across the three runs Metal took 1.5 ms in one and 8.2 ms in another, and
+  Vulkan's wait shows up in its present. OpenGL swaps without waiting and drops the frames the
+  display never shows.
+
+Metal needs the least GPU and CPU time per frame, and Vulkan through MoltenVK is level with it;
+on macOS, OpenGL runs on top of Metal and spends about four times the CPU in the device. The
+software device rasterises the whole HiDPI frame in about 2 ms on eight threads (7 ms on one).
+`GAMEGUI_SOFTWARE_THREADS=1` makes the sample draw on one thread.
 
 ## Quick start
 
@@ -205,7 +238,7 @@ device->endFrame();
 
 `app/guitest` is a complete, small host built on GLFW; `graphics_gl.cpp`, `graphics_metal.mm`,
 `graphics_vulkan.cpp` and `graphics_software.cpp` set each API up on its window (the software one
-shows its buffer with OpenGL 1.1's `glDrawPixels`).
+shows its buffer as one texture drawn with fixed-function OpenGL).
 
 ## The sample and its tests
 
@@ -221,6 +254,8 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 | `--frames <n>` | Exit after `n` frames; exit code 1 if the GUI logged an error |
 | `--screenshot <file.png>` | Save the last frame |
 | `--script <file>` | Replay input from a script, then exit; exit code 1 if a line failed |
+| `--bench <n>` | Draw 60 warm-up frames and `n` timed ones with vsync off, then print frame times |
+| `--no-vsync` | Do not wait for the display's refresh |
 
 `bin/data/guitest/controls.script` drives every control of the gallery and checks the result:
 
@@ -273,6 +308,7 @@ to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The b
 | `app/guitest` | Sample host application (GLFW) with input replay |
 | `bin/data` | Skins, fonts, base window templates and the sample layout |
 | `tests` | Headless unit tests |
+| `tools` | `benchmark.py`, which times every renderer a build has |
 | `docs` | [XML layout reference](docs/xml-reference.md) and README images |
 
 ## License

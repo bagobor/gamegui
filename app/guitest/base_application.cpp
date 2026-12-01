@@ -5,6 +5,7 @@
 
 #include <png.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -38,7 +39,7 @@ namespace
 	}
 }
 
-BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title, GraphicsAPI api)
+BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title, GraphicsAPI api, bool vsync)
 : window(nullptr), m_width(w), m_height(h), m_fb_width(w), m_fb_height(h) {
 	prev_time = time = dt = 0;
 
@@ -47,6 +48,7 @@ BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title, 
 		fprintf(stderr, "This build cannot draw with %s.\n", Graphics::name(api));
 		exit(EXIT_FAILURE);
 	}
+	m_graphics->setVSync(vsync);
 	m_graphics->beforeGlfwInit();
 	initGlfw();
 	m_graphics->windowHints();
@@ -100,10 +102,24 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 	prev_time = time = glfwGetTime();
 	dt = 0;
 
+	using clock = std::chrono::steady_clock;
+	const auto ms = [](clock::time_point a, clock::time_point b) {
+		return std::chrono::duration<double, std::milli>(b - a).count();
+	};
+	clock::time_point lastStart;
+	bool timedLast = false;
+
 	size_t frame = 0;
 	std::vector<unsigned char> pixels;
 	while (!glfwWindowShouldClose(window))
 	{
+		const clock::time_point t0 = clock::now();
+		if (timedLast)
+			m_times.frame.push_back(ms(lastStart, t0));
+		const bool timed = m_benchmark && frame >= m_benchWarmup;
+		if (m_benchmark && frame == m_benchWarmup && !timedLast)
+			m_graphics->takeGpuTimes();	// warm-up frames
+
 		prev_time = time;
 		time = glfwGetTime();
 		dt = time - prev_time;
@@ -113,13 +129,18 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 		m_fb_width = fb_w;
 		m_fb_height = fb_h;
 
+		const clock::time_point t1 = clock::now();
 		if (!m_graphics->beginFrame(fb_w, fb_h)) {
+			timedLast = false;
 			glfwPollEvents();
 			continue;
 		}
+		const clock::time_point t2 = clock::now();
 
 		update();
+		const clock::time_point t3 = clock::now();
 		render();
+		const clock::time_point t4 = clock::now();
 
 		const bool last = (max_frames && ++frame >= max_frames) || isFinished();
 		const bool exitShot = last && !m_exitShot.empty();
@@ -127,6 +148,14 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 
 		// The last frame is not shown: the program is about to exit.
 		const bool copied = m_graphics->endFrame(!last, capture ? &pixels : nullptr);
+		if (timed && !last) {	// the last frame is not shown
+			m_times.begin.push_back(ms(t1, t2));
+			m_times.update.push_back(ms(t2, t3));
+			m_times.render.push_back(ms(t3, t4));
+			m_times.end.push_back(ms(t4, clock::now()));
+		}
+		lastStart = t0;
+		timedLast = timed;
 
 		std::vector<std::string> shots;
 		shots.swap(m_shots);
@@ -140,6 +169,8 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 		glfwPollEvents();
 	}
 
+	if (m_benchmark)
+		m_times.gpu = m_graphics->takeGpuTimes();
 	return 0;
 }
 
