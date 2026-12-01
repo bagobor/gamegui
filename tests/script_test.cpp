@@ -168,6 +168,109 @@ namespace
 	)lua";
 
 	// What System::getMemoryStats() must report for the loaded sample.
+	// The standard libraries and the bindings are locked; scripts share one
+	// environment in which they may add globals but not replace built-in ones.
+	int checkSandbox(gui::System& system)
+	{
+		int failures = 0;
+		gui::ScriptSystem& scripts = system.getScriptSystem();
+		if (!scripts.isSandboxed())
+		{
+			printf("FAIL: the GUI's own Lua state is not sandboxed\n");
+			return 1;
+		}
+
+		// Each of these must fail, and must leave the built-in as it was.
+		const char* const refused[] = {
+			"string.upper = nil",
+			"math = nil",
+			"gui = nil",
+			"FrameWindow = {}",
+			"_G.print = nil",
+			"rawset(_G, 'print', nil)",
+			"setmetatable(_G, nil)",
+			"getmetatable('').__index = {}",
+			"rawset = nil",
+			"_G = nil; _G.print = nil",
+		};
+		for (const char* chunk : refused)
+		{
+			if (scripts.ExecuteString(chunk, "sandbox_refused"))
+			{
+				printf("FAIL: the sandbox allowed: %s\n", chunk);
+				++failures;
+			}
+		}
+
+		// Clearing _G must not uncover anything that can hide a built-in.
+		scripts.ExecuteString("_G = nil", "sandbox_clear_g");
+		if (scripts.ExecuteString("rawset(_G, 'print', nil)", "sandbox_refused"))
+		{
+			printf("FAIL: rawset hid a built-in after _G was cleared\n");
+			++failures;
+		}
+		{
+			lua_State* S = scripts.getLuaState();
+			gui::pushScriptEnvironment(S);
+			lua_pushvalue(S, -1);
+			lua_rawsetfield(S, -2, "_G");
+			lua_pop(S, 1);
+		}
+
+		const char* const allowed =
+			"assert(getfenv == nil and setfenv == nil, 'getfenv and setfenv are removed')\n"
+			"assert(string.upper('a') == 'A' and type(math.max) == 'function' and gui ~= nil)\n"
+			"assert(print ~= nil and getmetatable('').__index == string)\n"
+			"assert(getmetatable(gui) == false and getmetatable(FrameWindow) == false, 'binding metatables are hidden')\n"
+			"assert(getmetatable(gui:find('TestWindow')) == false, 'window metatables are hidden')\n"
+			"SandboxProbe = { n = 1 }\n"
+			"local t = {} rawset(t, 'a', 1) assert(t.a == 1)\n"
+			"rawset(_G, 'SandboxRaw', 2)\n";
+		if (!scripts.ExecuteString(allowed, "sandbox_allowed"))
+		{
+			printf("FAIL: %s\n", scripts.GetLastError().c_str());
+			++failures;
+		}
+
+		// Globals a script adds are seen by every later script and handler.
+		if (!scripts.ExecuteString("assert(SandboxProbe.n == 1 and SandboxRaw == 2)", "sandbox_shared"))
+		{
+			printf("FAIL: %s\n", scripts.GetLastError().c_str());
+			++failures;
+		}
+
+		// A bound property is read when a function runs, not when it was loaded
+		// (as an event handler defined once in a script file and called often).
+		if (!scripts.ExecuteString("function SandboxReadCursor() return gui.cursor.position.x end", "sandbox_live"))
+		{
+			printf("FAIL: %s\n", scripts.GetLastError().c_str());
+			++failures;
+		}
+		const std::string readCursor = "SandboxCursorX = SandboxReadCursor()";
+		lua_State* L = scripts.getLuaState();
+		for (int x : { 10, 20 })
+		{
+			system.getCursor().setPosition(gui::point(float(x), 5.f));
+			if (!scripts.ExecuteString(readCursor, "sandbox_live"))
+			{
+				printf("FAIL: %s\n", scripts.GetLastError().c_str());
+				++failures;
+				break;
+			}
+			gui::pushScriptEnvironment(L);
+			lua_getfield(L, -1, "SandboxCursorX");
+			const double seen = lua_tonumber(L, -1);
+			lua_pop(L, 2);
+			const double expected = system.getCursor().getPosition().x;
+			if (seen != expected)
+			{
+				printf("FAIL: gui.cursor.position.x read %g, the cursor is at %g\n", seen, expected);
+				++failures;
+			}
+		}
+		return failures;
+	}
+
 	int checkMemoryStats(gui::System& system)
 	{
 		int failures = 0;
@@ -285,7 +388,7 @@ int main(int argc, char** argv)
 			mouse.mouseX = 12;
 
 			gui::EventArgs* base = &mouse;
-			luabridge::setGlobal(scripts.getLuaState(), base, "eventArgs");
+			gui::setScriptGlobal(scripts.getLuaState(), base, "eventArgs");
 			if (!scripts.ExecuteString(
 					"assert(eventArgs.name == 'On_MouseButton')\n"
 					"assert(eventArgs.mbutton == EventArgs.Right, 'mbutton is ' .. tostring(eventArgs.mbutton) .. ', Right is ' .. tostring(EventArgs.Right))\n"
@@ -303,7 +406,7 @@ int main(int argc, char** argv)
 				printf("FAIL: a script's writes to eventArgs did not reach C++\n");
 				++failures;
 			}
-			luabridge::setGlobal(scripts.getLuaState(), 0, "eventArgs");
+			gui::setScriptGlobal(scripts.getLuaState(), 0, "eventArgs");
 		}
 
 		// Frames and input: every handler in the sample layout that the
@@ -329,6 +432,7 @@ int main(int argc, char** argv)
 		}
 
 		failures += checkMemoryStats(system);
+		failures += checkSandbox(system);
 
 		// A full reset closes the script state and opens a new one (the
 		// sample does this to reload edited files); everything must bind again.

@@ -735,6 +735,11 @@ void System::makeLuaBinding(void)
 	luabridge::setGlobal(L, this, "gui");
 	luabridge::setGlobal(L, m_renderHelper.get(), "render");
 	luabridge::setGlobal(L, &m_logger, "log");
+
+	// A state the GUI created is sandboxed once everything is registered; a
+	// host's own state is left to the host.
+	if (m_scriptSys.ownsState())
+		m_scriptSys.sandbox();
 }
 
 }
