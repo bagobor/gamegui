@@ -153,6 +153,9 @@ public:
 	TexturePtr	createTexture(const std::string& filename);
 	TexturePtr	createTexture(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format);
 	TexturePtr	createTexture(unsigned int width, unsigned int height, Texture::PixelFormat format);
+
+	// the file texture cache: reuse budget, default texture, statistics
+	TextureCache& getTextureCache() { return m_texmanager; }
 	TexturePtr	updateTexture(TexturePtr p, const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format);
 
 	FontPtr	createFont(const std::string& name, const std::string& fontname, unsigned int size);	

@@ -1,6 +1,9 @@
 #pragma once
 
-#include <unordered_map>
+#include <memory>
+#include <string>
+
+#include "resourcemanager.h"
 
 namespace gui
 {
@@ -9,26 +12,22 @@ namespace gui
 	typedef std::weak_ptr<Texture> TextureWeakPtr;
 	typedef std::shared_ptr<Texture> TexturePtr;
 
-	class  TextureCache
+	// Textures loaded from files, shared by file name.
+	class TextureCache
 	{
-		typedef std::unordered_map<std::string, TextureWeakPtr> Textures;
-		typedef Textures::iterator TexturesIter;
-		friend Renderer;
-
 	public:
 		explicit TextureCache(Renderer& render);
-		~TextureCache();	
-		
-		TexturePtr	createTexture(const std::string& filename);
-		void		pushTexture(TexturePtr tex);
 
+		TexturePtr	createTexture(const std::string& filename);
+
+		// Forgets every texture, e.g. when the graphics context is lost.
 		void	cleanup();
 
-	protected:
-		Textures& getTextures() { return m_textures; }
+		// Statistics, the reuse budget (in bytes of texture memory), a default
+		// texture for missing files and so on.
+		ResourceManager<Texture>& resources() { return m_textures; }
 
-	protected:
-		Textures m_textures;
-		Renderer& m_render;
+	private:
+		ResourceManager<Texture> m_textures;
 	};
 }
