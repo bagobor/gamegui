@@ -27,7 +27,7 @@ namespace gui
 		if(m_parent && subimage < m_data.size())
 		{
 			const SubImage& sb = m_data[subimage];
-			info.texture = m_parent->GetTexture(sb.m_ordinal).get();
+			info.texture = m_parent->GetTexturePtr(sb.m_ordinal);
 			info.pixel_rect = sb.m_src;
 			info.offset = sb.m_offset;
 			info.crop = sb.m_crop.getPosition();

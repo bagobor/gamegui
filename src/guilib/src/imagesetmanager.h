@@ -137,6 +137,9 @@ namespace gui
 		size_t GetTextureCount() const;
 		/// @brief - return the empty texture if ordinal is out of range
 		TexturePtr GetTexture(size_t ordinal) const;
+		/// @brief - the same texture without taking a share of it, null if
+		/// ordinal is out of range; for the draw path, which asks per quad
+		Texture* GetTexturePtr(size_t ordinal) const { return ordinal < m_textures.size() ? m_textures[ordinal].get() : nullptr; }
 
 		const Image* GetImage(const std::string& name) const;
 		const Image* operator[](const std::string& name) const { return GetImage(name); }
