@@ -290,7 +290,8 @@ ctest --test-dir build -C Release --output-on-failure
 
 CI builds and runs them on Linux (GCC), macOS (Clang) and Windows (MSVC). It replays the script
 with OpenGL, Vulkan (Mesa's software drivers, under validation) and the software renderer on Linux,
-and with Metal and the software renderer on macOS.
+and with Metal on macOS (its runners have no accelerated OpenGL to show the software renderer's
+frames, so there it is checked by the tests alone).
 
 ## Scripting notes
 
