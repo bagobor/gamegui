@@ -1,0 +1,251 @@
+// Unit tests for the software render device (src/guiplatform/renderer_software.h).
+// Plain executable: prints each failed check and exits 1 if any failed.
+
+#include <guiplatform/renderer_software.h>
+
+#include <cstdio>
+#include <cstdint>
+#include <vector>
+
+namespace
+{
+	int g_failures = 0;
+
+#define CHECK(cond) \
+	do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+
+	using gui::software_platform::RenderDeviceSoftware;
+
+	// A small RGBA canvas whose GUI units are its pixels.
+	struct Canvas
+	{
+		unsigned int w, h;
+		std::vector<uint8_t> pixels;
+		RenderDeviceSoftware::Target target;
+
+		Canvas(unsigned int width, unsigned int height, size_t padding = 0,
+			RenderDeviceSoftware::PixelOrder order = RenderDeviceSoftware::RGBA)
+			: w(width), h(height)
+		{
+			const size_t stride = (size_t)w * 4 + padding;
+			pixels.assign(stride * h, 0xEE);	// padding must stay untouched
+			target.pixels = pixels.data();
+			target.width = w;
+			target.height = h;
+			target.stride = stride;
+			target.order = order;
+			RenderDeviceSoftware::clear(target, 0, 0, 0, 255);
+		}
+
+		const uint8_t* at(unsigned int x, unsigned int y) const
+		{
+			return pixels.data() + y * target.stride + x * 4;
+		}
+	};
+
+	gui::QuadInfo quad(float l, float t, float r, float b, unsigned long argb)
+	{
+		gui::QuadInfo q = {};
+		q.positions[0] = { l, t };
+		q.positions[1] = { r, t };
+		q.positions[2] = { l, b };
+		q.positions[3] = { r, b };
+		q.texPosition = gui::Rect(0.f, 0.f, 1.f, 1.f);
+		q.topLeftCol = q.topRightCol = q.bottomLeftCol = q.bottomRightCol = argb;
+		return q;
+	}
+
+	// Draws quads through render(), the path gui::System takes.
+	void draw(RenderDeviceSoftware& device, Canvas& canvas, const gui::Quads& quads,
+		gui::Texture* texture, bool additive = false)
+	{
+		gui::RenderDevice::ViewPort vp = { 0, 0, canvas.w, canvas.h };
+		device.setViewport(vp);
+		gui::BatchInfo batch = {};
+		batch.texture = texture;
+		batch.startQuad = 0;
+		batch.numQuads = quads.size();
+		batch.isAdditiveBlend = additive;
+		device.beginFrame(canvas.target);
+		device.render(gui::Batches(1, batch), quads, 1, gui::Size(1.f, 1.f));
+		device.endFrame();
+	}
+
+	gui::TexturePtr whiteTexture(RenderDeviceSoftware& device)
+	{
+		const uint8_t white[4] = { 255, 255, 255, 255 };
+		return device.createTexture(white, sizeof(white), 1, 1, gui::Texture::PF_RGBA8888);
+	}
+
+	void testOpaqueQuadCoversItsPixels()
+	{
+		std::printf("opaque quad covers exactly its pixels\n");
+		RenderDeviceSoftware device(nullptr);
+		auto white = whiteTexture(device);
+		Canvas c(6, 6);
+		draw(device, c, { quad(1, 2, 4, 5, 0xFFFF0000) }, white.get());
+
+		for (unsigned y = 0; y < c.h; ++y)
+			for (unsigned x = 0; x < c.w; ++x) {
+				const bool inside = x >= 1 && x < 4 && y >= 2 && y < 5;
+				const uint8_t* p = c.at(x, y);
+				CHECK(p[0] == (inside ? 255 : 0));
+				CHECK(p[1] == 0 && p[2] == 0 && p[3] == 255);
+			}
+	}
+
+	void testAlphaAndAdditiveBlending()
+	{
+		std::printf("alpha and additive blending\n");
+		RenderDeviceSoftware device(nullptr);
+		auto white = whiteTexture(device);
+
+		// src * a + dst * (1 - a): 255 at alpha 128/255 over black.
+		Canvas c(2, 2);
+		draw(device, c, { quad(0, 0, 2, 2, 0x80FFFFFF) }, white.get());
+		CHECK(c.at(0, 0)[0] == 128);
+		CHECK(c.at(1, 1)[2] == 128);
+
+		// src * a + dst: 100 + 50.
+		Canvas d(2, 2);
+		RenderDeviceSoftware::clear(d.target, 100, 100, 100, 255);
+		draw(device, d, { quad(0, 0, 2, 2, 0xFF323232) }, white.get(), true);
+		CHECK(d.at(0, 0)[0] == 150);
+		CHECK(d.at(1, 0)[1] == 150);
+
+		// Additive saturates.
+		draw(device, d, { quad(0, 0, 2, 2, 0xFFFFFFFF) }, white.get(), true);
+		CHECK(d.at(0, 1)[0] == 255);
+	}
+
+	void testSharedEdgesBlendOnce()
+	{
+		std::printf("shared edges are drawn once\n");
+		RenderDeviceSoftware device(nullptr);
+		auto white = whiteTexture(device);
+
+		// Two half-transparent quads side by side: the edge between them lies
+		// on pixel boundaries.
+		Canvas c(8, 4);
+		draw(device, c, { quad(0, 0, 4, 4, 0x80FFFFFF), quad(4, 0, 8, 4, 0x80FFFFFF) }, white.get());
+		for (unsigned y = 0; y < c.h; ++y)
+			for (unsigned x = 0; x < c.w; ++x)
+				CHECK(c.at(x, y)[0] == 128);
+
+		// A square's two triangles share the diagonal from (0,8) to (8,0),
+		// which runs through the pixel centres with x + y = 8: the fill rule
+		// gives each of them to one triangle only.
+		Canvas d(8, 8);
+		draw(device, d, { quad(0, 0, 8, 8, 0x80FFFFFF) }, white.get());
+		for (unsigned y = 0; y < d.h; ++y)
+			for (unsigned x = 0; x < d.w; ++x)
+				CHECK(d.at(x, y)[0] == 128);
+
+		// A diamond: every edge is diagonal; no pixel is blended twice and
+		// its 32 units of area cover 32 pixel centres.
+		Canvas e(8, 8);
+		gui::QuadInfo diamond = quad(0, 0, 0, 0, 0x80FFFFFF);
+		diamond.positions[0] = { 4, 0 };
+		diamond.positions[1] = { 8, 4 };
+		diamond.positions[2] = { 0, 4 };
+		diamond.positions[3] = { 4, 8 };
+		draw(device, e, { diamond }, white.get());
+		int covered = 0;
+		for (unsigned y = 0; y < e.h; ++y)
+			for (unsigned x = 0; x < e.w; ++x) {
+				const uint8_t v = e.at(x, y)[0];
+				CHECK(v == 0 || v == 128);
+				covered += v == 128;
+			}
+		CHECK(covered == 32);
+	}
+
+	void testNearestSampling()
+	{
+		std::printf("textures are sampled nearest-neighbour\n");
+		RenderDeviceSoftware device(nullptr);
+		const uint8_t texels[8] = { 255, 0, 0, 255,   0, 255, 0, 255 };
+		auto tex = device.createTexture(texels, sizeof(texels), 2, 1, gui::Texture::PF_RGBA8888);
+		CHECK(tex && tex->getWidth() == 2.f);
+
+		Canvas c(4, 1);
+		draw(device, c, { quad(0, 0, 4, 1, 0xFFFFFFFF) }, tex.get());
+		CHECK(c.at(0, 0)[0] == 255 && c.at(1, 0)[0] == 255);
+		CHECK(c.at(2, 0)[1] == 255 && c.at(3, 0)[1] == 255);
+		CHECK(c.at(1, 0)[1] == 0 && c.at(2, 0)[0] == 0);
+
+		// Vertex colour modulates the texel.
+		Canvas d(4, 1);
+		draw(device, d, { quad(0, 0, 4, 1, 0xFF808080) }, tex.get());
+		CHECK(d.at(0, 0)[0] == 128 && d.at(3, 0)[1] == 128);
+	}
+
+	void testBgraOrderAndStride()
+	{
+		std::printf("BGRA targets with padded rows\n");
+		RenderDeviceSoftware device(nullptr);
+		auto white = whiteTexture(device);
+		Canvas c(3, 3, 8, RenderDeviceSoftware::BGRA);
+		draw(device, c, { quad(0, 0, 3, 3, 0xFFFF8000) }, white.get());
+		for (unsigned y = 0; y < c.h; ++y) {
+			const uint8_t* p = c.at(2, y);
+			CHECK(p[0] == 0 && p[1] == 128 && p[2] == 255 && p[3] == 255);
+			const uint8_t* pad = c.pixels.data() + y * c.target.stride + c.w * 4;
+			for (int i = 0; i < 8; ++i)
+				CHECK(pad[i] == 0xEE);
+		}
+	}
+
+	void testViewportScalesToTarget()
+	{
+		std::printf("the viewport stretches over the target (HiDPI)\n");
+		RenderDeviceSoftware device(nullptr);
+		device.setPixelScale(2.f);
+		auto white = whiteTexture(device);
+		Canvas c(8, 8);
+		gui::RenderDevice::ViewPort vp = { 0, 0, 4, 4 };
+		device.setViewport(vp);
+		gui::Quads quads = { quad(1, 1, 2.5f, 2, 0xFFFFFFFF) };
+		gui::BatchInfo batch = {};
+		batch.texture = white.get();
+		batch.numQuads = 1;
+		device.beginFrame(c.target);
+		device.render(gui::Batches(1, batch), quads, 1, gui::Size(1.f, 1.f));
+		device.endFrame();
+		// GUI (1,1)-(2.5,2) is pixels (2,2)-(5,4).
+		for (unsigned y = 0; y < c.h; ++y)
+			for (unsigned x = 0; x < c.w; ++x)
+				CHECK(c.at(x, y)[0] == ((x >= 2 && x < 5 && y >= 2 && y < 4) ? 255 : 0));
+	}
+
+	void testNothingOutsideAFrame()
+	{
+		std::printf("nothing is drawn outside beginFrame/endFrame\n");
+		RenderDeviceSoftware device(nullptr);
+		auto white = whiteTexture(device);
+		CHECK(device.currentTarget().pixels == nullptr);
+		gui::BatchInfo batch = {};
+		batch.texture = white.get();
+		batch.numQuads = 1;
+		device.render(gui::Batches(1, batch), { quad(0, 0, 4, 4, 0xFFFFFFFF) }, 1, gui::Size(1.f, 1.f));
+		device.renderImmediate(quad(0, 0, 4, 4, 0xFFFFFFFF), white.get(), false);
+	}
+}
+
+int main()
+{
+	testOpaqueQuadCoversItsPixels();
+	testAlphaAndAdditiveBlending();
+	testSharedEdgesBlendOnce();
+	testNearestSampling();
+	testBgraOrderAndStride();
+	testViewportScalesToTarget();
+	testNothingOutsideAFrame();
+
+	if (g_failures) {
+		std::printf("%d check(s) failed\n", g_failures);
+		return 1;
+	}
+	std::printf("all checks passed\n");
+	return 0;
+}

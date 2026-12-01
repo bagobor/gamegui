@@ -22,7 +22,7 @@ namespace
 	{
 		printf(
 			"guitest [options]\n"
-			"  --renderer <api>     gl, metal or vulkan (default gl); this build has: %s\n"
+			"  --renderer <api>     gl, metal, vulkan or software (default gl); this build has: %s\n"
 			"  --data <dir>         GUI data directory (default: ./data, then the source tree's bin/data)\n"
 			"  --size <w> <h>       window size (default 1024 768)\n"
 			"  --frames <n>         draw n frames, then exit\n"

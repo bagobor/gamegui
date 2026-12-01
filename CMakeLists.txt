@@ -6,7 +6,8 @@
 #
 # guilib, the OpenGL renderer (guiplatform) and the guitest sample build on
 # Windows, macOS and Linux; the Metal renderer on Apple platforms; the Vulkan
-# renderer wherever the Vulkan headers and loader are installed.
+# renderer wherever the Vulkan headers and loader are installed; the software
+# renderer everywhere.
 cmake_minimum_required(VERSION 3.24)
 
 project(gamegui LANGUAGES C CXX)
@@ -29,6 +30,7 @@ else()
 endif()
 set(GAMEGUI_RENDERER_VULKAN AUTO CACHE STRING "Build the Vulkan render device: ON, OFF or AUTO")
 set_property(CACHE GAMEGUI_RENDERER_VULKAN PROPERTY STRINGS ON OFF AUTO)
+option(GAMEGUI_RENDERER_SOFTWARE "Build the software (CPU) render device" ON)
 
 # LuaBridge3 and Luau need C++17.
 set(CMAKE_CXX_STANDARD 17)
@@ -233,11 +235,22 @@ if(NOT GAMEGUI_RENDERER_VULKAN STREQUAL "OFF")
 	endif()
 endif()
 
+# The software renderer: plain C++ that draws into a pixel buffer the
+# application owns; no graphics API.
+if(GAMEGUI_RENDERER_SOFTWARE)
+	add_library(guiplatform_software STATIC
+		src/guiplatform/renderer_software.h
+		src/guiplatform/software/renderer_software.cpp)
+	target_include_directories(guiplatform_software PUBLIC src)
+	target_link_libraries(guiplatform_software PUBLIC guilib guiplatform_common)
+	target_compile_definitions(guiplatform_software PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
 if(GAMEGUI_BUILD_SAMPLE)
 	file(GLOB GUITEST_SOURCES CONFIGURE_DEPENDS
 		app/guitest/*.cpp app/guitest/*.h
 		app/common/*.h)
-	list(FILTER GUITEST_SOURCES EXCLUDE REGEX "graphics_vulkan\\.cpp$")
+	list(FILTER GUITEST_SOURCES EXCLUDE REGEX "graphics_(vulkan|software)\\.cpp$")
 	add_executable(guitest ${GUITEST_SOURCES})
 	target_link_libraries(guitest PRIVATE guilib guiplatform glfw efsw)
 	if(GAMEGUI_RENDERER_METAL)
@@ -250,6 +263,11 @@ if(GAMEGUI_BUILD_SAMPLE)
 		target_sources(guitest PRIVATE app/guitest/graphics_vulkan.cpp)
 		target_link_libraries(guitest PRIVATE guiplatform_vulkan)
 		target_compile_definitions(guitest PRIVATE GAMEGUI_HAS_VULKAN=1)
+	endif()
+	if(GAMEGUI_RENDERER_SOFTWARE)
+		target_sources(guitest PRIVATE app/guitest/graphics_software.cpp)
+		target_link_libraries(guitest PRIVATE guiplatform_software)
+		target_compile_definitions(guitest PRIVATE GAMEGUI_HAS_SOFTWARE=1)
 	endif()
 	target_compile_definitions(guitest PRIVATE
 		_CRT_SECURE_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE STRSAFE_NO_DEPRECATE
@@ -276,4 +294,10 @@ if(GAMEGUI_BUILD_TESTS)
 	target_include_directories(resource_manager_test PRIVATE src/guilib)
 	target_link_libraries(resource_manager_test PRIVATE Threads::Threads)
 	add_test(NAME resource_manager_test COMMAND resource_manager_test)
+
+	if(GAMEGUI_RENDERER_SOFTWARE)
+		add_executable(software_renderer_test tests/software_renderer_test.cpp)
+		target_link_libraries(software_renderer_test PRIVATE guiplatform_software)
+		add_test(NAME software_renderer_test COMMAND software_renderer_test)
+	endif()
 endif()

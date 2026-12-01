@@ -11,7 +11,7 @@
 
 struct GLFWwindow;
 
-enum class GraphicsAPI { OpenGL, Metal, Vulkan };
+enum class GraphicsAPI { OpenGL, Metal, Vulkan, Software };
 
 class Graphics {
 public:
