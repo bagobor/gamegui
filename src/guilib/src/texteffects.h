@@ -41,12 +41,14 @@ namespace gui
 		/// the font's limit.
 		float extent() const
 		{
+			// (std::max) because this header reaches files where windows.h
+			// still defines max as a macro
 			const float outline = hasOutline() ? outlineWidth : 0.f;
 			float e = outline;
 			if (hasGlow())
-				e = std::max(e, outline + glowSize);
+				e = (std::max)(e, outline + glowSize);
 			if (hasShadow())
-				e = std::max(e, outline + shadowSoftness + std::max(std::fabs(shadowOffset.x), std::fabs(shadowOffset.y)));
+				e = (std::max)(e, outline + shadowSoftness + (std::max)(std::fabs(shadowOffset.x), std::fabs(shadowOffset.y)));
 			return e;
 		}
 	};
