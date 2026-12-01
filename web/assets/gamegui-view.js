@@ -8,24 +8,21 @@
 
 const KEYS_LEFT_TO_THE_PAGE = new Set(["F5", "F11", "F12"]);
 
+// What a question gets when the engine has stopped or was started again.
+const NO_ANSWER = Object.freeze({ ok: false, errors: 1, text: "", has: false, stopped: true });
+
 export class GameGuiView {
 	/// options.engine: URL of the directory with playground.js/.wasm/.data.
 	/// options.onLog(level, text): GUI log lines (3 and up are errors).
-	/// options.onStopped(text): the engine crashed and will not answer again.
+	/// options.onStopped(text): the engine crashed; restart() starts another.
 	/// options.maxScale: cap on buffer pixels per CSS pixel (default 2).
-	static create(canvas, options = {}) {
+	/// Rejects if the engine cannot start: its files are missing, or the
+	/// browser lacks what the WebAssembly module needs.
+	static async create(canvas, options = {}) {
 		const view = new GameGuiView(canvas, options);
-		return new Promise((resolve, reject) => {
-			view.whenReady = () => {
-				view.start();
-				resolve(view);
-			};
-			view.worker.onerror = (e) => reject(new Error(e.message || "The engine did not start"));
-			view.worker.postMessage({
-				op: "start",
-				engine: new URL(options.engine || "engine/", location.href).href,
-			});
-		});
+		await view.boot();
+		view.start();
+		return view;
 	}
 
 	constructor(canvas, options) {
@@ -50,8 +47,68 @@ export class GameGuiView {
 		this.nextId = 1;
 		this.frameWaiters = [];
 
-		this.worker = new Worker(new URL("gamegui-worker.js", import.meta.url));
-		this.worker.onmessage = (e) => this.receive(e.data);
+		this.engine = new URL(options.engine || "engine/", location.href).href;
+		this.files = new Map();  // what setFile() holds, for an engine started again
+		this.stopped = false;
+		this.booting = null;     // { resolve, reject } while the engine starts
+		this.spawn();
+	}
+
+	spawn() {
+		const worker = new Worker(new URL("gamegui-worker.js", import.meta.url));
+		// a worker that was replaced may still have messages on their way
+		worker.onmessage = (e) => {
+			if (worker === this.worker)
+				this.receive(e.data);
+		};
+		worker.onerror = (e) => {
+			if (worker === this.worker)
+				this.bootFailed(e.message || "The engine did not start");
+		};
+		this.worker = worker;
+	}
+
+	/// Starts the engine in the worker; settles when it is ready or has failed.
+	boot() {
+		return new Promise((resolve, reject) => {
+			this.booting = { resolve, reject };
+			this.send({ op: "start", engine: this.engine });
+		});
+	}
+
+	bootFailed(text) {
+		if (!this.booting)
+			return false;
+		const { reject } = this.booting;
+		this.booting = null;
+		this.stopped = true;
+		reject(new Error(text));
+		return true;
+	}
+
+	/// Starts the engine again after it stopped, or hung in a script that
+	/// never returns. The files set earlier are set again; loading the layout
+	/// is left to the caller.
+	async restart() {
+		this.worker.terminate();
+		this.failReplies();
+		this.stopped = false;
+		this.waiting = false;
+		this.spare = null;
+		this.spawn();
+		await this.boot();
+		this.canvas.style.cursor = "none";
+		this.send({ op: "size", width: this.width, height: this.height, scale: this.scale });
+		for (const [name, text] of this.files)
+			this.send({ op: "file", name, text });
+		this.touch();
+	}
+
+	// Questions the engine will not answer any more get an answer that says so.
+	failReplies() {
+		for (const resolve of this.replies.values())
+			resolve(NO_ANSWER);
+		this.replies.clear();
 	}
 
 	send(message, transfer) {
@@ -59,6 +116,8 @@ export class GameGuiView {
 	}
 
 	ask(message) {
+		if (this.stopped)
+			return Promise.resolve(NO_ANSWER);
 		return new Promise((resolve) => {
 			const id = this.nextId++;
 			this.replies.set(id, resolve);
@@ -69,7 +128,10 @@ export class GameGuiView {
 	receive(m) {
 		switch (m.op) {
 		case "ready":
-			this.whenReady();
+			if (this.booting) {
+				this.booting.resolve();
+				this.booting = null;
+			}
 			break;
 		case "log":
 			if (this.onLog)
@@ -86,11 +148,12 @@ export class GameGuiView {
 			this.show(m);
 			break;
 		case "stopped":
+			// An engine that never started is create()'s or restart()'s to report.
+			if (this.bootFailed(m.text))
+				break;
 			this.stopped = true;
 			this.canvas.style.cursor = "";
-			for (const resolve of this.replies.values())
-				resolve({ ok: false, errors: 1, text: "" });
-			this.replies.clear();
+			this.failReplies();
 			if (this.onStopped)
 				this.onStopped(m.text);
 			break;
@@ -132,16 +195,27 @@ export class GameGuiView {
 		this.touch();
 	}
 
-	setFile(name, text) { this.send({ op: "file", name, text }); }
-	removeFile(name) { this.send({ op: "unfile", name }); }
+	setFile(name, text) {
+		this.files.set(name, text);
+		this.send({ op: "file", name, text });
+	}
+
+	removeFile(name) {
+		this.files.delete(name);
+		this.send({ op: "unfile", name });
+	}
 
 	/// A text file as the GUI sees it: one set here, or one packed with the build.
 	async getFile(name) { return (await this.ask({ op: "read", name })).text; }
+
+	/// Whether the GUI can read the file, empty or not.
+	async hasFile(name) { return (await this.ask({ op: "has", name })).has; }
 
 	/// Drops every window and script, then loads the layout. Resolves to
 	/// { ok, errors, ms }: whether it loaded, and how many errors the GUI
 	/// logged doing it (they arrive through onLog first). options.complete
 	/// also loads the fonts and imagesets again.
+	/// A script that never returns leaves this unanswered: see restart().
 	load(layout, options = {}) {
 		this.touch();
 		return this.ask({ op: "load", layout, complete: !!options.complete });

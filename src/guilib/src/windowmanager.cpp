@@ -136,8 +136,9 @@ void WindowManager::loadScheme(const std::string& scheme)
 	file = schemenode("DefaultFont")["file"].value();
 	if(!file.empty() && !m_defaultFont)
 	{
-		m_defaultFont = createFont(file);
-		m_fontRegistry[m_defaultFont->getName()] = m_defaultFont;
+		// createFont has logged why, if there is no font
+		if (m_defaultFont = createFont(file))
+			m_fontRegistry[m_defaultFont->getName()] = m_defaultFont;
 	}
 }
 

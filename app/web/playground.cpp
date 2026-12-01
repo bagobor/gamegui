@@ -48,6 +48,13 @@ namespace
 		void set(const std::string& name, const std::string& text) { m_files[normalized(name)] = text; }
 		void remove(const std::string& name) { m_files.erase(normalized(name)); }
 
+		/// Whether the GUI can read the file, empty or not.
+		bool has(const std::string& name)
+		{
+			const std::string file = normalized(name);
+			return m_files.count(file) != 0 || exists(get_root_dir(0) + file);
+		}
+
 		std::string load_text(const std::string& filename) override
 		{
 			auto it = m_files.find(normalized(filename));
@@ -217,6 +224,12 @@ EMSCRIPTEN_KEEPALIVE const char* gg_get_file(const char* name)
 	return g.text.c_str();
 }
 
+/// 1 if the GUI can read the file: one the page set, or one packed with the build.
+EMSCRIPTEN_KEEPALIVE int gg_has_file(const char* name)
+{
+	return g.fs && g.fs->has(name) ? 1 : 0;
+}
+
 /// Drops every window and the script state, then loads a layout. Fonts,
 /// imagesets and textures stay loaded unless complete is set, so an edit to
 /// the layout does not rasterise every glyph again. Returns 1 if the layout
@@ -273,6 +286,9 @@ EMSCRIPTEN_KEEPALIVE int gg_frame_height() { return g.pixelHeight(); }
 
 EMSCRIPTEN_KEEPALIVE void gg_mouse_move(int x, int y)
 {
+	// gg_init failed: there is no cursor to move
+	if (!g.system)
+		return;
 	guarded("mouse move", [&] {
 		gui::event e = { 0 };
 		e.type = gui::event_mouse | gui::mouse_move;

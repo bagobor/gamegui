@@ -27,6 +27,7 @@ async function start(engine) {
 		setFile: c("gg_set_file", null, ["string", "string"]),
 		removeFile: c("gg_remove_file", null, ["string"]),
 		getFile: c("gg_get_file", "string", ["string"]),
+		hasFile: c("gg_has_file", "number", ["string"]),
 		load: c("gg_load", "number", ["string", "number"]),
 		errorCount: c("gg_error_count", "number", []),
 		frame: c("gg_frame", "number", ["number"]),
@@ -71,8 +72,8 @@ function handle(m) {
 		// density starts it again.
 		if (m.scale !== scale) {
 			scale = m.scale;
-			api.init(m.width, m.height, scale);
-			if (layout)
+			// A GUI that could not start has said why in the log.
+			if (api.init(m.width, m.height, scale) && layout)
 				api.load(layout, 1);
 		} else {
 			api.resize(m.width, m.height);
@@ -86,6 +87,9 @@ function handle(m) {
 		break;
 	case "read":
 		self.postMessage({ op: "reply", id: m.id, text: api.getFile(m.name) });
+		break;
+	case "has":
+		self.postMessage({ op: "reply", id: m.id, has: api.hasFile(m.name) !== 0 });
 		break;
 	case "load": {
 		layout = m.layout;

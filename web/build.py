@@ -227,6 +227,9 @@ def fonts(out):
 
 def build(engine, out, cache):
     if out.exists():
+        # Only a directory this script wrote is cleared: --out may name any.
+        if not out.is_dir() or (any(out.iterdir()) and not (out / ".nojekyll").exists()):
+            sys.exit(f"{out} is not a site this script built (it has no .nojekyll), so it is left alone")
         shutil.rmtree(out)
     out.mkdir(parents=True)
     (out / ".nojekyll").write_text("")
