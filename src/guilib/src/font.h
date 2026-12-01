@@ -251,6 +251,10 @@ namespace gui
 		CodepointMap m_cp_map;
 		typedef std::unordered_map<utf32, CodepointMap::const_iterator> CodepointMapIndex;
 		CodepointMapIndex m_cp_map_index;
+		/// The glyphs of the code points below kFastGlyphs by direct index,
+		/// null where the font has none; filled by setMaxCodepoint.
+		enum { kFastGlyphs = 0x3000 };
+		std::vector<const FontGlyph*> m_fastGlyphs;
 
 		std::string m_name;
 		std::string m_fileName;

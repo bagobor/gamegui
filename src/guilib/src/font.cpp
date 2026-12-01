@@ -57,6 +57,7 @@ namespace gui
 		}
 		bytes += m_cp_map_index.size() * (sizeof(CodepointMapIndex::value_type) + kHashNodeOverhead);
 		bytes += m_cp_map_index.bucket_count() * sizeof(void*);
+		bytes += m_fastGlyphs.capacity() * sizeof(const FontGlyph*);
 		return bytes;
 	}
 
@@ -72,6 +73,14 @@ namespace gui
 		memset (m_glyphPageLoaded, 0, size * sizeof (unsigned int));
 
 		m_fieldPageLoaded.assign(npages, false);
+
+		// Text asks for a glyph per character per frame. The glyphs of the
+		// low code points (Latin, Greek, Cyrillic, punctuation, up to the CJK
+		// blocks) are found by index; the rest go through the hash index.
+		// m_cp_map is a std::map, so the glyphs stay where they are.
+		m_fastGlyphs.assign(std::min<size_t>((size_t)codepoint + 1, kFastGlyphs), nullptr);
+		for (CodepointMap::const_iterator it = m_cp_map.begin(); it != m_cp_map.end() && it->first < m_fastGlyphs.size(); ++it)
+			m_fastGlyphs[it->first] = &it->second;
 	}
 
 	const FontGlyph *Font::getGlyphData (utf32 codepoint)
@@ -91,6 +100,9 @@ namespace gui
 						   codepoint | (GLYPHS_PER_PAGE - 1));
 			}
 		}
+
+		if (codepoint < m_fastGlyphs.size())
+			return m_fastGlyphs[codepoint];
 
 		CodepointMapIndex::const_iterator pos = m_cp_map_index.find (codepoint);
 		return (pos != m_cp_map_index.end()) ? &pos->second->second : 0;

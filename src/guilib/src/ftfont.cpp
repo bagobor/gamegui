@@ -373,6 +373,7 @@ void FreeTypeFont::free ()
 
 	m_cp_map_index.clear();
     m_cp_map.clear();
+	m_fastGlyphs.clear();
 
 	ImagesetVector::iterator i = m_glyphImages.begin();
 	ImagesetVector::iterator end = m_glyphImages.end();
