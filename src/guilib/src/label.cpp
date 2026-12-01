@@ -72,7 +72,9 @@ namespace gui
 			shadow_rect.offset(m_shadow_offset);
 			m_font->drawText(m_text, shadow_rect, 1.f, finalClip, m_format, m_backColor, m_shadow_scale.width, m_shadow_scale.height);
 		}
-		m_font->drawText(m_text, rc, 1.f, finalClip, m_format, m_foreColor, 1.f, 1.f);
+		// a label is usually as small as its text: let the effects reach past it
+		const TextEffects* effects = textEffects();
+		m_font->drawText(m_text, rc, 1.f, effects ? textEffectsClip(finalRect) : finalClip, m_format, m_foreColor, 1.f, 1.f, effects);
 	}
 
 	void Label::setFont(const std::string& font_name)

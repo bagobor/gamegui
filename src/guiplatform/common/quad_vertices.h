@@ -21,6 +21,12 @@ namespace gui
 			float x, y;           //!< position in GUI units, origin top left
 			float u, v;           //!< texture coordinates
 			uint32_t color;       //!< packed ARGB: in memory the bytes read b, g, r, a
+			// Distance field quads: the texture's alpha is a glyph's distance
+			// field, and the shader covers it where it is above the edge,
+			// fading over the softness either side. An edge of 0 marks an
+			// ordinary quad, drawn as colour times texture.
+			float sdfEdge;
+			float sdfSoftness;
 		};
 
 		enum
@@ -65,6 +71,9 @@ namespace gui
 			v1.color = (uint32_t)q.topRightCol;
 			v2.color = (uint32_t)q.bottomLeftCol;
 			v3.color = (uint32_t)q.bottomRightCol;
+
+			v0.sdfEdge = v1.sdfEdge = v2.sdfEdge = v3.sdfEdge = q.sdfEdge;
+			v0.sdfSoftness = v1.sdfSoftness = v2.sdfSoftness = v3.sdfSoftness = q.sdfSoftness;
 		}
 
 		/// Fills indices for quad_count quads (at most MAX_QUADS_PER_DRAW).

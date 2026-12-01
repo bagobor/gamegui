@@ -18,9 +18,11 @@ const char* vertex_shader_src =
 "in vec2 a_position;\n"
 "in vec2 a_texCoord;\n"
 "in vec4 a_color;\n"
+"in vec2 a_sdf;\n"
 "uniform vec2 v_viewportSize;\n"
 "out vec4 v_fragmentColor;\n"
 "out vec2 v_texCoord;\n"
+"flat out vec2 v_sdf;\n"
 
 "void main()\n"
 "{\n"
@@ -34,6 +36,7 @@ const char* vertex_shader_src =
 "	// colours arrive as packed ARGB words: the bytes read b, g, r, a\n"
 "	v_fragmentColor = a_color.bgra;\n"
 "	v_texCoord = a_texCoord;\n"
+"	v_sdf = a_sdf;\n"
 "}\n";
 
 
@@ -42,12 +45,37 @@ const char* fragment_shader_src =
 "\n"
 "in vec4 v_fragmentColor;\n"
 "in vec2 v_texCoord;\n"
+"flat in vec2 v_sdf;\n"
 "uniform sampler2D Texture0;\n"
 "out vec4 color;\n"
 "\n"
+"// The texture's alpha at v_texCoord, filtered bilinearly by hand: textures\n"
+"// are sampled nearest, which would make a scaled field blocky.\n"
+"float fieldAt(vec2 uv)\n"
+"{\n"
+"	ivec2 size = textureSize(Texture0, 0);\n"
+"	vec2 p = uv * vec2(size) - 0.5;\n"
+"	vec2 f = fract(p);\n"
+"	ivec2 i = ivec2(floor(p));\n"
+"	ivec2 hi = size - 1;\n"
+"	float a = texelFetch(Texture0, clamp(i, ivec2(0), hi), 0).a;\n"
+"	float b = texelFetch(Texture0, clamp(i + ivec2(1, 0), ivec2(0), hi), 0).a;\n"
+"	float c = texelFetch(Texture0, clamp(i + ivec2(0, 1), ivec2(0), hi), 0).a;\n"
+"	float d = texelFetch(Texture0, clamp(i + ivec2(1, 1), ivec2(0), hi), 0).a;\n"
+"	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n"
+"}\n"
+"\n"
 "void main()\n"
 "{\n"
-"	color = v_fragmentColor * texture(Texture0, v_texCoord);\n"
+"	if (v_sdf.x > 0.0)\n"
+"	{\n"
+"		// distance field: cover above the edge, fading over the softness\n"
+"		float soft = max(v_sdf.y, 1e-5);\n"
+"		float a = smoothstep(v_sdf.x - soft, v_sdf.x + soft, fieldAt(v_texCoord));\n"
+"		color = vec4(v_fragmentColor.rgb, v_fragmentColor.a * a);\n"
+"	}\n"
+"	else\n"
+"		color = v_fragmentColor * texture(Texture0, v_texCoord);\n"
 "}\n";
 
 namespace gui
@@ -226,6 +254,7 @@ namespace gui
 			{ "a_position", 2, GL_FLOAT, false, sizeof(QuadVertex), 0 },
 			{ "a_texCoord", 2, GL_FLOAT, false, sizeof(QuadVertex), sizeof(float)* 2 },
 			{ "a_color", 4, GL_UNSIGNED_BYTE, true, sizeof(QuadVertex), sizeof(float)* 4 },
+			{ "a_sdf", 2, GL_FLOAT, false, sizeof(QuadVertex), offsetof(QuadVertex, sdfEdge) },
 			{ 0 }
 		};
 

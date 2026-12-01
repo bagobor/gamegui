@@ -156,6 +156,22 @@ namespace
 		assert(r.note == "mine" and Rect(0, 0, 1, 1).note == nil)
 		render:drawText(gui:getWindowManager():getFont("default"), "text", r, r, Font.LeftAligned, Color(1, 0, 1, 1))
 
+		-- text effects: none by default, set from XML or from scripts
+		local plain = this:find("LabelLeft")
+		assert(plain.textOutlineColor.a == 0 and plain.textGlowColor.a == 0 and plain.textShadowColor.a == 0, "no effects by default")
+		local glow = gui:find("TextEffects.FxGlow")
+		assert(glow ~= nil and glow.textGlowSize == 5 and glow.textGlowColor.b == 1, "glow from XML")
+		local shadow = gui:find("TextEffects.FxShadow")
+		assert(shadow.textShadowOffset.x == 3 and shadow.textShadowOffset.y == 3 and shadow.textShadowSoftness == 2, "shadow from XML")
+		assert(gui:find("TextEffects.FxOutline").textOutlineWidth == 1.5, "outline from XML")
+		plain.textOutlineColor = Color(0, 0, 0, 1)
+		plain.textOutlineWidth = 2
+		plain.textShadowColor = Color(0, 0, 0, 0.5)
+		plain.textShadowOffset = Point(1.5, 2)
+		plain.textShadowSoftness = 3
+		assert(plain.textOutlineColor.a == 1 and plain.textOutlineWidth == 2, "outline from a script")
+		assert(plain.textShadowOffset.x == 1.5 and plain.textShadowOffset.y == 2 and plain.textShadowSoftness == 3, "shadow from a script")
+
 		-- memory statistics reach scripts
 		local mem = gui:memoryStats()
 		assert(mem.fonts.count > 0 and mem.fonts.bytes > 0, "font memory")
@@ -197,6 +213,30 @@ namespace
 		gui::Font* font = system.getWindowManager().getFont("default");
 		if (!font || font->memoryUsage() > mem.fonts.bytes)
 			fail("default font");
+
+		// Distance fields are made the first time text is drawn with effects,
+		// once, and counted with the font. No window draws this font with any.
+		gui::Font* small = system.getWindowManager().getFont("smalldefault");
+		if (!small || small->getEffectReach() <= 0.f)
+			fail("effect reach of a FreeType font");
+		else
+		{
+			gui::TextEffects effects;
+			effects.outlineColor = gui::Color(0.f, 0.f, 0.f, 1.f);
+			const gui::Rect area(0.f, 0.f, 200.f, 40.f);
+			const size_t before = small->memoryUsage();
+			small->drawText("fields", area, 1.f, area, gui::LeftAligned, gui::ColorRect(gui::Color(1.f, 1.f, 1.f, 1.f)), 1.f, 1.f);
+			if (small->memoryUsage() != before)
+				fail("text without effects made fields");
+			small->drawText("fields", area, 1.f, area, gui::LeftAligned, gui::ColorRect(gui::Color(1.f, 1.f, 1.f, 1.f)), 1.f, 1.f, &effects);
+			const size_t with_fields = small->memoryUsage();
+			if (with_fields <= before)
+				fail("distance fields are not counted");
+			small->drawText("fields", area, 1.f, area, gui::LeftAligned, gui::ColorRect(gui::Color(1.f, 1.f, 1.f, 1.f)), 1.f, 1.f, &effects);
+			if (small->memoryUsage() != with_fields)
+				fail("distance fields were made twice");
+			printf("[memory] smalldefault %zu bytes, %zu with distance fields\n", before, with_fields);
+		}
 		return failures;
 	}
 

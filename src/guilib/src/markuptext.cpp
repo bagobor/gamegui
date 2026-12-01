@@ -419,7 +419,7 @@ namespace gui
 					Rect rc(chunk->area);
 					rc.offset(rl.getPosition());
 					rc.offset(finalRect.getPosition());
-					f->drawText(buf, rc, 1.0f, finalClip, LeftAligned, col, 1.f, 1.f);
+					f->drawText(buf, rc, 1.0f, finalClip, LeftAligned, col, 1.f, 1.f, textEffects());
 				}
 
 				++c;

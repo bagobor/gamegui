@@ -485,6 +485,70 @@
 				</Label>
 			</Children>
 		</WindowBase>
+
+		<!-- Text effects, drawn from the fonts' distance fields -->
+		<WindowBase name="TextEffects">
+			<Properties>
+				<Area>10 520 1004 100</Area>
+				<Visible>true</Visible>
+				<IgnoreInputEvents>true</IgnoreInputEvents>
+			</Properties>
+			<Children>
+				<Label name="FxOutline" file="base\label.xml">
+					<Properties>
+						<Area>0 0 240 40</Area>
+						<Font>osddefault</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<TextOutline width="1.5">0.05 0.05 0.1 1</TextOutline>
+						<Text>Outline</Text>
+					</Properties>
+				</Label>
+				<Label name="FxGlow" file="base\label.xml">
+					<Properties>
+						<Area>250 0 240 40</Area>
+						<Font>osddefault</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<TextGlow size="5">0.2 0.8 1 1</TextGlow>
+						<Text>Glow</Text>
+					</Properties>
+				</Label>
+				<Label name="FxShadow" file="base\label.xml">
+					<Properties>
+						<Area>500 0 240 40</Area>
+						<Font>osddefault</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 0.9 0.5 1</Forecolor>
+						<TextShadow offset="3 3" softness="2">0 0 0 0.9</TextShadow>
+						<Text>Soft shadow</Text>
+					</Properties>
+				</Label>
+				<Label name="FxAll" file="base\label.xml">
+					<Properties>
+						<Area>750 0 254 40</Area>
+						<Font>osddefault</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<TextOutline width="1">0.6 0.1 0.1 1</TextOutline>
+						<TextGlow size="4">1 0.5 0.1 0.8</TextGlow>
+						<TextShadow offset="2 3" softness="2.5">0 0 0 0.8</TextShadow>
+						<Text>All three</Text>
+					</Properties>
+				</Label>
+				<Label name="FxSmall" file="base\label.xml">
+					<Properties>
+						<Area>0 50 1004 20</Area>
+						<Font>Default</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<TextOutline width="1">0 0 0 1</TextOutline>
+						<TextShadow offset="1 1" softness="1">0 0 0 0.7</TextShadow>
+						<Text>Small text keeps its outline and shadow: the effects scale with the font, the glyphs stay pixel sharp.</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</WindowBase>
 	</Children>
 	<Events>
 		<On_Load>Gallery.onLoad()</On_Load>

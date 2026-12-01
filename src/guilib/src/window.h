@@ -4,6 +4,7 @@
 
 #include "rect.h"
 #include "color.h"
+#include "texteffects.h"
 #include "input.h"
 #include "events.h"
 #include "scriptobject.h"
@@ -77,6 +78,31 @@ namespace gui
 			invalidate();
 		}
 		Color getForeColor() const { return m_foreColor; }
+
+		/// Outline, glow and soft shadow drawn under the window's text, from
+		/// the font's distance field. Null when the window sets none.
+		const TextEffects* textEffects() const { return m_textEffects.any() ? &m_textEffects : nullptr; }
+		const TextEffects& getTextEffects() const { return m_textEffects; }
+		void setTextEffects(const TextEffects& effects) { m_textEffects = effects; invalidate(); }
+
+		Color getTextOutlineColor() const { return m_textEffects.outlineColor; }
+		void setTextOutlineColor(Color cl) { m_textEffects.outlineColor = cl; invalidate(); }
+		float getTextOutlineWidth() const { return m_textEffects.outlineWidth; }
+		void setTextOutlineWidth(float width) { m_textEffects.outlineWidth = width; invalidate(); }
+		Color getTextGlowColor() const { return m_textEffects.glowColor; }
+		void setTextGlowColor(Color cl) { m_textEffects.glowColor = cl; invalidate(); }
+		float getTextGlowSize() const { return m_textEffects.glowSize; }
+		void setTextGlowSize(float size) { m_textEffects.glowSize = size; invalidate(); }
+		Color getTextShadowColor() const { return m_textEffects.shadowColor; }
+		void setTextShadowColor(Color cl) { m_textEffects.shadowColor = cl; invalidate(); }
+		point getTextShadowOffset() const { return m_textEffects.shadowOffset; }
+		void setTextShadowOffset(point offset) { m_textEffects.shadowOffset = offset; invalidate(); }
+		float getTextShadowSoftness() const { return m_textEffects.shadowSoftness; }
+		void setTextShadowSoftness(float softness) { m_textEffects.shadowSoftness = softness; invalidate(); }
+
+		/// The clip for text effects drawn at dest: they may reach past the
+		/// window, as far as the clip its parent gave it.
+		Rect textEffectsClip(const Rect& dest) const;
 
 		void setUserData(size_t ptr) { m_userData = ptr; }
 		size_t getUserData() const { return m_userData; }
@@ -196,6 +222,8 @@ namespace gui
 		bool			m_enabled;
 		Color			m_backColor;
 		Color			m_foreColor;
+		TextEffects		m_textEffects;
+		Rect			m_parentClip;	//!< the clip the parent gave the last draw()
 
 		size_t			m_userData;
 
