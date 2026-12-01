@@ -1,8 +1,5 @@
 #include "base_application.h"
 
-// The renderer's header picks the right OpenGL header for the platform.
-#include <guiplatform/src/opengl.h>
-
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
@@ -31,25 +28,28 @@ namespace
 		~glfw_helper() {
 			glfwTerminate();
 		}
-	} _glfw_helper;
+	};
+
+	// GLFW starts with the first window, after the graphics API has had its
+	// say (Vulkan hands GLFW its loader first).
+	void initGlfw()
+	{
+		static glfw_helper helper;
+	}
 }
 
-BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title)
+BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title, GraphicsAPI api)
 : window(nullptr), m_width(w), m_height(h), m_fb_width(w), m_fb_height(h) {
 	prev_time = time = dt = 0;
 
-	glfwWindowHint(GLFW_RED_BITS, 8);
-	glfwWindowHint(GLFW_GREEN_BITS, 8);
-	glfwWindowHint(GLFW_BLUE_BITS, 8);
-	glfwWindowHint(GLFW_DEPTH_BITS, 16);
-
-	// OpenGL 3.3 core profile. macOS only creates a core context when it is
-	// also forward compatible.
-	glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-	glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+	m_graphics = Graphics::create(api);
+	if (!m_graphics) {
+		fprintf(stderr, "This build cannot draw with %s.\n", Graphics::name(api));
+		exit(EXIT_FAILURE);
+	}
+	m_graphics->beforeGlfwInit();
+	initGlfw();
+	m_graphics->windowHints();
 
 	window = glfwCreateWindow((int)m_width, (int)m_height, title, NULL, NULL);
 	if (!window)
@@ -62,18 +62,15 @@ BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title)
 
 	glfwSetWindowUserPointer(window, this);
 
-	glfwMakeContextCurrent(window);
-	glfwSwapInterval(1);
+	if (!m_graphics->init(window)) {
+		fprintf(stderr, "Could not set %s up.\n", Graphics::name(api));
+		exit(EXIT_FAILURE);
+	}
 
 	int fb_w = 0, fb_h = 0;
 	glfwGetFramebufferSize(window, &fb_w, &fb_h);
 	m_fb_width = fb_w;
 	m_fb_height = fb_h;
-
-	printf("OpenGL %s, GLSL %s\n%s\n",
-		(const char*)glGetString(GL_VERSION),
-		(const char*)glGetString(GL_SHADING_LANGUAGE_VERSION),
-		(const char*)glGetString(GL_RENDERER));
 
 	glfwSetWindowSizeCallback(window, OnWindowsizefun);
 	glfwSetKeyCallback(window, OnKeyfun);
@@ -85,11 +82,9 @@ BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title)
 }
 
 BaseApplicationGLFW::~BaseApplicationGLFW() {
+	// The API goes before the window it draws on.
+	m_graphics.reset();
 	glfwDestroyWindow(window);
-}
-
-void* BaseApplicationGLFW::getGLProc(const char* name) {
-	return (void*)glfwGetProcAddress(name);
 }
 
 void BaseApplicationGLFW::onWindowSize(int w, int h) {
@@ -97,12 +92,16 @@ void BaseApplicationGLFW::onWindowSize(int w, int h) {
 	m_height = h;
 }
 
+void BaseApplicationGLFW::requestScreenshot(const std::string& filename) {
+	m_shots.push_back(filename);
+}
+
 int BaseApplicationGLFW::run(size_t max_frames) {
 	prev_time = time = glfwGetTime();
 	dt = 0;
-	glfwMakeContextCurrent(window);
 
 	size_t frame = 0;
+	std::vector<unsigned char> pixels;
 	while (!glfwWindowShouldClose(window))
 	{
 		prev_time = time;
@@ -114,43 +113,39 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 		m_fb_width = fb_w;
 		m_fb_height = fb_h;
 
-		glDisable(GL_BLEND);
-		glDisable(GL_CULL_FACE);
-		glDisable(GL_DEPTH_TEST);
-
-		glViewport(0, 0, fb_w, fb_h);
-
-		glClearColor(0.32f, 0.33f, 0.35f, 1.0f);
-		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		if (!m_graphics->beginFrame(fb_w, fb_h)) {
+			glfwPollEvents();
+			continue;
+		}
 
 		update();
 		render();
 
-		// Stop before the swap, so the back buffer still holds this frame
-		// for saveScreenshot().
-		if ((max_frames && ++frame >= max_frames) || isFinished())
-			break;
+		const bool last = (max_frames && ++frame >= max_frames) || isFinished();
+		const bool exitShot = last && !m_exitShot.empty();
+		const bool capture = !m_shots.empty() || exitShot;
 
-		glfwSwapBuffers(window);
+		// The last frame is not shown: the program is about to exit.
+		const bool copied = m_graphics->endFrame(!last, capture ? &pixels : nullptr);
+
+		std::vector<std::string> shots;
+		shots.swap(m_shots);
+		for (const std::string& file : shots)
+			onScreenshot(file, copied && writeScreenshot(file, pixels));
+		if (exitShot)
+			m_exitShotSaved = copied && writeScreenshot(m_exitShot, pixels);
+
+		if (last)
+			break;
 		glfwPollEvents();
 	}
 
 	return 0;
 }
 
-bool BaseApplicationGLFW::saveScreenshot(const char* filename) {
-	const size_t w = m_fb_width, h = m_fb_height;
-	if (!w || !h) return false;
-
-	std::vector<unsigned char> pixels(w * h * 4);
-	glPixelStorei(GL_PACK_ALIGNMENT, 1);
-	glReadBuffer(GL_BACK);
-	glReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
-	if (glGetError() != GL_NO_ERROR) return false;
-
-	// The window is opaque whatever the framebuffer's alpha holds.
-	for (size_t i = 3; i < pixels.size(); i += 4)
-		pixels[i] = 255;
+bool BaseApplicationGLFW::writeScreenshot(const std::string& filename, const std::vector<unsigned char>& pixels) {
+	const int w = m_graphics->frameWidth(), h = m_graphics->frameHeight();
+	if (w <= 0 || h <= 0 || pixels.size() < (size_t)w * h * 4) return false;
 
 	png_image image;
 	memset(&image, 0, sizeof(image));
@@ -159,8 +154,12 @@ bool BaseApplicationGLFW::saveScreenshot(const char* filename) {
 	image.height = (png_uint_32)h;
 	image.format = PNG_FORMAT_RGBA;
 
-	// OpenGL rows run bottom to top: a negative stride flips them.
-	return png_image_write_to_file(&image, filename, 0, &pixels[0], -(png_int_32)(w * 4), NULL) != 0;
+	// The window is opaque whatever the framebuffer's alpha holds.
+	std::vector<unsigned char> opaque(pixels.begin(), pixels.begin() + (size_t)w * h * 4);
+	for (size_t i = 3; i < opaque.size(); i += 4)
+		opaque[i] = 255;
+
+	return png_image_write_to_file(&image, filename.c_str(), 0, &opaque[0], (png_int_32)(w * 4), NULL) != 0;
 }
 
 void BaseApplicationGLFW::OnWindowsizefun(GLFWwindow* window, int w, int h) {

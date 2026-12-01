@@ -1,5 +1,4 @@
 #include "ui_application.h"
-#include <guiplatform/renderer_ogl.h>
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -14,8 +13,8 @@
 
 using namespace gui;
 
-ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::string& data_dir)
-	: BaseApplicationGLFW(w, h, title)
+ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api)
+	: BaseApplicationGLFW(w, h, title, api)
 	, m_data_dir(data_dir)
 	, m_framecount(0)
 	, m_active(true)
@@ -59,7 +58,7 @@ void ApplicationGUI::createGUISystem()
 
 	m_watchID = m_fileWatcher.addWatch(fs->get_root_dir(0), this, true);
 
-	m_render_device = std::make_shared<gui::ogl_platform::RenderDeviceGL>(fs, 1024, &BaseApplicationGLFW::getGLProc);
+	m_render_device = graphics().createRenderDevice(fs);
 	// The GUI lays out and takes input in window coordinates; the frame loop
 	// maps them onto however many pixels the framebuffer has.
 	gui::RenderDevice::ViewPort vp = { 0, 0, (unsigned)width(), (unsigned)height() };
@@ -127,15 +126,20 @@ void ApplicationGUI::render()
 		m_system->render();
 	}
 
+	// The script waits until the frame is complete and saved.
 	if (!m_pendingShot.empty())
+		requestScreenshot(m_pendingShot);
+}
+
+void ApplicationGUI::onScreenshot(const std::string& filename, bool ok)
+{
+	if (!ok)
 	{
-		if (!saveScreenshot(m_pendingShot.c_str()))
-		{
-			fprintf(stderr, "%s: could not save %s\n", m_scriptName.c_str(), m_pendingShot.c_str());
-			++m_scriptFailures;
-		}
-		m_pendingShot.clear();
+		fprintf(stderr, "%s: could not save %s\n", m_scriptName.c_str(), filename.c_str());
+		++m_scriptFailures;
 	}
+	if (filename == m_pendingShot)
+		m_pendingShot.clear();
 }
 
 bool ApplicationGUI::isFinished()

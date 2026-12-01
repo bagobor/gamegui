@@ -2,12 +2,12 @@
 
 [![CI](https://github.com/bagobor/gamegui/actions/workflows/ci.yml/badge.svg)](https://github.com/bagobor/gamegui/actions/workflows/ci.yml)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)
-![OpenGL 3.3](https://img.shields.io/badge/OpenGL-3.3%20core-5586a4.svg)
+![Renderers](https://img.shields.io/badge/renderers-OpenGL%203.3%20%7C%20Metal%20%7C%20Vulkan-5586a4.svg)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green.svg)](#license)
 
 A retained-mode GUI library for games, written in C++17. Layouts are described in XML, behaviour is
-scripted in [Luau](https://luau.org), and the result is drawn with an OpenGL 3.3 core renderer. The
+scripted in [Luau](https://luau.org), and the result is drawn with OpenGL 3.3 core, Metal or Vulkan. The
 design takes after the World of Warcraft interface: windows declare their look and their event
 handlers in markup, and small scripts glue them together.
 
@@ -43,8 +43,9 @@ handlers in markup, and small scripts glue them together.
 - **Memory statistics:** `System::getMemoryStats()` (or `gui:memoryStats()` in script) reports what
   textures, fonts, imagesets and the script heap hold; the texture cache can keep released textures
   for reuse within a budget.
-- **Renderer-agnostic core:** `guilib` talks to a small `RenderDevice` interface; `guiplatform`
-  implements it with the OpenGL 3.3 core profile.
+- **Three render devices:** `guilib` talks to a small `RenderDevice` interface, implemented for the
+  OpenGL 3.3 core profile, Metal and Vulkan. They draw the same pixels: the replay test's screenshots
+  match exactly across all three.
 - **Tested:** a headless test checks the script bindings, and a replay script drives every control
   of the sample on all three platforms in CI.
 
@@ -83,6 +84,13 @@ To get a Visual Studio solution, pick the generator:
 | `GAMEGUI_BUILD_SAMPLE` | `ON` | Build the `guitest` sample application |
 | `GAMEGUI_BUILD_TESTS` | `ON` | Build the headless script binding test |
 | `GAMEGUI_ENABLE_KERNING` | `ON` | Use FreeType kerning tables |
+| `GAMEGUI_RENDERER_METAL` | `ON` on Apple platforms | Build the Metal render device (`guiplatform_metal`) |
+| `GAMEGUI_RENDERER_VULKAN` | `AUTO` | Build the Vulkan render device (`guiplatform_vulkan`): `ON`, `OFF`, or `AUTO` to build it when CMake finds the Vulkan headers and loader |
+
+For Vulkan, install the [Vulkan SDK](https://vulkan.lunarg.com), or on Debian or Ubuntu
+`libvulkan-dev` (and `mesa-vulkan-drivers` for a driver), or on macOS
+`brew install vulkan-loader vulkan-headers molten-vk`. The shaders ship compiled to SPIR-V; you need
+`glslangValidator` only to change them (`src/guiplatform/vulkan/shaders/compile.sh`).
 
 ## A taste of the API
 
@@ -125,7 +133,32 @@ system->draw();
 system->render();
 ```
 
-`app/guitest/ui_application.cpp` is a complete, small host built on GLFW.
+The Metal and Vulkan devices draw into a frame the host has begun. The host keeps its device,
+command queue and swapchain, and hands the GUI the encoder or command buffer for each frame:
+
+```cpp
+// Metal: the device and the drawable's pixel format
+auto device = std::make_shared<gui::metal_platform::RenderDeviceMetal>(
+	fs, (__bridge void*)mtlDevice, MTLPixelFormatBGRA8Unorm);
+// every frame, inside a render pass
+device->beginFrame((__bridge void*)commandBuffer, (__bridge void*)encoder);
+system->render();
+device->endFrame();
+
+// Vulkan: the device, a graphics queue and the render pass the GUI draws in
+gui::vulkan_platform::VulkanInitInfo info;
+info.physicalDevice = physicalDevice; info.device = vkDevice;
+info.queueFamily = queueFamily;       info.queue = queue;
+info.renderPass = renderPass;         info.framesInFlight = 2;
+auto device = std::make_shared<gui::vulkan_platform::RenderDeviceVulkan>(fs, info);
+// every frame, inside that render pass
+device->beginFrame(commandBuffer, frameIndex, swapchainExtent);
+system->render();
+device->endFrame();
+```
+
+`app/guitest` is a complete, small host built on GLFW; `graphics_gl.cpp`, `graphics_metal.mm` and
+`graphics_vulkan.cpp` set each API up on its window.
 
 ## The sample and its tests
 
@@ -135,6 +168,7 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 
 | Option | Effect |
 | --- | --- |
+| `--renderer gl\|metal\|vulkan` | Draw with this API (default `gl`); `--help` lists the ones the build has |
 | `--data <dir>` | Use another data directory |
 | `--size <width> <height>` | Window size |
 | `--frames <n>` | Exit after `n` frames; exit code 1 if the GUI logged an error |
@@ -147,6 +181,17 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 build/guitest --script guitest/controls.script
 ```
 
+The script draws the same pixels with every renderer:
+
+```bash
+build/guitest --renderer metal --script guitest/controls.script
+GAMEGUI_VULKAN_VALIDATION=1 build/guitest --renderer vulkan --script guitest/controls.script
+```
+
+With `GAMEGUI_VULKAN_VALIDATION=1` the sample loads the Khronos validation layer and fails if it
+reports anything. With Homebrew's layer on macOS, also set
+`DYLD_LIBRARY_PATH=$(brew --prefix)/lib` so the loader finds it.
+
 A script line is one of `frames <n>`, `move|click|rclick <x y | Window.Path [dx dy]>`,
 `down|up [left|right|middle]`, `wheel <n>`, `key <name>`, `text <characters>`, `lua <chunk>`
 (a failed chunk fails the line), `shot <file.png>`, or a `#` comment.
@@ -158,7 +203,9 @@ a GPU:
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-CI builds and runs both on Linux (GCC), macOS (Clang) and Windows (MSVC).
+CI builds and runs both on Linux (GCC), macOS (Clang) and Windows (MSVC). It replays the script
+with OpenGL and Vulkan (Mesa's software drivers, under validation) on Linux, and with Metal on
+macOS.
 
 ## Scripting notes
 
@@ -172,7 +219,7 @@ to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The b
 | Path | Contents |
 | --- | --- |
 | `src/guilib` | The widget library: windows, layout, input, fonts, scripting |
-| `src/guiplatform` | OpenGL 3.3 core render device and platform helpers |
+| `src/guiplatform` | Render devices: OpenGL 3.3 core (`src`), Metal (`metal`), Vulkan (`vulkan`), and the image decoding and quad layout they share (`common`) |
 | `app/guitest` | Sample host application (GLFW) with input replay |
 | `bin/data` | Skins, fonts, base window templates and the sample layout |
 | `tests` | Headless script binding test |

@@ -1,13 +1,19 @@
 #pragma once
 
+#include "graphics.h"
+
 #include <cstddef>
+#include <memory>
+#include <string>
+#include <vector>
 
 struct GLFWwindow;
 
-/// A GLFW window with an OpenGL 3.3 core profile context and a frame loop.
+/// A GLFW window drawn with OpenGL, Metal or Vulkan, and a frame loop.
 class BaseApplicationGLFW {
 public:
-	BaseApplicationGLFW(size_t w, size_t h, const char* title);
+	/// Exits the program if the window or the graphics API cannot be set up.
+	BaseApplicationGLFW(size_t w, size_t h, const char* title, GraphicsAPI api);
 	virtual ~BaseApplicationGLFW();
 
 	/// Runs until the window is closed or, when max_frames is not zero,
@@ -27,17 +33,23 @@ public:
 	inline double frameTime() const { return time; }
 	inline double prevFrameTime() const { return prev_time; }
 
-	/// Writes the last drawn frame to a PNG file.
-	bool saveScreenshot(const char* filename);
+	/// Saves the frame being drawn to a PNG file once it is complete, then
+	/// calls onScreenshot(). Call it from update() or render().
+	void requestScreenshot(const std::string& filename);
 
-	/// Looks an OpenGL function up in the window's context.
-	static void* getGLProc(const char* name);
+	/// Saves the last frame run() draws to a PNG file.
+	void setExitScreenshot(const std::string& filename) { m_exitShot = filename; }
+	bool exitScreenshotSaved() const { return m_exitShotSaved; }
+
+	Graphics& graphics() { return *m_graphics; }
 
 protected:
 	virtual void render() {}
 	/// The frame loop ends after a frame for which this returns true.
 	virtual bool isFinished() { return false; }
 	virtual void update() {}
+	/// A screenshot requestScreenshot() asked for was written, or not.
+	virtual void onScreenshot(const std::string& /*filename*/, bool /*ok*/) {}
 
 	virtual void onWindowSize(int w, int h);
 	virtual void onMousebutton(int /*button*/, int /*action*/) {}
@@ -56,7 +68,13 @@ private:
 	static void OnCharfun(GLFWwindow*, unsigned int codepoint);
 	static void OnFocusfun(GLFWwindow*, int focused);
 
+	bool writeScreenshot(const std::string& filename, const std::vector<unsigned char>& pixels);
+
+	std::unique_ptr<Graphics> m_graphics;
 	GLFWwindow* window;
+	std::vector<std::string> m_shots;
+	std::string m_exitShot;
+	bool m_exitShotSaved = false;
 	size_t m_width, m_height;
 	size_t m_fb_width, m_fb_height;
 

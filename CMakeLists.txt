@@ -5,7 +5,8 @@
 # with LuaBridge3 as the binding layer; both are fetched as well.
 #
 # guilib, the OpenGL renderer (guiplatform) and the guitest sample build on
-# Windows, macOS and Linux.
+# Windows, macOS and Linux; the Metal renderer on Apple platforms; the Vulkan
+# renderer wherever the Vulkan headers and loader are installed.
 cmake_minimum_required(VERSION 3.24)
 
 project(gamegui LANGUAGES C CXX)
@@ -13,6 +14,21 @@ project(gamegui LANGUAGES C CXX)
 option(GAMEGUI_BUILD_SAMPLE "Build the guitest sample application" ON)
 option(GAMEGUI_BUILD_TESTS "Build the headless script binding test" ON)
 option(GAMEGUI_ENABLE_KERNING "Use FreeType kerning tables" ON)
+# Extra render devices next to the OpenGL one. Metal builds on Apple
+# platforms. Vulkan builds wherever the Vulkan headers and loader are found
+# (the Vulkan SDK, or the distribution's packages); AUTO skips it otherwise.
+if(APPLE)
+	option(GAMEGUI_RENDERER_METAL "Build the Metal render device" ON)
+	if(GAMEGUI_RENDERER_METAL)
+		# Before any dependency is added, so every directory knows the language.
+		enable_language(OBJC)
+		enable_language(OBJCXX)
+	endif()
+else()
+	set(GAMEGUI_RENDERER_METAL OFF CACHE BOOL "Build the Metal render device (Apple only)" FORCE)
+endif()
+set(GAMEGUI_RENDERER_VULKAN AUTO CACHE STRING "Build the Vulkan render device: ON, OFF or AUTO")
+set_property(CACHE GAMEGUI_RENDERER_VULKAN PROPERTY STRINGS ON OFF AUTO)
 
 # LuaBridge3 and Luau need C++17.
 set(CMAKE_CXX_STANDARD 17)
@@ -150,16 +166,26 @@ target_compile_definitions(guilib PRIVATE
 	_CRT_SECURE_NO_WARNINGS _SCL_SECURE_NO_WARNINGS
 	$<$<BOOL:${GAMEGUI_ENABLE_KERNING}>:GUI_KERNING_ENABLED>)
 
-# The renderer: OpenGL 3.3 core profile, on whatever context the application
-# makes current.
+# Code every render device shares: PNG decoding, pixel format conversion and
+# the quad vertex layout.
+add_library(guiplatform_common STATIC
+	src/guiplatform/common/image_decode.cpp
+	src/guiplatform/common/image_decode.h
+	src/guiplatform/common/quad_vertices.h)
+target_include_directories(guiplatform_common PUBLIC src)
+target_link_libraries(guiplatform_common PUBLIC guilib png_static)
+
+# The OpenGL renderer: OpenGL 3.3 core profile, on whatever context the
+# application makes current.
 file(GLOB GUIPLATFORM_SOURCES CONFIGURE_DEPENDS
-	src/guiplatform/*.cpp src/guiplatform/*.h
+	src/guiplatform/stdafx.cpp src/guiplatform/stdafx.h
+	src/guiplatform/renderer_ogl.h
 	src/guiplatform/src/*.cpp src/guiplatform/src/*.h)
 add_library(guiplatform STATIC ${GUIPLATFORM_SOURCES})
 target_include_directories(guiplatform
 	PUBLIC  src
 	PRIVATE src/guiplatform)
-target_link_libraries(guiplatform PUBLIC guilib glm::glm png_static)
+target_link_libraries(guiplatform PUBLIC guilib glm::glm guiplatform_common)
 if(WIN32)
 	# Windows ships no core profile header; external/GL has the Khronos one.
 	target_include_directories(guiplatform PUBLIC external)
@@ -171,12 +197,60 @@ endif()
 target_precompile_headers(guiplatform PRIVATE src/guiplatform/stdafx.h)
 target_compile_definitions(guiplatform PRIVATE _CRT_SECURE_NO_WARNINGS)
 
+# The Metal renderer: the application passes its MTLDevice and, each frame,
+# the render command encoder to draw with.
+if(GAMEGUI_RENDERER_METAL)
+	add_library(guiplatform_metal STATIC
+		src/guiplatform/renderer_metal.h
+		src/guiplatform/metal/renderer_metal.mm)
+	target_include_directories(guiplatform_metal PUBLIC src)
+	target_link_libraries(guiplatform_metal PUBLIC guilib guiplatform_common "-framework Metal" "-framework Foundation")
+	target_compile_options(guiplatform_metal PRIVATE -fobjc-arc)
+endif()
+
+# The Vulkan renderer: the application passes its device, queue and render
+# pass and, each frame, the command buffer to record into. The shaders are
+# compiled SPIR-V in src/guiplatform/vulkan/gui_shaders_spv.h (regenerate it
+# with src/guiplatform/vulkan/shaders/compile.sh).
+set(GAMEGUI_HAS_VULKAN OFF)
+if(NOT GAMEGUI_RENDERER_VULKAN STREQUAL "OFF")
+	if(GAMEGUI_RENDERER_VULKAN STREQUAL "ON")
+		find_package(Vulkan REQUIRED)
+	else()
+		find_package(Vulkan QUIET)
+	endif()
+	if(Vulkan_FOUND)
+		set(GAMEGUI_HAS_VULKAN ON)
+		add_library(guiplatform_vulkan STATIC
+			src/guiplatform/renderer_vulkan.h
+			src/guiplatform/vulkan/renderer_vulkan.cpp
+			src/guiplatform/vulkan/gui_shaders_spv.h)
+		target_include_directories(guiplatform_vulkan PUBLIC src)
+		target_link_libraries(guiplatform_vulkan PUBLIC guilib guiplatform_common Vulkan::Vulkan)
+		target_compile_definitions(guiplatform_vulkan PRIVATE _CRT_SECURE_NO_WARNINGS)
+	else()
+		message(STATUS "Vulkan not found: the Vulkan render device is not built")
+	endif()
+endif()
+
 if(GAMEGUI_BUILD_SAMPLE)
 	file(GLOB GUITEST_SOURCES CONFIGURE_DEPENDS
 		app/guitest/*.cpp app/guitest/*.h
 		app/common/*.h)
+	list(FILTER GUITEST_SOURCES EXCLUDE REGEX "graphics_vulkan\\.cpp$")
 	add_executable(guitest ${GUITEST_SOURCES})
 	target_link_libraries(guitest PRIVATE guilib guiplatform glfw efsw)
+	if(GAMEGUI_RENDERER_METAL)
+		target_sources(guitest PRIVATE app/guitest/graphics_metal.mm)
+		set_source_files_properties(app/guitest/graphics_metal.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+		target_link_libraries(guitest PRIVATE guiplatform_metal "-framework QuartzCore" "-framework Cocoa")
+		target_compile_definitions(guitest PRIVATE GAMEGUI_HAS_METAL=1)
+	endif()
+	if(GAMEGUI_HAS_VULKAN)
+		target_sources(guitest PRIVATE app/guitest/graphics_vulkan.cpp)
+		target_link_libraries(guitest PRIVATE guiplatform_vulkan)
+		target_compile_definitions(guitest PRIVATE GAMEGUI_HAS_VULKAN=1)
+	endif()
 	target_compile_definitions(guitest PRIVATE
 		_CRT_SECURE_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE STRSAFE_NO_DEPRECATE
 		# Where the sample looks for its data when ./data is not there.

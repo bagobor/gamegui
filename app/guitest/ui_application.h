@@ -19,7 +19,7 @@ class ApplicationGUI : public BaseApplicationGLFW, public efsw::FileWatchListene
 {
 public:
 	/// data_dir holds the GUI data (schemes, imagesets, layouts, scripts).
-	ApplicationGUI(int w, int h, const char* title, const std::string& data_dir);
+	ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api);
 	~ApplicationGUI();
 
 	/// Runs until the window closes, or for max_frames frames when not zero.
@@ -66,6 +66,7 @@ protected:
 
 	void update();
 	void render();
+	void onScreenshot(const std::string& filename, bool ok) override;
 
 	void stepScript();
 	bool runScriptLine(const std::string& line, std::string& error);

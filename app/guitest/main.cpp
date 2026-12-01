@@ -8,10 +8,21 @@
 
 namespace
 {
+	std::string availableAPIs()
+	{
+		std::string list;
+		for (GraphicsAPI api : Graphics::available()) {
+			if (!list.empty()) list += ", ";
+			list += Graphics::name(api);
+		}
+		return list;
+	}
+
 	void usage()
 	{
 		printf(
 			"guitest [options]\n"
+			"  --renderer <api>     gl, metal or vulkan (default gl); this build has: %s\n"
 			"  --data <dir>         GUI data directory (default: ./data, then the source tree's bin/data)\n"
 			"  --size <w> <h>       window size (default 1024 768)\n"
 			"  --frames <n>         draw n frames, then exit\n"
@@ -20,7 +31,8 @@ namespace
 			"                       directory too (try guitest/controls.script)\n"
 			"Exits with 1 if the GUI logged an error and --frames or --script was given,\n"
 			"or if a script line failed.\n"
-			"F5 reloads the layout; edits to files in the data directory reload it too.\n");
+			"F5 reloads the layout; edits to files in the data directory reload it too.\n",
+			availableAPIs().c_str());
 	}
 
 	// The scheme every layout starts from; its presence marks a data directory.
@@ -48,12 +60,20 @@ int main(int argc, char** argv)
 	std::string screenshot;
 	std::string script;
 	std::string data_dir;
+	GraphicsAPI api = GraphicsAPI::OpenGL;
 
 	for (int i = 1; i < argc; ++i)
 	{
 		const std::string arg = argv[i];
 		if (arg == "--data" && i + 1 < argc) {
 			data_dir = argv[++i];
+		}
+		else if (arg == "--renderer" && i + 1 < argc) {
+			if (!Graphics::parse(argv[++i], api)) {
+				fprintf(stderr, "Unknown renderer %s\n", argv[i]);
+				usage();
+				return 2;
+			}
 		}
 		else if (arg == "--size" && i + 2 < argc) {
 			width = atoi(argv[++i]);
@@ -91,17 +111,19 @@ int main(int argc, char** argv)
 
 	int result = 0;
 	{
-		ApplicationGUI sample(width, height, "GUI sample", data_dir);
+		ApplicationGUI sample(width, height, "GUI sample", data_dir, api);
 		if (!script.empty()
 			&& !sample.loadInputScript(script)
 			&& !sample.loadInputScript(data_dir + "/" + script)) {
 			fprintf(stderr, "Could not read the script %s\n", script.c_str());
 			return 2;
 		}
+		if (!screenshot.empty())
+			sample.setExitScreenshot(screenshot);
 		sample.run(frames);
 
 		if (!screenshot.empty()) {
-			if (sample.saveScreenshot(screenshot.c_str()))
+			if (sample.exitScreenshotSaved())
 				printf("Saved %s\n", screenshot.c_str());
 			else {
 				fprintf(stderr, "Could not save %s\n", screenshot.c_str());
@@ -111,6 +133,10 @@ int main(int argc, char** argv)
 
 		if ((frames || !script.empty()) && sample.errorCount()) {
 			fprintf(stderr, "The GUI logged %u error(s).\n", sample.errorCount());
+			result = 1;
+		}
+		if (sample.graphics().errors()) {
+			fprintf(stderr, "%s reported %u error(s).\n", Graphics::name(api), sample.graphics().errors());
 			result = 1;
 		}
 		if (sample.scriptFailures()) {

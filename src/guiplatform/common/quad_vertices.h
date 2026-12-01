@@ -1,0 +1,82 @@
+#pragma once
+
+// The vertex layout every render device draws the GUI with, and the code that
+// turns guilib's quads into it. Each quad is four vertices,
+//   0 -- 1
+//   |    |
+//   2 -- 3
+// drawn as the triangles 0-2-1 and 1-2-3 from a shared index buffer.
+
+#include <guilib/guilib.h>
+
+#include <cstddef>
+#include <cstdint>
+
+namespace gui
+{
+	namespace platform_common
+	{
+		struct QuadVertex
+		{
+			float x, y;           //!< position in GUI units, origin top left
+			float u, v;           //!< texture coordinates
+			uint32_t color;       //!< packed ARGB: in memory the bytes read b, g, r, a
+		};
+
+		enum
+		{
+			VERTICES_PER_QUAD = 4,
+			INDICES_PER_QUAD = 6,
+			// 16-bit indices reach 65536 vertices: 16384 quads.
+			MAX_QUADS_PER_DRAW = 16384,
+		};
+
+		/// Truncates a GUI coordinate to the device pixel grid, 'ps' device
+		/// pixels per unit; keeps one-pixel lines and text crisp.
+		inline float pixelAligned(float x, float ps)
+		{
+			return (float)((int)(x * ps)) / ps;
+		}
+
+		/// Writes the four vertices of q to v and advances v past them.
+		inline void fillQuadVertices(const QuadInfo& q, QuadVertex*& v, float scaleX, float scaleY, float ps)
+		{
+			QuadVertex& v0 = *v; ++v;
+			QuadVertex& v1 = *v; ++v;
+			QuadVertex& v2 = *v; ++v;
+			QuadVertex& v3 = *v; ++v;
+
+			v0.x = pixelAligned(q.positions[0].x * scaleX, ps);
+			v1.x = pixelAligned(q.positions[1].x * scaleX, ps);
+			v2.x = pixelAligned(q.positions[2].x * scaleX, ps);
+			v3.x = pixelAligned(q.positions[3].x * scaleX, ps);
+
+			v0.y = pixelAligned(q.positions[0].y * scaleY, ps);
+			v1.y = pixelAligned(q.positions[1].y * scaleY, ps);
+			v2.y = pixelAligned(q.positions[2].y * scaleY, ps);
+			v3.y = pixelAligned(q.positions[3].y * scaleY, ps);
+
+			v0.u = v2.u = q.texPosition.m_left;
+			v0.v = v1.v = q.texPosition.m_top;
+			v1.u = v3.u = q.texPosition.m_right;
+			v2.v = v3.v = q.texPosition.m_bottom;
+
+			v0.color = (uint32_t)q.topLeftCol;
+			v1.color = (uint32_t)q.topRightCol;
+			v2.color = (uint32_t)q.bottomLeftCol;
+			v3.color = (uint32_t)q.bottomRightCol;
+		}
+
+		/// Fills indices for quad_count quads (at most MAX_QUADS_PER_DRAW).
+		inline void fillQuadIndices(uint16_t* indices, size_t quad_count)
+		{
+			for (size_t q = 0; q < quad_count; ++q)
+			{
+				const uint16_t i = (uint16_t)(q * VERTICES_PER_QUAD);
+				uint16_t* out = indices + q * INDICES_PER_QUAD;
+				out[0] = i + 0; out[1] = i + 2; out[2] = i + 1;
+				out[3] = i + 1; out[4] = i + 2; out[5] = i + 3;
+			}
+		}
+	}
+}

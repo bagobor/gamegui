@@ -1,0 +1,78 @@
+#pragma once
+
+// Vulkan render device.
+//
+// The application owns the Vulkan instance, device, swapchain and render
+// pass. Each frame it begins its render pass on a command buffer, hands the
+// command buffer to beginFrame(), lets gui::System render, then calls
+// endFrame() before ending the render pass and submitting.
+//
+// Textures are uploaded with their own one-time submissions on the given
+// queue, which wait for the queue to go idle: create and update them on the
+// thread that submits the frames, not while another thread uses the queue.
+
+#include <guilib/guilib.h>
+#include <guilib/src/renderer.h>
+
+#include <vulkan/vulkan.h>
+
+#include <memory>
+
+namespace gui
+{
+	namespace vulkan_platform
+	{
+		struct VulkanInitInfo
+		{
+			VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+			VkDevice         device = VK_NULL_HANDLE;
+			/// Family and queue used for texture uploads; must support transfer.
+			uint32_t         queueFamily = 0;
+			VkQueue          queue = VK_NULL_HANDLE;
+			/// The render pass and subpass the GUI is drawn in. The subpass
+			/// needs one single-sample colour attachment; a depth attachment is
+			/// allowed and left untouched.
+			VkRenderPass     renderPass = VK_NULL_HANDLE;
+			uint32_t         subpass = 0;
+			/// Frames the application records before waiting for the oldest one.
+			uint32_t         framesInFlight = 2;
+			/// Optional allocation callbacks for every object the device makes.
+			const VkAllocationCallbacks* allocator = nullptr;
+		};
+
+		class RenderDeviceVulkan : public RenderDevice
+		{
+		public:
+			RenderDeviceVulkan(filesystem_ptr fs, const VulkanInitInfo& info);
+			~RenderDeviceVulkan();
+
+			/// cmd: a command buffer inside the render pass given at creation.
+			/// frame_index: 0 .. framesInFlight-1; the application must already
+			/// have waited for the GPU to finish the last frame recorded with
+			/// this index. extent: the framebuffer size in pixels, used for
+			/// the viewport and scissor the GUI sets.
+			void beginFrame(VkCommandBuffer cmd, uint32_t frame_index, VkExtent2D extent);
+			/// Stops recording; the command buffer is the application's again.
+			void endFrame();
+
+			/// The command buffer passed to beginFrame(), for after-render
+			/// callbacks that draw their own content. Null outside a frame.
+			VkCommandBuffer currentCommandBuffer() const;
+
+			/// False if the pipeline or a buffer could not be created.
+			bool isValid() const;
+
+			TexturePtr createTexture(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) override;
+			TexturePtr createTexture(const std::string& filename) override;
+
+			void renderImmediate(const QuadInfo& q, Texture* texture, bool isAdditive) override;
+			void render(const Batches& batches, const Quads& quads, size_t num_batches, Size scale) override;
+
+			struct Impl;
+			Impl& impl() { return *m_impl; }
+		private:
+			filesystem_ptr m_filesystem;
+			std::unique_ptr<Impl> m_impl;
+		};
+	}
+}

@@ -5,18 +5,9 @@
 #include "../renderer_ogl.h"
 #include "opengl.h"
 
-#include <climits>
-#include <csetjmp>
-#include "png.h"
 #include "render_gl.h"
-
-
-// fine tune :)
-// for directx
-//#define PixelAligned(x)	( ( (float)(int)(( x ) + (( x ) > 0.0f ? 0.5f : -0.5f)) ) - 0.5f )
-// for opengl, reduce controls blurring
-// truncates a GUI coordinate to the device pixel grid ('ps' device pixels per unit)
-#define PixelAligned(x, ps)	((float)((int)(( x ) * ( ps ))) / ( ps ))
+#include "../common/image_decode.h"
+#include "../common/quad_vertices.h"
 
 
 // GLSL 3.30 core: the oldest version every OpenGL 3.3 core context accepts,
@@ -163,129 +154,14 @@ namespace gui
 			return false;
 		}
 
-		struct ImageSource
-		{
-			unsigned char* data;
-			int size;
-			int offset;
-		};
-
-		static void pngReadCallback(png_structp png_ptr, png_bytep data, png_size_t length)
-		{
-			ImageSource* isource = (ImageSource*)png_get_io_ptr(png_ptr);
-
-			if ((int)(isource->offset + length) <= isource->size)
-			{
-				memcpy(data, isource->data + isource->offset, length);
-				isource->offset += length;
-			}
-			else
-			{
-				png_error(png_ptr, "pngReaderCallback failed");
-			}
-		}
-
-		namespace
-		{
-			// Upper bound for either side of a decoded image. Keeps the size
-			// arithmetic below well inside 32 bits and rejects hostile headers.
-			const png_uint_32 MAX_PNG_DIMENSION = 16384;
-
-			// Decodes a PNG held in memory into tightly packed 8-bit RGBA.
-			// All buffers are owned by the caller, so the libpng longjmp on
-			// error never has to unwind an object that owns memory.
-			bool decodePNG(const void* src, size_t src_size,
-				std::vector<png_byte>& pixels, std::vector<png_bytep>& rows,
-				unsigned int& out_width, unsigned int& out_height)
-			{
-				const size_t PNG_SIG_SIZE = 8;
-				if (!src || src_size < PNG_SIG_SIZE) return false;
-				if (src_size > (size_t)INT_MAX) return false;
-				if (png_sig_cmp((png_const_bytep)src, 0, PNG_SIG_SIZE)) return false;
-
-				png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, 0, 0, 0);
-				if (!png_ptr) return false;
-
-				png_infop info_ptr = png_create_info_struct(png_ptr);
-				if (!info_ptr)
-				{
-					png_destroy_read_struct(&png_ptr, 0, 0);
-					return false;
-				}
-
-				// libpng reports every decode error by jumping back here.
-				if (setjmp(png_jmpbuf(png_ptr)))
-				{
-					png_destroy_read_struct(&png_ptr, &info_ptr, 0);
-					return false;
-				}
-
-				ImageSource imageSource;
-				imageSource.data = (unsigned char*)src;
-				imageSource.size = (int)src_size;
-				imageSource.offset = 0;
-				png_set_read_fn(png_ptr, &imageSource, pngReadCallback);
-
-				png_read_info(png_ptr, info_ptr);
-
-				const png_uint_32 width = png_get_image_width(png_ptr, info_ptr);
-				const png_uint_32 height = png_get_image_height(png_ptr, info_ptr);
-				if (!width || !height || width > MAX_PNG_DIMENSION || height > MAX_PNG_DIMENSION)
-					png_error(png_ptr, "unsupported image size");
-
-				const int bit_depth = png_get_bit_depth(png_ptr, info_ptr);
-				const int color_type = png_get_color_type(png_ptr, info_ptr);
-
-				// Request every transformation BEFORE png_read_update_info, so
-				// the row size it reports matches what png_read_image writes.
-				if (color_type == PNG_COLOR_TYPE_PALETTE)
-					png_set_palette_to_rgb(png_ptr);
-				if (color_type == PNG_COLOR_TYPE_GRAY && bit_depth < 8)
-					png_set_expand_gray_1_2_4_to_8(png_ptr);
-				if (png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS))
-					png_set_tRNS_to_alpha(png_ptr);
-				if (bit_depth == 16)
-					png_set_strip_16(png_ptr);
-				if (bit_depth < 8)
-					png_set_packing(png_ptr);
-				if (color_type == PNG_COLOR_TYPE_GRAY || color_type == PNG_COLOR_TYPE_GRAY_ALPHA)
-					png_set_gray_to_rgb(png_ptr);
-				// Images without alpha get an opaque alpha channel; libpng
-				// skips the filler for rows that already carry alpha.
-				png_set_filler(png_ptr, 0xFF, PNG_FILLER_AFTER);
-				png_set_interlace_handling(png_ptr);
-
-				png_read_update_info(png_ptr, info_ptr);
-
-				const size_t rowbytes = png_get_rowbytes(png_ptr, info_ptr);
-				if (rowbytes != (size_t)width * 4)
-					png_error(png_ptr, "unexpected row size");
-
-				pixels.resize(rowbytes * height);
-				rows.resize(height);
-				for (png_uint_32 i = 0; i < height; ++i)
-					rows[i] = &pixels[0] + (size_t)i * rowbytes;
-
-				png_read_image(png_ptr, &rows[0]);
-				png_read_end(png_ptr, 0);
-
-				png_destroy_read_struct(&png_ptr, &info_ptr, 0);
-
-				out_width = width;
-				out_height = height;
-				return true;
-			}
-		}
-
 		bool TextureOGL::loadPNG(data_ptr data) {
 			if (!data || !data->ptr) return false;
 
-			std::vector<png_byte> pixels;
-			std::vector<png_bytep> rows;
+			std::vector<uint8_t> pixels;
 			unsigned int width = 0;
 			unsigned int height = 0;
 
-			if (!decodePNG(data->ptr, data->size, pixels, rows, width, height))
+			if (!platform_common::decodePNG(data->ptr, data->size, pixels, width, height))
 				return false;
 
 			return init(&pixels[0], pixels.size(), width, height, Texture::PF_RGBA8888);
@@ -335,11 +211,7 @@ namespace gui
 			init(data, size, width, height, format);
 		}
 
-		struct QuadVertex
-		{
-			float x, y, tu1, tv1;		//!< The transformed position for the vertex.
-			unsigned int diffuse;		//!< colour of the vertex
-		};
+		using platform_common::QuadVertex;
 
 		enum
 		{
@@ -359,35 +231,9 @@ namespace gui
 
 		namespace
 		{
-			// return value = buff offset in QuadInfo
 			inline unsigned int fill_vertex(const QuadInfo& q, QuadVertex*& v, float scaleX, float scaleY, float ps)
 			{
-				QuadVertex& v0 = *v; ++v;
-				QuadVertex& v1 = *v; ++v;
-				QuadVertex& v2 = *v; ++v;
-				QuadVertex& v3 = *v; ++v;
-
-				// setup Vertex 1...
-				v0.x = PixelAligned(q.positions[0].x * scaleX, ps);
-				v1.x = PixelAligned(q.positions[1].x * scaleX, ps);
-				v2.x = PixelAligned(q.positions[2].x * scaleX, ps);
-				v3.x = PixelAligned(q.positions[3].x * scaleX, ps);
-
-				v0.y = PixelAligned(q.positions[0].y * scaleY, ps);
-				v1.y = PixelAligned(q.positions[1].y * scaleY, ps);
-				v2.y = PixelAligned(q.positions[2].y * scaleY, ps);
-				v3.y = PixelAligned(q.positions[3].y * scaleY, ps);
-
-				v0.tu1 = v2.tu1 = q.texPosition.m_left;
-				v0.tv1 = v1.tv1 = q.texPosition.m_top;
-				v1.tu1 = v3.tu1 = q.texPosition.m_right;
-				v2.tv1 = v3.tv1 = q.texPosition.m_bottom;
-
-				v0.diffuse = q.topLeftCol;
-				v1.diffuse = q.topRightCol;
-				v2.diffuse = q.bottomLeftCol;
-				v3.diffuse = q.bottomRightCol;
-
+				platform_common::fillQuadVertices(q, v, scaleX, scaleY, ps);
 				return VERTEX_PER_QUAD;
 			}
 		}
