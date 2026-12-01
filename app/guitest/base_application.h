@@ -13,7 +13,7 @@ struct GLFWwindow;
 class BaseApplicationGLFW {
 public:
 	/// Exits the program if the window or the graphics API cannot be set up.
-	BaseApplicationGLFW(size_t w, size_t h, const char* title, GraphicsAPI api);
+	BaseApplicationGLFW(size_t w, size_t h, const char* title, GraphicsAPI api, bool vsync = true);
 	virtual ~BaseApplicationGLFW();
 
 	/// Runs until the window is closed or, when max_frames is not zero,
@@ -42,6 +42,26 @@ public:
 	bool exitScreenshotSaved() const { return m_exitShotSaved; }
 
 	Graphics& graphics() { return *m_graphics; }
+
+	/// Per-frame timings in milliseconds, one entry per frame timed.
+	struct FrameTimes
+	{
+		std::vector<double> frame;	//!< start of one frame to the start of the next
+		std::vector<double> begin;	//!< Graphics::beginFrame: clear, waits for a free image
+		std::vector<double> update;	//!< update(): the GUI's tick and draw (builds its quads)
+		std::vector<double> render;	//!< render(): the render device draws the quads
+		std::vector<double> end;	//!< Graphics::endFrame: submit and present
+		std::vector<double> gpu;	//!< GPU work, where the API can time it
+	};
+
+	/// Times every frame after the first `warmup` ones.
+	void setBenchmark(size_t warmup)
+	{
+		m_benchmark = true;
+		m_benchWarmup = warmup;
+		m_graphics->setGpuTiming(true);
+	}
+	const FrameTimes& frameTimes() const { return m_times; }
 
 protected:
 	virtual void render() {}
@@ -79,6 +99,9 @@ private:
 	std::vector<std::string> m_shots;
 	std::string m_exitShot;
 	bool m_exitShotSaved = false;
+	bool m_benchmark = false;
+	size_t m_benchWarmup = 0;
+	FrameTimes m_times;
 	size_t m_width, m_height;
 	size_t m_fb_width, m_fb_height;
 

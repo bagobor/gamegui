@@ -55,6 +55,7 @@ namespace
 			m_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
 			// Screenshots copy the drawable, so it cannot be framebuffer only.
 			m_layer.framebufferOnly = NO;
+			m_layer.displaySyncEnabled = m_vsync ? YES : NO;
 			m_layer.contentsScale = nswindow.backingScaleFactor;
 			nswindow.contentView.layer = m_layer;
 			nswindow.contentView.wantsLayer = YES;
@@ -127,6 +128,15 @@ namespace
 
 			if (present)
 				[m_cmd presentDrawable:m_drawable];
+			if (m_gpuTiming) {
+				std::shared_ptr<GpuTimeLog> log = m_gpuLog;
+				const unsigned epoch = log->current();
+				log->expect();
+				[m_cmd addCompletedHandler:^(id<MTLCommandBuffer> cb) {
+					const bool ok = cb.status == MTLCommandBufferStatusCompleted && cb.GPUEndTime > cb.GPUStartTime;
+					log->arrived(epoch, ok, ok ? (cb.GPUEndTime - cb.GPUStartTime) * 1000.0 : 0.0);
+				}];
+			}
 			[m_cmd commit];
 
 			bool ok = true;

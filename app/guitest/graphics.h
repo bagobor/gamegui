@@ -5,13 +5,16 @@
 
 #include <guilib/guilib.h>
 
+#include <chrono>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 struct GLFWwindow;
 
-enum class GraphicsAPI { OpenGL, Metal, Vulkan };
+enum class GraphicsAPI { OpenGL, Metal, Vulkan, Software };
 
 class Graphics {
 public:
@@ -23,6 +26,11 @@ public:
 	static std::vector<GraphicsAPI> available();
 	static const char* name(GraphicsAPI api);
 	static bool parse(const std::string& text, GraphicsAPI& out);
+
+	/// Whether frames wait for the display's refresh (the default). Set it
+	/// before init(); --bench turns it off to time frames as fast as they go.
+	void setVSync(bool on) { m_vsync = on; }
+	bool vsync() const { return m_vsync; }
 
 	/// Runs before glfwInit().
 	virtual void beforeGlfwInit() {}
@@ -51,7 +59,80 @@ public:
 	/// messages, say). The sample fails when this is not zero.
 	virtual unsigned errors() const { return 0; }
 
+	/// Measures how long the GPU works on each frame, where the API has
+	/// timers (GL timer queries, Metal command buffer times, Vulkan
+	/// timestamps). The results arrive a few frames late.
+	void setGpuTiming(bool on) { m_gpuTiming = on; }
+
+	/// Drops the GPU times so far, and those of frames begun before this
+	/// call that are still to arrive (the warm-up frames).
+	void restartGpuTimes()
+	{
+		std::lock_guard<std::mutex> lock(m_gpuLog->mutex);
+		++m_gpuLog->epoch;
+		m_gpuLog->times.clear();
+	}
+
+	/// GPU milliseconds of the frames timed since the last restart, waiting
+	/// for the results of frames still on the GPU. Call between frames.
+	std::vector<double> takeGpuTimes()
+	{
+		finishGpuTiming();
+		std::unique_lock<std::mutex> lock(m_gpuLog->mutex);
+		m_gpuLog->idle.wait_for(lock, std::chrono::seconds(2), [this] { return m_gpuLog->pending == 0; });
+		std::vector<double> out;
+		out.swap(m_gpuLog->times);
+		return out;
+	}
+
 protected:
+	/// Collects the results of timed frames the API still holds; runs
+	/// between frames.
+	virtual void finishGpuTiming() {}
+
+	/// Where GPU times land; shared so that a completion handler on another
+	/// thread can still write after the Graphics is gone.
+	struct GpuTimeLog
+	{
+		std::mutex mutex;
+		std::condition_variable idle;
+		std::vector<double> times;
+		unsigned epoch = 0;	// a sample counts only if its frame began in this one
+		int pending = 0;		// samples a completion handler still owes
+
+		unsigned current()
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			return epoch;
+		}
+		void add(unsigned from, double ms)
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (from == epoch)
+				times.push_back(ms);
+		}
+		// For a sample that arrives on another thread: expect() before the
+		// work is submitted, arrived() from its handler.
+		void expect()
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			++pending;
+		}
+		void arrived(unsigned from, bool ok, double ms)
+		{
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				if (ok && from == epoch)
+					times.push_back(ms);
+				--pending;
+			}
+			idle.notify_all();
+		}
+	};
+
+	bool m_vsync = true;
+	bool m_gpuTiming = false;
+	std::shared_ptr<GpuTimeLog> m_gpuLog = std::make_shared<GpuTimeLog>();
 	int m_fb_w = 0;
 	int m_fb_h = 0;
 };

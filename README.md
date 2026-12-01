@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/bagobor/gamegui/actions/workflows/ci.yml/badge.svg)](https://github.com/bagobor/gamegui/actions/workflows/ci.yml)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)
-![Renderers](https://img.shields.io/badge/renderers-OpenGL%203.3%20%7C%20Metal%20%7C%20Vulkan-5586a4.svg)
+![Renderers](https://img.shields.io/badge/renderers-OpenGL%203.3%20%7C%20Metal%20%7C%20Vulkan%20%7C%20Software-5586a4.svg)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green.svg)](#license)
 
 A retained-mode GUI library for games, written in C++17. Layouts are described in XML, behaviour is
-scripted in [Luau](https://luau.org), and the result is drawn with OpenGL 3.3 core, Metal or Vulkan. The
-design takes after the World of Warcraft interface: windows declare their look and their event
+scripted in [Luau](https://luau.org), and the result is drawn with OpenGL 3.3 core, Metal, Vulkan or
+on the CPU. The design takes after the World of Warcraft interface: windows declare their look and their event
 handlers in markup, and small scripts glue them together.
 
 ![The control gallery of the guitest sample](docs/images/gallery.png)
@@ -46,9 +46,9 @@ handlers in markup, and small scripts glue them together.
 - **Memory statistics:** `System::getMemoryStats()` (or `gui:memoryStats()` in script) reports what
   textures, fonts, imagesets and the script heap hold; the texture cache can keep released textures
   for reuse within a budget.
-- **Three render devices:** `guilib` talks to a small `RenderDevice` interface, implemented for the
-  OpenGL 3.3 core profile, Metal and Vulkan. They draw the same pixels: the replay test's screenshots
-  match exactly across all three.
+- **Four render devices:** `guilib` talks to a small `RenderDevice` interface, implemented for the
+  OpenGL 3.3 core profile, Metal, Vulkan, and a software rasteriser that needs no graphics API.
+  They draw the same pixels: the replay test's screenshots match exactly across all four.
 - **Tested:** a headless test checks the script bindings, and a replay script drives every control
   of the sample on all three platforms in CI.
 
@@ -59,8 +59,9 @@ handlers in markup, and small scripts glue them together.
 | OpenGL 3.3 core | Windows, macOS, Linux | `guiplatform` | always built | `guitest --renderer gl` |
 | Metal | macOS | `guiplatform_metal` | `GAMEGUI_RENDERER_METAL` | `guitest --renderer metal` |
 | Vulkan 1.0 | Linux, macOS (MoltenVK); Windows untested | `guiplatform_vulkan` | `GAMEGUI_RENDERER_VULKAN` | `guitest --renderer vulkan` |
+| Software (CPU) | anywhere C++17 builds | `guiplatform_software` | `GAMEGUI_RENDERER_SOFTWARE` | `guitest --renderer software` |
 
-Each one implements the same `RenderDevice` interface and draws the same pixels. These three
+Each one implements the same `RenderDevice` interface and draws the same pixels. These four
 captures come from the same input replay, and the files are identical:
 
 <table>
@@ -68,13 +69,54 @@ captures come from the same input replay, and the files are identical:
     <td><img src="docs/images/renderer-gl.png" alt="The gallery's basic controls drawn with OpenGL" width="250"></td>
     <td><img src="docs/images/renderer-metal.png" alt="The same controls drawn with Metal" width="250"></td>
     <td><img src="docs/images/renderer-vulkan.png" alt="The same controls drawn with Vulkan" width="250"></td>
+    <td><img src="docs/images/renderer-software.png" alt="The same controls drawn by the software renderer" width="250"></td>
   </tr>
   <tr>
     <td align="center">OpenGL 3.3</td>
     <td align="center">Metal</td>
     <td align="center">Vulkan</td>
+    <td align="center">Software</td>
   </tr>
 </table>
+
+The software device rasterises on the CPU into a pixel buffer the host owns, so it suits servers,
+tests, thumbnails and targets without a GPU API. It follows the GPU rules (pixel centres, the
+top-left fill rule on a 1/256 pixel grid, nearest-neighbour sampling, the same blend equations),
+which is why its frames match. It draws bands of rows on worker threads (one per core, up to 8;
+`setThreadCount()` changes that), and the pixels are the same whatever the thread count.
+
+## Performance
+
+`tools/benchmark.py build/rel/guitest` times every renderer a build has. These numbers come from a
+Release build on an Apple M5 MacBook Air (10 cores) drawing the sample's gallery in a 1024x768
+window, 2048x1536 pixels, with vsync off. Each is the median milliseconds per frame, best of 3 runs
+of 1000 frames:
+
+| Renderer | GUI update (CPU) | Device draw (CPU) | Submit and present (CPU) | GPU | Frame interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| OpenGL 3.3 | 0.21 | 0.13 | 1.12 | 0.63 | 1.47 |
+| Metal | 0.20 | 0.03 | 0.00 | 0.42 | 1.47 |
+| Vulkan (MoltenVK) | 0.21 | 0.02 | 7.97 | 0.41 | 8.22 |
+| Software, 8 threads | 0.29 | 1.98 | 1.76 | - | 4.21 |
+| Software, 1 thread | 0.28 | 7.14 | 1.72 | - | 9.35 |
+
+- **GUI update** is `gui::System` ticking and building its quads, the same work whatever draws them.
+- **Device draw** is the render device's `render()`: OpenGL calls, encoding Metal or Vulkan
+  commands, or rasterising.
+- **Submit and present** is the sample's end of frame: the OpenGL buffer swap, the queue submit
+  and present, or uploading the software frame to the window.
+- **GPU** is timed by the API: OpenGL timer queries, Metal command buffer times, Vulkan timestamps.
+- **Frame interval** runs from the start of one frame to the start of the next, and says more
+  about the window system than the renderer. With vsync off, macOS still hands Metal and MoltenVK a
+  new drawable only once the compositor lets the last one go, which often pins them to the
+  display's 120 Hz: across the three runs Metal took 1.5 ms in one and 8.2 ms in another, and
+  Vulkan's wait shows up in its present. OpenGL swaps without waiting and drops the frames the
+  display never shows.
+
+Metal needs the least GPU and CPU time per frame, and Vulkan through MoltenVK is level with it;
+on macOS, OpenGL runs on top of Metal and spends about four times the CPU in the device. The
+software device rasterises the whole HiDPI frame in about 2 ms on eight threads (7 ms on one).
+`GAMEGUI_SOFTWARE_THREADS=1` makes the sample draw on one thread.
 
 ## Quick start
 
@@ -109,10 +151,11 @@ To get a Visual Studio solution, pick the generator:
 | Option | Default | Effect |
 | --- | --- | --- |
 | `GAMEGUI_BUILD_SAMPLE` | `ON` | Build the `guitest` sample application |
-| `GAMEGUI_BUILD_TESTS` | `ON` | Build the headless script binding test |
+| `GAMEGUI_BUILD_TESTS` | `ON` | Build the headless tests |
 | `GAMEGUI_ENABLE_KERNING` | `ON` | Use FreeType kerning tables |
 | `GAMEGUI_RENDERER_METAL` | `ON` on Apple platforms | Build the Metal render device (`guiplatform_metal`) |
 | `GAMEGUI_RENDERER_VULKAN` | `AUTO` | Build the Vulkan render device (`guiplatform_vulkan`): `ON`, `OFF`, or `AUTO` to build it when CMake finds the Vulkan headers and loader |
+| `GAMEGUI_RENDERER_SOFTWARE` | `ON` | Build the software render device (`guiplatform_software`) |
 
 For Vulkan, install the [Vulkan SDK](https://vulkan.lunarg.com), or on Debian or Ubuntu
 `libvulkan-dev` (and `mesa-vulkan-drivers` for a driver), or on macOS
@@ -182,10 +225,23 @@ auto device = std::make_shared<gui::vulkan_platform::RenderDeviceVulkan>(fs, inf
 device->beginFrame(commandBuffer, frameIndex, swapchainExtent);
 system->render();
 device->endFrame();
+
+// Software: any RGBA or BGRA buffer, top row first
+using gui::software_platform::RenderDeviceSoftware;
+auto device = std::make_shared<RenderDeviceSoftware>(fs);
+RenderDeviceSoftware::Target target;
+target.pixels = pixels; target.width = 2048; target.height = 1536;
+target.order = RenderDeviceSoftware::BGRA;
+// every frame
+RenderDeviceSoftware::clear(target, 82, 84, 89, 255);
+device->beginFrame(target);
+system->render();
+device->endFrame();
 ```
 
-`app/guitest` is a complete, small host built on GLFW; `graphics_gl.cpp`, `graphics_metal.mm` and
-`graphics_vulkan.cpp` set each API up on its window.
+`app/guitest` is a complete, small host built on GLFW; `graphics_gl.cpp`, `graphics_metal.mm`,
+`graphics_vulkan.cpp` and `graphics_software.cpp` set each API up on its window (the software one
+shows its buffer as one texture drawn with fixed-function OpenGL).
 
 Textures can be created in any uncompressed `Texture::PixelFormat`: the 8-bit RGBA and RGB formats,
 the packed 16-bit ones, the one- and two-channel `PF_A8`, `PF_R8`, `PF_RG8`, and the half-float
@@ -204,12 +260,14 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 
 | Option | Effect |
 | --- | --- |
-| `--renderer gl\|metal\|vulkan` | Draw with this API (default `gl`); `--help` lists the ones the build has |
+| `--renderer gl\|metal\|vulkan\|software` | Draw with this API (default `gl`); `--help` lists the ones the build has |
 | `--data <dir>` | Use another data directory |
 | `--size <width> <height>` | Window size |
 | `--frames <n>` | Exit after `n` frames; exit code 1 if the GUI logged an error |
 | `--screenshot <file.png>` | Save the last frame |
 | `--script <file>` | Replay input from a script, then exit; exit code 1 if a line failed |
+| `--bench <n>` | Draw 60 warm-up frames and `n` timed ones with vsync off, then print frame times |
+| `--no-vsync` | Do not wait for the display's refresh |
 | `--check-formats` | Draw a swatch of every texture format, read the colours back; exit code 1 if one is wrong |
 
 `bin/data/guitest/controls.script` drives every control of the gallery and checks the result:
@@ -222,6 +280,7 @@ The script draws the same pixels with every renderer:
 
 ```bash
 build/guitest --renderer metal --script guitest/controls.script
+build/guitest --renderer software --script guitest/controls.script
 GAMEGUI_VULKAN_VALIDATION=1 build/guitest --renderer vulkan --script guitest/controls.script
 ```
 
@@ -233,16 +292,19 @@ A script line is one of `frames <n>`, `move|click|rclick <x y | Window.Path [dx 
 `down|up [left|right|middle]`, `wheel <n>`, `key <name>`, `text <characters>`, `lua <chunk>`
 (a failed chunk fails the line), `shot <file.png>`, or a `#` comment.
 
-The unit test (`tests/script_test.cpp`) loads the sample layout and its scripts without a window or
-a GPU:
+The unit tests run without a window or a GPU: `tests/script_test.cpp` loads the sample layout and
+its scripts, `tests/resource_manager_test.cpp` checks the texture cache, and
+`tests/software_renderer_test.cpp` checks the software device's coverage, fill rule, blending and
+sampling pixel by pixel:
 
 ```bash
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-CI builds and runs both on Linux (GCC), macOS (Clang) and Windows (MSVC). It replays the script
-with OpenGL and Vulkan (Mesa's software drivers, under validation) on Linux, and with Metal on
-macOS.
+CI builds and runs them on Linux (GCC), macOS (Clang) and Windows (MSVC). It replays the script
+with OpenGL, Vulkan (Mesa's software drivers, under validation) and the software renderer on Linux,
+and with Metal on macOS (its runners have no accelerated OpenGL to show the software renderer's
+frames, so there it is checked by the tests alone).
 
 ## Scripting notes
 
@@ -261,10 +323,11 @@ to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The b
 | Path | Contents |
 | --- | --- |
 | `src/guilib` | The widget library: windows, layout, input, fonts, scripting |
-| `src/guiplatform` | Render devices: OpenGL 3.3 core (`src`), Metal (`metal`), Vulkan (`vulkan`), and the image decoding and quad layout they share (`common`) |
+| `src/guiplatform` | Render devices: OpenGL 3.3 core (`src`), Metal (`metal`), Vulkan (`vulkan`), software (`software`), and the image decoding and quad layout they share (`common`) |
 | `app/guitest` | Sample host application (GLFW) with input replay |
 | `bin/data` | Skins, fonts, base window templates and the sample layout |
-| `tests` | Headless script binding test |
+| `tests` | Headless unit tests |
+| `tools` | `benchmark.py`, which times every renderer a build has |
 | `docs` | [XML layout reference](docs/xml-reference.md) and README images |
 
 ## License

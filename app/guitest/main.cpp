@@ -1,10 +1,12 @@
 #include "ui_application.h"
 #include "../common/gui_filesystem.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -22,19 +24,62 @@ namespace
 	{
 		printf(
 			"guitest [options]\n"
-			"  --renderer <api>     gl, metal or vulkan (default gl); this build has: %s\n"
+			"  --renderer <api>     gl, metal, vulkan or software (default gl); this build has: %s\n"
 			"  --data <dir>         GUI data directory (default: ./data, then the source tree's bin/data)\n"
 			"  --size <w> <h>       window size (default 1024 768)\n"
 			"  --frames <n>         draw n frames, then exit\n"
 			"  --screenshot <file>  save the last frame as a PNG before exiting (implies --frames 30)\n"
 			"  --script <file>      replay an input script, then exit; looked up in the data\n"
 			"                       directory too (try guitest/controls.script)\n"
+			"  --bench <n>          draw the layout with vsync off for 60 warm-up frames and n\n"
+			"                       timed ones, then print frame times\n"
+			"  --no-vsync           do not wait for the display's refresh\n"
 			"  --check-formats      draw a swatch of every texture format and check the\n"
 			"                       colours read back (implies --frames 3)\n"
 			"Exits with 1 if the GUI logged an error and --frames or --script was given,\n"
 			"if a script line failed, or if a texture format swatch came out wrong.\n"
 			"F5 reloads the layout; edits to files in the data directory reload it too.\n",
 			availableAPIs().c_str());
+	}
+
+	struct Stat { double mean, median, p95; };
+
+	Stat stat(std::vector<double> v)
+	{
+		Stat s = { 0, 0, 0 };
+		if (v.empty()) return s;
+		for (double x : v) s.mean += x;
+		s.mean /= v.size();
+		std::sort(v.begin(), v.end());
+		s.median = v[v.size() / 2];
+		s.p95 = v[std::min(v.size() - 1, (size_t)(v.size() * 0.95))];
+		return s;
+	}
+
+	void printBenchmark(GraphicsAPI api, const BaseApplicationGLFW& app)
+	{
+		const BaseApplicationGLFW::FrameTimes& t = app.frameTimes();
+		const Stat frame = stat(t.frame);
+		printf("\nBenchmark: %s, %zux%zu window, %zux%zu pixels, %zu frames, vsync off\n",
+			Graphics::name(api), app.width(), app.height(),
+			app.framebufferWidth(), app.framebufferHeight(), t.frame.size());
+		printf("  %-34s %8s %8s %8s\n", "ms per frame", "mean", "median", "p95");
+		const auto row = [](const char* name, const Stat& s) {
+			printf("  %-34s %8.3f %8.3f %8.3f\n", name, s.mean, s.median, s.p95);
+		};
+		row("frame (start to start)", frame);
+		row("  beginFrame (clear, acquire)", stat(t.begin));
+		row("  GUI update (tick, build quads)", stat(t.update));
+		row("  render (device draws quads)", stat(t.render));
+		row("  endFrame (submit, present)", stat(t.end));
+		if (!t.gpu.empty())
+			row("GPU time (API timers)", stat(t.gpu));
+		printf("  frames per second (mean)            %8.1f\n", frame.mean > 0 ? 1000.0 / frame.mean : 0.0);
+		// One line for tools/benchmark.py: medians, GPU -1 when untimed.
+		printf("BENCH %s %zu %zu %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n", Graphics::name(api),
+			app.framebufferWidth(), app.framebufferHeight(), frame.mean, frame.median,
+			stat(t.begin).median, stat(t.update).median, stat(t.render).median, stat(t.end).median,
+			t.gpu.empty() ? -1.0 : stat(t.gpu).median);
 	}
 
 	// The scheme every layout starts from; its presence marks a data directory.
@@ -59,6 +104,8 @@ int main(int argc, char** argv)
 	int width = 1024;
 	int height = 768;
 	size_t frames = 0;
+	size_t bench = 0;
+	bool vsync = true;
 	std::string screenshot;
 	std::string script;
 	std::string data_dir;
@@ -85,6 +132,18 @@ int main(int argc, char** argv)
 		else if (arg == "--frames" && i + 1 < argc) {
 			frames = (size_t)atoi(argv[++i]);
 		}
+		else if (arg == "--bench" && i + 1 < argc) {
+			const int n = atoi(argv[++i]);
+			if (n < 1) {
+				fprintf(stderr, "--bench needs a frame count of 1 or more, not '%s'.\n", argv[i]);
+				return 1;
+			}
+			bench = (size_t)n;
+			vsync = false;
+		}
+		else if (arg == "--no-vsync") {
+			vsync = false;
+		}
 		else if (arg == "--screenshot" && i + 1 < argc) {
 			screenshot = argv[++i];
 		}
@@ -106,6 +165,9 @@ int main(int argc, char** argv)
 	}
 	if (!screenshot.empty() && !frames && script.empty())
 		frames = 30;
+	const size_t benchWarmup = 60;
+	if (bench)
+		frames = benchWarmup + bench + 1;	// the last frame is drawn but not shown
 	if (checkFormats && !frames && script.empty())
 		frames = 3;
 
@@ -119,7 +181,9 @@ int main(int argc, char** argv)
 
 	int result = 0;
 	{
-		ApplicationGUI sample(width, height, "GUI sample", data_dir, api);
+		ApplicationGUI sample(width, height, "GUI sample", data_dir, api, vsync);
+		if (bench)
+			sample.setBenchmark(benchWarmup);
 		if (!script.empty()
 			&& !sample.loadInputScript(script)
 			&& !sample.loadInputScript(data_dir + "/" + script)) {
@@ -130,6 +194,8 @@ int main(int argc, char** argv)
 			sample.setExitScreenshot(screenshot);
 		sample.setFormatCheck(checkFormats);
 		sample.run(frames);
+		if (bench)
+			printBenchmark(api, sample);
 
 		if (!screenshot.empty()) {
 			if (sample.exitScreenshotSaved())
