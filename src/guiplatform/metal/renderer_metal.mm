@@ -1,0 +1,426 @@
+// Metal render device. Built with ARC.
+
+#include "../renderer_metal.h"
+#include "../common/image_decode.h"
+#include "../common/quad_vertices.h"
+
+#import <Metal/Metal.h>
+#include <dispatch/dispatch.h>
+
+#include <cstdio>
+#include <vector>
+
+#if !__has_feature(objc_arc)
+#	error "renderer_metal.mm needs ARC (-fobjc-arc)"
+#endif
+
+namespace
+{
+	// Positions arrive in GUI units with the origin top left; the viewport
+	// size turns them into clip space. Colours are packed ARGB words, so the
+	// normalised bytes read b, g, r, a.
+	const char* kShaderSource = R"msl(
+#include <metal_stdlib>
+using namespace metal;
+
+struct VertexIn {
+	float2 position [[attribute(0)]];
+	float2 texCoord [[attribute(1)]];
+	float4 color    [[attribute(2)]];
+};
+
+struct VertexOut {
+	float4 position [[position]];
+	float4 color;
+	float2 texCoord;
+};
+
+vertex VertexOut gui_vertex(VertexIn in [[stage_in]],
+                            constant float2& viewportSize [[buffer(1)]])
+{
+	VertexOut out;
+	out.position = float4(2.0 * in.position.x / viewportSize.x - 1.0,
+	                      1.0 - 2.0 * in.position.y / viewportSize.y,
+	                      0.5, 1.0);
+	out.color = in.color.zyxw;
+	out.texCoord = in.texCoord;
+	return out;
+}
+
+fragment float4 gui_fragment(VertexOut in [[stage_in]],
+                             texture2d<float> tex [[texture(0)]],
+                             sampler smp [[sampler(0)]])
+{
+	return in.color * tex.sample(smp, in.texCoord);
+}
+)msl";
+
+	enum
+	{
+		VERTEX_BUFFER_INDEX = 0,
+		VIEWPORT_BUFFER_INDEX = 1,
+		// Offsets into the per-frame vertex buffer are kept to this alignment.
+		VERTEX_OFFSET_ALIGNMENT = 256,
+		INITIAL_VERTEX_BYTES = 256 * 1024,
+	};
+
+	size_t alignUp(size_t v, size_t a) { return (v + a - 1) / a * a; }
+}
+
+namespace gui
+{
+	namespace metal_platform
+	{
+		using platform_common::QuadVertex;
+
+		class TextureMetal : public Texture
+		{
+		public:
+			explicit TextureMetal(RenderDevice& owner) : Texture(owner) {}
+
+			bool init(id<MTLDevice> device, const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format)
+			{
+				if (!width || !height)
+					return false;
+
+				std::vector<uint8_t> rgba;
+				if (!platform_common::convertToRGBA8(data, size, width, height, format, rgba))
+					return false;
+
+				return upload(device, rgba, width, height, format);
+			}
+
+			bool upload(id<MTLDevice> device, const std::vector<uint8_t>& rgba, unsigned int width, unsigned int height, PixelFormat format)
+			{
+				MTLTextureDescriptor* desc = [MTLTextureDescriptor
+					texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+					width:width height:height mipmapped:NO];
+				desc.usage = MTLTextureUsageShaderRead;
+
+				id<MTLTexture> texture = [device newTextureWithDescriptor:desc];
+				if (!texture)
+					return false;
+
+				[texture replaceRegion:MTLRegionMake2D(0, 0, width, height)
+					mipmapLevel:0 withBytes:rgba.data() bytesPerRow:(NSUInteger)width * 4];
+
+				// A frame still on the GPU keeps the old texture alive: command
+				// buffers retain what they reference.
+				m_texture = texture;
+				m_size.width = (float)width;
+				m_size.height = (float)height;
+				m_format = format;
+				return true;
+			}
+
+			void setSource(const std::string& filename)
+			{
+				m_filename = filename;
+				m_image_format = DF_PNG;
+			}
+
+			void update(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format) override
+			{
+				init(m_texture.device, data, size, width, height, format);
+			}
+
+			id<MTLTexture> m_texture;
+		};
+
+		struct RenderDeviceMetal::Impl
+		{
+			id<MTLDevice> device;
+			id<MTLRenderPipelineState> pipelineAlpha;
+			id<MTLRenderPipelineState> pipelineAdditive;
+			id<MTLSamplerState> sampler;
+			id<MTLBuffer> indexBuffer;
+
+			struct FrameSlot
+			{
+				id<MTLBuffer> vertices;
+				size_t used = 0;
+			};
+			std::vector<FrameSlot> slots;
+			size_t slot = 0;
+			dispatch_semaphore_t framesFree;
+			unsigned int framesInFlight = 0;
+
+			// Valid between beginFrame() and endFrame().
+			id<MTLRenderCommandEncoder> encoder;
+			id<MTLRenderPipelineState> boundPipeline;
+			std::vector<QuadVertex> scratch;
+
+			bool buildPipelines(unsigned long colorFormat)
+			{
+				NSError* error = nil;
+				id<MTLLibrary> library = [device newLibraryWithSource:@(kShaderSource) options:nil error:&error];
+				if (!library) {
+					printf("[METAL ERROR] The GUI shaders did not compile: %s\n",
+						error ? error.localizedDescription.UTF8String : "unknown error");
+					return false;
+				}
+
+				MTLVertexDescriptor* vd = [MTLVertexDescriptor vertexDescriptor];
+				vd.attributes[0].format = MTLVertexFormatFloat2;
+				vd.attributes[0].offset = offsetof(QuadVertex, x);
+				vd.attributes[0].bufferIndex = VERTEX_BUFFER_INDEX;
+				vd.attributes[1].format = MTLVertexFormatFloat2;
+				vd.attributes[1].offset = offsetof(QuadVertex, u);
+				vd.attributes[1].bufferIndex = VERTEX_BUFFER_INDEX;
+				vd.attributes[2].format = MTLVertexFormatUChar4Normalized;
+				vd.attributes[2].offset = offsetof(QuadVertex, color);
+				vd.attributes[2].bufferIndex = VERTEX_BUFFER_INDEX;
+				vd.layouts[VERTEX_BUFFER_INDEX].stride = sizeof(QuadVertex);
+
+				MTLRenderPipelineDescriptor* pd = [[MTLRenderPipelineDescriptor alloc] init];
+				pd.label = @"gamegui";
+				pd.vertexFunction = [library newFunctionWithName:@"gui_vertex"];
+				pd.fragmentFunction = [library newFunctionWithName:@"gui_fragment"];
+				pd.vertexDescriptor = vd;
+
+				MTLRenderPipelineColorAttachmentDescriptor* ca = pd.colorAttachments[0];
+				ca.pixelFormat = (MTLPixelFormat)colorFormat;
+				ca.blendingEnabled = YES;
+				ca.rgbBlendOperation = MTLBlendOperationAdd;
+				ca.alphaBlendOperation = MTLBlendOperationAdd;
+				ca.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+				ca.sourceAlphaBlendFactor = MTLBlendFactorSourceAlpha;
+
+				ca.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+				ca.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+				pipelineAlpha = [device newRenderPipelineStateWithDescriptor:pd error:&error];
+
+				ca.destinationRGBBlendFactor = MTLBlendFactorOne;
+				ca.destinationAlphaBlendFactor = MTLBlendFactorOne;
+				pipelineAdditive = [device newRenderPipelineStateWithDescriptor:pd error:&error];
+
+				if (!pipelineAlpha || !pipelineAdditive) {
+					printf("[METAL ERROR] The GUI pipeline did not build: %s\n",
+						error ? error.localizedDescription.UTF8String : "unknown error");
+					return false;
+				}
+				return true;
+			}
+
+			// Copies quads into this frame's vertex buffer and binds them.
+			bool pushVertices(const QuadVertex* v, size_t count)
+			{
+				FrameSlot& fs = slots[slot];
+				const size_t bytes = count * sizeof(QuadVertex);
+				size_t offset = alignUp(fs.used, VERTEX_OFFSET_ALIGNMENT);
+
+				if (!fs.vertices || offset + bytes > fs.vertices.length) {
+					// Draws already recorded keep the old buffer alive.
+					size_t capacity = fs.vertices ? fs.vertices.length * 2 : (size_t)INITIAL_VERTEX_BYTES;
+					while (capacity < bytes)
+						capacity *= 2;
+					fs.vertices = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
+					if (!fs.vertices)
+						return false;
+					offset = 0;
+				}
+
+				memcpy((uint8_t*)fs.vertices.contents + offset, v, bytes);
+				fs.used = offset + bytes;
+				[encoder setVertexBuffer:fs.vertices offset:offset atIndex:VERTEX_BUFFER_INDEX];
+				return true;
+			}
+
+			void bindState(const RenderDevice& owner, bool additive, Texture* texture)
+			{
+				id<MTLRenderPipelineState> pipeline = additive ? pipelineAdditive : pipelineAlpha;
+				if (pipeline != boundPipeline) {
+					[encoder setRenderPipelineState:pipeline];
+					boundPipeline = pipeline;
+				}
+				const RenderDevice::ViewPort& vp = owner.getViewport();
+				const float viewport[2] = { (float)vp.w, (float)vp.h };
+				[encoder setVertexBytes:viewport length:sizeof(viewport) atIndex:VIEWPORT_BUFFER_INDEX];
+				[encoder setFragmentTexture:static_cast<TextureMetal*>(texture)->m_texture atIndex:0];
+				[encoder setFragmentSamplerState:sampler atIndex:0];
+			}
+
+			void draw(size_t quadCount)
+			{
+				[encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+					indexCount:quadCount * platform_common::INDICES_PER_QUAD
+					indexType:MTLIndexTypeUInt16
+					indexBuffer:indexBuffer
+					indexBufferOffset:0];
+			}
+		};
+
+		RenderDeviceMetal::RenderDeviceMetal(filesystem_ptr fs, void* mtl_device, unsigned long color_pixel_format,
+			unsigned int frames_in_flight)
+			: m_filesystem(fs)
+			, m_impl(new Impl)
+		{
+			viewport.x = viewport.y = 0;
+			viewport.w = 1024;
+			viewport.h = 768;
+
+			Impl& m = *m_impl;
+			m.device = (__bridge id<MTLDevice>)mtl_device;
+			m.framesInFlight = frames_in_flight ? frames_in_flight : 1;
+			m.slots.resize(m.framesInFlight);
+			m.slot = m.framesInFlight - 1;
+			m.framesFree = dispatch_semaphore_create(m.framesInFlight);
+
+			if (!m.device) {
+				printf("[METAL ERROR] No Metal device; nothing will be drawn.\n");
+				return;
+			}
+
+			if (!m.buildPipelines(color_pixel_format)) {
+				m.pipelineAlpha = nil;
+				m.pipelineAdditive = nil;
+				return;
+			}
+
+			MTLSamplerDescriptor* sd = [[MTLSamplerDescriptor alloc] init];
+			sd.minFilter = MTLSamplerMinMagFilterNearest;
+			sd.magFilter = MTLSamplerMinMagFilterNearest;
+			sd.sAddressMode = MTLSamplerAddressModeClampToEdge;
+			sd.tAddressMode = MTLSamplerAddressModeClampToEdge;
+			m.sampler = [m.device newSamplerStateWithDescriptor:sd];
+
+			std::vector<uint16_t> indices(platform_common::MAX_QUADS_PER_DRAW * platform_common::INDICES_PER_QUAD);
+			platform_common::fillQuadIndices(indices.data(), platform_common::MAX_QUADS_PER_DRAW);
+			m.indexBuffer = [m.device newBufferWithBytes:indices.data()
+				length:indices.size() * sizeof(uint16_t)
+				options:MTLResourceStorageModeShared];
+		}
+
+		RenderDeviceMetal::~RenderDeviceMetal()
+		{
+			// Wait for every frame still on the GPU: their completion handlers
+			// signal the semaphore, which must be back at its initial value
+			// before it is released.
+			Impl& m = *m_impl;
+			for (unsigned int i = 0; i < m.framesInFlight; ++i)
+				dispatch_semaphore_wait(m.framesFree, DISPATCH_TIME_FOREVER);
+			for (unsigned int i = 0; i < m.framesInFlight; ++i)
+				dispatch_semaphore_signal(m.framesFree);
+		}
+
+		bool RenderDeviceMetal::isValid() const
+		{
+			return m_impl->pipelineAlpha != nil;
+		}
+
+		void RenderDeviceMetal::beginFrame(void* command_buffer, void* encoder)
+		{
+			Impl& m = *m_impl;
+			id<MTLCommandBuffer> cmd = (__bridge id<MTLCommandBuffer>)command_buffer;
+
+			// Reuse a slot only once the GPU is done with the frame that last
+			// filled it.
+			dispatch_semaphore_wait(m.framesFree, DISPATCH_TIME_FOREVER);
+			dispatch_semaphore_t sem = m.framesFree;
+			[cmd addCompletedHandler:^(id<MTLCommandBuffer>) {
+				dispatch_semaphore_signal(sem);
+			}];
+
+			m.slot = (m.slot + 1) % m.framesInFlight;
+			m.slots[m.slot].used = 0;
+			m.encoder = (__bridge id<MTLRenderCommandEncoder>)encoder;
+			m.boundPipeline = nil;
+		}
+
+		void RenderDeviceMetal::endFrame()
+		{
+			m_impl->encoder = nil;
+			m_impl->boundPipeline = nil;
+		}
+
+		void* RenderDeviceMetal::currentEncoder() const
+		{
+			return (__bridge void*)m_impl->encoder;
+		}
+
+		TexturePtr RenderDeviceMetal::createTexture(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format)
+		{
+			if (!m_impl->device)
+				return TexturePtr();
+			auto texture = std::make_shared<TextureMetal>(*this);
+			if (!texture->init(m_impl->device, data, size, width, height, format))
+				return TexturePtr();
+			return texture;
+		}
+
+		TexturePtr RenderDeviceMetal::createTexture(const std::string& filename)
+		{
+			if (!m_impl->device || !m_filesystem)
+				return TexturePtr();
+
+			std::vector<uint8_t> rgba;
+			unsigned int width = 0, height = 0;
+			if (!platform_common::loadImageFile(*m_filesystem, filename, rgba, width, height))
+				return TexturePtr();
+
+			auto texture = std::make_shared<TextureMetal>(*this);
+			if (!texture->upload(m_impl->device, rgba, width, height, Texture::PF_RGBA8888))
+				return TexturePtr();
+			texture->setSource(filename);
+			return texture;
+		}
+
+		void RenderDeviceMetal::renderImmediate(const QuadInfo& q, Texture* texture, bool isAdditive)
+		{
+			Impl& m = *m_impl;
+			if (!m.encoder || !m.pipelineAlpha || !texture)
+				return;
+
+			QuadVertex vertices[platform_common::VERTICES_PER_QUAD];
+			QuadVertex* v = vertices;
+			platform_common::fillQuadVertices(q, v, 1.f, 1.f, m_pixelScale);
+
+			m.bindState(*this, isAdditive, texture);
+			if (m.pushVertices(vertices, platform_common::VERTICES_PER_QUAD))
+				m.draw(1);
+		}
+
+		void RenderDeviceMetal::render(const Batches& batches, const Quads& quads, size_t num_batches, Size scale)
+		{
+			Impl& m = *m_impl;
+			if (!m.encoder || !m.pipelineAlpha || !num_batches)
+				return;
+
+			for (size_t b = 0; b < num_batches; ++b)
+			{
+				const BatchInfo& batch = batches[b];
+				if (batch.texture && batch.numQuads)
+				{
+					m.bindState(*this, batch.isAdditiveBlend, batch.texture);
+
+					// One draw reaches MAX_QUADS_PER_DRAW quads through 16-bit
+					// indices; a larger batch takes several.
+					const QuadInfo* quad = &quads[batch.startQuad];
+					size_t remaining = batch.numQuads;
+					while (remaining > 0)
+					{
+						const size_t count = remaining < (size_t)platform_common::MAX_QUADS_PER_DRAW
+							? remaining : (size_t)platform_common::MAX_QUADS_PER_DRAW;
+
+						m.scratch.resize(count * platform_common::VERTICES_PER_QUAD);
+						QuadVertex* v = m.scratch.data();
+						for (size_t i = 0; i < count; ++i, ++quad)
+							platform_common::fillQuadVertices(*quad, v, scale.width, scale.height, m_pixelScale);
+
+						if (!m.pushVertices(m.scratch.data(), m.scratch.size()))
+							return;
+						m.draw(count);
+						remaining -= count;
+					}
+				}
+
+				if (batch.callbackInfo.window && batch.callbackInfo.afterRenderCallback)
+				{
+					batch.callbackInfo.afterRenderCallback(batch.callbackInfo.window, batch.callbackInfo.dest, batch.callbackInfo.clip);
+					// The callback may have changed the encoder's state.
+					m.boundPipeline = nil;
+				}
+			}
+		}
+	}
+}
