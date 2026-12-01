@@ -49,6 +49,30 @@ handlers in markup, and small scripts glue them together.
 - **Tested:** a headless test checks the script bindings, and a replay script drives every control
   of the sample on all three platforms in CI.
 
+## Renderers
+
+| API | Platforms | Library | CMake option | Sample |
+| --- | --- | --- | --- | --- |
+| OpenGL 3.3 core | Windows, macOS, Linux | `guiplatform` | always built | `guitest --renderer gl` |
+| Metal | macOS | `guiplatform_metal` | `GAMEGUI_RENDERER_METAL` | `guitest --renderer metal` |
+| Vulkan 1.0 | Windows, Linux, macOS (MoltenVK) | `guiplatform_vulkan` | `GAMEGUI_RENDERER_VULKAN` | `guitest --renderer vulkan` |
+
+Each one implements the same `RenderDevice` interface and draws the same pixels. These three
+captures come from the same input replay, and the files are identical:
+
+<table>
+  <tr>
+    <td><img src="docs/images/renderer-gl.png" alt="The gallery's basic controls drawn with OpenGL" width="250"></td>
+    <td><img src="docs/images/renderer-metal.png" alt="The same controls drawn with Metal" width="250"></td>
+    <td><img src="docs/images/renderer-vulkan.png" alt="The same controls drawn with Vulkan" width="250"></td>
+  </tr>
+  <tr>
+    <td align="center">OpenGL 3.3</td>
+    <td align="center">Metal</td>
+    <td align="center">Vulkan</td>
+  </tr>
+</table>
+
 ## Quick start
 
 You need CMake 3.24 or newer and a C++17 compiler. Every dependency (zlib, libpng, FreeType, glm,
