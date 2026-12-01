@@ -75,8 +75,17 @@ namespace gui
 		typedef std::map<std::string, std::string> script_cache_t;
 		script_cache_t m_cache;
 
-		// source text -> Luau bytecode
-		typedef std::unordered_map<std::string, std::string> bytecode_cache_t;
+		// What has been made of a source text: its Luau bytecode, and the
+		// function loaded from that under each chunk name the text has run
+		// as. The name is part of the function (an error message cites it),
+		// and there are few per text: a handler runs under its event's name.
+		struct Compiled
+		{
+			std::string bytecode;
+			std::vector<std::pair<std::string, int> > functions; // chunk name, registry reference
+		};
+		typedef std::unordered_map<std::string, Compiled> bytecode_cache_t;
 		bytecode_cache_t m_bytecode;
+		void forgetCompiled();
 	};
 }

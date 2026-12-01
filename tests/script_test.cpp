@@ -506,6 +506,36 @@ int main(int argc, char** argv)
 			++failures;
 		}
 
+		// A handler's loaded function is kept and run again. It still counts
+		// as one text under each name it runs as, and each run sees the
+		// globals the one before it left.
+		for (int run = 0; run < 3; ++run)
+		{
+			if (!scripts.ExecuteString("RepeatCount = (RepeatCount or 0) + 1", window, "repeat_count"))
+			{
+				printf("FAIL: %s\n", scripts.GetLastError().c_str());
+				++failures;
+			}
+		}
+		if (!scripts.ExecuteString("assert(RepeatCount == 3, 'ran ' .. tostring(RepeatCount) .. ' times')", window, "repeat_check"))
+		{
+			printf("FAIL: %s\n", scripts.GetLastError().c_str());
+			++failures;
+		}
+		for (int run = 0; run < 2; ++run)
+		{
+			static const char* const names[] = { "first_name", "second_name" };
+			for (size_t n = 0; n < 2; ++n)
+			{
+				if (scripts.ExecuteString("error('same text')", window, names[n])
+					|| scripts.GetLastError().find(std::string(names[n]) + ":1:") == std::string::npos)
+				{
+					printf("FAIL: an error under the name %s reads: %s\n", names[n], scripts.GetLastError().c_str());
+					++failures;
+				}
+			}
+		}
+
 		// An event argument arrives as its real class, as luabind delivered
 		// it: handlers read 'eventArgs.mbutton' without a cast.
 		{

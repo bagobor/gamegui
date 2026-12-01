@@ -150,9 +150,23 @@ ScriptSystem::ScriptSystem(filesystem_ptr fs, lua_State* externalState)
 	reset(externalState);
 }
 
+void ScriptSystem::forgetCompiled()
+{
+	// The loaded functions are held by registry references. A state of the
+	// host's lives on after this, so they are given back; a state of our own
+	// is closed whole by the caller.
+	if (m_ext && m_state)
+	{
+		for (bytecode_cache_t::iterator it = m_bytecode.begin(); it != m_bytecode.end(); ++it)
+			for (size_t i = 0; i < it->second.functions.size(); ++i)
+				lua_unref(m_state, it->second.functions[i].second);
+	}
+	m_bytecode.clear();
+}
+
 void ScriptSystem::reset(lua_State* externalState) {
 	m_cache.clear();
-	m_bytecode.clear();
+	forgetCompiled();
 	m_sandboxed = false;
 
 	if (!m_ext && m_state)
@@ -225,6 +239,7 @@ void ScriptSystem::sandbox()
 
 ScriptSystem::~ScriptSystem()
 {
+	forgetCompiled();
 	if(!m_ext)
 		lua_close(m_state);
 }
@@ -275,7 +290,8 @@ bool ScriptSystem::ExecuteString(const std::string& script, const std::string& f
 bool ScriptSystem::Load(const std::string& script, const std::string& filename)
 {
 	// Event handlers are short strings executed again and again (On_Tick,
-	// On_Draw), so the compiled bytecode is kept per source text.
+	// On_Draw), so the compiled bytecode is kept per source text, and so is
+	// the function loaded from it.
 	bytecode_cache_t::iterator it = m_bytecode.find(script);
 	if (it == m_bytecode.end())
 	{
@@ -286,23 +302,47 @@ bool ScriptSystem::Load(const std::string& script, const std::string& filename)
 			m_error = "Can't compile LUA string: out of memory";
 			return false;
 		}
-		it = m_bytecode.insert(std::make_pair(script, std::string(bytecode, size))).first;
+		Compiled compiled;
+		compiled.bytecode.assign(bytecode, size);
 		free(bytecode);
+		it = m_bytecode.insert(std::make_pair(script, compiled)).first;
 	}
 
-	// A compile error is carried inside the bytecode and reported by luau_load.
-	const std::string chunkname = "=" + filename;
-	const std::string& bytecode = it->second;
-	pushScriptEnvironment(m_state);
-	const int env = lua_gettop(m_state);
-	const int status = luau_load(m_state, chunkname.c_str(), bytecode.data(), bytecode.size(), env);
-	lua_remove(m_state, env);
-	if (status != 0)
+	Compiled& compiled = it->second;
+	int function = LUA_NOREF;
+	for (size_t i = 0; i < compiled.functions.size(); ++i)
 	{
-		m_error = "Can't parse LUA string: ";
-		m_error += GetLuaError();
-		return false;
+		if (compiled.functions[i].first == filename)
+		{
+			function = compiled.functions[i].second;
+			break;
+		}
 	}
+
+	if (function == LUA_NOREF)
+	{
+		// A compile error is carried inside the bytecode and reported by luau_load.
+		const std::string chunkname = "=" + filename;
+		const int status = luau_load(m_state, chunkname.c_str(), compiled.bytecode.data(), compiled.bytecode.size(), 0);
+		if (status != 0)
+		{
+			m_error = "Can't parse LUA string: ";
+			m_error += GetLuaError();
+			return false;
+		}
+		function = lua_ref(m_state, -1);
+		lua_pop(m_state, 1);
+		compiled.functions.push_back(std::make_pair(filename, function));
+	}
+
+	// Every run gets a function of its own, in the script environment as it
+	// is now: what loading the bytecode again gave, without reading it again.
+	// The kept function itself never runs, so no script can reach it.
+	lua_getref(m_state, function);
+	lua_clonefunction(m_state, -1);
+	lua_remove(m_state, -2);
+	pushScriptEnvironment(m_state);
+	lua_setfenv(m_state, -2);
 	return true;
 }
 
