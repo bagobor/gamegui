@@ -1,0 +1,39 @@
+<?xml version="1.0" ?>
+<!-- A window with a label and a button. Edit anything here and the preview
+     follows; layout.lua (the other tab) holds the click handler. -->
+<root>
+	<Children>
+		<FrameWindow name="Hello" file="base\framewindow.xml">
+			<Properties>
+				<Area>40 40 320 170</Area>
+				<Title>Hello, gamegui</Title>
+			</Properties>
+			<Children>
+				<Label name="Greeting" file="base\label.xml">
+					<Properties>
+						<Area>16 44 288 18</Area>
+						<Formatting>Centred</Formatting>
+						<Text>Change this text and watch the window.</Text>
+					</Properties>
+				</Label>
+				<Button name="Count" file="base\button.xml">
+					<Properties>
+						<Area>100 80 120 26</Area>
+						<Text>Click me</Text>
+					</Properties>
+					<Events>
+						<On_Clicked>Hello.onClick()</On_Clicked>
+					</Events>
+				</Button>
+				<Label name="Status" file="base\label.xml">
+					<Properties>
+						<Area>16 122 288 18</Area>
+						<Formatting>Centred</Formatting>
+						<Forecolor>0.1 0.3 0.7 1</Forecolor>
+						<Text>not clicked yet</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</FrameWindow>
+	</Children>
+</root>

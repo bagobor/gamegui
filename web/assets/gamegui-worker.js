@@ -1,0 +1,126 @@
+// The gamegui engine (app/web/playground.cpp, compiled to WebAssembly) in a
+// worker. gamegui-view.js on the page sends it files, input and frame
+// requests, and gets pixels and log lines back. Messages are handled strictly
+// in the order they arrive.
+
+let module = null;
+let api = null;
+let layout = null;
+let scale = 0;
+
+function log(level, text) {
+	self.postMessage({ op: "log", level, text });
+}
+
+async function start(engine) {
+	importScripts(engine + "playground.js");
+	module = await self.createGameGui({
+		locateFile: (file) => engine + file,
+		onGuiLog: log,
+		print: (text) => log(1, text),
+		printErr: (text) => log(2, text),
+	});
+	const c = module.cwrap;
+	api = {
+		init: c("gg_init", "number", ["number", "number", "number"]),
+		resize: c("gg_resize", null, ["number", "number"]),
+		setFile: c("gg_set_file", null, ["string", "string"]),
+		removeFile: c("gg_remove_file", null, ["string"]),
+		getFile: c("gg_get_file", "string", ["string"]),
+		load: c("gg_load", "number", ["string", "number"]),
+		errorCount: c("gg_error_count", "number", []),
+		frame: c("gg_frame", "number", ["number"]),
+		frameWidth: c("gg_frame_width", "number", []),
+		frameHeight: c("gg_frame_height", "number", []),
+		mouseMove: c("gg_mouse_move", null, ["number", "number"]),
+		mouseButton: c("gg_mouse_button", null, ["number", "number"]),
+		mouseWheel: c("gg_mouse_wheel", null, ["number"]),
+		key: c("gg_key", null, ["number", "number"]),
+		char: c("gg_char", null, ["number"]),
+		blur: c("gg_blur", null, []),
+	};
+	self.postMessage({ op: "ready" });
+}
+
+function frame(m) {
+	const before = performance.now();
+	const pixels = api.frame(m.dt);
+	const ms = performance.now() - before;
+	const width = pixels ? api.frameWidth() : 0;
+	const height = pixels ? api.frameHeight() : 0;
+	const size = width * height * 4;
+	if (!size) {
+		self.postMessage({ op: "frame", width: 0, height: 0, ms });
+		return;
+	}
+	// The page hands the last frame's buffer back, so a frame costs a copy
+	// and no allocation.
+	const out = m.buffer && m.buffer.byteLength === size
+		? new Uint8ClampedArray(m.buffer)
+		: new Uint8ClampedArray(size);
+	out.set(module.HEAPU8.subarray(pixels, pixels + size));
+	self.postMessage({ op: "frame", width, height, ms, pixels: out.buffer }, [out.buffer]);
+}
+
+function handle(m) {
+	switch (m.op) {
+	case "start":
+		return start(m.engine);
+	case "size":
+		// Fonts rasterise at the pixel density the GUI starts with, so a new
+		// density starts it again.
+		if (m.scale !== scale) {
+			scale = m.scale;
+			api.init(m.width, m.height, scale);
+			if (layout)
+				api.load(layout, 1);
+		} else {
+			api.resize(m.width, m.height);
+		}
+		break;
+	case "file":
+		api.setFile(m.name, m.text);
+		break;
+	case "unfile":
+		api.removeFile(m.name);
+		break;
+	case "read":
+		self.postMessage({ op: "reply", id: m.id, text: api.getFile(m.name) });
+		break;
+	case "load": {
+		layout = m.layout;
+		const errorsBefore = api.errorCount();
+		const before = performance.now();
+		const ok = api.load(layout, m.complete ? 1 : 0) !== 0;
+		self.postMessage({
+			op: "reply", id: m.id, ok,
+			errors: api.errorCount() - errorsBefore,
+			ms: performance.now() - before,
+		});
+		break;
+	}
+	case "frame":
+		frame(m);
+		break;
+	case "mouseMove": api.mouseMove(m.x, m.y); break;
+	case "mouseButton": api.mouseButton(m.button, m.down); break;
+	case "mouseWheel": api.mouseWheel(m.delta); break;
+	case "key": api.key(m.key, m.down); break;
+	case "char": api.char(m.code); break;
+	case "blur": api.blur(); break;
+	}
+}
+
+let queue = Promise.resolve();
+let stopped = false;
+
+self.onmessage = (e) => {
+	queue = queue.then(() => {
+		if (!stopped)
+			return handle(e.data);
+	}).catch((error) => {
+		// A trap inside the module leaves it unusable; say so once.
+		stopped = true;
+		self.postMessage({ op: "stopped", text: String(error && error.message || error) });
+	});
+};

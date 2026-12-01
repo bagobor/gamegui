@@ -1,0 +1,1156 @@
+# Window types
+
+This page lists every window type a layout can name: what it draws, the template it is normally
+loaded from, the properties it reads beyond the [common ones](xml-reference.md#common-properties)
+and the events it raises beyond the [common ones](xml-reference.md#events). The layout format
+itself is described in the [XML layout reference](xml-reference.md), the script side in
+[Scripting](scripting.md).
+
+Everything here is taken from the `init` function of each class in `src/guilib/src` and from the
+templates in `bin/data/base`. `bin/data/guitest/test.xml` shows nearly all of the types working
+together.
+
+## Overview
+
+| Type | Extends | Base template | Script class |
+| --- | --- | --- | --- |
+| [`WindowBase`](#windowbase) | | none | `BaseWindow` |
+| [`Label`](#label) | `WindowBase` | `base\label.xml` | `StaticText` |
+| [`ImageBox`](#imagebox) | `WindowBase` | none | `ImageBox` |
+| [`Button`](#button) | `Label` | `base\button.xml` | `Button` |
+| [`ImageButton`](#imagebutton) | `Button` | `base\imagebutton.xml` | `ImageButton` |
+| [`Thumb`](#thumb) | `ImageButton` | `base\thumb.xml` | `Thumb` |
+| [`ScrollThumb`](#scrollthumb) | `Thumb` | `base\scrollthumb.xml` | `ScrollThumb` |
+| [`Slider`](#slider) | `WindowBase` | `base\slider.xml` | `Slider` |
+| [`ScrollBar`](#scrollbar) | `Slider` | `base\scrollbar.xml` | `ScrollBar` |
+| [`Checkbox`](#checkbox) | `Label` | `base\checkbox.xml` | `Checkbox` |
+| [`Editbox`](#editbox) | `Label` | `base\editbox.xml` | `Editbox` |
+| [`KeyBinder`](#keybinder) | `Label` | `base\keybinder.xml` | `KeyBinder` |
+| [`FrameWindow`](#framewindow) | `Panel` | `base\framewindow.xml` | `FrameWindow` |
+| [`Panel`](#panel) | `WindowBase` | `base\panel.xml` | `Panel` |
+| [`Progress`](#progress) | `Label` | none | `Progress` |
+| [`ProgressBar`](#progressbar) | `Progress` | `base\progressbar.xml` | `BaseWindow`, cast to `Progress` |
+| [`ImageBar`](#imagebar) | `Progress` | `base\imagebar.xml` | `BaseWindow`, cast to `Progress` |
+| [`ScrollPane`](#scrollpane) | `WindowBase` | `base\scrollpane.xml` | `ScrollPane` |
+| [`BaseList`](#baselist) | `Panel` | none | `BaseList` |
+| [`ListBox`](#listbox) | `BaseList` | `base\listbox.xml` | `ListBox` |
+| [`CategorizedList`](#categorizedlist) | `BaseList` | `base\categorizedlist.xml` | `CategorizedList` |
+| [`Combobox`](#combobox) | `Editbox` | `base\combobox.xml` | `Combobox` |
+| [`MarkupBase`](#markupbase) | `Label` | `base\markupbase.xml` | `MarkupBase` |
+| [`MarkupText`](#markuptext) | `MarkupBase` | `base\markuptext.xml` | `MarkupText` |
+| [`Tooltip`](#tooltip) | `WindowBase` | system-owned | `Tooltip` |
+| [`Menu`](#menu) | `Panel` | system-owned, `base\menu.xml` | `Menu` |
+
+A type reads the properties of the types it extends as well as its own: a `Button` accepts
+`Text`, `Font` and `Formatting` because it is a `Label`. The "script class" column is the class a
+handler sees in `this` or gets back from `gui:find`; see
+[Scripting](scripting.md#window-classes).
+
+## How values are written
+
+Property and attribute names are case-sensitive, and a name the type does not know is skipped
+without a message. Two spellings are easy to get wrong: `ImageBox` reads `imageset` in lower case,
+and the state elements of an `ImageButton` take a lower-case `image` attribute.
+
+| Kind | Format |
+| --- | --- |
+| bool | `true` in any letter case, or `1`; anything else is false |
+| number | a decimal number, e.g. `0.5` |
+| colour | `r g b a`, components 0–1; alpha may be left out and is then 1 |
+| font | the name of a font, see below |
+| formatting | `LeftAligned`, `RightAligned`, `Centred`, `Justified`, `WordWrapLeftAligned`, `WordWrapRightAligned`, `WordWrapCentred`, `WordWrapJustified`; any other text means `LeftAligned` |
+
+**Fonts.** `<Font>` names a font. `Default` is the scheme's default font
+(`bin/data/font/default.font`). Any other name loads `font/<name>.font`, so write it as the file is
+named, in lower case: `bigdefault`, `bigdefaultuni`, `osddefault`, `smalldefault`,
+`smalldefaultbold`. A file system that ignores case forgives `OSDDefault`; Linux does not.
+
+**Imagery sections.** Controls that are drawn from images take a section such as `<FrameImagery>`
+or `<States>`. Its `imageset` attribute names an imageset in `bin/data/imageset` (`skin` or
+`Cursors`); left out or empty, it means the scheme's default imageset, `skin`. The child elements
+name images in that set. A part whose image is missing or not named is not drawn.
+
+**Templates and their children.** A template may already contain named children (the `thumb` of a
+slider, the `Close` button of a frame window). An element in the layout with the same type and
+name configures that existing child instead of creating a new one; such an element must not have a
+`file` attribute.
+
+## WindowBase
+
+A window that draws nothing. It groups other windows, catches input for an area, or is drawn by
+its own `On_Draw` handler.
+
+There is no template to load it from: `base\common.xml` has a `<BaseWindow>` root, which is not a
+type the loader knows. `WindowBase` reads the common properties only and raises the common events
+only.
+
+```xml
+<root>
+	<Children>
+		<WindowBase name="Notes">
+			<Properties>
+				<Area>10 10 600 20</Area>
+				<Visible>true</Visible>
+				<IgnoreInputEvents>true</IgnoreInputEvents>
+			</Properties>
+			<Children>
+				<Label name="Hint" file="base\label.xml">
+					<Properties>
+						<Area>0 0 600 18</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>A plain window draws nothing itself and groups its children.</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</WindowBase>
+	</Children>
+</root>
+```
+
+## Label
+
+One block of text in one font and one colour (`Forecolor`), aligned and optionally word-wrapped
+inside the window's area. Template: `base\label.xml`. In script the class is called `StaticText`.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Text` | text | The text to show |
+| `Font` | font | The font; see the attributes below |
+| `Formatting` | formatting | Horizontal alignment and word wrap. The template sets `Centred` |
+| `Spacing` | number | Passed to the font as its spacing. The font object is shared by every window that uses it |
+| `Centred` | bool | `true` (the initial value) centres the text block vertically in the area. With `false` the label changes its own height to fit the lines whenever its text is set from script |
+
+`<Font>` takes three optional attributes for a plain drop shadow, which is the text drawn once
+more, offset, in `Backcolor`. All three are read whenever a `Font` element is present, so state
+them together. The [text effects](xml-reference.md#text-effects) are the newer way to get a
+shadow.
+
+| Attribute | Value | Meaning |
+| --- | --- | --- |
+| `shadow` | `true` or `1` | Draws the shadow |
+| `shadow_scale` | `width height` | Scale of the shadow text |
+| `shadow_offset` | `x y`, whole numbers | Offset of the shadow text |
+
+A label raises no events of its own.
+
+```xml
+<root>
+	<Children>
+		<Label name="LabelRight" file="base\label.xml">
+			<Properties>
+				<Area>16 16 298 16</Area>
+				<Formatting>RightAligned</Formatting>
+				<Font>smalldefault</Font>
+				<Forecolor>1 1 1 1</Forecolor>
+				<Text>Label, right aligned, small font</Text>
+			</Properties>
+		</Label>
+	</Children>
+</root>
+```
+
+## ImageBox
+
+One image from an imageset, tinted by `Backcolor`. There is no usable template:
+`base\staticimage.xml` has a `<StaticImage>` root, which is not a type the loader knows, so write
+the properties in the layout.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `imageset` | imageset name | The set the image comes from. Note the lower-case name |
+| `Image` | image name | The image in that set |
+| `HorzFormatting` | `Stretch`, `Tile`, `None`, `Zoom`, `Center` | How the image fills the width. `Stretch` is the initial value |
+| `VertFormatting` | the same | How the image fills the height |
+
+The formatting words may also be written in lower case. An image box raises no events of its own.
+
+```xml
+<root>
+	<Children>
+		<ImageBox name="TestImage1">
+			<Properties>
+				<Area>40 40 12 22</Area>
+				<imageset>Cursors</imageset>
+				<Image>CursorNormal</Image>
+			</Properties>
+		</ImageBox>
+	</Children>
+</root>
+```
+
+## Button
+
+A push button: a `Label` drawn over a background that changes with the state of the button.
+Template: `base\button.xml`.
+
+Beyond the `Label` properties it reads one imagery section, `<States imageset="...">`, with one
+child per state: `<Normal>`, `<Hovered>`, `<Pushed>` and `<Disabled>`. Each takes three
+attributes:
+
+| Attribute | Meaning |
+| --- | --- |
+| `Background` | Image for the middle |
+| `Left` | Image for the left end, drawn at its own width |
+| `Right` | Image for the right end, drawn at its own width |
+
+```xml
+<States imageset="skin">
+	<Normal Background="ButtonMiddleNormal" Left="ButtonLeftNormal" Right="ButtonRightNormal" />
+	<Hovered Background="ButtonMiddleHovered" Left="ButtonLeftHovered" Right="ButtonRightHovered" />
+	<Pushed Background="ButtonMiddlePushed" Left="ButtonLeftPushed" Right="ButtonRightPushed" />
+</States>
+```
+
+| Event | Raised when |
+| --- | --- |
+| `On_Clicked` | The left button is released over the button after it was pressed on it, or Space or Enter is released while the button has the focus |
+
+A button takes every mouse button event that reaches it, so a click on it never moves a
+`FrameWindow` underneath.
+
+```xml
+<root>
+	<Children>
+		<Button name="TestButton" file="base\button.xml">
+			<Properties>
+				<Area>16 16 110 24</Area>
+				<Text>Button</Text>
+			</Properties>
+			<Events>
+				<On_Clicked>this.text = "Clicked"</On_Clicked>
+			</Events>
+		</Button>
+	</Children>
+</root>
+```
+
+`base\tab.xml` is another `Button` template. Its `<FrameImagery>` section with `<State Type="...">`
+children is not something `Button` reads, so a button loaded from it has no background images.
+
+## ImageButton
+
+A button drawn from one whole image per state, stretched to the window; the label text is drawn
+on top. Templates: `base\imagebutton.xml` (the close-button images),
+`base\closebutton.xml` (hides its parent when clicked), `base\resize_button.xml` (a corner grip
+that resizes its parent) and `base\lockbutton.xml` (toggles `movable` on a parent `FrameWindow`).
+
+It reads the `Label` properties and its own form of `<States imageset="...">`: the children are
+again `<Normal>`, `<Hovered>`, `<Pushed>` and `<Disabled>`, but each takes a single lower-case
+`image` attribute. The `Background`, `Left` and `Right` attributes of a `Button` are not read.
+
+It raises `On_Clicked` as a `Button` does.
+
+```xml
+<root>
+	<Children>
+		<ImageButton name="TestImageButton" file="base\imagebutton.xml">
+			<Properties>
+				<Area>16 16 44 20</Area>
+				<States imageset="skin">
+					<Normal image="CloseButton" />
+					<Hovered image="CloseButtonHover" />
+					<Pushed image="CloseButtonPushed" />
+				</States>
+			</Properties>
+			<Events>
+				<On_Clicked>this.visible = false</On_Clicked>
+			</Events>
+		</ImageButton>
+	</Children>
+</root>
+```
+
+## Thumb
+
+The part of a slider that is dragged along a track. It is used as the child named `thumb` of a
+[`Slider`](#slider) rather than on its own. Template: `base\thumb.xml`.
+
+It reads the `ImageButton` properties, `<States>` with `image` attributes included, and:
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Horizontal` | bool | `true` (the initial value) moves the thumb along x, `false` along y |
+| `TrackArea` | `x y width height` | The area, in the parent's coordinates, the thumb can move in. A `Slider` or `ScrollBar` parent sets it itself |
+| `Progress` | number, 0–1 | Position along the track |
+| `Movable` | bool | `false` stops the mouse from dragging it. Initially `true` |
+
+Dragging a thumb does not raise `On_Clicked`. The thumb reports its movement to the slider that
+owns it, and the slider raises `On_Tracked`.
+
+This is how `base\slider.xml` declares its thumb:
+
+```xml
+<Thumb name="thumb" file="base\thumb.xml">
+	<Properties>
+		<Horizontal>true</Horizontal>
+		<Area>0 0 10 16</Area>
+	</Properties>
+</Thumb>
+```
+
+## ScrollThumb
+
+The thumb of a [`ScrollBar`](#scrollbar). Template: `base\scrollthumb.xml`.
+
+It reads the `Thumb` properties, but is drawn the way a `Button` is: its `<States>` children take
+`Background`, `Left` and `Right`. On a vertical thumb `Left` is the top end and `Right` the bottom
+end.
+
+```xml
+<ScrollThumb name="thumb" file="base\scrollthumb.xml">
+	<Properties>
+		<Horizontal>false</Horizontal>
+		<Area>0 17 17 16</Area>
+		<Align>hcenter</Align>
+		<Stick>hcenter</Stick>
+	</Properties>
+</ScrollThumb>
+```
+
+The excerpt is from `base\scrollbar.xml`.
+
+## Slider
+
+A value between 0 and 1, set by dragging a thumb. Template: `base\slider.xml`, which contains the
+thumb and an `On_MouseWheel` handler that moves the value by 0.01 per notch.
+
+A slider reads no properties of its own. It needs a child named `thumb` that is a `Thumb`, and it
+draws nothing itself, so the track in the example below is a separate `ImageBox` placed behind
+it.
+
+| Event | Raised when |
+| --- | --- |
+| `On_Tracked` | The thumb moves, whether by the mouse or from script |
+
+In script the value is `scroll`.
+
+```xml
+<root>
+	<Children>
+		<ImageBox name="SliderTrack">
+			<Properties>
+				<Area>16 26 220 4</Area>
+				<imageset>skin</imageset>
+				<Image>SliderTrack</Image>
+				<IgnoreInputEvents>true</IgnoreInputEvents>
+			</Properties>
+		</ImageBox>
+		<Slider name="TestSlider" file="base\slider.xml">
+			<Properties>
+				<Area>16 20 220 16</Area>
+			</Properties>
+			<Events>
+				<On_Load>this.scroll = 0.5</On_Load>
+				<On_Tracked>
+					gui:find("SliderValue").text = math.floor(this.scroll * 100 + 0.5) .. "%"
+				</On_Tracked>
+			</Events>
+		</Slider>
+		<Label name="SliderValue" file="base\label.xml">
+			<Properties>
+				<Area>244 20 70 16</Area>
+				<Formatting>RightAligned</Formatting>
+				<Forecolor>1 1 1 1</Forecolor>
+				<Text>50%</Text>
+			</Properties>
+		</Label>
+	</Children>
+</root>
+```
+
+The layout's `<Events>` section adds `On_Load` and `On_Tracked` to the handlers of the template;
+the template's `On_MouseWheel` handler stays.
+
+## ScrollBar
+
+A slider with a track, a thumb sized to the visible share of a document, and a button at each
+end. Template: `base\scrollbar.xml`, which is vertical and 17 units wide.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Horizontal` | bool | Direction of the bar. The template sets `false` |
+| `Step` | number | How far `scroll` (0–1) moves for one click on an end button or one notch of the wheel. The template sets `0.1` |
+| `Document` | number | Length of the scrolled content, in the same units as the bar's own length. The thumb covers the share of the track that the bar's length is of the document |
+
+The imagery section is `<Frame imageset="...">` with three children, each with an `Image`
+attribute: `<Background>`, `<Left>` and `<Right>` (the top and bottom ends of a vertical bar).
+
+The bar expects three named children: `thumb` (a `ScrollThumb`), `dec` and `inc` (buttons that
+step towards 0 and towards 1). The template provides all three.
+
+It raises `On_Tracked` as a `Slider` does.
+
+```xml
+<root>
+	<Children>
+		<ScrollBar name="TestScroll" file="base\scrollbar.xml">
+			<Properties>
+				<Area>16 16 17 180</Area>
+				<Document>720</Document>
+			</Properties>
+			<Events>
+				<On_Tracked>
+					gui:find("ScrollValue").text = "at " .. math.floor(this.scroll * 100 + 0.5) .. "%"
+				</On_Tracked>
+			</Events>
+		</ScrollBar>
+		<Label name="ScrollValue" file="base\label.xml">
+			<Properties>
+				<Area>40 16 80 16</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Forecolor>1 1 1 1</Forecolor>
+				<Text>at 0%</Text>
+			</Properties>
+		</Label>
+	</Children>
+</root>
+```
+
+## Checkbox
+
+A box that is checked or not, with a label to its right. Template: `base\checkbox.xml`.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Checked` | bool | The state at start |
+
+The imagery section is `<StateImagery imageset="...">` with four children, each with an `Image`
+attribute: `<Checked>`, `<Unchecked>`, `<CheckedHovered>` and `<UncheckedHovered>`. The hovered
+images fall back to the plain ones when they are missing.
+
+| Event | Raised when |
+| --- | --- |
+| `On_StateChanged` | The box is toggled: a click released over it, or Space or Enter released while it has the focus |
+
+A check box handles mouse buttons, mouse enter and mouse leave itself, so its `On_MouseButton`,
+`On_MouseEnter` and `On_MouseLeave` handlers are not called.
+
+```xml
+<root>
+	<Children>
+		<Checkbox name="TestCheck" file="base\checkbox.xml">
+			<Properties>
+				<Area>16 16 160 13</Area>
+				<Checked>true</Checked>
+				<Forecolor>1 1 1 1</Forecolor>
+				<Text>Checked at start</Text>
+			</Properties>
+			<Events>
+				<On_StateChanged>this.text = this.checked and "Checked" or "Not checked"</On_StateChanged>
+			</Events>
+		</Checkbox>
+	</Children>
+</root>
+```
+
+## Editbox
+
+A single line of editable text with a caret and a selection. Template: `base\editbox.xml`.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Text` | text | The text at start |
+| `MaxLength` | whole number | The longest text it accepts. The template sets `1024` |
+| `Password` | bool | Shows `*` in place of every character |
+| `Numeric` | bool | Accepts digits only (the gallery test types `a1b2` and gets `12`) |
+| `ReadOnly` | bool | Refuses typing |
+
+The text is always left aligned: `Formatting` is ignored.
+
+The imagery section is `<FrameImagery imageset="...">` with five children, each with an `Image`
+attribute: `<Left>`, `<Right>` and `<Background>` for the frame, `<Caret>` and `<Selection>`.
+
+An edit box raises no events of its own. To react to typing, handle the common `On_Char` or
+`On_KeyboardButton` event.
+
+```xml
+<root>
+	<Children>
+		<Editbox name="TestNumeric" file="base\editbox.xml">
+			<Properties>
+				<Area>16 16 224 24</Area>
+				<Numeric>true</Numeric>
+				<MaxLength>8</MaxLength>
+				<Text>42</Text>
+			</Properties>
+		</Editbox>
+	</Children>
+</root>
+```
+
+## KeyBinder
+
+A box that records the next key, mouse button or wheel movement, for key-binding screens.
+Template: `base\keybinder.xml`.
+
+It reads the `Label` properties, of which `Formatting` is ignored (the text is left aligned) and
+`TabStop` is forced off. The imagery section is `<FrameImagery imageset="...">` with `<Left>`,
+`<Right>` and `<Background>`, each with an `Image` attribute.
+
+A left click on the box arms it: it then takes all input, and the next key release, mouse button
+release, double click or wheel movement is reported and disarms it. The left Alt, Shift and Ctrl
+keys alone are not reported; they arrive as modifiers of the key that follows.
+
+| Event | Raised when |
+| --- | --- |
+| `On_KeyBind` | An armed box has caught an input. The arguments are a `BinderEventArgs`; see [Scripting](scripting.md#event-arguments) |
+
+The binder does not change its own text; the handler does.
+
+```xml
+<root>
+	<Children>
+		<KeyBinder name="TestBinder" file="base\keybinder.xml">
+			<Properties>
+				<Area>16 16 224 24</Area>
+				<Text>click, then press a key</Text>
+			</Properties>
+			<Events>
+				<On_KeyBind>
+					local args = to_bindargs(eventArgs)
+					if args.isKbd then
+						this.text = "bound to key " .. tostring(args.kbutton)
+					elseif args.isWheel then
+						this.text = "bound to wheel " .. tostring(args.mwheel)
+					else
+						this.text = "bound to mouse button " .. tostring(args.mbutton)
+					end
+				</On_KeyBind>
+			</Events>
+		</KeyBinder>
+	</Children>
+</root>
+```
+
+## Panel
+
+A rectangle with a frame, drawn from nine images; the usual background for a group of controls.
+Template: `base\panel.xml`.
+
+The imagery section is `<FrameImagery imageset="...">`. Each child takes an `Image` attribute:
+
+| Child | Part |
+| --- | --- |
+| `Background` | The fill |
+| `Top`, `Bottom`, `Left`, `Right` | The edges |
+| `TopLeft`, `TopRight`, `BottomLeft`, `BottomRight` | The corners |
+
+A panel raises no events of its own. Mouse events that no child handles pass through it to its
+parent.
+
+```xml
+<root>
+	<Children>
+		<Panel name="TestSubWindow" file="base\panel.xml">
+			<Properties>
+				<Area>16 16 298 58</Area>
+			</Properties>
+			<Children>
+				<Label name="PanelLabel" file="base\label.xml">
+					<Properties>
+						<Area>8 5 282 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Panel with a password edit box</Text>
+					</Properties>
+				</Label>
+				<Editbox name="TestSubEditWindow" file="base\editbox.xml">
+					<Properties>
+						<Area>8 26 282 24</Area>
+						<Password>true</Password>
+						<Text>secret</Text>
+					</Properties>
+				</Editbox>
+			</Children>
+		</Panel>
+	</Children>
+</root>
+```
+
+## FrameWindow
+
+A panel with a caption bar that the user can drag. Template: `base\framewindow.xml`, which adds a
+`Close` button (`base\closebutton.xml`) and a `Resize` grip (`base\resize_button.xml`). The sample
+layouts load it through `guitest\testfr.xml`, a thin wrapper around the same template.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Title` | text | The caption text |
+| `Font` | font | The caption font |
+| `Formatting` | formatting | Alignment of the caption text. The template sets `Centred` |
+| `CaptionColor` | colour | Colour of the caption text. Initially black |
+| `Movable` | bool | Whether the mouse can drag the window. Initially `true` |
+| `ClampToScreen` | bool | Keeps a dragged window inside its parent. Initially `true` |
+
+It has two imagery sections: the `<FrameImagery>` of a [`Panel`](#panel) for the body, and
+`<Caption imageset="...">` with `<Left>`, `<Right>` and `<Background>` (each with an `Image`
+attribute) for the caption bar. The caption is as tall as its left image.
+
+| Event | Raised when |
+| --- | --- |
+| `On_Move` | The window is being dragged |
+
+A movable frame window starts a drag on any mouse button press that reaches it, not only on the
+caption. A press reaches it when no child handled it: buttons, check boxes and edit boxes handle
+theirs, a plain `Label` or `WindowBase` does not. A child with an `On_MouseButton` handler of its
+own has to set `eventArgs.handled = true` on the press, or the frame window takes the mouse and the
+child never sees the release.
+
+```xml
+<root>
+	<Children>
+		<FrameWindow name="TestWindow" file="base\framewindow.xml">
+			<Properties>
+				<Area>10 10 330 120</Area>
+				<Title>Basic controls</Title>
+			</Properties>
+			<Children>
+				<Label name="LabelLeft" file="base\label.xml">
+					<Properties>
+						<Area>16 40 298 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Drag the window by its title, resize it by its corner grip.</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</FrameWindow>
+	</Children>
+</root>
+```
+
+## Progress
+
+The base of the two progress bars: a `Label` that also holds a value. On its own it draws only its
+text, and there is no template for it.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Progress` | number | The value at start |
+
+It raises no events of its own. The gallery layout has no plain `Progress`; the example below is
+the smallest layout the source allows (a label needs a `Font` to draw at all).
+
+```xml
+<root>
+	<Children>
+		<Progress name="Loading">
+			<Properties>
+				<Area>16 16 200 16</Area>
+				<Font>Default</Font>
+				<Forecolor>1 1 1 1</Forecolor>
+				<Progress>0.5</Progress>
+				<Text>Loading</Text>
+			</Properties>
+		</Progress>
+	</Children>
+</root>
+```
+
+## ProgressBar
+
+A bar that fills from the left as its value goes from 0 to 1, with the label text on top.
+Template: `base\progressbar.xml`.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Progress` | number | The value at start. Values are kept between −1 and 1 |
+| `Signed` | bool | The bar grows from the middle: to the right for positive values, to the left for negative ones |
+
+The imagery section is `<Bar imageset="...">` with `<Left>`, `<Right>` and `<Background>`, each
+with an `Image` attribute.
+
+It raises no events. From script a `ProgressBar` arrives as a plain window: cast it with
+`to_progress` to reach `progress`.
+
+```xml
+<root>
+	<Children>
+		<ProgressBar name="TestSigned" file="base\progressbar.xml">
+			<Properties>
+				<Area>16 16 298 16</Area>
+				<Signed>true</Signed>
+				<Progress>-0.5</Progress>
+			</Properties>
+			<Events>
+				<On_Load>to_progress(this).text = "signed"</On_Load>
+			</Events>
+		</ProgressBar>
+	</Children>
+</root>
+```
+
+## ImageBar
+
+A progress bar made of two images: a background, and a foreground cut off at the value's share of
+the width. Template: `base\imagebar.xml`.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Progress` | number, 0–1 | The value at start |
+
+The imagery section is `<Bar imageset="...">` with `<Background>` and `<Foreground>`, each with an
+`Image` attribute.
+
+It raises no events. As with `ProgressBar`, cast it with `to_progress` in script.
+
+```xml
+<root>
+	<Children>
+		<ImageBar name="TestImageBar" file="base\imagebar.xml">
+			<Properties>
+				<Area>16 16 298 12</Area>
+				<Progress>0.5</Progress>
+			</Properties>
+		</ImageBar>
+	</Children>
+</root>
+```
+
+## ScrollPane
+
+A window that shows a taller window through itself and moves it with a scroll bar. Template:
+`base\scrollpane.xml`, which contains the bar as the child named `scrollbar`.
+
+A scroll pane reads no properties of its own and raises no events of its own. What it scrolls is
+set from script with `setTarget`, usually in `On_Load`; the pane scrolls vertically and passes the
+mouse wheel on to its bar. It draws no frame, so the gallery puts a `Panel` behind it.
+
+```xml
+<root>
+	<Children>
+		<ScrollPane name="TestPane" file="base\scrollpane.xml">
+			<Properties>
+				<Area>16 16 184 80</Area>
+			</Properties>
+			<Children>
+				<Label name="PaneText" file="base\label.xml">
+					<Properties>
+						<Area>0 0 163 240</Area>
+						<Formatting>WordWrapLeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>A scroll pane shows a window that is taller than itself and moves it with its scroll bar. This label is 240 units tall inside a pane of 80. Use the arrows, drag the thumb, click the track or turn the wheel.</Text>
+					</Properties>
+				</Label>
+			</Children>
+			<Events>
+				<On_Load>this:setTarget(this:find("PaneText"))</On_Load>
+			</Events>
+		</ScrollPane>
+	</Children>
+</root>
+```
+
+## BaseList
+
+A container that arranges its children in rows of one or more columns and sets its own size to
+fit them. `ListBox` and `CategorizedList` build on it. There is no template for it.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Columns` | whole number, 1 or more | Children per row. Initially 1 |
+| `ColumnWidth` | number | Distance from one column to the next. Initially 100 |
+| `Borders` | `left top right bottom` | Space kept free inside the edges |
+| `HasFrame` | bool | Draws the panel frame given by `<FrameImagery>` (see [`Panel`](#panel)). Initially `false` |
+
+It raises no events of its own. The list is laid out again whenever a child is added or removed;
+its height in `Area` is only a starting value.
+
+The gallery layout has no plain `BaseList`; this example follows the source:
+
+```xml
+<root>
+	<Children>
+		<BaseList name="Grid">
+			<Properties>
+				<Area>16 16 240 1</Area>
+				<Columns>2</Columns>
+				<ColumnWidth>120</ColumnWidth>
+				<Borders>4 3 4 3</Borders>
+			</Properties>
+			<Children>
+				<Label name="A" file="base\label.xml">
+					<Properties>
+						<Size>120 16</Size>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>first</Text>
+					</Properties>
+				</Label>
+				<Label name="B" file="base\label.xml">
+					<Properties>
+						<Size>120 16</Size>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>second</Text>
+					</Properties>
+				</Label>
+				<Label name="C" file="base\label.xml">
+					<Properties>
+						<Size>120 16</Size>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>third</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</BaseList>
+	</Children>
+</root>
+```
+
+## ListBox
+
+A list of text rows; the row under the cursor is highlighted. Template: `base\listbox.xml`, which
+turns the frame on.
+
+It reads the `BaseList` properties and:
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Font` | font | The font of the rows |
+| `SelectImagery` | attributes `imageset` and `Image` | The image drawn behind the highlighted row. Both attributes sit on the element itself: `<SelectImagery imageset="skin" Image="TextSelectionBrush" />` |
+
+Rows are added from script with `addItem(text)`; each row is a `Label`.
+
+| Event | Raised when |
+| --- | --- |
+| `On_Clicked` | A mouse button is released over the list. `getSelectedItem()` returns the row under the cursor, or `nil` |
+
+```xml
+<root>
+	<Children>
+		<ListBox name="TestList" file="base\listbox.xml">
+			<Properties>
+				<Area>16 16 140 1</Area>
+				<Borders>4 3 4 3</Borders>
+			</Properties>
+			<Events>
+				<On_Load>
+					for _, name in ipairs({ "Apple", "Banana", "Cherry" }) do
+						this:addItem(name)
+					end
+				</On_Load>
+				<On_Clicked>
+					local item = this:getSelectedItem()
+					if item ~= nil then
+						gui:find("ListStatus").text = "picked " .. item.text
+					end
+				</On_Clicked>
+			</Events>
+		</ListBox>
+		<Label name="ListStatus" file="base\label.xml">
+			<Properties>
+				<Area>170 16 140 16</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Forecolor>1 1 1 1</Forecolor>
+				<Text>nothing picked</Text>
+			</Properties>
+		</Label>
+	</Children>
+</root>
+```
+
+## CategorizedList
+
+A list of named categories, each of which folds and unfolds when its heading is clicked.
+Template: `base\categorizedlist.xml`.
+
+It reads the `BaseList` properties and:
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Font` | font | The font of the category headings |
+| `Indent` | number | How far the items of a category are moved to the right. The template sets `16` |
+
+The imagery section is `<Folding imageset="...">` with `<Folded>` and `<Unfolded>`, each with an
+`Image` attribute: the mark drawn beside a heading.
+
+It raises no events of its own. Categories and their items are added from script; an item is any
+window, created with `gui:createWindow`. A new category starts folded.
+
+```xml
+<root>
+	<Children>
+		<CategorizedList name="TestCatList" file="base\categorizedlist.xml">
+			<Properties>
+				<Area>16 16 140 1</Area>
+				<Forecolor>1 1 1 1</Forecolor>
+			</Properties>
+			<Events>
+				<On_Load>
+					local category = this:getCategoryByIndex(this:addCategory("Fruit"))
+					for _, name in ipairs({ "Apple", "Banana" }) do
+						local item = gui:createWindow(this, "Fruit." .. name, "Label")
+						item.font = "Default"
+						item.formatting = Font.LeftAligned
+						item.forecolor = Color(1, 1, 1, 1)
+						item.area = Rect(0, 0, 120, 16)
+						item.text = name
+						category:add(item)
+					end
+					category:expand()
+				</On_Load>
+			</Events>
+		</CategorizedList>
+	</Children>
+</root>
+```
+
+## Combobox
+
+An edit box with a button that drops a list down; picking a row copies its text into the box.
+Template: `base\combobox.xml`, which is read-only and contains the two children the type needs:
+`_Btn` (an `ImageButton`) and `_List` (a `ListBox`).
+
+It reads the [`Editbox`](#editbox) properties and nothing more, and raises no events of its own.
+Rows are added from script with `AddItem(text)`; note the capital `A`.
+
+The template's `On_Load` handler assigns the box its own area again. A layout that gives the box
+an `On_Load` handler of its own replaces that one, so the gallery repeats the two lines:
+
+```xml
+<root>
+	<Children>
+		<Combobox name="TestCombo" file="base\combobox.xml">
+			<Properties>
+				<Area>16 16 224 24</Area>
+				<Text>pick a colour</Text>
+			</Properties>
+			<Events>
+				<On_Load>
+					local area = this.area
+					this.area = area
+					for _, colour in ipairs({ "Red", "Green", "Blue", "Yellow" }) do
+						this:AddItem(colour)
+					end
+				</On_Load>
+			</Events>
+		</Combobox>
+	</Children>
+</root>
+```
+
+## MarkupBase
+
+Text with inline markup: colours, images, list items. It word-wraps to the width of the window
+and sets its own height to fit. Template: `base\markupbase.xml`.
+
+It reads the `Label` properties and:
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Text` | text with [markup tags](#markup-tags) | The text to lay out |
+| `Margin` | `left top right bottom` | Space kept free inside the edges. Initially `4 4 4 4` |
+| `TextSpacing` | number | Line spacing as a factor of the line height. Initially 1.2 |
+| `ListSpacing` | number | The spacing used for `[*]` list items. Initially 2 |
+| `MinWidth` | number | Below this inner width the text is not laid out. Initially 40 |
+
+It raises no events of its own; links and tooltip spans are drawn but only
+[`MarkupText`](#markuptext) reacts to them.
+
+```xml
+<root>
+	<Children>
+		<MarkupBase name="Notice" file="base\markupbase.xml">
+			<Properties>
+				<Area>16 16 280 60</Area>
+				<Margin>6 0 6 0</Margin>
+				<Formatting>LeftAligned</Formatting>
+				<Forecolor>1 1 1 1</Forecolor>
+				<Text>Plain words, [color=FFC02020]red[/color] words and an image [img=skin,PlusNormal][/img] in the line.</Text>
+			</Properties>
+		</MarkupBase>
+	</Children>
+</root>
+```
+
+The gallery layout has no `MarkupBase` of its own; the example uses the same text and properties
+as its `MarkupText`.
+
+## MarkupText
+
+A `MarkupBase` that reacts to the mouse: links can be clicked and tooltip spans report when the
+cursor rests on them. Template: `base\markuptext.xml`. It reads the same properties as
+`MarkupBase`.
+
+| Event | Raised when |
+| --- | --- |
+| `On_MarkupMouseButton` | A mouse button is pressed or released over a `[url]` span. The arguments are a `MarkupEventArgs`: `type` and `id` come from the tag, `mbutton` and `mstate` from the mouse |
+| `On_MarkupTooltipShow` | The cursor has rested on a `[tt]` span; `id` is the number in the tag |
+| `On_MarkupTooltipHide` | The cursor has left the span |
+
+```xml
+<root>
+	<Children>
+		<MarkupText name="TestMarkup" file="base\markuptext.xml">
+			<Properties>
+				<Area>16 16 280 80</Area>
+				<Margin>6 0 6 0</Margin>
+				<Formatting>LeftAligned</Formatting>
+				<Forecolor>1 1 1 1</Forecolor>
+				<Text>A [url=link,1][color=FF2040C0]first link[/color][/url] and a [url=link,2][color=FF2040C0]second link[/color][/url] to click.</Text>
+			</Properties>
+			<Events>
+				<On_MarkupMouseButton>
+					local args = to_markupargs(eventArgs)
+					args.handled = true
+					if args.mstate == EventArgs.Up then
+						gui:find("MarkupStatus").text = "clicked " .. args.type .. " " .. tostring(args.id)
+					end
+				</On_MarkupMouseButton>
+			</Events>
+		</MarkupText>
+		<Label name="MarkupStatus" file="base\label.xml">
+			<Properties>
+				<Area>16 100 280 16</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Forecolor>1 1 1 1</Forecolor>
+				<Text>no link clicked</Text>
+			</Properties>
+		</Label>
+	</Children>
+</root>
+```
+
+The handler sets `handled` on the press as well as on the release. Inside a `FrameWindow` an
+unhandled press would start a drag of the window, and the release would never reach the link.
+
+### Markup tags
+
+Tags are written in square brackets, BBCode style: `[tag]`, `[tag=parameter]`, `[/tag]`.
+
+| Tag | Effect |
+| --- | --- |
+| `[color=RRGGBB]…[/color]` | Text colour, as hexadecimal digits. Eight digits (`AARRGGBB`) are accepted, but the alpha is ignored: the colour is always opaque |
+| `[img=imageset,image][/img]` | An image from an imageset, placed in the line |
+| `[url=type,id]…[/url]` | A link. `type` is any word and `id` a number; both arrive in `On_MarkupMouseButton`. The text of a link under the cursor is drawn in its inverse colour |
+| `[tt=id]…[/tt]` | A span with a tooltip. `id` is a number that arrives in `On_MarkupTooltipShow` |
+| `[*]` | Starts a list item on a new line, spaced by `ListSpacing` |
+| `[b]…[/b]`, `[i]…[/i]` | Parsed as bold and italic, but the renderer ignores both: the text looks the same |
+
+A line break in the text starts a new paragraph. Tags may be nested, as in the link above, whose
+colour comes from a `[color]` tag inside the `[url]` tag. A tag the parser does not know has no
+effect.
+
+This is the text the gallery sets from `test.lua`:
+
+```lua
+this.text = "Markup text mixes styles in one block: "
+	.. "[color=FFC02020]red[/color], [color=FF207020]green[/color] and [color=FF2040C0]blue[/color] words, "
+	.. "[b]bold[/b] and [i]italic[/i] spans, an image [img=skin,PlusNormal][/img] in the line, "
+	.. "a [url=link,1][color=FF2040C0]first link[/color][/url] and a [url=link,2][color=FF2040C0]second link[/color][/url] to click, "
+	.. "and a [tt=1][color=FF806000]word with a tooltip[/color][/tt]."
+	.. "[*]a list item"
+	.. "[*]another list item"
+```
+
+## Tooltip
+
+The system owns one tooltip window, `gui.tooltip`. It cannot be created in a layout. It is an
+empty window that draws nothing: a script loads content into it and places it.
+
+A window opts in with the common property `<Tooltip>true</Tooltip>`. When the cursor has rested
+on it for `gui.tooltipdelay` seconds (2 at start) the system raises `On_TooltipShow` on that
+window and shows the tooltip window; when the cursor leaves, or a button or the wheel is used, it
+raises `On_TooltipHide` and hides it. A `gui.tooltiplifetime` above 1 hides the tooltip after that
+many seconds.
+
+The gallery loads `guitest\tooltip.xml` (a `Panel` with a `Label`) into the tooltip once, and
+fills it in `On_TooltipShow`. This layout does the same in a few lines:
+
+```xml
+<root>
+	<Children>
+		<Button name="TestButton" file="base\button.xml">
+			<Properties>
+				<Area>16 16 110 24</Area>
+				<Text>Button</Text>
+				<Tooltip>true</Tooltip>
+			</Properties>
+			<Events>
+				<On_TooltipShow>
+					local text = "A tooltip for the button"
+					local width = #text * 6 + 16
+					local pos = gui.cursor.position
+					local tooltip = gui.tooltip
+					local panel = tooltip:find("TooltipPanel")
+					local caption = panel:find("TooltipText")
+					caption.text = text
+					caption.area = Rect(6, 3, width - 6, 19)
+					panel.area = Rect(0, 0, width, 22)
+					tooltip.area = Rect(pos.x + 14, pos.y + 18, pos.x + 14 + width, pos.y + 40)
+				</On_TooltipShow>
+			</Events>
+		</Button>
+	</Children>
+	<Events>
+		<On_Load>
+			gui.tooltipdelay = 0.5
+			gui:loadWindow(gui.tooltip, "guitest/tooltip.xml")
+		</On_Load>
+	</Events>
+</root>
+```
+
+## Menu
+
+The system owns one context menu, `gui.menu`. It cannot be created in a layout: `Menu` is not a
+type the loader knows. The system configures it from `base\menu.xml` and runs `base\menu.lua`,
+which defines the `ContextMenu` helper.
+
+`base\menu.xml` is the place to change how the menu looks. It reads the [`Panel`](#panel) frame
+imagery and:
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Font` | font | The font of the items |
+| `ItemHeight` | number | Height of one item. Initially 16 |
+| `Margin` | number | Space around each item. Initially 1 |
+| `MinWidth`, `MaxWidth` | number | Limits of the menu's width. Initially 48 and 512 |
+| `SelectImagery` | attributes `imageset` and `Image` | The image drawn behind the item under the cursor |
+
+| Event | Raised when |
+| --- | --- |
+| `On_MenuClicked` | A mouse button is pressed or released over an item. The arguments are a `MenuEventArgs`; `id` is the index of the item |
+
+A menu has no items of its own. A script fills it and shows it at the cursor, and installs the
+handler that reacts to a choice. A click anywhere outside the menu hides it.
+
+```xml
+<root>
+	<Children>
+		<Label name="MenuStatus" file="base\label.xml">
+			<Properties>
+				<Area>16 16 400 18</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Forecolor>1 0.9 0.5 1</Forecolor>
+				<IgnoreInputEvents>true</IgnoreInputEvents>
+				<Text>Right-click the background for a menu</Text>
+			</Properties>
+		</Label>
+	</Children>
+	<Events>
+		<On_MouseButton>
+			local args = to_mouseargs(eventArgs)
+			if args.mbutton == EventArgs.Right and args.mstate == EventArgs.Up then
+				ContextMenu.show({ "First item", "Second item", "Third item" })
+				gui.menu:addScriptEventHandler("On_MenuClicked", "MenuDemo_onMenu()")
+				args.handled = true
+			end
+		</On_MouseButton>
+		<On_Load>
+			function MenuDemo_onMenu()
+				local args = to_menuargs(eventArgs)
+				if args.mstate == EventArgs.Up then
+					local item = gui.menu:getItem(args.id)
+					local text = item ~= nil and item.text or tostring(args.id)
+					gui:find("MenuStatus").text = "Context menu: chose \"" .. text .. "\""
+					gui.menu:hide()
+				end
+				args.handled = true
+			end
+		</On_Load>
+	</Events>
+</root>
+```
+
+`ContextMenu.show(items)` takes a list of strings, or of tables `{ text = "...", icon = image }`.
+The gallery keeps the handler in `test.lua` (`Gallery.onMenu`); here it is defined in `On_Load`
+only to keep the example in one file.

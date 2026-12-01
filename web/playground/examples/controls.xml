@@ -1,0 +1,76 @@
+<?xml version="1.0" ?>
+<!-- A slider drives two progress bars; two check boxes report their state.
+     Handlers are in layout.lua. -->
+<root>
+	<Children>
+		<FrameWindow name="Mixer" file="base\framewindow.xml">
+			<Properties>
+				<Area>30 30 340 250</Area>
+				<Title>Controls</Title>
+			</Properties>
+			<Children>
+				<Label name="SliderLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 44 200 16</Area>
+						<Text>Drag the slider</Text>
+					</Properties>
+				</Label>
+				<Label name="Value" file="base\label.xml">
+					<Properties>
+						<Area>224 44 100 16</Area>
+						<Formatting>RightAligned</Formatting>
+						<Text>50%</Text>
+					</Properties>
+				</Label>
+				<Slider name="Level" file="base\slider.xml">
+					<Properties>
+						<Area>16 66 308 16</Area>
+					</Properties>
+					<Events>
+						<On_Load>to_slider(this).scroll = 0.5</On_Load>
+						<On_Tracked>Mixer.onLevel()</On_Tracked>
+					</Events>
+				</Slider>
+				<ProgressBar name="Bar" file="base\progressbar.xml">
+					<Properties>
+						<Area>16 96 308 18</Area>
+						<Progress>0.5</Progress>
+					</Properties>
+				</ProgressBar>
+				<ProgressBar name="Inverse" file="base\progressbar.xml">
+					<Properties>
+						<Area>16 122 308 18</Area>
+						<Progress>0.5</Progress>
+					</Properties>
+				</ProgressBar>
+
+				<Checkbox name="Sound" file="base\checkbox.xml">
+					<Properties>
+						<Area>16 160 150 20</Area>
+						<Text>Sound</Text>
+						<Checked>true</Checked>
+					</Properties>
+					<Events>
+						<On_StateChanged>Mixer.onCheck()</On_StateChanged>
+					</Events>
+				</Checkbox>
+				<Checkbox name="Music" file="base\checkbox.xml">
+					<Properties>
+						<Area>16 184 150 20</Area>
+						<Text>Music</Text>
+					</Properties>
+					<Events>
+						<On_StateChanged>Mixer.onCheck()</On_StateChanged>
+					</Events>
+				</Checkbox>
+				<Label name="Checks" file="base\label.xml">
+					<Properties>
+						<Area>170 172 154 16</Area>
+						<Formatting>RightAligned</Formatting>
+						<Text>on: sound</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</FrameWindow>
+	</Children>
+</root>

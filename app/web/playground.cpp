@@ -1,0 +1,345 @@
+// The browser playground: gamegui compiled to WebAssembly, drawing with the
+// software render device into a pixel buffer the page copies to a canvas.
+//
+// The page (web/playground/) owns the editor and the canvas; this file is the
+// library's side of it and runs in a worker (web/assets/gamegui-worker.js), so
+// a slow frame never holds up typing. The functions below are all the worker
+// calls. Files the page sets with gg_set_file() shadow the data directory
+// packed with the build, so the layout being edited never touches a disk.
+
+#include <guilib/guilib.h>
+#include <guiplatform/renderer_software.h>
+
+#include "../common/gui_filesystem.h"
+
+#include <emscripten.h>
+
+#include <cstdint>
+#include <exception>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+using gui::software_platform::RenderDeviceSoftware;
+
+// Hands a log line to the page: Module.onGuiLog(level, text), levels as in
+// gui::log (0 system, 1 message, 2 warning, 3 error, 4 critical).
+EM_JS(void, gg_emit_log, (int level, const char* text), {
+	if (Module.onGuiLog)
+		Module.onGuiLog(level, UTF8ToString(text));
+});
+
+namespace
+{
+	std::string normalized(std::string name)
+	{
+		for (char& c : name)
+			if (c == '\\') c = '/';
+		return name;
+	}
+
+	/// The packed data directory, with the page's files on top of it.
+	class OverlayFilesystem : public gui::platform::filesystem
+	{
+	public:
+		explicit OverlayFilesystem(const std::string& root) : gui::platform::filesystem(root) {}
+
+		void set(const std::string& name, const std::string& text) { m_files[normalized(name)] = text; }
+		void remove(const std::string& name) { m_files.erase(normalized(name)); }
+
+		std::string load_text(const std::string& filename) override
+		{
+			auto it = m_files.find(normalized(filename));
+			if (it != m_files.end())
+				return it->second;
+			return gui::platform::filesystem::load_text(filename);
+		}
+
+		gui::data_ptr load_binary(const std::string& filename) override
+		{
+			auto it = m_files.find(normalized(filename));
+			if (it == m_files.end())
+				return gui::platform::filesystem::load_binary(filename);
+			if (it->second.empty())
+				return gui::data_ptr();
+			gui::data_ptr out(new gui::data);
+			out->ptr = new char[it->second.size()];
+			out->size = it->second.size();
+			memcpy(out->ptr, it->second.data(), it->second.size());
+			return out;
+		}
+
+	private:
+		std::map<std::string, std::string> m_files;
+	};
+
+	class PageLog : public gui::log
+	{
+	public:
+		void write(gui::log::level l, const std::string& msg) override
+		{
+			if (l >= gui::log::error)
+				++errors;
+			gg_emit_log((int)l, msg.c_str());
+		}
+		unsigned errors = 0;
+	};
+
+	struct Playground
+	{
+		std::shared_ptr<OverlayFilesystem> fs;
+		PageLog log;
+		std::shared_ptr<RenderDeviceSoftware> device;
+		std::shared_ptr<gui::Renderer> renderer;
+		std::shared_ptr<gui::System> system;
+
+		int width = 0, height = 0;	// GUI units (CSS pixels)
+		float scale = 1.f;			// buffer pixels per GUI unit
+		bool pointerInside = false;	// the GUI draws the cursor only then
+
+		/// A layout may show the cursor itself (the gallery does), so while
+		/// the pointer is away the cursor is also parked outside the frame.
+		void showCursor()
+		{
+			gui::Cursor& cursor = system->getCursor();
+			cursor.setType("CursorNormal");
+			cursor.setVisible(pointerInside);
+			if (!pointerInside)
+				cursor.setPosition(gui::point(-1000.f, -1000.f));
+		}
+		std::vector<uint8_t> frame;	// RGBA, top row first
+		std::string text;			// what gg_get_file() last returned
+
+		int pixelWidth() const { return (int)(width * scale + 0.5f); }
+		int pixelHeight() const { return (int)(height * scale + 0.5f); }
+
+		void applyViewport()
+		{
+			gui::RenderDevice::ViewPort vp = { 0, 0, (unsigned)width, (unsigned)height };
+			device->setViewport(vp);
+			frame.assign((size_t)pixelWidth() * pixelHeight() * 4, 0);
+		}
+
+		void send(gui::event& e)
+		{
+			if (system)
+				system->handle_event(e);
+		}
+	};
+
+	Playground g;
+
+	// Nothing the page calls may let an exception out: it would abort the module.
+	template <class F>
+	bool guarded(const char* what, F&& body)
+	{
+		try {
+			body();
+			return true;
+		} catch (const std::exception& e) {
+			g.log.write(gui::log::error, std::string(what) + ": " + e.what());
+		} catch (...) {
+			g.log.write(gui::log::error, std::string(what) + ": unknown exception");
+		}
+		return false;
+	}
+}
+
+extern "C" {
+
+/// Creates the GUI system for a view of width x height GUI units drawn at
+/// scale buffer pixels per unit (the page passes devicePixelRatio). Fonts
+/// rasterise at that density, so a new scale means calling this again.
+EMSCRIPTEN_KEEPALIVE int gg_init(int width, int height, float scale)
+{
+	return guarded("init", [&] {
+		g.system.reset();
+		g.renderer.reset();
+		g.device.reset();
+		if (!g.fs)
+			g.fs = std::make_shared<OverlayFilesystem>("/data");
+
+		g.width = width > 0 ? width : 1;
+		g.height = height > 0 ? height : 1;
+		g.scale = scale > 0 ? scale : 1.f;
+
+		g.device = std::make_shared<RenderDeviceSoftware>(g.fs);
+		// One thread: a page without cross-origin isolation has no threads
+		// that share memory, and GitHub Pages cannot send those headers.
+		g.device->setThreadCount(1);
+		g.applyViewport();
+
+		g.renderer = std::make_shared<gui::Renderer>(*g.device, g.fs);
+		g.renderer->setPixelScale(g.scale);
+
+		g.system = std::make_shared<gui::System>(*g.renderer, "default", nullptr, g.log);
+		g.showCursor();
+	}) ? 1 : 0;
+}
+
+/// The view changed size (GUI units); the scale stays.
+EMSCRIPTEN_KEEPALIVE void gg_resize(int width, int height)
+{
+	if (!g.system || width <= 0 || height <= 0)
+		return;
+	guarded("resize", [&] {
+		g.width = width;
+		g.height = height;
+		g.applyViewport();
+		gui::event e = { 0 };
+		e.type = gui::event_viewport_resize;
+		g.send(e);
+	});
+}
+
+/// Sets a file that shadows the packed data, e.g. "playground/layout.xml".
+EMSCRIPTEN_KEEPALIVE void gg_set_file(const char* name, const char* text)
+{
+	if (!g.fs)
+		g.fs = std::make_shared<OverlayFilesystem>("/data");
+	g.fs->set(name, text ? text : "");
+}
+
+EMSCRIPTEN_KEEPALIVE void gg_remove_file(const char* name)
+{
+	if (g.fs)
+		g.fs->remove(name);
+}
+
+/// A text file as the GUI sees it; empty if there is none. The pointer is
+/// good until the next call.
+EMSCRIPTEN_KEEPALIVE const char* gg_get_file(const char* name)
+{
+	g.text.clear();
+	if (g.fs)
+		g.text = g.fs->load_text(name);
+	return g.text.c_str();
+}
+
+/// Drops every window and the script state, then loads a layout. Fonts,
+/// imagesets and textures stay loaded unless complete is set, so an edit to
+/// the layout does not rasterise every glyph again. Returns 1 if the layout
+/// loaded; what went wrong arrives through the log.
+EMSCRIPTEN_KEEPALIVE int gg_load(const char* layout, int complete)
+{
+	if (!g.system)
+		return 0;
+	bool loaded = false;
+	guarded("load", [&] {
+		g.renderer->clearRenderList();
+		g.system->reset(complete != 0, true);
+		g.showCursor();
+		loaded = g.system->loadXml(layout) != nullptr;
+	});
+	return loaded ? 1 : 0;
+}
+
+/// Errors logged since the module started.
+EMSCRIPTEN_KEEPALIVE unsigned gg_error_count()
+{
+	return g.log.errors;
+}
+
+/// Advances the GUI by dt seconds and draws it. Returns the frame: rows of
+/// RGBA8, top row first, gg_frame_width() x gg_frame_height() pixels.
+EMSCRIPTEN_KEEPALIVE const uint8_t* gg_frame(double dt)
+{
+	if (!g.system || g.frame.empty())
+		return nullptr;
+
+	RenderDeviceSoftware::Target target;
+	target.pixels = g.frame.data();
+	target.width = (unsigned)g.pixelWidth();
+	target.height = (unsigned)g.pixelHeight();
+	target.stride = (size_t)target.width * 4;
+	target.order = RenderDeviceSoftware::RGBA;
+	// The sample's background, (0.32, 0.33, 0.35).
+	RenderDeviceSoftware::clear(target, 82, 84, 89, 255);
+
+	g.device->beginFrame(target);
+	guarded("frame", [&] {
+		g.system->tick((float)dt);
+		g.system->draw();
+		g.renderer->setOriginalSize(gui::Size((float)g.width, (float)g.height));
+		g.system->render();
+	});
+	g.device->endFrame();
+	return g.frame.data();
+}
+
+EMSCRIPTEN_KEEPALIVE int gg_frame_width() { return g.pixelWidth(); }
+EMSCRIPTEN_KEEPALIVE int gg_frame_height() { return g.pixelHeight(); }
+
+EMSCRIPTEN_KEEPALIVE void gg_mouse_move(int x, int y)
+{
+	guarded("mouse move", [&] {
+		gui::event e = { 0 };
+		e.type = gui::event_mouse | gui::mouse_move;
+		e.mouse.x = x;
+		e.mouse.y = y;
+		g.send(e);
+		// The page says the pointer left by moving it far outside.
+		g.pointerInside = x > -1000;
+		g.system->getCursor().setVisible(g.pointerInside);
+	});
+}
+
+/// button: 0 left, 1 middle, 2 right, as the browser numbers them.
+EMSCRIPTEN_KEEPALIVE void gg_mouse_button(int button, int down)
+{
+	if (button < 0 || button > 2)
+		return;
+	guarded("mouse button", [&] {
+		static const int buttons[] = { gui::button_left, gui::button_middle, gui::button_right };
+		gui::event e = { 0 };
+		e.type = gui::event_mouse | gui::mouse_button;
+		e.type |= down ? gui::event_key_down : gui::event_key_up;
+		e.mouse.button = buttons[button];
+		g.send(e);
+	});
+}
+
+EMSCRIPTEN_KEEPALIVE void gg_mouse_wheel(int delta)
+{
+	guarded("mouse wheel", [&] {
+		gui::event e = { 0 };
+		e.type = gui::event_mouse | gui::mouse_wheel;
+		e.mouse.delta = delta;
+		g.send(e);
+	});
+}
+
+/// key is a Windows virtual-key code, which is what KeyboardEvent.keyCode holds.
+EMSCRIPTEN_KEEPALIVE void gg_key(int key, int down)
+{
+	guarded("key", [&] {
+		gui::event e = { 0 };
+		e.type = gui::event_keyboard;
+		e.type |= down ? gui::event_key_down : gui::event_key_up;
+		e.keyboard.key = (gui::EventArgs::Keys)key;
+		g.send(e);
+	});
+}
+
+EMSCRIPTEN_KEEPALIVE void gg_char(unsigned int codepoint)
+{
+	guarded("char", [&] {
+		gui::event e = { 0 };
+		e.type = gui::event_char;
+		e.text.code = codepoint;
+		g.send(e);
+	});
+}
+
+/// The canvas lost the keyboard.
+EMSCRIPTEN_KEEPALIVE void gg_blur()
+{
+	guarded("blur", [&] {
+		gui::event e = { 0 };
+		e.type = gui::event_focus;
+		g.send(e);
+	});
+}
+
+} // extern "C"
