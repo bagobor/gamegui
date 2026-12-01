@@ -54,17 +54,24 @@ jobs:
       # context, so the sample can draw a few frames there, and then replay
       # the input script that exercises every control, with OpenGL, with
       # Vulkan under the validation layer and with the software renderer.
+      # --check-formats draws a swatch of every texture format and fails if a
+      # colour reads back wrong.
       - name: Run the sample
         if: runner.os == 'Linux'
         run: |
           xvfb-run -a ./build/cmake/guitest --frames 30
           xvfb-run -a ./build/cmake/guitest --script guitest/controls.script
+          xvfb-run -a ./build/cmake/guitest --check-formats
           GAMEGUI_VULKAN_VALIDATION=1 xvfb-run -a ./build/cmake/guitest --renderer vulkan --script guitest/controls.script
           xvfb-run -a ./build/cmake/guitest --renderer software --script guitest/controls.script
+          GAMEGUI_VULKAN_VALIDATION=1 xvfb-run -a ./build/cmake/guitest --renderer vulkan --check-formats
+          xvfb-run -a ./build/cmake/guitest --renderer software --check-formats
 
       # The macOS runners have no accelerated OpenGL, which GLFW needs for a
       # window, so the software renderer (shown through OpenGL) is replayed
       # on Linux only; ctest checks its pixels here.
       - name: Run the sample with Metal
         if: runner.os == 'macOS'
-        run: ./build/cmake/guitest --renderer metal --script guitest/controls.script
+        run: |
+          ./build/cmake/guitest --renderer metal --script guitest/controls.script
+          ./build/cmake/guitest --renderer metal --check-formats

@@ -10,16 +10,16 @@ std::size_t textureMemoryBytes(const Texture& tex)
 {
 	const Size& size = tex.getSize();
 	const double pixels = (double)size.width * (double)size.height;
-	double bytesPerPixel = 4.0;
+	// a render device reports the format it stores, which may be wider than the one it was given
+	double bytesPerPixel = Texture::bytesPerPixel(tex.getPixelFormat());
 	switch (tex.getPixelFormat())
 	{
-	case Texture::PF_RGB888:	bytesPerPixel = 3.0; break;
-	case Texture::PF_RGB565:
-	case Texture::PF_RGBA4444:
-	case Texture::PF_RGB5A1:	bytesPerPixel = 2.0; break;
 	case Texture::PF_PVRTC4:	bytesPerPixel = 0.5; break;
 	case Texture::PF_PVRTC2:	bytesPerPixel = 0.25; break;
-	default: break;
+	default:
+		if (!bytesPerPixel)
+			bytesPerPixel = 4.0;
+		break;
 	}
 	return (std::size_t)(pixels * bytesPerPixel);
 }

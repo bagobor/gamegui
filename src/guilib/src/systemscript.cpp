@@ -364,6 +364,25 @@ void System::makeLuaBinding(void)
 			.addProperty("b", &Color::getBlue, &Color::setBlue)
 			.addProperty("a", &Color::getAlpha, &Color::setAlpha)
 		.endClass()
+		// Colours and the offset come back as copies, like the window's text
+		// effect properties: assign a whole Color or Point to change one.
+		.beginClass<TextEffects>("TextEffects")
+			.addIndexMetaMethod(+[](TextEffects&, const luabridge::LuaRef& key, lua_State* L) { return script::getObjectField(L, key); })
+			.addNewIndexMetaMethod(+[](TextEffects&, const luabridge::LuaRef& key, const luabridge::LuaRef& value, lua_State* L) {
+				script::setObjectField(L, key, value);
+				return luabridge::LuaRef(L);
+			})
+			.addConstructor<void(), void(const TextEffects&)>()
+			.addProperty("outlineColor", +[](const TextEffects* fx) { return fx->outlineColor; }, +[](TextEffects* fx, Color c) { fx->outlineColor = c; })
+			.addProperty("outlineWidth", &TextEffects::outlineWidth, &TextEffects::outlineWidth)
+			.addProperty("glowColor", +[](const TextEffects* fx) { return fx->glowColor; }, +[](TextEffects* fx, Color c) { fx->glowColor = c; })
+			.addProperty("glowSize", &TextEffects::glowSize, &TextEffects::glowSize)
+			.addProperty("shadowColor", +[](const TextEffects* fx) { return fx->shadowColor; }, +[](TextEffects* fx, Color c) { fx->shadowColor = c; })
+			.addProperty("shadowOffset", +[](const TextEffects* fx) { return fx->shadowOffset; }, +[](TextEffects* fx, point p) { fx->shadowOffset = p; })
+			.addProperty("shadowSoftness", &TextEffects::shadowSoftness, &TextEffects::shadowSoftness)
+			.addFunction("any", &TextEffects::any)
+			.addFunction("extent", &TextEffects::extent)
+		.endClass()
 		.beginClass<log>("LogHelper")
 			.addFunction("warn", &log::wrn)
 			.addFunction("err", &log::err)
@@ -410,6 +429,17 @@ void System::makeLuaBinding(void)
 			.addProperty("enabled", &WindowBase::getEnabled, &WindowBase::setEnabled)
 			.addProperty("backcolor", &WindowBase::getBackColor, &WindowBase::setBackColor)
 			.addProperty("forecolor", &WindowBase::getForeColor, &WindowBase::setForeColor)
+			.addProperty("textOutlineColor", &WindowBase::getTextOutlineColor, &WindowBase::setTextOutlineColor)
+			.addProperty("textOutlineWidth", &WindowBase::getTextOutlineWidth, &WindowBase::setTextOutlineWidth)
+			.addProperty("textGlowColor", &WindowBase::getTextGlowColor, &WindowBase::setTextGlowColor)
+			.addProperty("textGlowSize", &WindowBase::getTextGlowSize, &WindowBase::setTextGlowSize)
+			.addProperty("textShadowColor", &WindowBase::getTextShadowColor, &WindowBase::setTextShadowColor)
+			.addProperty("textShadowOffset", &WindowBase::getTextShadowOffset, &WindowBase::setTextShadowOffset)
+			.addProperty("textShadowSoftness", &WindowBase::getTextShadowSoftness, &WindowBase::setTextShadowSoftness)
+			// all of them at once, as a copy, e.g. for render:drawText in On_Draw
+			.addProperty("textEffects",
+				+[](const WindowBase* self) { return self->getTextEffects(); },
+				+[](WindowBase* self, const TextEffects& fx) { self->setTextEffects(fx); })
 			.addProperty("tag", &WindowBase::getUserData, &WindowBase::setUserData)
 			.addProperty("alwaysOnTop", &WindowBase::getAlwaysOnTop, &WindowBase::setAlwaysOnTop)
 			.addProperty("draggable", &WindowBase::isDraggable, &WindowBase::setDraggable)
@@ -735,6 +765,11 @@ void System::makeLuaBinding(void)
 	luabridge::setGlobal(L, this, "gui");
 	luabridge::setGlobal(L, m_renderHelper.get(), "render");
 	luabridge::setGlobal(L, &m_logger, "log");
+
+	// A state the GUI created is sandboxed once everything is registered; a
+	// host's own state is left to the host.
+	if (m_scriptSys.ownsState())
+		m_scriptSys.sandbox();
 }
 
 }

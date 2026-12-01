@@ -345,7 +345,7 @@ namespace gui
 				s.m_left += p->area.m_left;
 				s.m_top += p->area.m_top;
 
-				m_font->drawText(p->name, s, 1.0f, finalClip, LeftAligned, m_foreColor, 1.f, 1.f);
+				m_font->drawText(p->name, s, 1.0f, finalClip, LeftAligned, m_foreColor, 1.f, 1.f, textEffects());
 
 				s.m_left = finalRect.m_left;
 				s.setSize(Size(m_indent, m_indent));

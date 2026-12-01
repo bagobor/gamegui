@@ -2,6 +2,9 @@
 // Set GAMEGUI_VULKAN_VALIDATION=1 to load the Khronos validation layer; each
 // message it reports counts as an error.
 
+// for VkPhysicalDevicePortabilitySubsetFeaturesKHR
+#define VK_ENABLE_BETA_EXTENSIONS
+
 #include "graphics.h"
 
 #include <guiplatform/renderer_vulkan.h>
@@ -98,6 +101,7 @@ namespace
 			info.queue = m_queue;
 			info.renderPass = m_renderPass;
 			info.framesInFlight = FRAMES_IN_FLIGHT;
+			info.portabilitySwizzle = m_portabilitySwizzle;
 			auto device = std::make_shared<gui::vulkan_platform::RenderDeviceVulkan>(fs, info);
 			m_renderDevice = device;
 			return device;
@@ -369,9 +373,26 @@ namespace
 
 			std::vector<const char*> exts;
 			exts.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-			// Required whenever the device offers it (MoltenVK does).
-			if (hasExtension(available, "VK_KHR_portability_subset"))
+			// Required whenever the device offers it (MoltenVK does). The GUI
+			// reads one-channel textures through swizzled image views, which
+			// such a device allows only with imageViewFormatSwizzle.
+			VkPhysicalDevicePortabilitySubsetFeaturesKHR portability = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR };
+			bool hasPortability = false;
+			if (hasExtension(available, "VK_KHR_portability_subset")) {
 				exts.push_back("VK_KHR_portability_subset");
+				hasPortability = true;
+				auto getFeatures2 = (PFN_vkGetPhysicalDeviceFeatures2KHR)vkGetInstanceProcAddr(m_instance, "vkGetPhysicalDeviceFeatures2KHR");
+				if (getFeatures2) {
+					VkPhysicalDeviceFeatures2KHR features = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2_KHR };
+					features.pNext = &portability;
+					getFeatures2(m_physical, &features);
+					// enable just the one feature
+					const VkBool32 swizzle = portability.imageViewFormatSwizzle;
+					portability = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR };
+					portability.imageViewFormatSwizzle = swizzle;
+					m_portabilitySwizzle = swizzle == VK_TRUE;
+				}
+			}
 
 			const float priority = 1.f;
 			VkDeviceQueueCreateInfo qci = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
@@ -380,6 +401,8 @@ namespace
 			qci.pQueuePriorities = &priority;
 
 			VkDeviceCreateInfo dci = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
+			if (hasPortability)
+				dci.pNext = &portability;
 			dci.queueCreateInfoCount = 1;
 			dci.pQueueCreateInfos = &qci;
 			dci.enabledExtensionCount = (uint32_t)exts.size();
@@ -733,6 +756,7 @@ namespace
 		uint64_t m_timestampMask = 0;
 		VkDevice m_device = VK_NULL_HANDLE;
 		VkQueue m_queue = VK_NULL_HANDLE;
+		bool m_portabilitySwizzle = false;
 		VkSurfaceFormatKHR m_format = {};
 		VkRenderPass m_renderPass = VK_NULL_HANDLE;
 		VkCommandPool m_commandPool = VK_NULL_HANDLE;

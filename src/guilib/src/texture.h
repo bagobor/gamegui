@@ -31,12 +31,36 @@ namespace gui
 			PF_RGB5A1 = 0x40 | PF_FLAG_ALPHA,
 			PF_PVRTC4 = 0x50 | PF_FLAG_ALPHA | PF_FLAG_COMPRESSED,
 			PF_PVRTC2 = 0x60 | PF_FLAG_ALPHA | PF_FLAG_COMPRESSED,
+			PF_A8 = 0x70 | PF_FLAG_ALPHA, //! 1 byte of coverage; samples as white with that alpha (glyphs, masks).
+			PF_R8 = 0x80, //! 1 byte; samples as (r, 0, 0, 1).
+			PF_RG8 = 0x90, //! 2 bytes, red then green; samples as (r, g, 0, 1).
+			PF_R16F = 0xA0, //! A 16-bit IEEE half float; samples as (r, 0, 0, 1).
+			PF_RGBA16F = 0xB0 | PF_FLAG_ALPHA, //! 4 half floats, RGBA in that order.
 
 			//! Default texture format: RGBA8888
 			PF_Default = PF_RGBA8888,
-			
+
 			PF_MASK = 0xFF
 		};
+
+		/// Bytes one pixel of an uncompressed format takes; 0 for a
+		/// compressed or unknown one.
+		static unsigned int bytesPerPixel(PixelFormat format)
+		{
+			switch (format) {
+			case PF_A8:
+			case PF_R8:			return 1;
+			case PF_RG8:
+			case PF_R16F:
+			case PF_RGB565:
+			case PF_RGBA4444:
+			case PF_RGB5A1:		return 2;
+			case PF_RGB888:		return 3;
+			case PF_RGBA8888:	return 4;
+			case PF_RGBA16F:	return 8;
+			default:			return 0;
+			}
+		}
 
 		enum ImageFormat
 		{

@@ -45,3 +45,25 @@ namespace luabridge
 		static bool isInstance(lua_State* L, int index);
 	};
 }
+
+namespace gui
+{
+	/// Pushes the table scripts use as their globals: the sandboxed script
+	/// environment (see ScriptSystem::sandbox), or the state's globals when the
+	/// state is not sandboxed.
+	void pushScriptEnvironment(lua_State* L);
+
+	/// Pops the value on top of the stack into the script environment as 'name'.
+	void setScriptGlobal(lua_State* L, const char* name);
+
+	/// Sets 'name' in the script environment. Use this, not luabridge::setGlobal:
+	/// the globals of a sandboxed state are read-only.
+	template <class T>
+	bool setScriptGlobal(lua_State* L, T&& value, const char* name)
+	{
+		if (!luabridge::push(L, std::forward<T>(value)))
+			return false;
+		setScriptGlobal(L, name);
+		return true;
+	}
+}

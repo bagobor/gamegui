@@ -156,6 +156,63 @@ namespace
 		assert(r.note == "mine" and Rect(0, 0, 1, 1).note == nil)
 		render:drawText(gui:getWindowManager():getFont("default"), "text", r, r, Font.LeftAligned, Color(1, 0, 1, 1))
 
+		-- text effects: none by default, set from XML or from scripts
+		local plain = this:find("LabelLeft")
+		assert(plain.textOutlineColor.a == 0 and plain.textGlowColor.a == 0 and plain.textShadowColor.a == 0, "no effects by default")
+		local glow = gui:find("TextEffects.FxGlow")
+		assert(glow ~= nil and glow.textGlowSize == 5 and glow.textGlowColor.b == 1, "glow from XML")
+		local shadow = gui:find("TextEffects.FxShadow")
+		assert(shadow.textShadowOffset.x == 3 and shadow.textShadowOffset.y == 3 and shadow.textShadowSoftness == 2, "shadow from XML")
+		assert(gui:find("TextEffects.FxOutline").textOutlineWidth == 1.5, "outline from XML")
+		plain.textOutlineColor = Color(0, 0, 0, 1)
+		plain.textOutlineWidth = 2
+		plain.textShadowColor = Color(0, 0, 0, 0.5)
+		plain.textShadowOffset = Point(1.5, 2)
+		plain.textShadowSoftness = 3
+		assert(plain.textOutlineColor.a == 1 and plain.textOutlineWidth == 2, "outline from a script")
+		assert(plain.textShadowOffset.x == 1.5 and plain.textShadowOffset.y == 2 and plain.textShadowSoftness == 3, "shadow from a script")
+
+		-- text effects as a value, for render:drawText
+		local fx = TextEffects()
+		assert(not fx:any() and fx:extent() == 0, "a new TextEffects draws nothing")
+		fx.outlineColor = Color(0, 0, 0, 1)
+		fx.outlineWidth = 1.5
+		fx.shadowColor = Color(0, 0, 0, 0.5)
+		fx.shadowOffset = Point(2, -1)
+		assert(fx:any() and fx.outlineWidth == 1.5 and fx.outlineColor.a == 1 and fx.shadowOffset.y == -1, "TextEffects fields")
+		assert(fx:extent() == 1.5 + 1.5 + 2, "extent: outline, default softness, largest offset")
+		local copy = TextEffects(fx)
+		copy.outlineWidth = 3
+		local colour = fx.outlineColor
+		colour.a = 0.25
+		assert(fx.outlineWidth == 1.5 and fx.outlineColor.a == 1, "copies and colours are separate values")
+
+		-- a window's effects come back as a copy, and can be set all at once
+		local all = gui:find("TextEffects.FxAll").textEffects
+		assert(all.outlineWidth == 1 and all.glowSize == 4 and all.shadowSoftness == 2.5 and all.shadowOffset.y == 3, "a window's effects")
+		all.glowSize = 2
+		assert(gui:find("TextEffects.FxAll").textGlowSize == 4, "textEffects is a copy")
+		local outlined = gui:find("TextEffects.FxOutline")
+		local saved = outlined.textEffects
+		outlined.textEffects = fx
+		assert(outlined.textOutlineWidth == 1.5 and outlined.textShadowOffset.x == 2, "textEffects sets them all")
+		outlined.textEffects = saved
+		assert(outlined.textShadowColor.a == 0 and outlined.textOutlineWidth == 1.5, "and puts them back")
+
+		-- render:drawText draws them: the first draw with effects makes the
+		-- font's distance fields for those glyphs (nothing has drawn this font
+		-- with effects yet); nil or effects that draw nothing make none
+		local big = gui:getWindowManager():getFont("bigdefault")
+		local wide = Rect(0, 0, 400, 40)
+		local word = "Shield"
+		render:drawText(big, word, wide, wide, Font.LeftAligned, Color(1, 1, 1, 1), nil)
+		local plainBytes = gui:memoryStats().fonts.bytes
+		render:drawText(big, word, wide, wide, Font.LeftAligned, Color(1, 1, 1, 1), TextEffects())
+		render:drawText(big, word, wide, wide, Font.LeftAligned, Color(1, 1, 1, 1))
+		assert(gui:memoryStats().fonts.bytes == plainBytes, "no fields without effects")
+		render:drawText(big, word, wide, wide, Font.LeftAligned, Color(1, 1, 1, 1), fx)
+		assert(gui:memoryStats().fonts.bytes > plainBytes, "render:drawText draws effects")
+
 		-- memory statistics reach scripts
 		local mem = gui:memoryStats()
 		assert(mem.fonts.count > 0 and mem.fonts.bytes > 0, "font memory")
@@ -168,6 +225,109 @@ namespace
 	)lua";
 
 	// What System::getMemoryStats() must report for the loaded sample.
+	// The standard libraries and the bindings are locked; scripts share one
+	// environment in which they may add globals but not replace built-in ones.
+	int checkSandbox(gui::System& system)
+	{
+		int failures = 0;
+		gui::ScriptSystem& scripts = system.getScriptSystem();
+		if (!scripts.isSandboxed())
+		{
+			printf("FAIL: the GUI's own Lua state is not sandboxed\n");
+			return 1;
+		}
+
+		// Each of these must fail, and must leave the built-in as it was.
+		const char* const refused[] = {
+			"string.upper = nil",
+			"math = nil",
+			"gui = nil",
+			"FrameWindow = {}",
+			"_G.print = nil",
+			"rawset(_G, 'print', nil)",
+			"setmetatable(_G, nil)",
+			"getmetatable('').__index = {}",
+			"rawset = nil",
+			"_G = nil; _G.print = nil",
+		};
+		for (const char* chunk : refused)
+		{
+			if (scripts.ExecuteString(chunk, "sandbox_refused"))
+			{
+				printf("FAIL: the sandbox allowed: %s\n", chunk);
+				++failures;
+			}
+		}
+
+		// Clearing _G must not uncover anything that can hide a built-in.
+		scripts.ExecuteString("_G = nil", "sandbox_clear_g");
+		if (scripts.ExecuteString("rawset(_G, 'print', nil)", "sandbox_refused"))
+		{
+			printf("FAIL: rawset hid a built-in after _G was cleared\n");
+			++failures;
+		}
+		{
+			lua_State* S = scripts.getLuaState();
+			gui::pushScriptEnvironment(S);
+			lua_pushvalue(S, -1);
+			lua_rawsetfield(S, -2, "_G");
+			lua_pop(S, 1);
+		}
+
+		const char* const allowed =
+			"assert(getfenv == nil and setfenv == nil, 'getfenv and setfenv are removed')\n"
+			"assert(string.upper('a') == 'A' and type(math.max) == 'function' and gui ~= nil)\n"
+			"assert(print ~= nil and getmetatable('').__index == string)\n"
+			"assert(getmetatable(gui) == false and getmetatable(FrameWindow) == false, 'binding metatables are hidden')\n"
+			"assert(getmetatable(gui:find('TestWindow')) == false, 'window metatables are hidden')\n"
+			"SandboxProbe = { n = 1 }\n"
+			"local t = {} rawset(t, 'a', 1) assert(t.a == 1)\n"
+			"rawset(_G, 'SandboxRaw', 2)\n";
+		if (!scripts.ExecuteString(allowed, "sandbox_allowed"))
+		{
+			printf("FAIL: %s\n", scripts.GetLastError().c_str());
+			++failures;
+		}
+
+		// Globals a script adds are seen by every later script and handler.
+		if (!scripts.ExecuteString("assert(SandboxProbe.n == 1 and SandboxRaw == 2)", "sandbox_shared"))
+		{
+			printf("FAIL: %s\n", scripts.GetLastError().c_str());
+			++failures;
+		}
+
+		// A bound property is read when a function runs, not when it was loaded
+		// (as an event handler defined once in a script file and called often).
+		if (!scripts.ExecuteString("function SandboxReadCursor() return gui.cursor.position.x end", "sandbox_live"))
+		{
+			printf("FAIL: %s\n", scripts.GetLastError().c_str());
+			++failures;
+		}
+		const std::string readCursor = "SandboxCursorX = SandboxReadCursor()";
+		lua_State* L = scripts.getLuaState();
+		for (int x : { 10, 20 })
+		{
+			system.getCursor().setPosition(gui::point(float(x), 5.f));
+			if (!scripts.ExecuteString(readCursor, "sandbox_live"))
+			{
+				printf("FAIL: %s\n", scripts.GetLastError().c_str());
+				++failures;
+				break;
+			}
+			gui::pushScriptEnvironment(L);
+			lua_getfield(L, -1, "SandboxCursorX");
+			const double seen = lua_tonumber(L, -1);
+			lua_pop(L, 2);
+			const double expected = system.getCursor().getPosition().x;
+			if (seen != expected)
+			{
+				printf("FAIL: gui.cursor.position.x read %g, the cursor is at %g\n", seen, expected);
+				++failures;
+			}
+		}
+		return failures;
+	}
+
 	int checkMemoryStats(gui::System& system)
 	{
 		int failures = 0;
@@ -197,6 +357,30 @@ namespace
 		gui::Font* font = system.getWindowManager().getFont("default");
 		if (!font || font->memoryUsage() > mem.fonts.bytes)
 			fail("default font");
+
+		// Distance fields are made the first time text is drawn with effects,
+		// once, and counted with the font. No window draws this font with any.
+		gui::Font* small = system.getWindowManager().getFont("smalldefault");
+		if (!small || small->getEffectReach() <= 0.f)
+			fail("effect reach of a FreeType font");
+		else
+		{
+			gui::TextEffects effects;
+			effects.outlineColor = gui::Color(0.f, 0.f, 0.f, 1.f);
+			const gui::Rect area(0.f, 0.f, 200.f, 40.f);
+			const size_t before = small->memoryUsage();
+			small->drawText("fields", area, 1.f, area, gui::LeftAligned, gui::ColorRect(gui::Color(1.f, 1.f, 1.f, 1.f)), 1.f, 1.f);
+			if (small->memoryUsage() != before)
+				fail("text without effects made fields");
+			small->drawText("fields", area, 1.f, area, gui::LeftAligned, gui::ColorRect(gui::Color(1.f, 1.f, 1.f, 1.f)), 1.f, 1.f, &effects);
+			const size_t with_fields = small->memoryUsage();
+			if (with_fields <= before)
+				fail("distance fields are not counted");
+			small->drawText("fields", area, 1.f, area, gui::LeftAligned, gui::ColorRect(gui::Color(1.f, 1.f, 1.f, 1.f)), 1.f, 1.f, &effects);
+			if (small->memoryUsage() != with_fields)
+				fail("distance fields were made twice");
+			printf("[memory] smalldefault %zu bytes, %zu with distance fields\n", before, with_fields);
+		}
 		return failures;
 	}
 
@@ -285,7 +469,7 @@ int main(int argc, char** argv)
 			mouse.mouseX = 12;
 
 			gui::EventArgs* base = &mouse;
-			luabridge::setGlobal(scripts.getLuaState(), base, "eventArgs");
+			gui::setScriptGlobal(scripts.getLuaState(), base, "eventArgs");
 			if (!scripts.ExecuteString(
 					"assert(eventArgs.name == 'On_MouseButton')\n"
 					"assert(eventArgs.mbutton == EventArgs.Right, 'mbutton is ' .. tostring(eventArgs.mbutton) .. ', Right is ' .. tostring(EventArgs.Right))\n"
@@ -303,7 +487,7 @@ int main(int argc, char** argv)
 				printf("FAIL: a script's writes to eventArgs did not reach C++\n");
 				++failures;
 			}
-			luabridge::setGlobal(scripts.getLuaState(), 0, "eventArgs");
+			gui::setScriptGlobal(scripts.getLuaState(), 0, "eventArgs");
 		}
 
 		// Frames and input: every handler in the sample layout that the
@@ -329,6 +513,7 @@ int main(int argc, char** argv)
 		}
 
 		failures += checkMemoryStats(system);
+		failures += checkSandbox(system);
 
 		// A full reset closes the script state and opens a new one (the
 		// sample does this to reload edited files); everything must bind again.

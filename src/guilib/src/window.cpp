@@ -209,9 +209,9 @@ void WindowBase::callHandler(EventArgs* arg)
 
 	lua_State* L = m_system.getScriptSystem().getLuaState();
 
-	luabridge::setGlobal(L, arg, "eventArgs");
+	setScriptGlobal(L, arg, "eventArgs");
 	executeScript(arg->name, handler);
-	luabridge::setGlobal(L, 0, "eventArgs");
+	setScriptGlobal(L, 0, "eventArgs");
 }
 
 bool WindowBase::pushSelf(lua_State* state)
@@ -583,6 +583,36 @@ void WindowBase::init(xml::node& node)
 	{
 		m_foreColor = StringToColor(setting.first_child().value());
 	}
+	// <TextOutline width="1">r g b a</TextOutline>
+	setting = node("TextOutline");
+	if(!setting.empty())
+	{
+		m_textEffects.outlineColor = StringToColor(setting.first_child().value());
+		if (xml::attribute width = setting["width"])
+			m_textEffects.outlineWidth = width.as_float();
+	}
+	// <TextGlow size="4">r g b a</TextGlow>
+	setting = node("TextGlow");
+	if(!setting.empty())
+	{
+		m_textEffects.glowColor = StringToColor(setting.first_child().value());
+		if (xml::attribute size = setting["size"])
+			m_textEffects.glowSize = size.as_float();
+	}
+	// <TextShadow offset="2 2" softness="1.5">r g b a</TextShadow>
+	setting = node("TextShadow");
+	if(!setting.empty())
+	{
+		m_textEffects.shadowColor = StringToColor(setting.first_child().value());
+		if (xml::attribute offset = setting["offset"])
+		{
+			float x = 0.f, y = 0.f;
+			if (sscanf(offset.value(), "%f %f", &x, &y) == 2)
+				m_textEffects.shadowOffset = point(x, y);
+		}
+		if (xml::attribute softness = setting["softness"])
+			m_textEffects.shadowSoftness = softness.as_float();
+	}
 	setting = node("TabStop");
 	if(!setting.empty())
 	{
@@ -664,6 +694,13 @@ void WindowBase::callAfterRenderCallback(const Rect& dest, const Rect& clip)
 	r.addCallback(m_afterRenderCallback, this, dest, clip);
 }
 
+Rect WindowBase::textEffectsClip(const Rect& dest) const
+{
+	// one more unit for the effects' antialiased edge
+	const float e = m_textEffects.extent() + 1.f;
+	return Rect(dest.m_left - e, dest.m_top - e, dest.m_right + e, dest.m_bottom + e).getIntersection(m_parentClip);
+}
+
 void WindowBase::draw(const point& offset, const Rect& clip)
 {
 	if (!m_visible || m_area.getWidth() < 1.f)
@@ -673,6 +710,7 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	destrect.offset(offset);
 	Rect cliprect(destrect);
 	cliprect = cliprect.getIntersection(clip);
+	m_parentClip = clip;
 
 	//if (m_invalidated)
 	{
@@ -716,9 +754,9 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 
 		lua_State* L = m_system.getScriptSystem().getLuaState();
 
-		luabridge::setGlobal(L, &a, "eventArgs");
+		setScriptGlobal(L, &a, "eventArgs");
 		executeScript(a.name, m_drawhandler);
-		luabridge::setGlobal(L, 0, "eventArgs");
+		setScriptGlobal(L, 0, "eventArgs");
 	}
 
 	callAfterRenderCallback(destrect,cliprect);
@@ -801,11 +839,11 @@ void WindowBase::onNamedEvent(events::NamedEvent& e)
 	EventArgs arg("On_ScriptEvent");
 
 	lua_State* L = m_system.getScriptSystem().getLuaState();
-	luabridge::setGlobal(L, &arg, "eventArgs");
+	setScriptGlobal(L, &arg, "eventArgs");
 	auto result = script_callback(std::string(arg.name));
 	if (!result)
 		m_system.logEvent(log::error, std::string("Script event handler failed: ") + result.message());
-	luabridge::setGlobal(L, 0, "eventArgs");
+	setScriptGlobal(L, 0, "eventArgs");
 }
 
 std::string WindowBase::getEventScript(const std::string& ev)
@@ -830,9 +868,9 @@ bool WindowBase::onGameEvent(const std::string& ev)
 
 	lua_State* L = m_system.getScriptSystem().getLuaState();
 
-	luabridge::setGlobal(L, &arg, "gameEventArgs");
+	setScriptGlobal(L, &arg, "gameEventArgs");
 	executeScript(ev, handler);
-	luabridge::setGlobal(L, 0, "gameEventArgs");
+	setScriptGlobal(L, 0, "gameEventArgs");
 	return arg.handled;
 }
 

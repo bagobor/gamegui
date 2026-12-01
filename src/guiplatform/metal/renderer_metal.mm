@@ -27,12 +27,14 @@ struct VertexIn {
 	float2 position [[attribute(0)]];
 	float2 texCoord [[attribute(1)]];
 	float4 color    [[attribute(2)]];
+	float2 sdf      [[attribute(3)]];
 };
 
 struct VertexOut {
 	float4 position [[position]];
 	float4 color;
 	float2 texCoord;
+	float2 sdf [[flat]];
 };
 
 vertex VertexOut gui_vertex(VertexIn in [[stage_in]],
@@ -44,13 +46,37 @@ vertex VertexOut gui_vertex(VertexIn in [[stage_in]],
 	                      0.5, 1.0);
 	out.color = in.color.zyxw;
 	out.texCoord = in.texCoord;
+	out.sdf = in.sdf;
 	return out;
+}
+
+// The texture's alpha at uv, filtered bilinearly by hand: textures are
+// sampled nearest, which would make a scaled field blocky.
+static float fieldAt(texture2d<float> tex, float2 uv)
+{
+	const int2 size = int2(tex.get_width(), tex.get_height());
+	const float2 p = uv * float2(size) - 0.5;
+	const float2 f = fract(p);
+	const int2 i = int2(floor(p));
+	const int2 hi = size - 1;
+	const float a = tex.read(uint2(clamp(i, int2(0), hi))).a;
+	const float b = tex.read(uint2(clamp(i + int2(1, 0), int2(0), hi))).a;
+	const float c = tex.read(uint2(clamp(i + int2(0, 1), int2(0), hi))).a;
+	const float d = tex.read(uint2(clamp(i + int2(1, 1), int2(0), hi))).a;
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
 fragment float4 gui_fragment(VertexOut in [[stage_in]],
                              texture2d<float> tex [[texture(0)]],
                              sampler smp [[sampler(0)]])
 {
+	if (in.sdf.x > 0.0)
+	{
+		// distance field: cover above the edge, fading over the softness
+		const float soft = max(in.sdf.y, 1e-5);
+		const float a = smoothstep(in.sdf.x - soft, in.sdf.x + soft, fieldAt(tex, in.texCoord));
+		return float4(in.color.rgb, in.color.a * a);
+	}
 	return in.color * tex.sample(smp, in.texCoord);
 }
 )msl";
@@ -83,26 +109,46 @@ namespace gui
 				if (!width || !height)
 					return false;
 
-				std::vector<uint8_t> rgba;
-				if (!platform_common::convertToRGBA8(data, size, width, height, format, rgba))
+				// Formats Metal has no match for are widened to RGBA8.
+				std::vector<uint8_t> pixels;
+				MTLPixelFormat native;
+				bool alphaOnly;
+				if (nativeFormat(format, native, alphaOnly))
+				{
+					if (!platform_common::copyPixels(data, size, width, height, format, pixels))
+						return false;
+					return upload(device, pixels, width, height, format);
+				}
+				if (!platform_common::convertToRGBA8(data, size, width, height, format, pixels))
 					return false;
-
-				return upload(device, rgba, width, height, format);
+				return upload(device, pixels, width, height, PF_RGBA8888);
 			}
 
-			bool upload(id<MTLDevice> device, const std::vector<uint8_t>& rgba, unsigned int width, unsigned int height, PixelFormat format)
+			/// pixels: tightly packed rows of format, which must be native.
+			bool upload(id<MTLDevice> device, const std::vector<uint8_t>& pixels, unsigned int width, unsigned int height, PixelFormat format)
 			{
+				MTLPixelFormat native;
+				bool alphaOnly;
+				if (!nativeFormat(format, native, alphaOnly))
+					return false;
+
 				MTLTextureDescriptor* desc = [MTLTextureDescriptor
-					texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+					texture2DDescriptorWithPixelFormat:native
 					width:width height:height mipmapped:NO];
 				desc.usage = MTLTextureUsageShaderRead;
+				if (alphaOnly)
+				{
+					if (@available(macOS 10.15, iOS 13.0, *))
+						desc.swizzle = MTLTextureSwizzleChannelsMake(MTLTextureSwizzleOne, MTLTextureSwizzleOne,
+							MTLTextureSwizzleOne, MTLTextureSwizzleRed);
+				}
 
 				id<MTLTexture> texture = [device newTextureWithDescriptor:desc];
 				if (!texture)
 					return false;
 
 				[texture replaceRegion:MTLRegionMake2D(0, 0, width, height)
-					mipmapLevel:0 withBytes:rgba.data() bytesPerRow:(NSUInteger)width * 4];
+					mipmapLevel:0 withBytes:pixels.data() bytesPerRow:(NSUInteger)width * bytesPerPixel(format)];
 
 				// A frame still on the GPU keeps the old texture alive: command
 				// buffers retain what they reference.
@@ -111,6 +157,29 @@ namespace gui
 				m_size.height = (float)height;
 				m_format = format;
 				return true;
+			}
+
+			/// The Metal format that stores format as it is. alphaOnly: a
+			/// single channel read through a swizzle as white with that alpha.
+			static bool nativeFormat(PixelFormat format, MTLPixelFormat& out, bool& alphaOnly)
+			{
+				alphaOnly = false;
+				switch (format) {
+				case PF_RGBA8888:	out = MTLPixelFormatRGBA8Unorm; return true;
+				case PF_R8:			out = MTLPixelFormatR8Unorm; return true;
+				case PF_RG8:		out = MTLPixelFormatRG8Unorm; return true;
+				case PF_R16F:		out = MTLPixelFormatR16Float; return true;
+				case PF_RGBA16F:	out = MTLPixelFormatRGBA16Float; return true;
+				case PF_A8:
+					if (@available(macOS 10.15, iOS 13.0, *)) {
+						out = MTLPixelFormatR8Unorm;
+						alphaOnly = true;
+						return true;
+					}
+					return false;
+				// The packed 16-bit formats exist only on Apple GPUs.
+				default:			return false;
+				}
 			}
 
 			void setSource(const std::string& filename)
@@ -170,6 +239,9 @@ namespace gui
 				vd.attributes[2].format = MTLVertexFormatUChar4Normalized;
 				vd.attributes[2].offset = offsetof(QuadVertex, color);
 				vd.attributes[2].bufferIndex = VERTEX_BUFFER_INDEX;
+				vd.attributes[3].format = MTLVertexFormatFloat2;
+				vd.attributes[3].offset = offsetof(QuadVertex, sdfEdge);
+				vd.attributes[3].bufferIndex = VERTEX_BUFFER_INDEX;
 				vd.layouts[VERTEX_BUFFER_INDEX].stride = sizeof(QuadVertex);
 
 				MTLRenderPipelineDescriptor* pd = [[MTLRenderPipelineDescriptor alloc] init];

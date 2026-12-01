@@ -21,13 +21,13 @@ namespace gui
 		if (!m_state) return;
 		if (!pushSelf(m_state))
 			lua_pushnil(m_state);
-		lua_setglobal(m_state, "this");
+		setScriptGlobal(m_state, "this");
 	}
 
 	void ScriptObjectBase::thisreset(lua_State* state) {
 		if (!state) return;
 		lua_pushinteger(state, 0);
-		lua_setglobal(state, "this");
+		setScriptGlobal(state, "this");
 	}
 
 	luabridge::LuaRef ScriptObjectBase::getScriptRepl() {
@@ -47,6 +47,71 @@ namespace gui
 			m_fields = luabridge::newTable(L);
 		m_fields[key].rawset(value);
 	}
+
+namespace
+{
+	// Registry keys of the script environment and of the locked globals.
+	const char* const kEnvironmentKey = "gamegui.environment";
+	const char* const kBuiltinsKey = "gamegui.builtins";
+
+	bool isBuiltin(lua_State* L, int key)
+	{
+		if (lua_type(L, key) != LUA_TSTRING)
+			return false;
+		lua_getfield(L, LUA_REGISTRYINDEX, kBuiltinsKey);
+		lua_pushvalue(L, key);
+		lua_rawget(L, -2);
+		const bool builtin = !lua_isnil(L, -1);
+		lua_pop(L, 2);
+		return builtin;
+	}
+
+	// __newindex of the environment: a new global is stored in the environment,
+	// unless it would hide a built-in one.
+	int environmentNewIndex(lua_State* L)
+	{
+		if (isBuiltin(L, 2))
+			luaL_error(L, "'%s' is built in and cannot be replaced", lua_tostring(L, 2));
+		lua_settop(L, 3);
+		lua_rawset(L, 1);
+		return 0;
+	}
+
+	// rawset as scripts see it: the same, except that it cannot hide a built-in
+	// global by writing to the environment directly.
+	int guardedRawset(lua_State* L)
+	{
+		luaL_checktype(L, 1, LUA_TTABLE);
+		luaL_checkany(L, 2);
+		luaL_checkany(L, 3);
+		lua_getfield(L, LUA_REGISTRYINDEX, kEnvironmentKey);
+		const bool environment = lua_rawequal(L, 1, -1) != 0;
+		lua_pop(L, 1);
+		if (environment && isBuiltin(L, 2))
+			luaL_error(L, "'%s' is built in and cannot be replaced", lua_tostring(L, 2));
+		lua_settop(L, 3);
+		lua_rawset(L, 1);
+		lua_settop(L, 1);
+		return 1;
+	}
+}
+
+void pushScriptEnvironment(lua_State* L)
+{
+	lua_getfield(L, LUA_REGISTRYINDEX, kEnvironmentKey);
+	if (lua_istable(L, -1))
+		return;
+	lua_pop(L, 1);
+	lua_pushvalue(L, LUA_GLOBALSINDEX);
+}
+
+void setScriptGlobal(lua_State* L, const char* name)
+{
+	pushScriptEnvironment(L);
+	lua_insert(L, -2);
+	lua_rawsetfield(L, -2, name);
+	lua_pop(L, 1);
+}
 
 ScriptStack::ScriptStack()
 {
@@ -88,6 +153,7 @@ ScriptSystem::ScriptSystem(filesystem_ptr fs, lua_State* externalState)
 void ScriptSystem::reset(lua_State* externalState) {
 	m_cache.clear();
 	m_bytecode.clear();
+	m_sandboxed = false;
 
 	if (!m_ext && m_state)
 		lua_close(m_state);
@@ -105,6 +171,56 @@ void ScriptSystem::reset(lua_State* externalState) {
 	}
 	assert(m_state);
 
+}
+
+void ScriptSystem::sandbox()
+{
+	lua_State* L = m_state;
+	if (!L || m_sandboxed)
+		return;
+
+	// getfenv and setfenv would reach the real globals and swap environments.
+	lua_pushnil(L);
+	lua_setglobal(L, "getfenv");
+	lua_pushnil(L);
+	lua_setglobal(L, "setfenv");
+
+	// rawset is replaced in the globals themselves, so a script that removes
+	// or shadows it never reaches the unguarded one.
+	lua_pushcfunction(L, guardedRawset, "rawset");
+	lua_setglobal(L, "rawset");
+
+	lua_pushvalue(L, LUA_GLOBALSINDEX);
+	lua_setfield(L, LUA_REGISTRYINDEX, kBuiltinsKey);
+
+	// Makes the globals, every table in them (the libraries and the bindings)
+	// and the string metatable read-only.
+	luaL_sandbox(L);
+
+	lua_newtable(L);							// environment
+	const int env = lua_gettop(L);
+
+	lua_newtable(L);							// its metatable
+	lua_pushvalue(L, LUA_GLOBALSINDEX);
+	lua_setfield(L, -2, "__index");
+	lua_pushcfunction(L, environmentNewIndex, "__newindex");
+	lua_setfield(L, -2, "__newindex");
+	lua_pushstring(L, "locked");
+	lua_setfield(L, -2, "__metatable");
+	lua_setreadonly(L, -1, true);
+	lua_setmetatable(L, env);
+
+	// _G names the environment, so '_G.name = value' defines a script global.
+	// A script that clears it only uncovers the locked globals.
+	lua_pushvalue(L, env);
+	lua_rawsetfield(L, env, "_G");
+
+	// The environment is deliberately not marked safe (lua_setsafeenv): in a
+	// safe environment Luau resolves dotted global paths once at load time,
+	// and a path such as gui.cursor.position reads a live property.
+
+	lua_setfield(L, LUA_REGISTRYINDEX, kEnvironmentKey);
+	m_sandboxed = true;
 }
 
 ScriptSystem::~ScriptSystem()
@@ -177,7 +293,11 @@ bool ScriptSystem::Load(const std::string& script, const std::string& filename)
 	// A compile error is carried inside the bytecode and reported by luau_load.
 	const std::string chunkname = "=" + filename;
 	const std::string& bytecode = it->second;
-	if (luau_load(m_state, chunkname.c_str(), bytecode.data(), bytecode.size(), 0) != 0)
+	pushScriptEnvironment(m_state);
+	const int env = lua_gettop(m_state);
+	const int status = luau_load(m_state, chunkname.c_str(), bytecode.data(), bytecode.size(), env);
+	lua_remove(m_state, env);
+	if (status != 0)
 	{
 		m_error = "Can't parse LUA string: ";
 		m_error += GetLuaError();

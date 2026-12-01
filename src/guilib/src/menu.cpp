@@ -89,19 +89,17 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 	Rect itemrect(left, Size(m_actualWidth, m_itemHeight));	
 	Rect iconrect(left, Size(m_itemHeight, m_itemHeight));
 	
-	float h = 0.f;
 	Renderer& r = m_system.getRenderer();
+	const float step = 2 * m_margin + m_itemHeight;
 
-	MenuItemVector::iterator i = m_items.begin();
-	MenuItemVector::iterator end = m_items.end();
-	while(i != end)
+	// The selection and icons first, then every item's text effects, then
+	// the text: drawn item by item, an item's glow could cover its
+	// neighbour's text.
+	float h = 0.f;
+	for (size_t index = 0; index < m_items.size(); ++index, h += step)
 	{
-		MenuItem& item = (*i);
-		bool selected = false;
-		size_t index = i - m_items.begin();
-		selected = (index == m_selected);
-
-		if(selected && m_selImg)
+		const MenuItem& item = m_items[index];
+		if(index == m_selected && m_selImg)
 		{
 			Rect rc(0.f, h, 2 * m_margin + m_itemHeight + m_actualWidth, h + 2 * m_margin + m_itemHeight);
 			rc.offset(finalRect.getPosition());
@@ -113,15 +111,24 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 			iconrect.setPosition(point(m_margin, h + m_margin));
 			iconrect.offset(left);
 			r.draw(*item.icon, iconrect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
-		}		
+		}
+	}
 
-		itemrect.setPosition(point(3 * m_margin + m_itemHeight, h + m_margin));
-		itemrect.offset(left);
-		m_font->drawText(item.text, itemrect, 1.0f, finalClip, LeftAligned, selected ? item.selcol : item.col, 1.f, 1.f);		
-
-		h += 2 * m_margin + m_itemHeight;
-
-		++i;
+	const TextEffects* effects = textEffects();
+	for (int pass = effects ? 0 : 1; pass < 2; ++pass)
+	{
+		h = 0.f;
+		for (size_t index = 0; index < m_items.size(); ++index, h += step)
+		{
+			const MenuItem& item = m_items[index];
+			const ColorRect colour(index == m_selected ? item.selcol : item.col);
+			itemrect.setPosition(point(3 * m_margin + m_itemHeight, h + m_margin));
+			itemrect.offset(left);
+			if (pass == 0)
+				m_font->drawTextEffects(item.text, itemrect, 1.0f, finalClip, LeftAligned, colour, 1.f, 1.f, effects);
+			else
+				m_font->drawText(item.text, itemrect, 1.0f, finalClip, LeftAligned, colour, 1.f, 1.f);
+		}
 	}
 }
 
