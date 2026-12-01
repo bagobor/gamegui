@@ -398,33 +398,43 @@ namespace gui
 	void MarkupBase::render(const Rect& finalRect, const Rect& finalClip)
 	{
 		size_t len = m_text.length();
-		std::vector<PTextLine>::const_iterator i = m_textlines.begin();
-		std::vector<PTextLine>::const_iterator end = m_textlines.end();
-		while(i != end)
+		// Every chunk's effects go under all the glyphs: drawn chunk by
+		// chunk, a chunk's glow or outline would cover the chunk before it.
+		const TextEffects* effects = textEffects();
+		for (int pass = effects ? 0 : 1; pass < 2; ++pass)
 		{
-			const TextLine* line = (*i).get();
-			size_t offset = line->start;
-			Rect rl(line->area);
-
-			std::vector<TextPtr>::const_iterator c = line->children.begin();
-			std::vector<TextPtr>::const_iterator stop = line->children.end();
-			while(c != stop)
+			const bool effectsPass = pass == 0;
+			std::vector<PTextLine>::const_iterator i = m_textlines.begin();
+			std::vector<PTextLine>::const_iterator end = m_textlines.end();
+			while(i != end)
 			{
-				const Text* chunk = (*c).get();
-				if(chunk->len > 0 && chunk->len <= len)
-				{
-					FontPtr f = chunk->font;
-					Color col = chunk->selected ? chunk->selcol : chunk->col;
-					std::string buf = m_text.substr(chunk->start + offset, chunk->len);
-					Rect rc(chunk->area);
-					rc.offset(rl.getPosition());
-					rc.offset(finalRect.getPosition());
-					f->drawText(buf, rc, 1.0f, finalClip, LeftAligned, col, 1.f, 1.f, textEffects());
-				}
+				const TextLine* line = (*i).get();
+				size_t offset = line->start;
+				Rect rl(line->area);
 
-				++c;
+				std::vector<TextPtr>::const_iterator c = line->children.begin();
+				std::vector<TextPtr>::const_iterator stop = line->children.end();
+				while(c != stop)
+				{
+					const Text* chunk = (*c).get();
+					if(chunk->len > 0 && chunk->len <= len)
+					{
+						FontPtr f = chunk->font;
+						Color col = chunk->selected ? chunk->selcol : chunk->col;
+						std::string buf = m_text.substr(chunk->start + offset, chunk->len);
+						Rect rc(chunk->area);
+						rc.offset(rl.getPosition());
+						rc.offset(finalRect.getPosition());
+						if (effectsPass)
+							f->drawTextEffects(buf, rc, 1.0f, finalClip, LeftAligned, col, 1.f, 1.f, effects);
+						else
+							f->drawText(buf, rc, 1.0f, finalClip, LeftAligned, col, 1.f, 1.f);
+					}
+
+					++c;
+				}
+				++i;
 			}
-			++i;
 		}
 		Renderer& r = m_system.getRenderer();
 

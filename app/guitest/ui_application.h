@@ -42,8 +42,14 @@ public:
 	/// Draws a swatch of every texture format over the GUI and checks the
 	/// colours the last frame shows (see --check-formats).
 	void setFormatCheck(bool check) { m_checkFormats = check; }
-	/// Swatches that came out wrong, or all of them if the frame could not be read.
-	unsigned formatFailures() const { return m_formatFailures; }
+	/// Swatches that came out wrong, or all of them if the frame could not be
+	/// read or the run ended before the last frame.
+	unsigned formatFailures() const
+	{
+		if (m_checkFormats && !m_formatsChecked)
+			return m_formatSwatches.empty() ? 1u : (unsigned)m_formatSwatches.size();
+		return m_formatFailures;
+	}
 
 	virtual void createGUISystem();
 	virtual void resetGUISystem();
@@ -131,6 +137,7 @@ protected:
 	};
 	bool m_checkFormats = false;
 	unsigned m_formatFailures = 0;
+	bool m_formatsChecked = false;	// onLastFrame ran
 	std::unique_ptr<gui::Imageset> m_formatImages;
 	std::vector<FormatSwatch> m_formatSwatches;
 };

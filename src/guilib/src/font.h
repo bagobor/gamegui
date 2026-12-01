@@ -115,9 +115,22 @@ namespace gui
 						TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f,
 						const TextEffects* effects = nullptr);
 
-		size_t drawText (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, 
+		size_t drawText (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect,
 						 TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f,
 						 const TextEffects* effects = nullptr);
+
+		/// Draws only the effects' layers of the text, none of its glyphs;
+		/// nothing when effects is null or draws nothing. For text drawn in
+		/// parts, draw every part's effects first and then the parts with
+		/// drawText and no effects, so that no part's effects cover another
+		/// part's glyphs.
+		void drawTextEffects (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect,
+							  TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale,
+							  const TextEffects* effects);
+
+		void drawTextEffects (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect,
+							  TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale,
+							  const TextEffects* effects);
 
 		size_t drawText (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, 
 							TextFormatting fmt, float x_scale = 1.0f, float y_scale = 1.0f)
@@ -204,8 +217,12 @@ namespace gui
 		void drawTextLine (const std::wstring& text, const Rect& draw_area, const vec3& position, const Rect& clip_rect, 
 							const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
 
-		void drawTextLineJustified (const std::wstring& text, const Rect& draw_area, const vec3& position, 
+		void drawTextLineJustified (const std::wstring& text, const Rect& draw_area, const vec3& position,
 							const Rect& clip_rect, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
+
+		// draw_area, grown by as far as the effect layer being drawn reaches
+		// past it: what has to meet the clip for a line to be drawn
+		Rect getCullArea (const Rect& draw_area, float x_scale, float y_scale) const;
 
 		float getWrappedTextExtent (const std::wstring& text, float wrapWidth, float x_scale = 1.0f);
 

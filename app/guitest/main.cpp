@@ -152,12 +152,12 @@ int main(int argc, char** argv)
 			fprintf(stderr, "%u script line(s) failed.\n", sample.scriptFailures());
 			result = 1;
 		}
+		else if (!script.empty())
+			printf("Script %s finished.\n", script.c_str());
 		if (sample.formatFailures()) {
 			fprintf(stderr, "%u texture format swatch(es) came out wrong.\n", sample.formatFailures());
 			result = 1;
 		}
-		else if (!script.empty())
-			printf("Script %s finished.\n", script.c_str());
 	}
 
 	return result;

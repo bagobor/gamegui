@@ -129,7 +129,8 @@ namespace gui
 		const float aa = 0.5f * m_fieldPixelScale / (m_render.getPixelScale() * scale);
 		const float max_texels = m_fieldSpread - 1.f;
 
-		float d = std::min(std::max(distance, 0.f) * texels_per_unit, max_texels - aa);
+		// at a tiny scale aa outgrows the field: keep the layer outside the glyph
+		float d = std::max(std::min(std::max(distance, 0.f) * texels_per_unit, max_texels - aa), 0.f);
 		float w = std::max(std::max(softness, 0.f) * texels_per_unit, aa);
 		w = std::min(w, max_texels - d);
 
@@ -284,36 +285,65 @@ namespace gui
 
 	size_t Font::drawText(const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale, const TextEffects* effects)
 	{
-		if (effects && effects->any() && getEffectReach() > 0.f && x_scale > 0.f && y_scale > 0.f)
-		{
-			// Each layer is drawn for the whole text before the next, and all of
-			// them before the glyphs, so that no layer covers a neighbouring glyph.
-			const float scale = 0.5f * (x_scale + y_scale);
-			const float reach = getEffectReach();
-			const point none(0.f, 0.f);
-			const float outline = effects->hasOutline() ? std::min(effects->outlineWidth, reach) : 0.f;
-
-			if (effects->hasShadow())
-			{
-				// the shadow of the outlined text, half covered at its edge
-				beginEffectLayer(effects->shadowColor, effects->shadowOffset, outline, effects->shadowSoftness, scale);
-				drawLines(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
-			}
-			if (effects->hasGlow())
-			{
-				// opaque at the outline, gone glowSize beyond it
-				const float size = std::min(effects->glowSize, reach - outline);
-				beginEffectLayer(effects->glowColor, none, outline + 0.5f * size, 0.5f * size, scale);
-				drawLines(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
-			}
-			if (effects->hasOutline())
-			{
-				beginEffectLayer(effects->outlineColor, none, outline, 0.f, scale);
-				drawLines(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
-			}
-			m_layer.active = false;
-		}
+		drawTextEffects(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale, effects);
 		return drawLines(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
+	}
+
+	void Font::drawTextEffects(const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale, const TextEffects* effects)
+	{
+		if (effects && effects->any())
+			drawTextEffects(UTF8ToUTF16(text), draw_area, z, clip_rect, fmt, colours, x_scale, y_scale, effects);
+	}
+
+	void Font::drawTextEffects(const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale, const TextEffects* effects)
+	{
+		if (!effects || !effects->any() || getEffectReach() <= 0.f || x_scale <= 0.f || y_scale <= 0.f)
+			return;
+
+		// The layer is the font's state: end it however drawing ends, or a
+		// throw would leave every later text drawn as this layer.
+		struct LayerEnd
+		{
+			bool& active;
+			~LayerEnd() { active = false; }
+		} layerEnd = { m_layer.active };
+
+		// Each layer is drawn for the whole text before the next, and all of
+		// them before the glyphs, so that no layer covers a neighbouring glyph.
+		const float scale = 0.5f * (x_scale + y_scale);
+		const float reach = getEffectReach();
+		const point none(0.f, 0.f);
+		const float outline = effects->hasOutline() ? std::min(effects->outlineWidth, reach) : 0.f;
+
+		if (effects->hasShadow())
+		{
+			// the shadow of the outlined text, half covered at its edge
+			beginEffectLayer(effects->shadowColor, effects->shadowOffset, outline, effects->shadowSoftness, scale);
+			drawLines(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
+		}
+		if (effects->hasGlow())
+		{
+			// opaque at the outline, gone glowSize beyond it
+			const float size = std::min(effects->glowSize, reach - outline);
+			beginEffectLayer(effects->glowColor, none, outline + 0.5f * size, 0.5f * size, scale);
+			drawLines(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
+		}
+		if (effects->hasOutline())
+		{
+			beginEffectLayer(effects->outlineColor, none, outline, 0.f, scale);
+			drawLines(text, draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
+		}
+	}
+
+	Rect Font::getCullArea(const Rect& draw_area, float x_scale, float y_scale) const
+	{
+		if (!m_layer.active || m_fieldPixelScale <= 0.f)
+			return draw_area;
+		// a field quad is larger than its glyph by the spread, then moved
+		const float pad = m_fieldSpread / m_fieldPixelScale;
+		const float rx = pad * x_scale + std::fabs(m_layer.offset.x);
+		const float ry = pad * y_scale + std::fabs(m_layer.offset.y);
+		return Rect(draw_area.m_left - rx, draw_area.m_top - ry, draw_area.m_right + rx, draw_area.m_bottom + ry);
 	}
 
 	size_t Font::drawLines(const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale)
@@ -526,7 +556,7 @@ namespace gui
 
 	void Font::drawTextLine(const std::wstring& text,  const Rect& draw_area, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
 	{
-		if(Rect(draw_area).getIntersection(clip_rect).empty())
+		if(getCullArea(draw_area, x_scale, y_scale).getIntersection(clip_rect).empty())
 			return;
 
 		vec3 cur_pos(position);
@@ -548,7 +578,7 @@ namespace gui
 
 	void Font::drawTextLineJustified (const std::wstring& text, const Rect& draw_area, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
 	{
-		if(Rect(draw_area).getIntersection(clip_rect).empty())
+		if(getCullArea(draw_area, x_scale, y_scale).getIntersection(clip_rect).empty())
 			return;
 
 		{

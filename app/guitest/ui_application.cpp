@@ -753,10 +753,11 @@ void ApplicationGUI::drawFormatSwatches()
 void ApplicationGUI::onLastFrame(const std::vector<unsigned char>& pixels, int fbWidth, int fbHeight)
 {
 	m_formatFailures = 0;
-	if (pixels.size() < (size_t)fbWidth * fbHeight * 4 || fbWidth <= 0 || width() <= 0)
+	m_formatsChecked = true;
+	if (fbWidth <= 0 || fbHeight <= 0 || width() <= 0 || pixels.size() < (size_t)fbWidth * fbHeight * 4)
 	{
 		fprintf(stderr, "texture formats: the frame could not be read back\n");
-		m_formatFailures = (unsigned)m_formatSwatches.size();
+		m_formatFailures = m_formatSwatches.empty() ? 1u : (unsigned)m_formatSwatches.size();
 		return;
 	}
 
@@ -771,6 +772,13 @@ void ApplicationGUI::onLastFrame(const std::vector<unsigned char>& pixels, int f
 		}
 		const int cx = (int)((s.rect.m_left + s.rect.m_right) * 0.5f * scale);
 		const int cy = (int)((s.rect.m_top + s.rect.m_bottom) * 0.5f * scale);
+		if (cx < 0 || cx >= fbWidth || cy < 0 || cy >= fbHeight)
+		{
+			fprintf(stderr, "texture format %-10s is outside the %dx%d frame: make the window larger\n",
+				s.name.c_str(), fbWidth, fbHeight);
+			++m_formatFailures;
+			continue;
+		}
 		const unsigned char* p = &pixels[((size_t)cy * fbWidth + cx) * 4];
 		bool ok = true;
 		for (int c = 0; c < 3; ++c)
