@@ -7,6 +7,9 @@
 #include "factory.h"
 #include "window.h"
 #include "system.h"
+#include "memorystats.h"
+
+#include <unordered_set>
 
 #include "panel.h"
 #include "label.h"
@@ -82,6 +85,30 @@ void WindowManager::reset(bool complete)
 
 	m_system.logEvent(log::system, "Loading system defaults");
 	loadScheme(m_scheme);
+}
+
+void WindowManager::collectMemoryStats(MemoryStats& stats) const
+{
+	// the defaults are registered under two names: count each object once
+	std::unordered_set<const void*> seen;
+	for (const auto& entry : m_fontRegistry)
+	{
+		const Font* font = entry.second.get();
+		if (font && seen.insert(font).second)
+		{
+			++stats.fonts.count;
+			stats.fonts.bytes += font->memoryUsage();
+		}
+	}
+	for (const auto& entry : m_imagesetRegistry)
+	{
+		const Imageset* imageset = entry.second.get();
+		if (imageset && seen.insert(imageset).second)
+		{
+			++stats.imagesets.count;
+			stats.imagesets.bytes += imageset->memoryUsage();
+		}
+	}
 }
 
 void WindowManager::loadScheme(const std::string& scheme)

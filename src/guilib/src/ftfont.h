@@ -24,6 +24,9 @@ namespace gui
 
 		virtual void rasterize(utf32 start_codepoint, utf32 end_codepoint);
 
+		// adds the glyph atlas textures and the font file data
+		size_t memoryUsage() const override;
+
 	protected:
 		void drawGlyphToBuffer (argb_t* buffer, unsigned int buf_width);
 		unsigned int getTextureSize (CodepointMap::const_iterator s, CodepointMap::const_iterator e);

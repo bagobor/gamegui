@@ -40,6 +40,9 @@ handlers in markup, and small scripts glue them together.
 - **Skinning** with imagesets (texture atlases) and nine-slice frame imagery.
 - **FreeType text** with kerning, rasterised at the display's pixel density, so it stays sharp on
   HiDPI screens.
+- **Memory statistics:** `System::getMemoryStats()` (or `gui:memoryStats()` in script) reports what
+  textures, fonts, imagesets and the script heap hold; the texture cache can keep released textures
+  for reuse within a budget.
 - **Renderer-agnostic core:** `guilib` talks to a small `RenderDevice` interface; `guiplatform`
   implements it with the OpenGL 3.3 core profile.
 - **Tested:** a headless test checks the script bindings, and a replay script drives every control

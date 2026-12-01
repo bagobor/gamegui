@@ -3,6 +3,7 @@
 
 #include "system.h"
 #include "renderer.h"
+#include "memorystats.h"
 
 namespace gui
 {
@@ -195,6 +196,19 @@ namespace gui
 		if(it != m_images.end())
 			return &it->second;
 		return 0;
+	}
+
+	size_t Imageset::memoryUsage() const
+	{
+		size_t bytes = sizeof(*this) + m_name.capacity();
+		bytes += m_textures.capacity() * sizeof(TexturePtr);
+		for (const auto& entry : m_images)
+		{
+			bytes += sizeof(entry) + kHashNodeOverhead + entry.first.capacity();
+			bytes += entry.second.name().capacity() + entry.second.count() * sizeof(SubImage);
+		}
+		bytes += m_images.bucket_count() * sizeof(void*);
+		return bytes;
 	}
 
 	const Image* Imageset::GetImageByIdx(size_t idx) const

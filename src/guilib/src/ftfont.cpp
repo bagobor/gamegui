@@ -295,6 +295,22 @@ void FreeTypeFont::drawGlyphToBuffer (argb_t *buffer, unsigned int buf_width)
     }
 }
 
+size_t FreeTypeFont::memoryUsage() const
+{
+	size_t bytes = Font::memoryUsage() + sizeof(FreeTypeFont) - sizeof(Font);
+	for (const Imageset* is : m_glyphImages)
+	{
+		bytes += is->memoryUsage();
+		// glyph atlases are made directly, so the texture cache never sees them
+		for (size_t i = 0; i < is->GetTextureCount(); ++i)
+			if (TexturePtr tex = is->GetTexture(i))
+				bytes += textureMemoryBytes(*tex);
+	}
+	if (m_font_data)
+		bytes += m_font_data->size;
+	return bytes;
+}
+
 void FreeTypeFont::free ()
 {
     if (!m_fontFace)

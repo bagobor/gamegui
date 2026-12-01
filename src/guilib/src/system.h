@@ -3,6 +3,7 @@
 #include "cursor.h"
 #include "input.h"
 #include "scripthost.h"
+#include "memorystats.h"
 
 namespace gui
 {
@@ -194,6 +195,9 @@ namespace gui
 		WindowBase*		getTargetWindow(const point& pt) const;
 
 		ScriptSystem&	getScriptSystem() { return m_scriptSys; }
+
+		// Memory held by textures, fonts, imagesets and the script heap.
+		MemoryStats		getMemoryStats();
 
 		bool			isMouseInGui() const;
 		bool			isMouseInGui(float x, float y) const;

@@ -57,6 +57,14 @@ namespace gui
 			return kern_it == m_kerning.end() ? 0.0f : (*kern_it).second;
 		}
 #endif
+		size_t	kerningCount() const
+		{
+#ifdef GUI_KERNING_ENABLED
+			return m_kerning.size();
+#else
+			return 0;
+#endif
+		}
 	private:
 		const Image* m_image;
 		float m_advance;
@@ -153,6 +161,10 @@ namespace gui
 		float getFormattedTextExtent (const std::wstring& text, const Rect& format_area, TextFormatting fmt, float x_scale = 1.0f);
 
 		const std::string&	getName(void) const {return m_name;}
+
+		// Estimated bytes this font holds: glyph and kerning tables here,
+		// plus whatever the implementation adds (glyph textures, font data).
+		virtual size_t memoryUsage() const;
 
 	protected:
 		Font (const std::string& name, const std::string& fontname, unsigned int size, Renderer& render);

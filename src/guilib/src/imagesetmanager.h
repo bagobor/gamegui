@@ -150,6 +150,10 @@ namespace gui
 
 		size_t ImagesCount() const;
 
+		/// @brief - estimated bytes of the image table; the textures are not
+		/// included, as they are shared and counted where they are made
+		size_t memoryUsage() const;
+
 	private:
 		typedef std::vector<TexturePtr> Textures;
 		Textures m_textures;
