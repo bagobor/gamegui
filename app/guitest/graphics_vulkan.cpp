@@ -116,16 +116,7 @@ namespace
 
 			Frame& f = m_frames[m_frame];
 			vkWaitForFences(m_device, 1, &f.fence, VK_TRUE, UINT64_MAX);
-			if (f.timed) {
-				// The frame this slot drew last time is finished.
-				uint64_t ts[2] = {};
-				if (vkGetQueryPoolResults(m_device, f.queries, 0, 2, sizeof(ts), ts, sizeof(uint64_t),
-						VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
-					const uint64_t ticks = (ts[1] - ts[0]) & m_timestampMask;
-					m_gpuLog->add((double)ticks * m_timestampPeriod / 1e6);
-				}
-				f.timed = false;
-			}
+			readTimestamps(f);	// the frame this slot drew last time is finished
 
 			VkResult r = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, f.imageAvailable, VK_NULL_HANDLE, &m_image);
 			if (r == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -157,6 +148,7 @@ namespace
 			rp.clearValueCount = 1;
 			rp.pClearValues = &clear;
 			if (m_gpuTiming && f.queries) {
+				f.epoch = m_gpuLog->current();
 				vkCmdResetQueryPool(f.cmd, f.queries, 0, 2);
 				vkCmdWriteTimestamp(f.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, f.queries, 0);
 			}
@@ -232,6 +224,7 @@ namespace
 			VkSemaphore imageAvailable = VK_NULL_HANDLE;
 			VkQueryPool queries = VK_NULL_HANDLE;	// GPU start and end timestamps
 			bool timed = false;
+			unsigned epoch = 0;
 		};
 
 		struct SwapchainImage
@@ -493,6 +486,32 @@ namespace
 			m_images.clear();
 			if (m_swapchain) vkDestroySwapchainKHR(m_device, m_swapchain, nullptr);
 			m_swapchain = VK_NULL_HANDLE;
+		}
+
+		// Logs the GPU time of the frame a slot last drew; its fence is signalled.
+		void readTimestamps(Frame& f)
+		{
+			if (!f.timed)
+				return;
+			uint64_t ts[2] = {};
+			if (vkGetQueryPoolResults(m_device, f.queries, 0, 2, sizeof(ts), ts, sizeof(uint64_t),
+					VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+				const uint64_t ticks = (ts[1] - ts[0]) & m_timestampMask;
+				m_gpuLog->add(f.epoch, (double)ticks * m_timestampPeriod / 1e6);
+			}
+			f.timed = false;
+		}
+
+		void finishGpuTiming() override
+		{
+			if (!m_device)
+				return;
+			for (uint32_t i = 0; i < FRAMES_IN_FLIGHT; ++i) {
+				if (m_frames[i].timed) {
+					vkWaitForFences(m_device, 1, &m_frames[i].fence, VK_TRUE, UINT64_MAX);
+					readTimestamps(m_frames[i]);
+				}
+			}
 		}
 
 		// FIFO waits for the display and every device has it. Without vsync,

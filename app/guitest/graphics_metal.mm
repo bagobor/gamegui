@@ -130,9 +130,11 @@ namespace
 				[m_cmd presentDrawable:m_drawable];
 			if (m_gpuTiming) {
 				std::shared_ptr<GpuTimeLog> log = m_gpuLog;
+				const unsigned epoch = log->current();
+				log->expect();
 				[m_cmd addCompletedHandler:^(id<MTLCommandBuffer> cb) {
-					if (cb.status == MTLCommandBufferStatusCompleted && cb.GPUEndTime > cb.GPUStartTime)
-						log->add((cb.GPUEndTime - cb.GPUStartTime) * 1000.0);
+					const bool ok = cb.status == MTLCommandBufferStatusCompleted && cb.GPUEndTime > cb.GPUStartTime;
+					log->arrived(epoch, ok, ok ? (cb.GPUEndTime - cb.GPUStartTime) * 1000.0 : 0.0);
 				}];
 			}
 			[m_cmd commit];

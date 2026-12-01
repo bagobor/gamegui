@@ -91,19 +91,19 @@ namespace
 			m_fb_w = fb_w;
 			m_fb_h = fb_h;
 
-			if (m_gpuTiming && !m_timersMade && m_gl.load()) {
-				m_gl.genQueries(kTimers, m_timers);
-				m_timersMade = true;
+			if (m_gpuTiming && !m_timersTried) {
+				// Tried once: a context without timer queries stays untimed.
+				m_timersTried = true;
+				if (m_gl.load()) {
+					m_gl.genQueries(kTimers, m_timers);
+					m_timersMade = true;
+				}
 			}
 			if (m_gpuTiming && m_timersMade) {
 				// The query this slot ran kTimers frames ago is done by now
 				// or soon; reading it waits for it.
-				if (m_timerPending[m_timer]) {
-					uint64_t ns = 0;
-					m_gl.getQueryObjectui64v(m_timers[m_timer], GL_QUERY_RESULT, &ns);
-					m_gpuLog->add((double)ns / 1e6);
-					m_timerPending[m_timer] = false;
-				}
+				readTimer(m_timer);
+				m_timerEpoch[m_timer] = m_gpuLog->current();
 				m_gl.beginQuery(GL_TIME_ELAPSED, m_timers[m_timer]);
 				m_timing = true;
 			}
@@ -161,11 +161,32 @@ namespace
 			return true;
 		}
 
+		void readTimer(int slot)
+		{
+			if (!m_timerPending[slot])
+				return;
+			uint64_t ns = 0;
+			m_gl.getQueryObjectui64v(m_timers[slot], GL_QUERY_RESULT, &ns);
+			m_gpuLog->add(m_timerEpoch[slot], (double)ns / 1e6);
+			m_timerPending[slot] = false;
+		}
+
+		void finishGpuTiming() override
+		{
+			if (!m_timersMade)
+				return;
+			glfwMakeContextCurrent(m_window);
+			for (int i = 0; i < kTimers; ++i)
+				readTimer((m_timer + i) % kTimers);
+		}
+
 		GLFWwindow* m_window = nullptr;
 		TimerQueries m_gl;
 		GLuint m_timers[kTimers] = {};
 		bool m_timerPending[kTimers] = {};
+		unsigned m_timerEpoch[kTimers] = {};
 		int m_timer = 0;
+		bool m_timersTried = false;
 		bool m_timersMade = false;
 		bool m_timing = false;
 	};

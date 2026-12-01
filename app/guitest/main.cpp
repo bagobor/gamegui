@@ -130,7 +130,12 @@ int main(int argc, char** argv)
 			frames = (size_t)atoi(argv[++i]);
 		}
 		else if (arg == "--bench" && i + 1 < argc) {
-			bench = (size_t)atoi(argv[++i]);
+			const int n = atoi(argv[++i]);
+			if (n < 1) {
+				fprintf(stderr, "--bench needs a frame count of 1 or more, not '%s'.\n", argv[i]);
+				return 1;
+			}
+			bench = (size_t)n;
 			vsync = false;
 		}
 		else if (arg == "--no-vsync") {

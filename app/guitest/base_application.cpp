@@ -118,7 +118,7 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 			m_times.frame.push_back(ms(lastStart, t0));
 		const bool timed = m_benchmark && frame >= m_benchWarmup;
 		if (m_benchmark && frame == m_benchWarmup && !timedLast)
-			m_graphics->takeGpuTimes();	// warm-up frames
+			m_graphics->restartGpuTimes();	// warm-up frames
 
 		prev_time = time;
 		time = glfwGetTime();

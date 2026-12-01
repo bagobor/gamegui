@@ -5,6 +5,8 @@
 
 #include <guilib/guilib.h>
 
+#include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -62,26 +64,69 @@ public:
 	/// timestamps). The results arrive a few frames late.
 	void setGpuTiming(bool on) { m_gpuTiming = on; }
 
-	/// GPU milliseconds of the frames timed since the last call.
-	std::vector<double> takeGpuTimes()
+	/// Drops the GPU times so far, and those of frames begun before this
+	/// call that are still to arrive (the warm-up frames).
+	void restartGpuTimes()
 	{
 		std::lock_guard<std::mutex> lock(m_gpuLog->mutex);
+		++m_gpuLog->epoch;
+		m_gpuLog->times.clear();
+	}
+
+	/// GPU milliseconds of the frames timed since the last restart, waiting
+	/// for the results of frames still on the GPU. Call between frames.
+	std::vector<double> takeGpuTimes()
+	{
+		finishGpuTiming();
+		std::unique_lock<std::mutex> lock(m_gpuLog->mutex);
+		m_gpuLog->idle.wait_for(lock, std::chrono::seconds(2), [this] { return m_gpuLog->pending == 0; });
 		std::vector<double> out;
 		out.swap(m_gpuLog->times);
 		return out;
 	}
 
 protected:
+	/// Collects the results of timed frames the API still holds; runs
+	/// between frames.
+	virtual void finishGpuTiming() {}
+
 	/// Where GPU times land; shared so that a completion handler on another
 	/// thread can still write after the Graphics is gone.
 	struct GpuTimeLog
 	{
 		std::mutex mutex;
+		std::condition_variable idle;
 		std::vector<double> times;
-		void add(double ms)
+		unsigned epoch = 0;	// a sample counts only if its frame began in this one
+		int pending = 0;		// samples a completion handler still owes
+
+		unsigned current()
 		{
 			std::lock_guard<std::mutex> lock(mutex);
-			times.push_back(ms);
+			return epoch;
+		}
+		void add(unsigned from, double ms)
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (from == epoch)
+				times.push_back(ms);
+		}
+		// For a sample that arrives on another thread: expect() before the
+		// work is submitted, arrived() from its handler.
+		void expect()
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			++pending;
+		}
+		void arrived(unsigned from, bool ok, double ms)
+		{
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				if (ok && from == epoch)
+					times.push_back(ms);
+				--pending;
+			}
+			idle.notify_all();
 		}
 	};
 

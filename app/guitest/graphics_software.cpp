@@ -1,8 +1,10 @@
 // The software render device for the sample. The GUI is drawn on the CPU into
 // a pixel buffer; the window only shows that buffer, uploaded to a texture
 // and drawn as one quad with fixed-function OpenGL, so any legacy or
-// compatibility context will do and no shaders are involved. Screenshots
-// copy the buffer itself.
+// compatibility context will do and no shaders are involved. A context older
+// than OpenGL 2.0 (Windows' own 1.1 one, on a machine without a GPU driver)
+// gets the buffer through glDrawPixels instead. Screenshots copy the buffer
+// itself.
 
 #include "graphics.h"
 
@@ -16,6 +18,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 // BGRA uploads are the drivers' fast path; Windows' gl.h stops at 1.1.
 #ifndef GL_BGRA
@@ -46,8 +49,18 @@ namespace
 			m_window = window;
 			glfwMakeContextCurrent(window);
 			glfwSwapInterval(m_vsync ? 1 : 0);
-			printf("Software renderer, shown with OpenGL %s\n", (const char*)glGetString(GL_VERSION));
-			glGenTextures(1, &m_texture);
+			const char* version = (const char*)glGetString(GL_VERSION);
+			printf("Software renderer, shown with OpenGL %s\n", version ? version : "?");
+			// Textures of any size and BGRA uploads need OpenGL 2.0.
+			int major = 0, minor = 0;
+			if (version)
+				sscanf(version, "%d.%d", &major, &minor);
+			m_useTexture = major >= 2;
+			const char* extensions = (const char*)glGetString(GL_EXTENSIONS);
+			m_bgra = m_useTexture || major > 1 || minor >= 2
+				|| (extensions && strstr(extensions, "GL_EXT_bgra"));
+			if (m_useTexture)
+				glGenTextures(1, &m_texture);
 			return true;
 		}
 
@@ -117,6 +130,11 @@ namespace
 		void show()
 		{
 			glViewport(0, 0, m_fb_w, m_fb_h);
+			if (!m_useTexture) {
+				drawPixels();
+				glfwSwapBuffers(m_window);
+				return;
+			}
 			glBindTexture(GL_TEXTURE_2D, m_texture);
 			glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 			if (m_texW != m_fb_w || m_texH != m_fb_h) {
@@ -145,7 +163,30 @@ namespace
 			glfwSwapBuffers(m_window);
 		}
 
+		// OpenGL 1.1: the rows go up from the bottom, so draw them flipped
+		// from the top-left corner.
+		void drawPixels()
+		{
+			glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+			glRasterPos2f(-1.f, 1.f);
+			glPixelZoom(1.f, -1.f);
+			if (m_bgra) {
+				glDrawPixels(m_fb_w, m_fb_h, GL_BGRA, GL_UNSIGNED_BYTE, m_frame.data());
+			} else {
+				m_rgba.resize(m_frame.size());
+				for (size_t i = 0; i < m_frame.size(); i += 4) {
+					m_rgba[i] = m_frame[i + 2]; m_rgba[i + 1] = m_frame[i + 1];
+					m_rgba[i + 2] = m_frame[i]; m_rgba[i + 3] = m_frame[i + 3];
+				}
+				glDrawPixels(m_fb_w, m_fb_h, GL_RGBA, GL_UNSIGNED_BYTE, m_rgba.data());
+			}
+			glPixelZoom(1.f, 1.f);
+		}
+
 		GLFWwindow* m_window = nullptr;
+		bool m_useTexture = true;
+		bool m_bgra = true;
+		std::vector<unsigned char> m_rgba;
 		GLuint m_texture = 0;
 		int m_texW = 0, m_texH = 0;
 		std::weak_ptr<RenderDeviceSoftware> m_renderDevice;

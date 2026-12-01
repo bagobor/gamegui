@@ -258,6 +258,13 @@ namespace gui
 			void setup(const float (&pos)[3][2], const Attributes (&attr)[3],
 				const TextureSoftware& tex, bool additive)
 			{
+				// Beyond 2^22 pixels the fixed-point edge products would
+				// overflow; NaN or infinite positions draw nothing.
+				const float kLimit = 4194304.f;
+				for (int i = 0; i < 3; ++i)
+					if (!(std::fabs(pos[i][0]) <= kLimit) || !(std::fabs(pos[i][1]) <= kLimit))
+						return;
+
 				Point p[3];
 				for (int i = 0; i < 3; ++i) {
 					p[i].x = (int64_t)std::llround((double)pos[i][0] * kSubpixel);
@@ -419,6 +426,8 @@ namespace gui
 				const unsigned int count = threadsToUse();
 
 				if (count <= 1 || bands <= 1) {
+					if (count <= 1)
+						workers.reset();	// stop the threads a larger count started
 					for (const Triangle& t : queue)
 						draw(t, 0, height);
 				} else {
