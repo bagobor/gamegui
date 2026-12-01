@@ -26,6 +26,11 @@ handlers in markup, and small scripts glue them together.
   </tr>
 </table>
 
+![Outline, glow and soft shadow on large and small text](docs/images/text-effects.png)
+
+Text effects come from the fonts' distance fields: an outline, a glow and a soft shadow, alone or
+together, set in XML or passed to `render:drawText` from a script.
+
 ## Features
 
 - **Widgets:** labels, buttons and image buttons, check boxes, edit boxes (plain, numeric, password),
