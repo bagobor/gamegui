@@ -3,6 +3,8 @@
 
 #include "imagesetmanager.h"
 
+#include <cmath>
+
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
@@ -149,7 +151,8 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 	switch (horz)
     {		
 	case ImageOps::Tile:
-		if(dest_rect.getWidth() <= 0.f)
+		// an image without a width has no tiles to count
+		if(dest_rect.getWidth() <= 0.f || !(imgSz.width > 0.f))
 			return;
 		horzTiles = (unsigned int)((dest_rect.getWidth() + (imgSz.width - 1)) / imgSz.width);
 		break;
@@ -162,7 +165,7 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 	switch (vert)
     {
 	case ImageOps::Tile:
-		if(dest_rect.getHeight() <= 0.f)
+		if(dest_rect.getHeight() <= 0.f || !(imgSz.height > 0.f))
 			return;
 		vertTiles = (unsigned int)((dest_rect.getHeight() + (imgSz.height - 1)) / imgSz.height);
 		break;
@@ -175,18 +178,85 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 	// perform final rendering (actually is now a caching of the images which will be drawn)
     Rect finalRect;
     Rect finalClipper(clip_rect.getIntersection(dest_rect));
+    // nothing drawn lies inside an empty clip
+    if (finalClipper.empty())
+        return;
+
+    // Tiled over an area far larger than its clip (the background of a long
+    // list), most tiles would be clipped away one at a time: step over the
+    // tiles that cannot reach the clip. 'pad' is how far a tile may draw
+    // outside its own rectangle: what its sub-images overhang, and an
+    // allowance for rounding. A tile nearer to the clip than that is drawn,
+    // and clipped, as before.
+    const Size& fullSz = img.size();
+    bool cull = (horzTiles > 1 || vertTiles > 1) && imgSz.width > 0.f && imgSz.height > 0.f
+        && fullSz.width > 0.f && fullSz.height > 0.f;
+    float pad = 1.f;
+    if (cull)
+    {
+        const float sx = imgSz.width / fullSz.width;
+        const float sy = imgSz.height / fullSz.height;
+        const size_t images = img.count();
+        for (size_t i = 0; i < images; ++i)
+        {
+            const RenderImageInfo info = img.getRenderInfo(i);
+            if (!info.texture)
+                continue;
+            const Rect sub(info.offset + info.crop, info.pixel_rect.getSize());
+            const float reach[] = { 1.f - sub.m_left * sx, 1.f - sub.m_top * sy,
+                1.f + sub.m_right * sx - imgSz.width, 1.f + sub.m_bottom * sy - imgSz.height };
+            for (float r : reach)
+            {
+                if (!(r <= pad))
+                    pad = r;
+            }
+        }
+        // Rounding: a unit, and more far from the origin, where a tile's
+        // size, the difference of two positions added up tile by tile, is a
+        // few float steps off and the overhang multiplies that.
+        const float edges[4] = { dest_rect.m_left, dest_rect.m_top, dest_rect.m_right, dest_rect.m_bottom };
+        float reach = 0.f;
+        for (int i = 0; i < 4; ++i)
+        {
+            if (!(fabsf(edges[i]) <= reach))
+                reach = fabsf(edges[i]);
+        }
+        const float tile = imgSz.width < imgSz.height ? imgSz.width : imgSz.height;
+        pad += (pad / tile + 2.f) * reach * 1.0e-6f;
+
+        // an image or an area whose numbers make no sense: draw every tile
+        cull = pad < 1.0e6f;
+    }
+
     finalRect.m_top = ypos;
     finalRect.m_bottom = ypos + imgSz.height;
 
     for (unsigned int row = 0; row < vertTiles; ++row)
     {
+        if (cull)
+        {
+            // the rows run downwards: no later one reaches the clip either
+            if (finalRect.m_top - pad >= finalClipper.m_bottom)
+                break;
+            if (finalRect.m_bottom + pad <= finalClipper.m_top)
+            {
+                finalRect.m_top += imgSz.height;
+                finalRect.m_bottom += imgSz.height;
+                continue;
+            }
+        }
+
         finalRect.m_left = xpos;
         finalRect.m_right = xpos + imgSz.width;
 
         for (unsigned int col = 0; col < horzTiles; ++col)
         {
+            if (cull && finalRect.m_left - pad >= finalClipper.m_right)
+                break;
+
             // add image to the rendering cache for the target window.
-            draw(img, finalRect, z, finalClipper, colors/*,  quad_split_mode*/);
+            if (!cull || finalRect.m_right + pad > finalClipper.m_left)
+                draw(img, finalRect, z, finalClipper, colors/*,  quad_split_mode*/);
 
             finalRect.m_left += imgSz.width;
             finalRect.m_right += imgSz.width;
@@ -345,6 +415,11 @@ void Renderer::drawFromCache(WindowBase* window)
 			}
 
 			// start next batch:
+			if (m_num_batches >= m_batches.size())
+			{
+				m_batches.resize(m_batches.size() * 2);
+				batches = &m_batches.front();
+			}
 			batches[m_num_batches].texture = cq.texture;
 			batches[m_num_batches].startQuad = m_num_quads;
 			batches[m_num_batches].isAdditiveBlend = cq.isAdditiveBlend;
@@ -548,6 +623,11 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 		q = quad;
 		++(m_currentCapturing->num);
 	}
+
+	// A frame has as many batches as it has texture and blend changes: one
+	// per window or more on a busy screen, with no upper limit.
+	if (m_num_batches >= m_batches.size())
+		m_batches.resize(m_batches.size() * 2);
 
 	BatchInfo* batches = &m_batches[0];
 

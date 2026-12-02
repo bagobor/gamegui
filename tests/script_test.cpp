@@ -6,6 +6,7 @@
 #include "guilib.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -47,7 +48,21 @@ namespace
 		}
 
 		void renderImmediate(const gui::QuadInfo&, gui::Texture*, bool) override {}
-		void render(const gui::Batches&, const gui::Quads&, size_t, gui::Size) override {}
+		void render(const gui::Batches& batches, const gui::Quads& all, size_t num_batches, gui::Size) override
+		{
+			batchesDrawn = num_batches;
+			batchesHeld = batches.size();
+			quadsDrawn = 0;
+			for (size_t i = 0; i < num_batches && i < batches.size(); ++i)
+				quadsDrawn += batches[i].numQuads;
+			quads.assign(all.begin(), all.begin() + (quadsDrawn < all.size() ? quadsDrawn : all.size()));
+		}
+
+		// the last frame handed to render()
+		size_t batchesDrawn = 0;
+		size_t batchesHeld = 0;
+		size_t quadsDrawn = 0;
+		gui::Quads quads;
 	};
 
 	struct DiskFilesystem : gui::filesystem
@@ -402,6 +417,350 @@ namespace
 	}
 }
 
+// Memory for a state whose every freed block is overwritten and kept, so a
+// touch of the state after lua_close reads rubbish at once and each time.
+struct PoisonedMemory
+{
+	std::vector<void*> freed;
+
+	static void* alloc(void* ud, void* ptr, size_t osize, size_t nsize)
+	{
+		PoisonedMemory& self = *static_cast<PoisonedMemory*>(ud);
+		void* fresh = nsize ? malloc(nsize) : nullptr;
+		if (ptr)
+		{
+			if (fresh)
+				memcpy(fresh, ptr, osize < nsize ? osize : nsize);
+			memset(ptr, 0xDD, osize);
+			self.freed.push_back(ptr);
+		}
+		return fresh;
+	}
+
+	~PoisonedMemory()
+	{
+		for (size_t i = 0; i < freed.size(); ++i)
+			free(freed[i]);
+	}
+};
+
+// A host may close its state before the script system that used it is reset
+// or destroyed. The handlers' loaded functions are kept in that state by
+// then, and giving them back to a state that is gone is a use after free.
+static int checkHostStateClosedFirst(const gui::filesystem_ptr& fs, lua_State* other)
+{
+	int failures = 0;
+
+	for (int way = 0; way < 2; ++way)
+	{
+		PoisonedMemory memory;
+		lua_State* gone = lua_newstate(PoisonedMemory::alloc, &memory);
+		luaL_openlibs(gone);
+
+		{
+			gui::ScriptSystem scripts(fs, gone);
+			for (int run = 0; run < 4; ++run)
+			{
+				if (!scripts.ExecuteString("local kept = 1", "kept_handler"))
+				{
+					printf("FAIL: %s\n", scripts.GetLastError().c_str());
+					++failures;
+				}
+			}
+
+			lua_close(gone);
+			if (way == 0)
+			{
+				scripts.reset(other);
+				if (!scripts.ExecuteString("local again = 1", "kept_handler"))
+				{
+					printf("FAIL: after its first state was closed: %s\n", scripts.GetLastError().c_str());
+					++failures;
+				}
+			}
+			// way 1: destroyed with the closed state still set
+		}
+	}
+
+	return failures;
+}
+
+// A state of the host's that the host made safe itself (luaL_sandbox). The
+// scripts run in its globals, where Luau resolves a dotted global path when
+// the bytecode is loaded, so a handler's loaded function must not be kept
+// there: each run has to read the value of that run. And the state stays the
+// host's, also in a script system that owned one before.
+static int checkHostState(const gui::filesystem_ptr& fs)
+{
+	int failures = 0;
+
+	lua_State* L = luaL_newstate();
+	luaL_openlibs(L);
+	lua_newtable(L);						// config
+	lua_newtable(L);						// config.live
+	lua_pushnumber(L, 3);
+	lua_setfield(L, -2, "volume");
+	lua_setfield(L, -2, "live");
+	lua_setglobal(L, "config");
+	luaL_sandbox(L);
+
+	{
+		gui::ScriptSystem scripts(fs, L);
+		if (scripts.ownsState())
+		{
+			printf("FAIL: a script system given a state reports it as its own\n");
+			++failures;
+		}
+
+		for (int run = 0; run < 4; ++run)
+		{
+			if (run == 3 && !scripts.ExecuteString("config.live.volume = 7", "set_volume"))
+			{
+				printf("FAIL: %s\n", scripts.GetLastError().c_str());
+				++failures;
+			}
+			if (!scripts.ExecuteString("config.live.seen = config.live.volume", "read_volume"))
+			{
+				printf("FAIL: %s\n", scripts.GetLastError().c_str());
+				++failures;
+			}
+		}
+
+		lua_getglobal(L, "config");
+		lua_getfield(L, -1, "live");
+		lua_getfield(L, -1, "seen");
+		const double seen = lua_tonumber(L, -1);
+		lua_pop(L, 3);
+		if (seen != 7)
+		{
+			printf("FAIL: a handler run again on a safe host state read %g, not the 7 set since\n", seen);
+			++failures;
+		}
+	}
+
+	{
+		gui::ScriptSystem scripts(fs);
+		const bool owned = scripts.ownsState();
+		scripts.reset(L);
+		if (!owned || scripts.ownsState())
+		{
+			printf("FAIL: after reset(state) the script system owns the host's state\n");
+			++failures;
+		}
+	}
+
+	failures += checkHostStateClosedFirst(fs, L);
+
+	// The script systems are gone; the state must still be the host's to use.
+	lua_getglobal(L, "config");
+	if (!lua_istable(L, -1))
+	{
+		printf("FAIL: the host's state lost its globals\n");
+		++failures;
+	}
+	lua_pop(L, 1);
+	lua_close(L);
+
+	return failures;
+}
+
+// A frame may need any number of batches: one starts at every texture or
+// blend change and after every after-render callback, so a screen with a
+// few thousand windows has a few thousand of them. The renderer used to
+// keep room for 1000 and write past it.
+static int checkManyBatches(gui::System& system, gui::Renderer& renderer, NullDevice& device, gui::WindowBase* window)
+{
+	gui::Font* font = system.getWindowManager().getFont("default");
+	if (!font)
+	{
+		printf("FAIL: batches: the default font is missing\n");
+		return 1;
+	}
+
+	const size_t count = 2500;
+	const gui::Rect area(0.f, 0.f, 100.f, 30.f);
+	const gui::ColorRect white(gui::Color(1.f, 1.f, 1.f, 1.f));
+
+	renderer.beginBatching();
+	for (size_t i = 0; i < count; ++i)
+	{
+		renderer.addCallback([](gui::WindowBase*, const gui::Rect&, const gui::Rect&) {}, window, area, area);
+		font->drawText("A", area, 1.f, area, gui::LeftAligned, white, 1.f, 1.f);
+	}
+	renderer.endBatching();
+	renderer.doRender();
+
+	if (device.batchesDrawn != count || device.quadsDrawn != count || device.batchesHeld < count)
+	{
+		printf("FAIL: batches: %d batches with %d quads in a list of %d, expected %d of each\n",
+			(int)device.batchesDrawn, (int)device.quadsDrawn, (int)device.batchesHeld, (int)count);
+		return 1;
+	}
+	return 0;
+}
+
+// A tiled image steps over the tiles its clip cannot show. What it draws must
+// be what drawing every tile one by one draws, as the renderer did before:
+// the same quads, in the same order.
+static int checkTiledClip(gui::Renderer& renderer, NullDevice& device)
+{
+	gui::Imageset set("tiles");
+	const size_t tex = set.AppendTexture(renderer.createTexture(256, 256, gui::Texture::PF_RGBA8888));
+
+	auto part = [tex](float left, float top, float right, float bottom, float x, float y)
+	{
+		gui::SubImage sub;
+		sub.m_ordinal = tex;
+		sub.m_src = gui::Rect(left, top, right, bottom);
+		sub.m_crop = gui::Rect(0.f, 0.f, 0.f, 0.f);
+		sub.m_offset = gui::point(x, y);
+		return sub;
+	};
+	std::vector<gui::Image> images;
+	{
+		// a plain tile, as a window's fill is
+		gui::Image::SubImages one { part(2.f, 2.f, 10.f, 10.f, 0.f, 0.f) };
+		images.push_back(gui::Image(&set, "fill", gui::Size(8.f, 8.f), one));
+		// a one-unit border piece
+		gui::Image::SubImages line { part(12.f, 2.f, 13.f, 10.f, 0.f, 0.f) };
+		images.push_back(gui::Image(&set, "edge", gui::Size(1.f, 8.f), line));
+		// two parts side by side
+		gui::Image::SubImages two { part(20.f, 2.f, 26.f, 14.f, 0.f, 0.f), part(30.f, 2.f, 40.f, 14.f, 6.f, 0.f) };
+		images.push_back(gui::Image(&set, "pair", gui::Size(16.f, 12.f), two));
+		// parts that reach outside the image's own size, on every side
+		gui::Image::SubImages wide { part(50.f, 2.f, 70.f, 22.f, -5.f, -7.f), part(80.f, 2.f, 90.f, 12.f, 9.f, 6.f) };
+		images.push_back(gui::Image(&set, "overhang", gui::Size(10.f, 10.f), wide));
+	}
+
+	const gui::ColorRect white(gui::Color(1.f, 1.f, 1.f, 1.f));
+	unsigned seed = 2024;
+	auto rnd = [&seed](int n) { seed = seed * 1664525u + 1013904223u; return (int)((seed >> 8) % (unsigned)n); };
+
+	size_t drawn = 0;
+	for (int i = 0; i < 3600; ++i)
+	{
+		const gui::Image& img = images[(size_t)rnd((int)images.size())];
+		const gui::ImageOps horz = rnd(4) ? gui::ImageOps::Tile : gui::ImageOps::Stretch;
+		const gui::ImageOps vert = rnd(4) ? gui::ImageOps::Tile : gui::ImageOps::Stretch;
+
+		// areas from nothing to far larger than the clip, on and off the pixel grid
+		float x = 0.25f * (float)(rnd(4000) - 2000), y = 0.25f * (float)(rnd(4000) - 2000);
+		// the last cases far from the origin, where positions are coarse
+		if (i >= 3000)
+		{
+			const float away = 30000.f * (float)(1 << rnd(8));
+			x += rnd(2) ? away : -away;
+			y += rnd(2) ? away : -away;
+		}
+		float w = 0.25f * (float)rnd(1600), h = 0.25f * (float)rnd(1600);
+		// a long list's background: far taller, or wider, than anything shows
+		if (rnd(6) == 0) { h = 9000.f + (float)rnd(30000); w = 0.25f * (float)rnd(160); }
+		else if (rnd(30) == 0) { w = 3000.f + (float)rnd(3000); h = 0.25f * (float)rnd(160); }
+		const gui::Rect dest(x, y, x + w, y + h);
+
+		gui::Rect clip(dest);
+		switch (rnd(6))
+		{
+		case 0: clip = gui::Rect(0.f, 0.f, 1024.f, 768.f); break;
+		case 1: clip = gui::Rect(x + w * 0.4f, y + h * 0.45f, x + w * 0.4f + 37.5f, y + h * 0.45f + 61.25f); break;
+		case 2: clip = gui::Rect(x - 20.f, y + h - 30.f, x + 25.f, y + h + 30.f); break;
+		case 3: clip = gui::Rect(x + w + 3.f, y, x + w + 60.f, y + h); break;
+		case 4: clip = gui::Rect(x + 0.5f * (float)rnd(200), y + 0.5f * (float)rnd(200), x + 0.5f * (float)rnd(900), y + 0.5f * (float)rnd(900)); break;
+		default: break;
+		}
+
+		renderer.beginBatching();
+		renderer.draw(img, dest, 1.f, clip, white, horz, vert);
+		renderer.endBatching();
+		renderer.doRender();
+		const gui::Quads tiled(device.quads);
+
+		// every tile, one by one
+		gui::Size tile = img.size();
+		unsigned columns = 1, rows = 1;
+		bool nothing = false;
+		if (horz == gui::ImageOps::Tile)
+		{
+			nothing = nothing || dest.getWidth() <= 0.f;
+			columns = (unsigned)((dest.getWidth() + (tile.width - 1)) / tile.width);
+		}
+		else
+			tile.width = dest.getWidth();
+		if (vert == gui::ImageOps::Tile)
+		{
+			nothing = nothing || dest.getHeight() <= 0.f;
+			rows = (unsigned)((dest.getHeight() + (tile.height - 1)) / tile.height);
+		}
+		else
+			tile.height = dest.getHeight();
+
+		renderer.beginBatching();
+		if (!nothing)
+		{
+			const gui::Rect clipper(clip.getIntersection(dest));
+			gui::Rect rc;
+			rc.m_top = dest.m_top;
+			rc.m_bottom = dest.m_top + tile.height;
+			for (unsigned row = 0; row < rows; ++row)
+			{
+				rc.m_left = dest.m_left;
+				rc.m_right = dest.m_left + tile.width;
+				for (unsigned col = 0; col < columns; ++col)
+				{
+					renderer.draw(img, rc, 1.f, clipper, white);
+					rc.m_left += tile.width;
+					rc.m_right += tile.width;
+				}
+				rc.m_top += tile.height;
+				rc.m_bottom += tile.height;
+			}
+		}
+		renderer.endBatching();
+		renderer.doRender();
+		const gui::Quads& each = device.quads;
+
+		bool same = tiled.size() == each.size();
+		for (size_t q = 0; same && q < each.size(); ++q)
+		{
+			same = memcmp(tiled[q].positions, each[q].positions, sizeof(each[q].positions)) == 0
+				&& tiled[q].texPosition == each[q].texPosition;
+		}
+		if (!same)
+		{
+			printf("FAIL: tiles: case %d (%s, %s x %s) draws %d quads, tile by tile %d, or not the same ones\n",
+				i, img.name().c_str(), horz == gui::ImageOps::Tile ? "tiled" : "stretched",
+				vert == gui::ImageOps::Tile ? "tiled" : "stretched", (int)tiled.size(), (int)each.size());
+			return 1;
+		}
+		drawn += each.size();
+	}
+
+	// the cases must have drawn something to compare
+	if (drawn < 10000)
+	{
+		printf("FAIL: tiles: only %d quads drawn over all cases\n", (int)drawn);
+		return 1;
+	}
+
+	// an image without a size has no tiles: nothing drawn, and no endless count
+	const gui::Rect area(0.f, 0.f, 64.f, 64.f);
+	gui::Image::SubImages none { part(2.f, 2.f, 2.f, 10.f, 0.f, 0.f) };
+	const gui::Image flat(&set, "flat", gui::Size(0.f, 8.f), none);
+	const gui::Image thin(&set, "thin", gui::Size(8.f, 0.f), none);
+	renderer.beginBatching();
+	renderer.draw(flat, area, 1.f, area, white, gui::ImageOps::Tile, gui::ImageOps::Stretch);
+	renderer.draw(thin, area, 1.f, area, white, gui::ImageOps::Stretch, gui::ImageOps::Tile);
+	renderer.draw(flat, area, 1.f, area, white, gui::ImageOps::Tile, gui::ImageOps::Tile);
+	renderer.endBatching();
+	renderer.doRender();
+	if (!device.quads.empty())
+	{
+		printf("FAIL: tiles: an image without a size drew %d quads\n", (int)device.quads.size());
+		return 1;
+	}
+	return 0;
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2)
@@ -459,6 +818,36 @@ int main(int argc, char** argv)
 			++failures;
 		}
 
+		// A handler's loaded function is kept from its second run on and run
+		// again. It still counts as one text under each name it runs as, and
+		// each run sees the globals the one before it left.
+		for (int run = 0; run < 4; ++run)
+		{
+			if (!scripts.ExecuteString("RepeatCount = (RepeatCount or 0) + 1", window, "repeat_count"))
+			{
+				printf("FAIL: %s\n", scripts.GetLastError().c_str());
+				++failures;
+			}
+		}
+		if (!scripts.ExecuteString("assert(RepeatCount == 4, 'ran ' .. tostring(RepeatCount) .. ' times')", window, "repeat_check"))
+		{
+			printf("FAIL: %s\n", scripts.GetLastError().c_str());
+			++failures;
+		}
+		for (int run = 0; run < 3; ++run)
+		{
+			static const char* const names[] = { "first_name", "second_name" };
+			for (size_t n = 0; n < 2; ++n)
+			{
+				if (scripts.ExecuteString("error('same text')", window, names[n])
+					|| scripts.GetLastError().find(std::string(names[n]) + ":1:") == std::string::npos)
+				{
+					printf("FAIL: an error under the name %s reads: %s\n", names[n], scripts.GetLastError().c_str());
+					++failures;
+				}
+			}
+		}
+
 		// An event argument arrives as its real class, as luabind delivered
 		// it: handlers read 'eventArgs.mbutton' without a cast.
 		{
@@ -514,6 +903,8 @@ int main(int argc, char** argv)
 
 		failures += checkMemoryStats(system);
 		failures += checkSandbox(system);
+		failures += checkManyBatches(system, renderer, device, window);
+		failures += checkTiledClip(renderer, device);
 
 		// A full reset closes the script state and opens a new one (the
 		// sample does this to reload edited files); everything must bind again.
@@ -528,6 +919,8 @@ int main(int argc, char** argv)
 		system.draw();
 		system.render();
 	}
+
+	failures += checkHostState(fs);
 
 	int checksRan = 0;
 	for (const std::string& m : log.messages)

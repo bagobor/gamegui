@@ -7,6 +7,8 @@
 #include <luacode.h>
 
 #include <cstdlib>
+#include <memory>
+#include <new>
 
 namespace gui
 {
@@ -150,20 +152,69 @@ ScriptSystem::ScriptSystem(filesystem_ptr fs, lua_State* externalState)
 	reset(externalState);
 }
 
+namespace
+{
+	typedef std::shared_ptr<bool> StateClosed;
+
+	// the destructor of the userdata that watchHostState leaves in a state
+	void stateClosed(lua_State*, void* data)
+	{
+		StateClosed* closed = static_cast<StateClosed*>(data);
+		**closed = true;
+		closed->~StateClosed();
+	}
+}
+
+void ScriptSystem::watchHostState()
+{
+	m_hostStateClosed = std::make_shared<bool>(false);
+	new (lua_newuserdatadtor(m_state, sizeof(StateClosed), stateClosed)) StateClosed(m_hostStateClosed);
+	m_hostStateWatch = lua_ref(m_state, -1);
+	lua_pop(m_state, 1);
+}
+
+void ScriptSystem::unwatchHostState()
+{
+	// Let go of, the userdata is collected in time; what it then sets is a
+	// flag nobody reads any more.
+	if (m_hostStateClosed && !*m_hostStateClosed && m_state)
+		lua_unref(m_state, m_hostStateWatch);
+	m_hostStateClosed.reset();
+}
+
+void ScriptSystem::forgetCompiled()
+{
+	// The loaded functions are held by registry references. A state of the
+	// host's lives on after this, so they are given back, unless the host
+	// has closed it already; a state of our own is closed whole by the
+	// caller.
+	if (m_ext && m_state && hostStateOpen())
+	{
+		for (bytecode_cache_t::iterator it = m_bytecode.begin(); it != m_bytecode.end(); ++it)
+			for (size_t i = 0; i < it->second.functions.size(); ++i)
+				lua_unref(m_state, it->second.functions[i].second);
+	}
+	m_bytecode.clear();
+}
+
 void ScriptSystem::reset(lua_State* externalState) {
 	m_cache.clear();
-	m_bytecode.clear();
+	forgetCompiled();
+	unwatchHostState();
 	m_sandboxed = false;
 
 	if (!m_ext && m_state)
 		lua_close(m_state);
 
+	// A state handed in stays the host's, also when the one before was ours.
 	m_state = externalState;
+	m_ext = externalState != nullptr;
+	if (m_ext)
+		watchHostState();
 
 	if (!m_state)
 	{
 		m_state = luaL_newstate();
-		m_ext = false;
 		if (m_state)
 		{
 			luaL_openlibs(m_state);
@@ -225,6 +276,8 @@ void ScriptSystem::sandbox()
 
 ScriptSystem::~ScriptSystem()
 {
+	forgetCompiled();
+	unwatchHostState();
 	if(!m_ext)
 		lua_close(m_state);
 }
@@ -275,7 +328,8 @@ bool ScriptSystem::ExecuteString(const std::string& script, const std::string& f
 bool ScriptSystem::Load(const std::string& script, const std::string& filename)
 {
 	// Event handlers are short strings executed again and again (On_Tick,
-	// On_Draw), so the compiled bytecode is kept per source text.
+	// On_Draw), so the compiled bytecode is kept per source text, and from
+	// the second run on so is the function loaded from it.
 	bytecode_cache_t::iterator it = m_bytecode.find(script);
 	if (it == m_bytecode.end())
 	{
@@ -286,23 +340,78 @@ bool ScriptSystem::Load(const std::string& script, const std::string& filename)
 			m_error = "Can't compile LUA string: out of memory";
 			return false;
 		}
-		it = m_bytecode.insert(std::make_pair(script, std::string(bytecode, size))).first;
+		it = m_bytecode.insert(std::make_pair(script, Compiled())).first;
+		it->second.bytecode.assign(bytecode, size);
 		free(bytecode);
 	}
 
-	// A compile error is carried inside the bytecode and reported by luau_load.
-	const std::string chunkname = "=" + filename;
-	const std::string& bytecode = it->second;
-	pushScriptEnvironment(m_state);
-	const int env = lua_gettop(m_state);
-	const int status = luau_load(m_state, chunkname.c_str(), bytecode.data(), bytecode.size(), env);
-	lua_remove(m_state, env);
-	if (status != 0)
+	Compiled& compiled = it->second;
+	size_t seen = compiled.functions.size();
+	for (size_t i = 0; i < compiled.functions.size(); ++i)
 	{
-		m_error = "Can't parse LUA string: ";
-		m_error += GetLuaError();
-		return false;
+		if (compiled.functions[i].first == filename)
+		{
+			seen = i;
+			break;
+		}
 	}
+
+	int function = seen < compiled.functions.size() ? compiled.functions[seen].second : LUA_NOREF;
+	if (function == LUA_NOREF)
+	{
+		// A script that runs once (a file, a layout's start-up code) is only
+		// loaded; the function is kept when the same text comes back under
+		// the same name.
+		//
+		// Nor is it kept where the globals are a safe environment that the
+		// scripts run in directly (a host's state after luaL_sandbox): Luau
+		// then resolves a dotted global path such as config.volume when the
+		// bytecode is loaded, and a kept function would go on reading the
+		// value of that moment. Read-only globals are how that shows from
+		// here. Under sandbox() the scripts run in an environment that is
+		// not safe, where such a path is looked up on every run.
+		const bool keep = seen < compiled.functions.size() &&
+			(m_sandboxed || !lua_getreadonly(m_state, LUA_GLOBALSINDEX));
+
+		// A compile error is carried inside the bytecode and reported by luau_load.
+		const std::string chunkname = "=" + filename;
+		if (!keep)
+		{
+			pushScriptEnvironment(m_state);
+			const int env = lua_gettop(m_state);
+			const int status = luau_load(m_state, chunkname.c_str(), compiled.bytecode.data(), compiled.bytecode.size(), env);
+			lua_remove(m_state, env);
+			if (status != 0)
+			{
+				m_error = "Can't parse LUA string: ";
+				m_error += GetLuaError();
+				return false;
+			}
+			if (seen == compiled.functions.size())
+				compiled.functions.push_back(std::make_pair(filename, (int)LUA_NOREF));
+			return true;
+		}
+
+		const int status = luau_load(m_state, chunkname.c_str(), compiled.bytecode.data(), compiled.bytecode.size(), 0);
+		if (status != 0)
+		{
+			m_error = "Can't parse LUA string: ";
+			m_error += GetLuaError();
+			return false;
+		}
+		function = lua_ref(m_state, -1);
+		lua_pop(m_state, 1);
+		compiled.functions[seen].second = function;
+	}
+
+	// Every run gets a function of its own, in the script environment as it
+	// is now: what loading the bytecode again gave, without reading it again.
+	// The kept function itself never runs, so no script can reach it.
+	lua_getref(m_state, function);
+	lua_clonefunction(m_state, -1);
+	lua_remove(m_state, -2);
+	pushScriptEnvironment(m_state);
+	lua_setfenv(m_state, -2);
 	return true;
 }
 
