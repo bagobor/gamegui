@@ -811,77 +811,80 @@ void WindowBase::init(xml::node& node)
 	onMoved();
 }
 
+namespace
+{
+	/// The layout properties, by their XML names.
+	const char* const s_layoutProperties[] = { "Layout", "Padding", "Gap", "ChildAlign", "Width", "Height", "LayoutIgnore" };
+}
+
+bool WindowBase::readLayoutProperty(const std::string& property, const std::string& value)
+{
+	bool ok = true;
+	if (property == "Layout")
+	{
+		LayoutDirection d = m_layout.direction;
+		ok = StringToLayoutDirection(value, d);
+		if (ok)
+		{
+			m_layout.direction = d;
+			if (d != LayoutNone && !canBeLayoutContainer())
+				m_system.logEvent(log::warning, std::string("Window '") + getName() + "': a " + getType()
+					+ " places its own children, Layout is ignored");
+		}
+	}
+	else if (property == "Padding")
+		ok = StringToPadding(value, m_layout.padding);
+	else if (property == "Gap")
+	{
+		float gap = 0.f;
+		char rest = 0;
+		ok = sscanf(value.c_str(), "%f %c", &gap, &rest) == 1 && gap >= 0.f && std::isfinite(gap);
+		if (ok)
+			m_layout.gap = gap;
+	}
+	else if (property == "ChildAlign")
+	{
+		unsigned int flags = StringToAlignment(value);
+		ok = flags != 0;
+		if (ok)
+			m_layout.childAlign = flags;
+	}
+	else if (property == "Width")
+		ok = StringToSizeRule(value, m_layout.width);
+	else if (property == "Height")
+		ok = StringToSizeRule(value, m_layout.height);
+	else if (property == "LayoutIgnore")
+		m_layout.ignore = StringToBool(value);
+	else
+	{
+		m_system.logEvent(log::warning, std::string("Window '") + getName() + "': no layout property '" + property + "'");
+		return false;
+	}
+
+	if (!ok)
+		m_system.logEvent(log::warning, std::string("Window '") + getName() + "': can't read " + property
+			+ " '" + value + "', the value is kept");
+	return ok;
+}
+
+bool WindowBase::setLayoutProperty(const std::string& property, const std::string& value)
+{
+	if (!readLayoutProperty(property, value))
+		return false;
+	invalidateLayout();
+	return true;
+}
+
 bool WindowBase::initLayout(xml::node& node)
 {
 	bool any = false;
-	auto badValue = [this](const char* property, const std::string& value) {
-		m_system.logEvent(log::warning, std::string("Window '") + getName() + "': can't read " + property
-			+ " '" + value + "', the default is kept");
-	};
-
-	xml::node setting = node("Layout");
-	if (!setting.empty())
+	for (const char* property : s_layoutProperties)
 	{
+		xml::node setting = node(property);
+		if (setting.empty())
+			continue;
 		any = true;
-		std::string value = setting.first_child().value();
-		if (!StringToLayoutDirection(value, m_layout.direction))
-			badValue("Layout", value);
-		else if (m_layout.direction != LayoutNone && !canBeLayoutContainer())
-			m_system.logEvent(log::warning, std::string("Window '") + getName() + "': a " + getType()
-				+ " places its own children, Layout is ignored");
-	}
-	setting = node("Padding");
-	if (!setting.empty())
-	{
-		any = true;
-		std::string value = setting.first_child().value();
-		if (!StringToPadding(value, m_layout.padding))
-			badValue("Padding", value);
-	}
-	setting = node("Gap");
-	if (!setting.empty())
-	{
-		any = true;
-		std::string value = setting.first_child().value();
-		float gap = 0.f;
-		char rest = 0;
-		if (sscanf(value.c_str(), "%f %c", &gap, &rest) == 1 && gap >= 0.f && std::isfinite(gap))
-			m_layout.gap = gap;
-		else
-			badValue("Gap", value);
-	}
-	setting = node("ChildAlign");
-	if (!setting.empty())
-	{
-		any = true;
-		std::string value = setting.first_child().value();
-		unsigned int flags = StringToAlignment(value);
-		if (flags)
-			m_layout.childAlign = flags;
-		else
-			badValue("ChildAlign", value);
-	}
-	setting = node("Width");
-	if (!setting.empty())
-	{
-		any = true;
-		std::string value = setting.first_child().value();
-		if (!StringToSizeRule(value, m_layout.width))
-			badValue("Width", value);
-	}
-	setting = node("Height");
-	if (!setting.empty())
-	{
-		any = true;
-		std::string value = setting.first_child().value();
-		if (!StringToSizeRule(value, m_layout.height))
-			badValue("Height", value);
-	}
-	setting = node("LayoutIgnore");
-	if (!setting.empty())
-	{
-		any = true;
-		m_layout.ignore = StringToBool(setting.first_child().value());
+		readLayoutProperty(property, setting.first_child().value());
 	}
 	return any;
 }

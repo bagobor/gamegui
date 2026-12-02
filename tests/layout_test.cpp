@@ -767,6 +767,84 @@ namespace
 		sizeIs(list, 180, 340, "scrollpane_fit_column target grew");
 		CHECK(bar->getDocumentSize() == 340.f, "scrollpane_fit_column the scroll bar followed");
 	}
+
+	// ---------------------------------------------------------------------
+	// Script bindings. 'this' is the panel "Host".
+
+	const char* const s_scriptChecks = R"lua(
+		-- nothing set yet: the defaults
+		assert(this.layout == "none", "layout default")
+		assert(this.gap == 0, "gap default")
+		assert(this.childAlign == "left | top", "childAlign default: " .. this.childAlign)
+		assert(this.layoutWidth == "auto" and this.layoutHeight == "auto", "size rules default")
+		assert(this.layoutIgnore == false, "layoutIgnore default")
+
+		-- a row built from a script
+		local a, b, c = this:find("A"), this:find("B"), this:find("C")
+		this.layout = "row"
+		this.gap = 5
+		this.padding = Rect(10, 10, 10, 10)
+		this.childAlign = "left | vcenter"
+		b.layoutWidth = "grow"
+		-- the areas are stale until a solve
+		assert(b.area.width == 1, "area is stale before updateLayout")
+		this:updateLayout()
+		assert(a.area.left == 10 and a.area.top == 40 and a.area.width == 50, "A placed")
+		assert(b.area.left == 65 and b.area.width == 170 and b.area.top == 40, "B grew")
+		assert(c.area.left == 240 and c.area.width == 50, "C after B")
+
+		-- read back
+		assert(this.layout == "row", "layout read back")
+		assert(this.gap == 5, "gap read back")
+		local p = this.padding
+		assert(p.left == 10 and p.top == 10 and p.right == 10 and p.bottom == 10, "padding read back")
+		assert(this.childAlign == "left | vcenter", "childAlign read back: " .. this.childAlign)
+		assert(b.layoutWidth == "grow", "layoutWidth read back: " .. b.layoutWidth)
+		b.layoutHeight = "fit 10 40"
+		assert(b.layoutHeight == "fit 10 40", "layoutHeight read back: " .. b.layoutHeight)
+		b.layoutHeight = "auto"
+
+		-- values that can't be read change nothing
+		b.layoutWidth = "nonsense"
+		assert(b.layoutWidth == "grow", "layoutWidth kept")
+		this.layout = "grid"
+		assert(this.layout == "row", "layout kept")
+		this.childAlign = "sideways"
+		assert(this.childAlign == "left | vcenter", "childAlign kept")
+		this.gap = -3
+		assert(this.gap == 5, "negative gap refused")
+
+		-- ignore takes a child out; a column the other way
+		c.layoutIgnore = true
+		assert(c.layoutIgnore == true, "layoutIgnore read back")
+		this.layout = "column"
+		this.childAlign = "hcenter | top"
+		this:updateLayout()
+		assert(a.area.top == 10 and b.area.top == 35, "column: A then B")
+		assert(a.area.left == 125, "column: A centred")
+		assert(b.area.left == 10 and b.area.width == 280, "column: grow across the column fills it")
+		assert(c.area.left == 240, "the ignored child stays")
+
+		-- natural size
+		local caption = gui:find("Caption")
+		local pref = caption.preferredSize
+		assert(pref.width > 10 and pref.height > 0, "a label's preferredSize")
+		assert(a.preferredSize.width == 50, "a plain window's preferredSize is its size")
+	)lua";
+
+	void test_script_bindings()
+	{
+		Fixture f;
+		if (!f.load("script_row.xml")) return;
+		gui::WindowBase* host = f.find("Host");
+		if (!host) return;
+		const size_t warningsBefore = f.log.warnings.size();
+		bool ok = f.system.getScriptSystem().ExecuteString(s_scriptChecks, host, "layout_script");
+		if (!ok)
+			printf("  %s\n", f.system.getScriptSystem().GetLastError().c_str());
+		CHECK(ok, "script_bindings Luau assertions");
+		CHECK(f.log.warnings.size() >= warningsBefore + 4, "script_bindings unreadable values warn");
+	}
 }
 
 int main(int argc, char** argv)
@@ -824,6 +902,9 @@ int main(int argc, char** argv)
 	test_frame_insets();
 	test_frame_template_buttons();
 	test_scrollpane_fit_column();
+
+	// Task 6: script bindings
+	test_script_bindings();
 
 	if (g_failures)
 	{

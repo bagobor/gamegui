@@ -75,6 +75,11 @@ namespace gui
 		const SizeRule& getLayoutHeight() const { return m_layout.height; }
 		void setLayoutIgnore(bool ignore);
 		bool getLayoutIgnore() const { return m_layout.ignore; }
+		/// Sets a layout property from its XML text, as <Properties> does:
+		/// "Layout", "Padding", "Gap", "ChildAlign", "Width", "Height" or
+		/// "LayoutIgnore". A value that can't be read logs a warning and
+		/// changes nothing. Returns whether the value was set.
+		bool setLayoutProperty(const std::string& property, const std::string& value);
 
 		/// Places its children: a direction is set and the type allows it.
 		bool isLayoutContainer() const;
@@ -265,6 +270,9 @@ namespace gui
 		void applyLayoutArea(const Rect& rc);
 		/// Reads the layout properties; true if there was any.
 		bool initLayout(xml::node& node);
+		/// One layout property from its XML text, without queuing a solve.
+		/// Logs a warning and keeps the value when it can't be read.
+		bool readLayoutProperty(const std::string& property, const std::string& value);
 		/// Queues a solve when the size differs from the one the layout
 		/// last gave or solved at; called from onSized().
 		void checkLayoutSize();

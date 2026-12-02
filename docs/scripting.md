@@ -152,10 +152,26 @@ function Gallery.onMarkupClick()
 end
 ```
 
-**A `Rect` has `position`, `size`, `width` and `height`, and no `left` or `top`.** Its
-constructor, though, takes the four edges: `Rect(left, top, right, bottom)`. This differs from
-`<Area>` in a layout, which is `x y width height`. `Rect(point, size)` is the form that matches
-the layout.
+**A `Rect` is four edges.** Its constructor takes them, `Rect(left, top, right, bottom)`, and
+`left`, `top`, `right` and `bottom` read and write them one by one. This differs from `<Area>` in
+a layout, which is `x y width height`. `Rect(point, size)` is the form that matches the layout.
+A window's `padding` uses the same four fields as four insets: `Rect(8, 8, 8, 8)` is 8 units on
+every side, not an empty rectangle.
+
+**After changing a layout property, `area` is stale until the layout is solved.** Layouts are
+solved once per frame, before drawing. A script that sets `layout`, `gap`, `layoutWidth` or any
+other [layout property](#layout-properties), or that adds, hides or resizes a child of a layout,
+reads the old rectangles from `area` until the next frame. Call `updateLayout()` on the window
+first to solve it at once:
+
+```lua
+local row = gui:find("Settings.Buttons")
+row.gap = 12
+row:updateLayout()
+local ok = row:find("Ok").area   -- placed with the new gap
+```
+
+The same holds in `On_Load`: a loaded file is laid out after its `On_Load` handlers have run.
 
 **Colours, points, sizes, rectangles and text effects come back as copies.** Changing a field of
 the copy does not change the window. Change the copy, then assign the whole value back:
@@ -199,7 +215,7 @@ Each of these is created by calling its name. All their properties are read/writ
 | `Point` | `Point()`, `Point(x, y)` | `x`, `y` |
 | `Size` | `Size()`, `Size(width, height)` | `width`, `height` |
 | `Color` | `Color()`, `Color(r, g, b, a)`, `Color(colour)` | `r`, `g`, `b`, `a`, each 0–1 |
-| `Rect` | `Rect()`, `Rect(left, top, right, bottom)`, `Rect(point, size)` | `position` (a `Point`), `size` (a `Size`), `width`, `height` |
+| `Rect` | `Rect()`, `Rect(left, top, right, bottom)`, `Rect(point, size)` | `position` (a `Point`), `size` (a `Size`), `width`, `height`, `left`, `top`, `right`, `bottom` |
 | `TextEffects` | `TextEffects()`, `TextEffects(effects)` | see below |
 
 Methods of `Rect`:
@@ -388,6 +404,9 @@ Older scripts in `bin/data` call `to_statictext` and `to_staticimage`. Neither i
 | `draggable` | read/write | Can be picked up for drag and drop |
 | `acceptDrop` | read/write | Receives `On_DragDropped` |
 | `tag` | read/write | A whole number for the script's own use |
+| `preferredSize` | read-only | The size the window would like in a layout, a `Size`: the text's extent for a label, check box or button, the current size for the rest |
+
+The [layout properties](#layout-properties) are listed below.
 
 Any other key is a field of your own: `this.counter = 1` stores a value on the window and
 `this.counter` reads it back.
@@ -405,12 +424,38 @@ Any other key is a field of your own: `this.counter = 1` stores a value on the w
 | `resetInputFocus()`, `hasInputFocus()` | Drops the focus flag; reads it |
 | `setIgnoreInputEvents(bool)` | Makes the mouse pass through the window |
 | `enableTooltip(bool)`, `hasTooltip()` | The `Tooltip` property of the layout |
-| `suspendLayout()`, `resumeLayout()` | Holds back and resumes re-layout, e.g. while filling a list |
+| `suspendLayout()`, `resumeLayout()` | Holds back and resumes re-layout, e.g. while filling a list. A suspended layout is not solved until it resumes |
+| `updateLayout()` | Solves the layout this window belongs to now, instead of at the next frame |
 | `addScriptEventHandler(event, script)` | Sets the handler of one event; see [Where scripts live](#where-scripts-live) |
 | `startTick()`, `stopTick()` | Starts and stops `On_Tick` for this window; see [Ticks](#ticks) |
 | `subscribe(name, sender, callback)`, `unsubscribe(name, sender)`, `send(name)` | Named events; see [Named events](#named-events) |
 | `getName()`, `setName(name)`, `getType()`, `getArea()`, `setArea(rect)`, `getVisible()`, `setVisible(bool)`, `getEnabled()`, `setEnabled(bool)`, `getBackColor()`, `setBackColor(colour)`, `getForeColor()`, `setForeColor(colour)`, `getAlwaysOnTop()`, `setAlwaysOnTop(bool)`, `getUserData()`, `setUserData(number)` | The properties above as methods (`tag` is `getUserData` and `setUserData`) |
 | `scriptState()` | The window itself as a script value |
+
+#### Layout properties
+
+Every window has them. They are the [`Layouts`](xml-reference.md#layouts) properties of the XML
+and take the same words: a string property set to something it can't read logs a warning and
+keeps its value.
+
+| Property | Access | XML | Meaning |
+| --- | --- | --- | --- |
+| `layout` | read/write | `Layout` | `"none"`, `"row"` or `"column"`: how the window places its children |
+| `padding` | read/write | `Padding` | Space inside the window's edges, a `Rect` used as four insets (`left`, `top`, `right`, `bottom`) |
+| `gap` | read/write | `Gap` | Space between children along the direction. Negative values are refused |
+| `childAlign` | read/write | `ChildAlign` | Where the children sit, e.g. `"right \| vcenter"`. Reads back as the flags that are set, `"left \| top"` by default |
+| `layoutWidth`, `layoutHeight` | read/write | `Width`, `Height` | How the parent's layout sizes this window: `"auto"`, `"120"`, `"fixed 120"`, `"fit 70 200"`, `"grow"`, `"25%"`. Reads back in the same grammar (`"fixed 120"` reads back as `"120"`) |
+| `layoutIgnore` | read/write | `LayoutIgnore` | The parent's layout leaves this window where it is |
+
+```lua
+local bar = gui:find("Settings.Buttons")
+bar.layout = "row"
+bar.gap = 8
+bar.padding = Rect(4, 4, 4, 4)
+bar.childAlign = "right | vcenter"
+bar:find("Spacer").layoutWidth = "grow"
+bar:updateLayout()
+```
 
 #### Text windows
 

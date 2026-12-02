@@ -185,7 +185,8 @@ namespace gui
 		for(unsigned int i = 0; i < 8; i++)
 		{
 			Align a = static_cast<Align>((1 << i) & val);
-			if(i > 0) out += " | ";
+			if(a == None) continue;
+			if(!out.empty()) out += " | ";
 			out += AlignToString(a);
 		}
 
