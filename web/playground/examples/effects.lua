@@ -1,0 +1,2 @@
+-- This layout needs no script. Whatever you write here still runs when the
+-- layout loads; print() output shows in the log under the editor.

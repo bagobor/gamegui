@@ -11,6 +11,10 @@ scripted in [Luau](https://luau.org), and the result is drawn with OpenGL 3.3 co
 on the CPU. The design takes after the World of Warcraft interface: windows declare their look and their event
 handlers in markup, and small scripts glue them together.
 
+**[Try it in the browser](https://bagobor.github.io/gamegui/playground/)**: the playground is an XML
+editor next to a live preview that reloads as you type, drawn by the library itself compiled to
+WebAssembly. The [site](https://bagobor.github.io/gamegui/) also holds the documentation.
+
 ![The control gallery of the guitest sample](docs/images/gallery.png)
 
 The default skin follows Material 3 (colour roles, corner sizes, elevation and state layers from
@@ -348,7 +352,7 @@ removes `getfenv` and `setfenv`. The standard libraries and everything the GUI b
 `gui::System` keeps it as it is; it can call `ScriptSystem::sandbox()` after its own setup. Handlers may
 keep their own fields on a window (`this.counter = 1`). `gui:find` returns a plain window; cast it
 to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The bindings are in
-`src/guilib/src/systemscript.cpp`.
+`src/guilib/src/systemscript.cpp`, and the [scripting reference](docs/scripting.md) lists them.
 
 ## Repository layout
 
@@ -357,10 +361,12 @@ to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The b
 | `src/guilib` | The widget library: windows, layout, input, fonts, scripting |
 | `src/guiplatform` | Render devices: OpenGL 3.3 core (`src`), Metal (`metal`), Vulkan (`vulkan`), software (`software`), and the image decoding and quad layout they share (`common`) |
 | `app/guitest` | Sample host application (GLFW) with input replay |
+| `app/web` | The library's entry points for a WebAssembly build, which the playground runs |
 | `bin/data` | Skins, fonts, base window templates and the sample layout |
 | `tests` | Headless unit tests |
 | `tools` | `benchmark.py`, which times every renderer a build has |
-| `docs` | [XML layout reference](docs/xml-reference.md) and README images |
+| `web` | The [site](https://bagobor.github.io/gamegui/): home page, playground and the script that builds them (see [the library in the browser](docs/web-playground.md)) |
+| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md) and README images |
 
 ## License
 

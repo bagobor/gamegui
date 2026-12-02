@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}} · gamegui</title>
+<link rel="icon" href="{{root}}assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/style.css">
+</head>
+<body class="doc">
+{{header}}
+<div class="doc-layout">
+	<nav class="toc" aria-label="On this page">
+		<details id="toc">
+			<summary>On this page</summary>
+			<ul>
+{{contents}}
+			</ul>
+		</details>
+	</nav>
+	<main class="window">
+		<h1 class="window-caption">{{caption}}</h1>
+		<div class="window-body">
+{{body}}
+			<p><a href="{{source}}">This page's source on GitHub</a></p>
+		</div>
+	</main>
+</div>
+<script>
+// The contents list stays open beside the page, and folds away above it.
+document.getElementById("toc").open = matchMedia("(min-width: 60rem)").matches;
+</script>
+</body>
+</html>

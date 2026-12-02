@@ -186,6 +186,9 @@ namespace gui
 		size_t GetTextureCount() const;
 		/// @brief - return the empty texture if ordinal is out of range
 		TexturePtr GetTexture(size_t ordinal) const;
+		/// @brief - the same texture without taking a share of it, null if
+		/// ordinal is out of range; for the draw path, which asks per quad
+		Texture* GetTexturePtr(size_t ordinal) const { return ordinal < m_textures.size() ? m_textures[ordinal].get() : nullptr; }
 
 		const Image* GetImage(const std::string& name) const;
 		const Image* operator[](const std::string& name) const { return GetImage(name); }
@@ -210,6 +213,23 @@ namespace gui
 		Images m_images;
 		std::string m_name;
 	};
+
+	// Runs once per drawn quad: inline.
+	inline RenderImageInfo Image::getRenderInfo(size_t subimage) const
+	{
+		RenderImageInfo info = { 0 };
+		if(m_parent && subimage < m_data.size())
+		{
+			const SubImage& sb = m_data[subimage];
+			info.texture = m_parent->GetTexturePtr(sb.m_ordinal);
+			info.pixel_rect = sb.m_src;
+			info.offset = sb.m_offset;
+			info.crop = sb.m_crop.getPosition();
+			info.isAdditiveBlend = m_isAdditiveBlend;
+			info.field = sb.isField() ? &sb : 0;
+		}
+		return info;
+	}
 
 	inline size_t Imageset::GetTextureCount() const
 	{

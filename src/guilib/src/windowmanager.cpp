@@ -130,18 +130,20 @@ void WindowManager::loadScheme(const std::string& scheme)
 	}
 
 
+	// A reset that keeps the resources keeps the defaults too.
 	std::string file = schemenode("DefaultImageset")["file"].value();
-	if(!file.empty())
+	if(!file.empty() && !m_defaultImageset)
 	{
 		if (m_defaultImageset = loadImageset(file))
 			m_imagesetRegistry[m_defaultImageset->GetName()] = m_defaultImageset;
 	}
 
 	file = schemenode("DefaultFont")["file"].value();
-	if(!file.empty())
+	if(!file.empty() && !m_defaultFont)
 	{
-		m_defaultFont = createFont(file);
-		m_fontRegistry[m_defaultFont->getName()] = m_defaultFont;
+		// createFont has logged why, if there is no font
+		if (m_defaultFont = createFont(file))
+			m_fontRegistry[m_defaultFont->getName()] = m_defaultFont;
 	}
 
 	// the colours of what the skin does not draw: text

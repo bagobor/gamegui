@@ -32,6 +32,21 @@ set(GAMEGUI_RENDERER_VULKAN AUTO CACHE STRING "Build the Vulkan render device: O
 set_property(CACHE GAMEGUI_RENDERER_VULKAN PROPERTY STRINGS ON OFF AUTO)
 option(GAMEGUI_RENDERER_SOFTWARE "Build the software (CPU) render device" ON)
 
+# The browser build (emcmake cmake ...) is the playground of the project's
+# site: guilib, the software render device and app/web, as WebAssembly. There
+# is no window to open, so the sample, the tests and the GPU devices are left
+# out. web/build.sh runs it and puts the site together.
+if(EMSCRIPTEN)
+	set(GAMEGUI_BUILD_SAMPLE OFF CACHE BOOL "" FORCE)
+	set(GAMEGUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+	set(GAMEGUI_RENDERER_VULKAN OFF CACHE STRING "" FORCE)
+	set(GAMEGUI_RENDERER_SOFTWARE ON CACHE BOOL "" FORCE)
+	# Luau reports script errors with C++ exceptions; WebAssembly's own
+	# exception handling costs nothing until one is thrown.
+	add_compile_options(-fwasm-exceptions)
+	add_link_options(-fwasm-exceptions)
+endif()
+
 # LuaBridge3 and Luau need C++17.
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -179,6 +194,7 @@ target_link_libraries(guiplatform_common PUBLIC guilib png_static)
 
 # The OpenGL renderer: OpenGL 3.3 core profile, on whatever context the
 # application makes current.
+if(NOT EMSCRIPTEN)
 file(GLOB GUIPLATFORM_SOURCES CONFIGURE_DEPENDS
 	src/guiplatform/stdafx.cpp src/guiplatform/stdafx.h
 	src/guiplatform/renderer_ogl.h
@@ -198,6 +214,7 @@ else()
 endif()
 target_precompile_headers(guiplatform PRIVATE src/guiplatform/stdafx.h)
 target_compile_definitions(guiplatform PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 
 # The Metal renderer: the application passes its MTLDevice and, each frame,
 # the render command encoder to draw with.
@@ -277,6 +294,24 @@ if(GAMEGUI_BUILD_SAMPLE)
 		VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/bin"
 		FOLDER "Applications")
 	set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT guitest)
+endif()
+
+# The playground's WebAssembly module: playground.js, .wasm and .data (the
+# GUI data the layouts use, packed as /data).
+if(EMSCRIPTEN)
+	add_executable(playground app/web/playground.cpp)
+	target_link_libraries(playground PRIVATE guilib guiplatform_software)
+	set(PLAYGROUND_DATA "${CMAKE_CURRENT_SOURCE_DIR}/bin/data")
+	target_link_options(playground PRIVATE
+		-sMODULARIZE=1 -sEXPORT_NAME=createGameGui
+		-sENVIRONMENT=worker
+		-sALLOW_MEMORY_GROWTH=1
+		-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,HEAPU8,UTF8ToString
+		"SHELL:--preload-file ${PLAYGROUND_DATA}/base@/data/base"
+		"SHELL:--preload-file ${PLAYGROUND_DATA}/font@/data/font"
+		"SHELL:--preload-file ${PLAYGROUND_DATA}/imageset@/data/imageset"
+		"SHELL:--preload-file ${PLAYGROUND_DATA}/scheme@/data/scheme"
+		"SHELL:--preload-file ${PLAYGROUND_DATA}/guitest@/data/guitest")
 endif()
 
 # ---------------------------------------------------------------------------

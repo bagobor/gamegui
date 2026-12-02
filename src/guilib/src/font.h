@@ -55,7 +55,10 @@ namespace gui
 		const Rect& getDistanceFieldArea() const { return m_fieldArea; }
 		void setDistanceField(const Image* image, const Rect& area) { m_field = image; m_fieldArea = area; }
 #ifdef GUI_KERNING_ENABLED
-		void	addKerning(utf32 charcode, float kernvalue)
+		// The pairs that start with this glyph. The font fills them in the
+		// first time the glyph is followed by another (Font::getKerning), so
+		// they can be added to a glyph the text code holds as const.
+		void	addKerning(utf32 charcode, float kernvalue) const
 		{
 			m_kerning[charcode] = kernvalue;
 		}
@@ -65,6 +68,9 @@ namespace gui
 			KerningMap::const_iterator kern_it = m_kerning.find(charcode);
 			return kern_it == m_kerning.end() ? 0.0f : (*kern_it).second;
 		}
+
+		bool	isKerningLoaded() const { return m_kerningLoaded; }
+		void	setKerningLoaded() const { m_kerningLoaded = true; }
 #endif
 		size_t	kerningCount() const
 		{
@@ -84,7 +90,8 @@ namespace gui
 
 #ifdef GUI_KERNING_ENABLED
 		typedef std::map<utf32, float> KerningMap;
-		KerningMap	m_kerning;
+		mutable KerningMap	m_kerning;
+		mutable bool		m_kerningLoaded = false;
 #endif
 		// size in pixels
 		float m_width, m_height;
@@ -200,6 +207,25 @@ namespace gui
 		virtual size_t memoryUsage() const;
 
 	protected:
+#ifdef GUI_KERNING_ENABLED
+		/// Kerning between a character (and its glyph) and the one after it,
+		/// in GUI units at scale 1. A glyph's pairs are looked up the first
+		/// time text puts something after it: a font has thousands of glyphs
+		/// and a GUI draws a few hundred of them.
+		float getKerning(utf32 codepoint, const FontGlyph& glyph, utf32 next)
+		{
+			if (!glyph.isKerningLoaded())
+			{
+				loadKerning(codepoint, glyph);
+				glyph.setKerningLoaded();
+			}
+			return glyph.getKerning(next);
+		}
+
+		/// Adds (FontGlyph::addKerning) every pair that starts with codepoint.
+		virtual void loadKerning(utf32 /*codepoint*/, const FontGlyph& /*glyph*/) {}
+#endif
+
 		Font (const std::string& name, const std::string& fontname, unsigned int size, Renderer& render);
 		Font& operator=(const Font&);
 
@@ -213,6 +239,51 @@ namespace gui
 								TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
 
 		size_t getNextWord (const std::wstring& in_string, size_t start_idx, size_t max_length, std::wstring& out_string) const;
+
+		// The same on a run of characters that lies inside a longer text: the
+		// lines of a text and the lines wrapping makes are drawn and measured
+		// where they are, without a copy of each.
+		float getTextExtent (const wchar_t* text, size_t length, float x_scale);
+		size_t getCharAtPixel (const wchar_t* text, size_t length, size_t start_char, float pixel, float x_scale);
+		size_t drawWrappedText (const wchar_t* text, size_t length, const Rect& draw_area, float z, const Rect& clip_rect,
+								TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale);
+		void drawTextLine (const wchar_t* text, size_t length, const Rect& draw_area, const vec3& position, const Rect& clip_rect,
+							const ColorRect& colours, float x_scale, float y_scale);
+		// 'extent' is the line's width where the caller knows it, or null
+		void drawTextLineJustified (const wchar_t* text, size_t length, const float* extent, const Rect& draw_area, const vec3& position,
+							const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale);
+		// one line, in one of the formats that do not wrap; 'pen' is the left
+		// end of the area on the line's baseline
+		void drawLine (const wchar_t* text, size_t length, const float* extent, const Rect& draw_area, const vec3& pen,
+							const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale);
+
+		// The width getTextExtent gives for the characters added so far, so
+		// that a line is measured once while words are added to it.
+		struct LineExtent
+		{
+			float advance = 0.f;	// where the next character starts
+			float reach = 0.f;		// the right edge of the widest glyph so far
+			const FontGlyph* last = nullptr;
+			utf32 lastChar = 0;		// the character of last, for its kerning
+			// (std::max): windows.h may still define max as a macro here
+			float value() const { return (std::max)(advance, reach); }
+		};
+		void extendExtent (LineExtent& extent, const wchar_t* text, size_t length, float x_scale);
+
+		// Word wrap, a line per call: [begin, end) of the text and its width.
+		// Returns false after the last line.
+		struct WrapCursor
+		{
+			size_t begin = 0, end = 0;
+			float extent = 0.f;
+			bool last = false;
+
+			// where the search stands
+			size_t pos = 0, lineBegin = 0;
+			LineExtent line;
+			bool started = false;
+		};
+		bool nextWrappedLine (const wchar_t* text, size_t length, float wrap_width, float x_scale, WrapCursor& cursor);
 
 		void drawTextLine (const std::wstring& text, const Rect& draw_area, const vec3& position, const Rect& clip_rect, 
 							const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
@@ -251,6 +322,10 @@ namespace gui
 		CodepointMap m_cp_map;
 		typedef std::unordered_map<utf32, CodepointMap::const_iterator> CodepointMapIndex;
 		CodepointMapIndex m_cp_map_index;
+		/// The glyphs of the code points below kFastGlyphs by direct index,
+		/// null where the font has none; filled by setMaxCodepoint.
+		enum { kFastGlyphs = 0x3000 };
+		std::vector<const FontGlyph*> m_fastGlyphs;
 
 		std::string m_name;
 		std::string m_fileName;

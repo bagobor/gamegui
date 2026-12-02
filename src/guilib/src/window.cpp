@@ -717,12 +717,15 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 
 	//if (m_invalidated)
 	{
-		m_system.getRenderer().startCaptureForCache(this);
 		// skin images with a shadow may draw past the window, inside its parent
 		m_system.getRenderer().setBleedClip(clip);
 
-		render(destrect, cliprect); // render self first
-		m_system.getRenderer().endCaptureForCache(this);		
+		// Nothing of a window shows when its rectangle is clipped away, unless
+		// its text effects reach back into the clip from outside it. The
+		// children are still visited: they clip to this window, so each of
+		// them takes this same way out.
+		if (!cliprect.empty() || (textEffects() && !textEffectsClip(destrect).empty()))
+			render(destrect, cliprect); // render self first
 		m_invalidated = false;
 	}
 	//else 

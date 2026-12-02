@@ -38,6 +38,9 @@ namespace gui
 		unsigned int getTextureSize (CodepointMap::const_iterator s, CodepointMap::const_iterator e, bool field);
 
 		virtual void updateFont();
+#ifdef GUI_KERNING_ENABLED
+		void loadKerning(utf32 codepoint, const FontGlyph& glyph) override;
+#endif
 		void free();
 
 	protected:

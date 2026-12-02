@@ -120,6 +120,11 @@ namespace gui
 
 		void reset();
 		void reset(bool complete);
+		/// Drops every window; resources also drops the fonts, imagesets and
+		/// textures, scripts also starts the script state afresh. Reloading a
+		/// layout that is being edited wants reset(false, true): nothing of the
+		/// old layout survives, and no font is rasterised again.
+		void reset(bool resources, bool scripts);
 
 		// public interface
 		bool handle_event(event e);
