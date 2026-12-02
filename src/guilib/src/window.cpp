@@ -10,6 +10,7 @@
 #include "../xml/xml.h"
 
 #include <cmath>
+#include <cstring>
 
 namespace gui
 {
@@ -219,6 +220,11 @@ void WindowBase::setLayoutIgnore(bool ignore)
 bool WindowBase::isLayoutContainer() const
 {
 	return m_layout.direction != LayoutNone && canBeLayoutContainer();
+}
+
+bool WindowBase::letsChildrenBleed() const
+{
+	return isLayoutContainer() && std::strcmp(getType(), WindowBase::GetType()) == 0;
 }
 
 bool WindowBase::isLaidOutByParent() const
@@ -1017,8 +1023,10 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 
 	//if (m_invalidated)
 	{
-		// skin images with a shadow may draw past the window, inside its parent
-		m_system.getRenderer().setBleedClip(clip);
+		// skin images with a shadow may draw past the window, inside its
+		// parent, or further when the parent is only a layout grouping
+		m_bleedRegion = (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
+		m_system.getRenderer().setBleedClip(m_bleedRegion);
 
 		// Nothing of a window shows when its rectangle is clipped away, unless
 		// its text effects reach back into the clip from outside it. The

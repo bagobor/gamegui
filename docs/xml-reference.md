@@ -433,6 +433,11 @@ not outside a scroll pane, and a side that is itself clipped (a control half scr
 bleed. A window that fills its parent has nowhere to bleed into: the gallery's tooltip is a window
 12 units larger all round than the panel that draws it.
 
+A plain `WindowBase` with a `Layout` is only a grouping and draws nothing, so it does not stop the
+bleed: buttons in a row fitted tightly round them keep their shadows, which reach as far as the row
+itself could. Their bodies still clip to the row. A `Panel` or `FrameWindow` row draws its own
+frame and holds the bleed inside it.
+
 Two images can share one shape. The material skin's caption and window body are the top and the
 bottom half of one rounded box: the caption's box runs past the bottom of its image (`y="0"
 height="64"` in an image 32 high), the body's starts above its top (`y="-32"`), and each bleeds only

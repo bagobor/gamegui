@@ -712,6 +712,50 @@ namespace
 		areaIs(f.find("FitRight.A"), 0, 0, 100, 10, "fit_root_anchors child stays root-relative");
 	}
 
+	/// A plain row lets the shadows of its buttons reach past it, as far as
+	/// the row itself may reach; a framed Panel row, or a non-layout group,
+	/// still holds them inside its own rectangle.
+	void test_group_lets_shadows_bleed()
+	{
+		Fixture f;
+		gui::WindowBase& root = f.system.getRootWindow();
+		auto rect = [](const gui::Rect& r) { return r.m_left == 0 && r.m_top == 0 && r.m_right == 300 && r.m_bottom == 200; };
+		auto rowRect = [](const gui::Rect& r) { return r.m_left == 10 && r.m_top == 10 && r.m_right == 110 && r.m_bottom == 30; };
+
+		gui::WindowBase* host = f.system.createWindow(&root, "Host", "WindowBase");
+		host->setArea(gui::Rect(0, 0, 300, 200));
+
+		const char* types[] = { "WindowBase", "Panel", "WindowBase" };
+		const bool layout[] = { true, true, false };
+		const bool bleeds[] = { true, false, false };
+		for (int i = 0; i < 3; ++i)
+		{
+			const std::string n = "Group" + std::to_string(i);
+			gui::WindowBase* group = f.system.createWindow(host, n, types[i]);
+			group->setArea(gui::Rect(10, 10, 110, 30));
+			if (layout[i])
+			{
+				group->setLayoutDirection(gui::LayoutRow);
+				gui::SizeRule fixed; fixed.kind = gui::SizeRule::Fixed;
+				fixed.value = 100; group->setLayoutWidth(fixed);
+				fixed.value = 20; group->setLayoutHeight(fixed);
+			}
+			gui::WindowBase* button = f.system.createWindow(group, n + "Button", "WindowBase");
+			button->setSize(gui::Size(40, 20));
+			frame(f);
+
+			CHECK(group->letsChildrenBleed() == bleeds[i], ("bleed_flag_" + n).c_str());
+			const gui::Rect& seen = button->getBleedRegion();
+			if (bleeds[i])
+				CHECK(rect(seen), ("bleed_reaches_parent_" + n).c_str());
+			else
+				CHECK(rowRect(seen), ("bleed_held_by_group_" + n).c_str());
+			// whatever happens to the shadow, the group itself is unchanged
+			CHECK(rect(group->getBleedRegion()), ("group_region_" + n).c_str());
+			group->setVisible(false);
+		}
+	}
+
 	void test_nested_single_pass()
 	{
 		Fixture f;
@@ -1083,6 +1127,7 @@ int main(int argc, char** argv)
 	test_handler_resizes_sibling();
 	test_fit_root_anchors();
 	test_nested_single_pass();
+	test_group_lets_shadows_bleed();
 
 	// Task 5: natural sizes and frame window insets
 	test_label_fit();

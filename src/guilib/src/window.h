@@ -98,6 +98,13 @@ namespace gui
 
 		/// Lists, which place their own children, return false.
 		virtual bool canBeLayoutContainer() const { return true; }
+		// A layout container that draws nothing of its own (a plain WindowBase
+		// row or column) is only a grouping: it lets the shadow or glow of its
+		// children's skin images reach past it, as far as it may reach itself.
+		// Their bodies still clip to it.
+		bool letsChildrenBleed() const;
+		// Where the skin images of this window could reach at the last draw().
+		const Rect& getBleedRegion() const { return m_bleedRegion; }
 		/// Space a layout leaves free inside this window, added to the padding.
 		virtual Rect getLayoutInsets() const { return Rect(0, 0, 0, 0); }
 		/// The size `fit` gives this window as a leaf: its current size here.
@@ -304,6 +311,7 @@ namespace gui
 		Color			m_foreColor;
 		TextEffects		m_textEffects;
 		Rect			m_parentClip;	//!< the clip the parent gave the last draw()
+		Rect			m_bleedRegion;	//!< how far its skin images could reach at the last draw()
 
 		size_t			m_userData;
 
