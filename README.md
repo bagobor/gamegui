@@ -17,6 +17,11 @@ WebAssembly. The [site](https://bagobor.github.io/gamegui/) also holds the docum
 
 ![The control gallery of the guitest sample](docs/images/gallery.png)
 
+The default skin follows Material 3 (colour roles, corner sizes, elevation and state layers from
+its design tokens) in plain greys with a muted blue primary, and has no bitmaps: every image is
+distance field layers over ten shapes in one 696 × 72 texture, coloured in the imageset, so it
+stays sharp at any size and pixel density.
+
 <table>
   <tr>
     <td><img src="docs/images/combo-box.png" alt="Combo box with its list open" width="300"></td>
@@ -35,6 +40,19 @@ WebAssembly. The [site](https://bagobor.github.io/gamegui/) also holds the docum
 Text effects come from the fonts' distance fields: an outline, a glow and a soft shadow, alone or
 together, set in XML or passed to `render:drawText` from a script.
 
+![A check box as a bitmap and as distance field layers at four sizes, and recoloured](docs/images/skin-fields.png)
+
+A skin image can be bitmap layers or distance field layers. The check box is two shapes, a box and
+a tick, stored as 48 texel fields and coloured in the imageset: it stays sharp at any size, and a
+theme is the same shapes with other colours, outlines, glows and shadows. A
+[sliced](docs/xml-reference.md#sliced-layers) layer keeps its corners when the control grows, so one
+rounded box is a button, a panel and a window.
+
+![The same gallery with the bitmap skin](docs/images/gallery-classic.png)
+
+The bitmap skin the library started with is the `classic` scheme (`guitest --scheme classic`); see
+[Skins](docs/xml-reference.md#skins).
+
 ## Features
 
 - **Widgets:** labels, buttons and image buttons, check boxes, edit boxes (plain, numeric, password),
@@ -46,7 +64,13 @@ together, set in XML or passed to `render:drawText` from a script.
   parent's edges when it resizes.
 - **Luau scripting** through [LuaBridge3](https://github.com/kunitoki/LuaBridge3). Handlers are
   compiled to bytecode once and cached.
-- **Skinning** with imagesets (texture atlases) and nine-slice frame imagery.
+- **Skinning** with imagesets (texture atlases) and nine-slice frame imagery. An image can be
+  bitmap layers or [distance field layers](docs/xml-reference.md#distance-field-layers): shapes
+  coloured in the imageset, with an outline, a glow and a shadow, sharp at any size, sliced so that
+  corners keep their size, and with shadows that fall outside the control.
+  `tools/make_distance_field.py` makes the fields from masks.
+- **Two skins:** `material` (the default, all distance fields) and `classic` (bitmaps), chosen by
+  the [scheme](docs/xml-reference.md#skins); the base templates work with either.
 - **FreeType text** with kerning, rasterised at the display's pixel density, so it stays sharp on
   HiDPI screens.
 - **Text effects:** outline, glow and soft shadow from glyph distance fields, set per window in XML
@@ -57,7 +81,9 @@ together, set in XML or passed to `render:drawText` from a script.
   for reuse within a budget.
 - **Four render devices:** `guilib` talks to a small `RenderDevice` interface, implemented for the
   OpenGL 3.3 core profile, Metal, Vulkan, and a software rasteriser that needs no graphics API.
-  They draw the same pixels: the replay test's screenshots match exactly across all four.
+  They draw the same pixels: the replay test's screenshots match exactly across the three GPU
+  devices, and the software one differs only by one colour level in a few pixels of soft distance
+  field edges.
 - **Tested:** a headless test checks the script bindings, and a replay script drives every control
   of the sample on all three platforms in CI.
 
@@ -271,6 +297,7 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 | --- | --- |
 | `--renderer gl\|metal\|vulkan\|software` | Draw with this API (default `gl`); `--help` lists the ones the build has |
 | `--data <dir>` | Use another data directory |
+| `--scheme <name>` | Use another scheme (`default`, the material skin, or `classic`, the bitmap one) |
 | `--size <width> <height>` | Window size |
 | `--frames <n>` | Exit after `n` frames; exit code 1 if the GUI logged an error |
 | `--screenshot <file.png>` | Save the last frame |

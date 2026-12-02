@@ -96,6 +96,9 @@ namespace gui
 		void setTrackarea(const Rect& rc);
 		const Rect& getTrackarea() const { return m_trackarea; }
 
+		/// The axis it is dragged along.
+		bool isHorizontal() const { return m_horiz; }
+
 		virtual bool onMouseMove();
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
 

@@ -34,6 +34,7 @@ Menu::Menu(System& sys, const std::string& name) :
 	m_maxWidth(512.f),
 	m_minWidth(48.f),
 	m_margin(1.f),
+	m_rightPadding(0.f),
 	m_selected((size_t)-1),
 	m_selImg(0)
 {
@@ -101,7 +102,7 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 		const MenuItem& item = m_items[index];
 		if(index == m_selected && m_selImg)
 		{
-			Rect rc(0.f, h, 2 * m_margin + m_itemHeight + m_actualWidth, h + 2 * m_margin + m_itemHeight);
+			Rect rc(0.f, h, finalRect.getWidth(), h + 2 * m_margin + m_itemHeight);
 			rc.offset(finalRect.getPosition());
 			r.draw(*m_selImg, rc, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
@@ -140,7 +141,7 @@ void Menu::addItem(MenuItem item)
 	w = std::min(std::max(w, m_minWidth), m_maxWidth);	
 	m_actualWidth = m_actualWidth > w ? m_actualWidth : w;
 
-	m_area.setWidth(4 * m_margin + m_actualWidth + m_itemHeight);
+	m_area.setWidth(4 * m_margin + m_actualWidth + m_itemHeight + m_rightPadding);
 	m_area.setHeight(m_area.getHeight() + 2 * m_margin + m_itemHeight);
 
 	m_items.push_back(item);
@@ -167,6 +168,8 @@ void Menu::clear()
 	m_selected = (size_t)-1;
 	m_items.clear();
 	m_area.setHeight(0.f);
+	// the next items set the width again
+	m_actualWidth = m_minWidth;
 }
 
 void Menu::init(xml::node& node)
@@ -192,6 +195,11 @@ void Menu::init(xml::node& node)
 	if(!setting.empty())
 	{
 		m_margin = (float)atof(setting.first_child().value());
+	}
+	setting = node("RightPadding");
+	if(!setting.empty())
+	{
+		m_rightPadding = (float)atof(setting.first_child().value());
 	}
 	setting = node("ItemHeight");
 	if(!setting.empty())

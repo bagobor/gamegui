@@ -43,6 +43,10 @@ namespace gui
 
 		void reset(bool complete);
 
+		// A colour the scheme names for its skin (<Colors> in the .scheme
+		// file), such as "text": the fallback where it names none.
+		Color getSchemeColor(const std::string& name, const Color& fallback) const;
+
 		// Adds the loaded fonts and imagesets to the stats.
 		void collectMemoryStats(MemoryStats& stats) const;
 
@@ -73,6 +77,7 @@ namespace gui
 		
 		ImagesetPtr m_defaultImageset;
 		FontPtr		m_defaultFont;
+		std::map<std::string, Color> m_schemeColors;
 		typedef std::list<std::string> TypesList;
 		TypesList m_registredTypes;
 

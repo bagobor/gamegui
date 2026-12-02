@@ -5,7 +5,7 @@
 		<TabStop>false</TabStop> 
     	<Size>10 10</Size>
     	<Spacing>1</Spacing>
-		<States imageset="skin">
+		<States>
 			<Normal image="ResizeGripNormal" />
 			<Hovered image="ResizeGripHovered" />
 			<Pushed image="ResizeGripPushed" />

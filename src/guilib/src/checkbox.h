@@ -39,5 +39,8 @@ namespace gui
 		const Image* m_imgChecked;
 		const Image* m_imgUncheckedHovered;
 		const Image* m_imgCheckedHovered;
+		// optional: while the mouse button is held on the box
+		const Image* m_imgUncheckedPushed;
+		const Image* m_imgCheckedPushed;
 	};
 }

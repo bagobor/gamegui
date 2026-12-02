@@ -141,6 +141,11 @@ void Renderer::immediateDraw(const Image& img, const Rect& dest_rect, float z, c
 void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect,const ColorRect& colors, ImageOps horz, ImageOps vert)
 {
 	Size imgSz = img.size();
+
+	// a distance field shape is made to be stretched: tiles of it would
+	// repeat its corners
+	if (img.hasFieldLayers())
+		horz = vert = ImageOps::Stretch;
     
 	unsigned int horzTiles = 1;
 	unsigned int vertTiles = 1;
@@ -181,6 +186,21 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
     // nothing drawn lies inside an empty clip
     if (finalClipper.empty())
         return;
+
+	if (img.hasBleed())
+	{
+		// The image's shadow or glow may leave its rect, on the sides where
+		// the clip did not cut into the image itself.
+		const Rect& bleed = img.bleed();
+		if (bleed.m_left > 0.f && finalClipper.m_left <= dest_rect.m_left)
+			finalClipper.m_left = (std::max)(dest_rect.m_left - bleed.m_left, m_bleedClip.m_left);
+		if (bleed.m_top > 0.f && finalClipper.m_top <= dest_rect.m_top)
+			finalClipper.m_top = (std::max)(dest_rect.m_top - bleed.m_top, m_bleedClip.m_top);
+		if (bleed.m_right > 0.f && finalClipper.m_right >= dest_rect.m_right)
+			finalClipper.m_right = (std::min)(dest_rect.m_right + bleed.m_right, m_bleedClip.m_right);
+		if (bleed.m_bottom > 0.f && finalClipper.m_bottom >= dest_rect.m_bottom)
+			finalClipper.m_bottom = (std::min)(dest_rect.m_bottom + bleed.m_bottom, m_bleedClip.m_bottom);
+	}
 
     // Tiled over an area far larger than its clip (the background of a long
     // list), most tiles would be clipped away one at a time: step over the
@@ -320,6 +340,12 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 		RenderImageInfo info = img.getRenderInfo(i);
 		if(!info.texture)
 			continue;
+
+		if (info.field && m_sdfEdge == 0.f)
+		{
+			drawFieldLayer(info, sz, dest_rect, z, clip_rect, colors);
+			continue;
+		}
 
 		float orig_scale_x = dest_rect.getWidth() / sz.width;
 		float orig_scale_y = dest_rect.getHeight() / sz.height;

@@ -2,25 +2,64 @@
 <Imageset id="skin" >
   <Textures>
     <Texture id="0" file="skin.png" />
+    <!-- distance fields of the shapes in tools/skin_field, made by tools/make_distance_field.py -->
+    <Texture id="field" file="skin_field.png" />
   </Textures>
   <Images>
     <Image id="Background" width="30" height="20" >
       <Rect left="52" top="27" right="82" bottom="47"/>
     </Image>
 
-    <Image id="CheckboxChecked" width="13.0" height="13.0" >
+    <!-- The check box as distance field layers: a rounded box and a tick,
+         coloured here. They stay sharp at any size and pixel density. -->
+    <Image id="CheckboxChecked" width="13" height="13">
+      <Rect texture="field" left="0" top="0" right="48" bottom="48" field="8" x="1" y="1" width="11" height="11" color="1 1 1 1" outline="0.45 0.45 0.45 1" outlineWidth="1" />
+      <Rect texture="field" left="48" top="0" right="96" bottom="48" field="8" x="2.75" y="2.75" width="7.5" height="7.5" color="0.05 0.05 0.05 1" />
+    </Image>
+
+    <Image id="CheckboxUnchecked" width="13" height="13">
+      <Rect texture="field" left="0" top="0" right="48" bottom="48" field="8" x="1" y="1" width="11" height="11" color="1 1 1 1" outline="0.45 0.45 0.45 1" outlineWidth="1" />
+    </Image>
+
+    <Image id="CheckboxCheckedHovered" width="13" height="13">
+      <Rect texture="field" left="0" top="0" right="48" bottom="48" field="8" x="1" y="1" width="11" height="11" color="0.95 0.97 1 1" outline="0.2 0.6 1 1" outlineWidth="1" />
+      <Rect texture="field" left="48" top="0" right="96" bottom="48" field="8" x="2.75" y="2.75" width="7.5" height="7.5" color="0.05 0.05 0.05 1" />
+    </Image>
+
+    <Image id="CheckboxUncheckedHovered" width="13" height="13">
+      <Rect texture="field" left="0" top="0" right="48" bottom="48" field="8" x="1" y="1" width="11" height="11" color="0.95 0.97 1 1" outline="0.2 0.6 1 1" outlineWidth="1" />
+    </Image>
+
+    <!-- The same two shapes in other colours, with room left for a glow or a shadow. -->
+    <Image id="CheckboxThemeNight" width="17" height="17">
+      <Rect texture="field" left="0" top="0" right="48" bottom="48" field="8" x="3" y="3" width="11" height="11" color="0.12 0.14 0.2 1" outline="0.35 0.8 1 1" outlineWidth="1" glow="0.2 0.7 1 0.9" glowSize="2" />
+      <Rect texture="field" left="48" top="0" right="96" bottom="48" field="8" x="4.75" y="4.75" width="7.5" height="7.5" color="0.6 0.95 1 1" />
+    </Image>
+
+    <Image id="CheckboxThemeParchment" width="17" height="17">
+      <Rect texture="field" left="0" top="0" right="48" bottom="48" field="8" x="3" y="3" width="11" height="11" color="1 0.95 0.8 1" outline="0.5 0.3 0.1 1" outlineWidth="1" shadow="0 0 0 0.6" shadowOffset="1 1.5" shadowSoftness="1" />
+      <Rect texture="field" left="48" top="0" right="96" bottom="48" field="8" x="4.75" y="4.75" width="7.5" height="7.5" color="0.5 0.25 0.05 1" />
+    </Image>
+
+    <Image id="CheckboxThemeLeaf" width="17" height="17">
+      <Rect texture="field" left="0" top="0" right="48" bottom="48" field="8" x="3" y="3" width="11" height="11" color="0.2 0.65 0.3 1" outline="0.08 0.35 0.15 1" outlineWidth="1" />
+      <Rect texture="field" left="48" top="0" right="96" bottom="48" field="8" x="4.75" y="4.75" width="7.5" height="7.5" color="1 1 1 1" shadow="0 0.2 0.05 0.8" shadowOffset="0 0.5" />
+    </Image>
+
+    <!-- The check box bitmaps the field layers replace, kept for comparison. -->
+    <Image id="CheckboxCheckedBitmap" width="13.0" height="13.0" >
       <Rect left="148" top="31" right="161" bottom="44"/>
     </Image>
 
-    <Image id="CheckboxUnchecked" width="13.0" height="13.0">
+    <Image id="CheckboxUncheckedBitmap" width="13.0" height="13.0">
       <Rect left="120" top="31" right="133" bottom="44" />
     </Image>
 
-    <Image id="CheckboxCheckedHovered" width="13.0" height="13.0" >
+    <Image id="CheckboxCheckedHoveredBitmap" width="13.0" height="13.0" >
       <Rect left="134" top="31" right="147" bottom="44" />
     </Image>
 
-    <Image id="CheckboxUncheckedHovered" width="13.0" height="13.0" >
+    <Image id="CheckboxUncheckedHoveredBitmap" width="13.0" height="13.0" >
       <Rect left="106" top="31" right="119" bottom="44" />
     </Image>        
 
@@ -125,9 +164,15 @@
     <Image id="TextSelectionBrush" width="9.0" height="16.0" >
       <Rect left="80" top="56" right="89" bottom="72" />
     </Image>
+    <Image id="ListSelection" width="9.0" height="16.0" >
+      <Rect left="80" top="56" right="89" bottom="72" />
+    </Image>
 
     <!-- Panel, list, progress, slider and scroll bar images -->
     <Image id="WindowFill" width="8" height="8" >
+      <Rect left="2" top="256" right="10" bottom="264" />
+    </Image>
+    <Image id="DropdownFill" width="8" height="8" >
       <Rect left="2" top="256" right="10" bottom="264" />
     </Image>
     <Image id="WindowBorderTop" width="8" height="1" >
@@ -249,6 +294,14 @@
     </Image>
     <Image id="ResizeGripPushed" width="10" height="10" >
       <Rect left="138" top="275" right="148" bottom="285" />
+    </Image>
+    <!-- The menu's own images: the material skin draws them differently
+         from a panel's, this one does not. -->
+    <Image id="MenuFill" width="8" height="8" >
+      <Rect left="2" top="256" right="10" bottom="264" />
+    </Image>
+    <Image id="MenuSelection" width="9.0" height="16.0" >
+      <Rect left="80" top="56" right="89" bottom="72" />
     </Image>
     <Image id="TooltipFill" width="8" height="8" >
       <Rect left="150" top="275" right="158" bottom="283" />

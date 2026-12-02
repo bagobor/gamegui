@@ -16,9 +16,10 @@
 
 using namespace gui;
 
-ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api, bool vsync)
+ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api, bool vsync, const std::string& scheme)
 	: BaseApplicationGLFW(w, h, title, api, vsync)
 	, m_data_dir(data_dir)
+	, m_scheme(scheme)
 	, m_framecount(0)
 	, m_active(true)
 	, m_elapsed(0)
@@ -78,7 +79,7 @@ void ApplicationGUI::createGUISystem()
 	if(m_system)
 		m_system.reset();
 	
-	m_system = std::make_shared<System>(*m_render, "default", nullptr, *m_log);
+	m_system = std::make_shared<System>(*m_render, m_scheme, nullptr, *m_log);
 
 	if(m_system)
 	{

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "color.h"
 #include "cursor.h"
 #include "input.h"
 #include "scripthost.h"
@@ -188,6 +189,8 @@ namespace gui
 
 		Renderer&		getRenderer() { return m_render; }
 		WindowManager&	getWindowManager() { return *m_windowMgr; }
+		// A colour named by the scheme; see WindowManager::getSchemeColor.
+		Color			getSchemeColor(const std::string& name, const Color& fallback) const;
 
 		void setAutoScale(bool status);
 

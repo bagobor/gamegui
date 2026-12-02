@@ -37,7 +37,7 @@
 
 				<Button name="TestButton" file="base\button.xml">
 					<Properties>
-						<Area>16 98 110 24</Area>
+						<Area>16 94 110 32</Area>
 						<Text>Button</Text>
 						<Tooltip>true</Tooltip>
 					</Properties>
@@ -49,7 +49,7 @@
 				</Button>
 				<Label name="ButtonStatus" file="base\label.xml">
 					<Properties>
-						<Area>136 102 178 16</Area>
+						<Area>148 102 166 16</Area>
 						<Formatting>LeftAligned</Formatting>
 						<Text>not clicked yet</Text>
 					</Properties>
@@ -57,7 +57,7 @@
 
 				<ImageButton name="TestImageButton" file="base\imagebutton.xml">
 					<Properties>
-						<Area>16 130 44 20</Area>
+						<Area>16 127 44 20</Area>
 					</Properties>
 					<Events>
 						<On_Clicked>Gallery.onImageButton()</On_Clicked>
@@ -65,7 +65,7 @@
 				</ImageButton>
 				<Label name="ImageButtonStatus" file="base\label.xml">
 					<Properties>
-						<Area>136 132 178 16</Area>
+						<Area>148 132 166 16</Area>
 						<Formatting>LeftAligned</Formatting>
 						<Text>image: not clicked yet</Text>
 					</Properties>
@@ -73,7 +73,7 @@
 
 				<Checkbox name="TestCheck" file="base\checkbox.xml">
 					<Properties>
-						<Area>16 160 118 13</Area>
+						<Area>16 156 128 18</Area>
 						<Text>Checkbox</Text>
 					</Properties>
 					<Events>
@@ -82,7 +82,7 @@
 				</Checkbox>
 				<Checkbox name="TestCheck2" file="base\checkbox.xml">
 					<Properties>
-						<Area>16 178 118 13</Area>
+						<Area>16 178 128 18</Area>
 						<Checked>true</Checked>
 						<Text>Checked at start</Text>
 					</Properties>
@@ -92,7 +92,7 @@
 				</Checkbox>
 				<Label name="CheckStatus" file="base\label.xml">
 					<Properties>
-						<Area>136 168 178 16</Area>
+						<Area>148 168 166 16</Area>
 						<Formatting>LeftAligned</Formatting>
 						<Text>checked: second</Text>
 					</Properties>
@@ -207,7 +207,8 @@
 				<ImageBox name="SliderTrack">
 					<Properties>
 						<Area>16 66 220 4</Area>
-						<imageset>skin</imageset>
+						<!-- no name: the image comes from the scheme's skin -->
+						<imageset />
 						<Image>SliderTrack</Image>
 						<IgnoreInputEvents>true</IgnoreInputEvents>
 					</Properties>
@@ -349,18 +350,18 @@
 				</Label>
 				<Panel name="PaneFrame" file="base\panel.xml">
 					<Properties>
-						<Area>129 229 186 182</Area>
+						<Area>129 228 186 184</Area>
 						<IgnoreInputEvents>true</IgnoreInputEvents>
 					</Properties>
 				</Panel>
 				<ScrollPane name="TestPane" file="base\scrollpane.xml">
 					<Properties>
-						<Area>130 230 184 180</Area>
+						<Area>135 230 178 180</Area>
 					</Properties>
 					<Children>
 						<Label name="PaneText" file="base\label.xml">
 							<Properties>
-								<Area>0 0 163 420</Area>
+								<Area>0 0 160 420</Area>
 								<Formatting>WordWrapLeftAligned</Formatting>
 								<Text>A scroll pane shows a window that is taller than itself and moves it with its scroll bar. This label is 420 units tall inside a pane of 180. Use the arrows, drag the thumb, click the track or turn the wheel. Line after line of text follows so that there is something to scroll through: one, two, three, four, five, six, seven, eight, nine, ten, eleven, twelve, thirteen, fourteen, fifteen, sixteen, seventeen, eighteen, nineteen, twenty, twenty-one, twenty-two, twenty-three, twenty-four, twenty-five, twenty-six, twenty-seven, twenty-eight, twenty-nine, thirty, thirty-one, thirty-two, thirty-three, thirty-four, thirty-five, thirty-six, thirty-seven, thirty-eight, thirty-nine, forty. The end of the scrolled text.</Text>
 							</Properties>
@@ -571,6 +572,121 @@
 						</On_Draw>
 					</Events>
 				</WindowBase>
+			</Children>
+		</WindowBase>
+		<!-- Skin images as distance field layers: the check box at four sizes,
+		     as the bitmap it replaced and as it is now, then recoloured -->
+		<WindowBase name="SkinFields">
+			<Properties>
+				<Area>10 626 1004 138</Area>
+				<Visible>true</Visible>
+				<IgnoreInputEvents>true</IgnoreInputEvents>
+			</Properties>
+			<Children>
+				<Label name="BitmapLabel" file="base\label.xml">
+					<Properties>
+						<Area>0 0 240 16</Area>
+						<Font>Default</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>Bitmap skin at 1x, 2x, 4x, 8x</Text>
+					</Properties>
+				</Label>
+				<Label name="FieldLabel" file="base\label.xml">
+					<Properties>
+						<Area>250 0 240 16</Area>
+						<Font>Default</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>Distance field skin, same sizes</Text>
+					</Properties>
+				</Label>
+				<Label name="ThemeLabel" file="base\label.xml">
+					<Properties>
+						<Area>500 0 300 16</Area>
+						<Font>Default</Font>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>The same two shapes in other colours</Text>
+					</Properties>
+				</Label>
+				<ImageBox name="Bitmap1x">
+					<Properties>
+						<Area>0 113 13 13</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxCheckedBitmap</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Bitmap2x">
+					<Properties>
+						<Area>21 100 26 26</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxCheckedBitmap</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Bitmap4x">
+					<Properties>
+						<Area>55 74 52 52</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxCheckedBitmap</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Bitmap8x">
+					<Properties>
+						<Area>115 22 104 104</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxCheckedBitmap</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Field1x">
+					<Properties>
+						<Area>250 113 13 13</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxChecked</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Field2x">
+					<Properties>
+						<Area>271 100 26 26</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxChecked</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Field4x">
+					<Properties>
+						<Area>305 74 52 52</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxChecked</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="Field8x">
+					<Properties>
+						<Area>365 22 104 104</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxChecked</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="ThemeNight">
+					<Properties>
+						<Area>500 22 85 85</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxThemeNight</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="ThemeParchment">
+					<Properties>
+						<Area>595 22 85 85</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxThemeParchment</Image>
+					</Properties>
+				</ImageBox>
+				<ImageBox name="ThemeLeaf">
+					<Properties>
+						<Area>690 22 85 85</Area>
+						<imageset>skin</imageset>
+						<Image>CheckboxThemeLeaf</Image>
+					</Properties>
+				</ImageBox>
 			</Children>
 		</WindowBase>
 	</Children>

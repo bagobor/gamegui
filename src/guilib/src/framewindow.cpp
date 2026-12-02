@@ -20,7 +20,7 @@ namespace gui
 		m_tracking(false),
 		m_movable(true),
 		m_clampToScreen(true),
-		m_captionColor(0.f, 0.f, 0.f)
+		m_captionColor(sys.getSchemeColor("captionText", Color(0.f, 0.f, 0.f)))
 	{
 	}
 
@@ -116,7 +116,15 @@ namespace gui
 		// rendering caption
 		float left = 0;
 		float right = 0;
+		// the caption is as tall as its tallest piece: a skin may leave the
+		// end pieces out and draw the whole caption with the middle one
 		float height = 0;
+		if (m_captionLeftImg)
+			height = (std::max)(height, m_captionLeftImg->size().height);
+		if (m_captionRightImg)
+			height = (std::max)(height, m_captionRightImg->size().height);
+		if (m_captionBackImg)
+			height = (std::max)(height, m_captionBackImg->size().height);
 		
 		Size imgSize;
 
@@ -130,7 +138,6 @@ namespace gui
 			componentRect.setSize(imgSize);
 			componentRect = finalRect.getIntersection (componentRect);
 			left  = imgSize.width;
-			height = imgSize.height;
 
 			// draw this element.
 			r.draw(*m_captionLeftImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);

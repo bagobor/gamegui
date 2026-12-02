@@ -5,7 +5,7 @@
 	<Properties>
 		<Area>0 0 200 22</Area>
 		<IgnoreInputEvents>true</IgnoreInputEvents>
-		<FrameImagery imageset="skin">
+		<FrameImagery>
 			<Background Image="TooltipFill" />
 			<Top Image="WindowBorderTop" />
 			<TopLeft Image="WindowBorderTopLeft" />

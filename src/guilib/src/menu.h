@@ -68,6 +68,7 @@ namespace gui
 		float	m_maxWidth;
 		float	m_minWidth;
 		float	m_margin;
+		float	m_rightPadding;	// room after the longest item's text, on top of the margin
 		float	m_actualWidth;
 	};
 }

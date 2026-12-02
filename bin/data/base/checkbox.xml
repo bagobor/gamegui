@@ -7,11 +7,14 @@
 		<Text></Text>
 		<TabStop>true</TabStop>
         <Size>100 12</Size>
-		<StateImagery imageset="skin">
+		<StateImagery>
 			<Checked Image="CheckboxChecked" />
 			<Unchecked Image="CheckboxUnchecked" />
 			<CheckedHovered Image="CheckboxCheckedHovered" />
-			<UncheckedHovered Image="CheckboxUncheckedHovered" />			
+			<UncheckedHovered Image="CheckboxUncheckedHovered" />
+			<!-- optional: while the mouse button is held on the box -->
+			<CheckedPushed Image="CheckboxCheckedPushed" />
+			<UncheckedPushed Image="CheckboxUncheckedPushed" />
 		</StateImagery>
 	</Properties>
 	<Children />

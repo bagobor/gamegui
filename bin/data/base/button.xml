@@ -7,7 +7,7 @@
         <Text></Text>
         <TabStop>true</TabStop>
         <Size>70 28</Size>
-        <States imageset="skin">
+        <States>
             <Normal Background="ButtonMiddleNormal" Left="ButtonLeftNormal" Right="ButtonRightNormal" />
             <Hovered Background="ButtonMiddleHovered" Left="ButtonLeftHovered" Right="ButtonRightHovered" />
             <Pushed Background="ButtonMiddlePushed" Left="ButtonLeftPushed" Right="ButtonRightPushed" />

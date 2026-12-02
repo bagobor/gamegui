@@ -63,6 +63,7 @@ namespace gui
 		const Image*	m_rightImg;
 		const Image*	m_caretImg;
 		const Image*	m_selectImg;
+		const Image*	m_focusImg;	// optional: the frame while the box has the input focus
 
 		size_t	m_caretPos;
 		size_t	m_selectionStart;
@@ -104,6 +105,7 @@ namespace gui
 		const Image*	m_backImg;
 		const Image*	m_leftImg;
 		const Image*	m_rightImg;
+		const Image*	m_focusImg;	// optional: the frame while a key is awaited
 
 		bool			m_active;
 	};

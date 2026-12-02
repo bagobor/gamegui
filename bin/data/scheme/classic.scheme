@@ -1,0 +1,7 @@
+<?xml version="1.0" ?>
+<!-- The bitmap skin the library started with. The default scheme uses the
+     material skin, drawn from distance fields. -->
+<Scheme Name="classic-ui">
+	<DefaultImageset file="skin" />
+	<DefaultFont file="default.font" />
+</Scheme>

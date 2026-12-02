@@ -8,12 +8,13 @@
 		<TabStop>true</TabStop>
 		<ReadOnly>true</ReadOnly>
 		<Text />
-		<FrameImagery imageset="skin">
+		<FrameImagery>
 			<Left Image="EditFrameLeft" />
 			<Right Image="EditFrameRight" />
 			<Background Image="EditFrameMiddle" />
 			<Caret Image="EditBoxCarat" />
 			<Selection Image="TextSelectionBrush" />
+			<Focused Image="EditFrameFocused" />
 		</FrameImagery>
 	</Properties>
 	<Children>
@@ -22,7 +23,7 @@
 				<Area>0 0 17 17</Area>
 				<Visible>true</Visible>
 				<TabStop>true</TabStop>
-				<States imageset="skin">
+				<States>
 					<Normal image="VScrollDownNormal" />
 					<Hovered image="VScrollDownHovered" />
 					<Pushed image="VScrollDownPushed" />
@@ -35,7 +36,18 @@
 			<Properties>
 				<TabStop>true</TabStop>
 				<Size>120 1</Size>
-				<Borders>4 3 4 1</Borders>
+				<Borders>8 6 8 6</Borders>
+				<FrameImagery>
+					<Background Image="DropdownFill" />
+					<Top Image="WindowBorderTop" />
+					<TopLeft Image="WindowBorderTopLeft" />
+					<TopRight Image="WindowBorderTopRight" />
+					<Left Image="WindowBorderLeft" />
+					<Right Image="WindowBorderRight" />
+					<BottomLeft Image="WindowBorderBottomLeft" />
+					<BottomRight Image="WindowBorderBottomRight" />
+					<Bottom Image="WindowBorderBottom" />
+				</FrameImagery>
 			</Properties>
 		</ListBox>
 	</Children>

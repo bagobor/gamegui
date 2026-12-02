@@ -4,7 +4,10 @@
 // Any error the library logs fails the test.
 
 #include "guilib.h"
+#include "src/menu.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -53,8 +56,13 @@ namespace
 			batchesDrawn = num_batches;
 			batchesHeld = batches.size();
 			quadsDrawn = 0;
+			drawn.clear();
 			for (size_t i = 0; i < num_batches && i < batches.size(); ++i)
+			{
 				quadsDrawn += batches[i].numQuads;
+				for (size_t q = 0; q < batches[i].numQuads; ++q)
+					drawn.push_back(all[batches[i].startQuad + q]);
+			}
 			quads.assign(all.begin(), all.begin() + (quadsDrawn < all.size() ? quadsDrawn : all.size()));
 		}
 
@@ -63,6 +71,8 @@ namespace
 		size_t batchesHeld = 0;
 		size_t quadsDrawn = 0;
 		gui::Quads quads;
+		// its quads, batch by batch
+		std::vector<gui::QuadInfo> drawn;
 	};
 
 	struct DiskFilesystem : gui::filesystem
@@ -399,6 +409,230 @@ namespace
 		return failures;
 	}
 
+	// The area the quads of one image cover, and where their edges fall.
+	struct Drawn
+	{
+		size_t count = 0;
+		float left = 1.e9f, top = 1.e9f, right = -1.e9f, bottom = -1.e9f;
+		std::vector<float> xs, ys;
+
+		static void note(std::vector<float>& edges, float v)
+		{
+			for (float e : edges)
+				if (std::fabs(e - v) < 0.05f)
+					return;
+			edges.push_back(v);
+		}
+		bool hasX(float v) const { for (float e : xs) if (std::fabs(e - v) < 0.05f) return true; return false; }
+		bool hasY(float v) const { for (float e : ys) if (std::fabs(e - v) < 0.05f) return true; return false; }
+	};
+
+	// the quads of the frame the device drew last
+	Drawn collectDrawn(const NullDevice& device)
+	{
+		Drawn d;
+		d.count = device.drawn.size();
+		for (const gui::QuadInfo& q : device.drawn)
+		{
+			d.left = (std::min)(d.left, q.positions[0].x);
+			d.top = (std::min)(d.top, q.positions[0].y);
+			d.right = (std::max)(d.right, q.positions[3].x);
+			d.bottom = (std::max)(d.bottom, q.positions[3].y);
+			Drawn::note(d.xs, q.positions[0].x);
+			Drawn::note(d.xs, q.positions[3].x);
+			Drawn::note(d.ys, q.positions[0].y);
+			Drawn::note(d.ys, q.positions[3].y);
+		}
+		return d;
+	}
+
+	Drawn drawImage(gui::Renderer& renderer, NullDevice& device, const gui::Image& image, const gui::Rect& dest, const gui::Rect& clip)
+	{
+		renderer.beginBatching();
+		renderer.draw(image, dest, 1.f, clip, gui::ColorRect(gui::Color(1.f, 1.f, 1.f, 1.f)), gui::ImageOps::Stretch, gui::ImageOps::Stretch);
+		renderer.endBatching();
+		renderer.doRender();
+		return collectDrawn(device);
+	}
+
+	// The default skin is made of distance field layers. A sliced layer keeps
+	// its corners when the image is stretched, and an image with a bleed may
+	// draw its shadow past the rect it is given, inside the bleed clip only.
+	// true if one of the image's distance field layers has a shadow
+	bool castsShadow(const gui::Image& image)
+	{
+		for (size_t i = 0; i < image.count(); ++i)
+		{
+			const gui::RenderImageInfo info = image.getRenderInfo(i);
+			if (info.field && info.field->m_effects.hasShadow())
+				return true;
+		}
+		return false;
+	}
+
+	int checkFieldSkin(gui::System& system, NullDevice& device)
+	{
+		int failures = 0;
+		auto fail = [&](const char* what) { printf("FAIL: field skin: %s\n", what); ++failures; };
+		gui::Renderer& renderer = system.getRenderer();
+		const gui::Rect everything(-10000.f, -10000.f, 10000.f, 10000.f);
+
+		gui::ImagesetPtr skin = system.getWindowManager().loadImageset("");
+		if (!skin || skin->GetName() != "material")
+		{
+			fail("the default imageset is not 'material'");
+			return failures;
+		}
+
+		// A button: a circle sliced at 24, so a pill at any height up to 48. In a rect 24
+		// high its ends shrink to 12 units. It stands above its panel: the shape
+		// is drawn twice, its shadow first, and the shadow bleeds 2 units to the
+		// sides, 1 up and 3 down.
+		const gui::Image* button = skin->GetImage("ButtonMiddleNormal");
+		if (!button || !button->hasFieldLayers() || !button->hasBleed())
+			fail("ButtonMiddleNormal is not a field image with a bleed");
+		else
+		{
+			const gui::Rect saved = renderer.getBleedClip();
+			renderer.setBleedClip(everything);
+			const gui::Rect dest(100.f, 100.f, 210.f, 124.f);
+			const Drawn narrow = drawImage(renderer, device, *button, dest, dest);
+			// three columns; the row between the two ends has no height
+			if (narrow.count != 12)
+				fail("a raised pill is a shadow and a shape, each two rows of three quads");
+			// the ends reach 12 units into the rect; outside it they run on
+			// into the bleed
+			if (!narrow.hasX(112.f) || !narrow.hasX(198.f))
+				fail("pill ends are not 12 units wide");
+			// the shape's rows meet half way down, the shadow's a unit lower
+			if (!narrow.hasY(112.f) || !narrow.hasY(113.f))
+				fail("pill rows");
+
+			// twice as wide: the ends keep their size
+			const gui::Rect wide_dest(100.f, 100.f, 320.f, 124.f);
+			const Drawn wide = drawImage(renderer, device, *button, wide_dest, wide_dest);
+			if (!wide.hasX(112.f) || !wide.hasX(308.f) || wide.hasX(198.f))
+				fail("pill ends changed with the width");
+
+			// the shadow falls below the button, inside the bleed
+			if (narrow.bottom < 125.f)
+				fail("a button at rest casts no shadow");
+			if (narrow.left < 97.9f || narrow.top < 98.9f || narrow.right > 212.1f || narrow.bottom > 127.1f)
+				fail("the button's shadow leaves the bleed");
+			renderer.setBleedClip(saved);
+
+			// Pressed, it is level with the panel: one shape, no shadow, no
+			// bleed, so nothing leaves the rect.
+			const gui::Image* pushed = skin->GetImage("ButtonMiddlePushed");
+			if (!pushed || pushed->hasBleed())
+				fail("ButtonMiddlePushed bleeds");
+			else
+			{
+				const Drawn down = drawImage(renderer, device, *pushed, dest, everything);
+				if (down.left < 99.9f || down.top < 99.9f || down.right > 210.1f || down.bottom > 124.1f)
+					fail("an image without a bleed drew outside its rect");
+			}
+		}
+
+		// Everything that is pressed casts a shadow at rest and none while it
+		// is held down.
+		struct Raised { const char* rest; const char* pushed; };
+		const Raised raised[] = {
+			{ "ButtonMiddleNormal", "ButtonMiddlePushed" },
+			{ "CloseButton", "CloseButtonPushed" },
+			{ "CheckboxUnchecked", "CheckboxUncheckedPushed" },
+			{ "CheckboxChecked", "CheckboxCheckedPushed" },
+			{ "VScrollThumbNormal", "VScrollThumbPushed" },
+			{ "VScrollThumbFillNormal", "VScrollThumbFillPushed" },
+			{ "VScrollUpNormal", "VScrollUpPushed" },
+			{ "VScrollDownNormal", "VScrollDownPushed" } };
+		for (const Raised& r : raised)
+		{
+			const gui::Image* rest = skin->GetImage(r.rest);
+			const gui::Image* pushed = skin->GetImage(r.pushed);
+			if (!rest || !pushed)
+			{
+				printf("FAIL: field skin: %s or %s is missing\n", r.rest, r.pushed);
+				++failures;
+				continue;
+			}
+			if (!castsShadow(*rest))
+			{
+				printf("FAIL: field skin: %s casts no shadow\n", r.rest);
+				++failures;
+			}
+			if (castsShadow(*pushed))
+			{
+				printf("FAIL: field skin: %s casts a shadow\n", r.pushed);
+				++failures;
+			}
+		}
+
+		// A menu: its shadow bleeds 4 units to the sides, 2 up and 6 down.
+		const gui::Image* menu = skin->GetImage("MenuFill");
+		if (!menu || !menu->hasBleed())
+			fail("MenuFill has no bleed");
+		else
+		{
+			const gui::Rect saved = renderer.getBleedClip();
+			const gui::Rect dest(100.f, 100.f, 200.f, 160.f);
+
+			renderer.setBleedClip(everything);
+			const Drawn open = drawImage(renderer, device, *menu, dest, dest);
+			if (open.left > 98.f || open.right < 202.f || open.bottom < 164.f)
+				fail("the shadow does not leave the rect");
+			if (open.left < 95.9f || open.top < 97.9f || open.right > 204.1f || open.bottom > 166.1f)
+				fail("the shadow leaves the bleed");
+
+			// the parent's clip stops it
+			renderer.setBleedClip(gui::Rect(98.f, 100.f, 500.f, 500.f));
+			const Drawn fenced = drawImage(renderer, device, *menu, dest, dest);
+			if (fenced.left < 97.9f || fenced.top < 99.9f || fenced.bottom < 164.f)
+				fail("the bleed clip does not limit the shadow");
+
+			// a side the clip cut inside the rect does not bleed
+			renderer.setBleedClip(everything);
+			const Drawn cut = drawImage(renderer, device, *menu, dest, gui::Rect(120.f, 100.f, 200.f, 160.f));
+			if (cut.left < 119.9f || cut.right < 202.f)
+				fail("a clipped side bled");
+
+			renderer.setBleedClip(saved);
+		}
+
+		// what the controls' templates name on top of the bitmap skin's images
+		const char* const parts[] = { "EditFrameFocused", "ProgressBarStop", "SliderActiveTrack",
+			"SliderInactiveTrack", "SliderStop", "ListSelection", "DropdownFill" };
+		for (const char* part : parts)
+		{
+			const gui::Image* image = skin->GetImage(part);
+			if (!image || !image->hasFieldLayers())
+			{
+				printf("FAIL: field skin: %s is not a field image\n", part);
+				++failures;
+			}
+		}
+
+		// The scheme names the text colours that go with the skin; a name it
+		// does not have gives the caller's own colour back.
+		const gui::Color black(0.f, 0.f, 0.f);
+		const gui::Color tip = system.getSchemeColor("tooltipText", black);
+		if (tip.getRed() < 0.9f || tip.getGreen() < 0.9f || tip.getBlue() < 0.9f)
+			fail("the scheme's tooltip text colour");
+		// a frame window's title is white on the skin's primary caption
+		const gui::Color title = system.getSchemeColor("captionText", black);
+		if (title.getRed() < 0.9f || title.getGreen() < 0.9f || title.getBlue() < 0.9f)
+			fail("the scheme's caption text colour");
+		const gui::Color none = system.getSchemeColor("no such colour", gui::Color(0.25f, 0.5f, 0.75f));
+		if (none.getRed() != 0.25f || none.getGreen() != 0.5f || none.getBlue() != 0.75f)
+			fail("a colour the scheme does not have");
+
+		// the bitmap skin is still there, under the same image names
+		gui::ImagesetPtr classic = system.getWindowManager().loadImageset("skin");
+		if (!classic || !classic->GetImage("ButtonMiddleNormal") || classic->GetImage("ButtonMiddleNormal")->hasFieldLayers())
+			fail("the bitmap skin");
+		return failures;
+	}
+
 	gui::event mouseMove(int x, int y)
 	{
 		gui::event e = {};
@@ -406,6 +640,93 @@ namespace
 		e.mouse.x = x;
 		e.mouse.y = y;
 		return e;
+	}
+
+	// What the controls of the sample layout do, where a picture would not
+	// show it.
+	int checkControls(gui::System& system, NullDevice& device)
+	{
+		int failures = 0;
+		auto fail = [&](const char* what) { printf("FAIL: controls: %s\n", what); ++failures; };
+		gui::Renderer& renderer = system.getRenderer();
+
+		// A check box is pressed with the left mouse button only, as a button is.
+		gui::Checkbox* check = dynamic_cast<gui::Checkbox*>(system.find("TestWindow.TestCheck"));
+		if (!check)
+			fail("TestWindow.TestCheck is missing");
+		else
+		{
+			// the cursor over it: the cursor reads its place in units of the
+			// layout, which here are the device's
+			const gui::Size layout = renderer.getOriginalSize();
+			renderer.setOriginalSize(renderer.getViewportSize());
+			const gui::point at = check->transformToRootCoord(check->getArea().getPosition());
+			system.getCursor().setPosition(gui::point(at.x + 4.f, at.y + 4.f));
+			const bool was = check->isChecked();
+			check->onMouseButton(gui::EventArgs::Right, gui::EventArgs::Down);
+			if (system.getCaptureWindow() == check)
+				fail("the right mouse button pressed a check box");
+			check->onMouseButton(gui::EventArgs::Right, gui::EventArgs::Up);
+			if (check->isChecked() != was)
+				fail("the right mouse button toggled a check box");
+			check->onMouseButton(gui::EventArgs::Left, gui::EventArgs::Down);
+			check->onMouseButton(gui::EventArgs::Left, gui::EventArgs::Up);
+			if (check->isChecked() == was)
+				fail("the left mouse button did not toggle a check box");
+			check->setChecked(was);
+			renderer.setOriginalSize(layout);
+		}
+
+		// A menu is as wide as its own items, not as the widest it ever had.
+		if (gui::Menu* menu = system.getMenu())
+		{
+			gui::MenuItem item;
+			menu->clear();
+			item.text = "An item a good deal longer than the one that follows it";
+			menu->addItem(item);
+			const float wide = menu->getArea().getWidth();
+			menu->clear();
+			item.text = "Cut";
+			menu->addItem(item);
+			if (!(menu->getArea().getWidth() < wide))
+				fail("a menu kept the width of items it no longer has");
+			menu->clear();
+		}
+		else
+			fail("the system has no menu");
+
+		// A progress bar that its parent cuts keeps its fraction: half of a
+		// bar 200 wide ends 100 along it, so nothing of the fill is seen in its
+		// right half, only the track, which starts its gap of 4 after the fill.
+		gui::ProgressBar* bar = dynamic_cast<gui::ProgressBar*>(system.find("TestWindow2.TestProgress"));
+		if (!bar)
+			fail("TestWindow2.TestProgress is missing");
+		else
+		{
+			const float was = bar->getProgress();
+			bar->setProgress(0.5f);
+			renderer.beginBatching();
+			bar->render(gui::Rect(100.f, 100.f, 300.f, 116.f), gui::Rect(200.f, 100.f, 300.f, 116.f));
+			renderer.endBatching();
+			renderer.doRender();
+			const Drawn half = collectDrawn(device);
+			if (!half.count || std::fabs(half.left - 204.f) > 0.1f)
+				fail("a clipped progress bar is measured from what is seen of it");
+			bar->setProgress(was);
+		}
+
+		// Drawing the windows leaves the bleed clip as it was found.
+		const gui::Rect saved = renderer.getBleedClip();
+		const gui::Rect mark(-5.f, -6.f, 7.f, 8.f);
+		renderer.setBleedClip(mark);
+		system.draw();
+		const gui::Rect& after = renderer.getBleedClip();
+		if (after.m_left != mark.m_left || after.m_top != mark.m_top || after.m_right != mark.m_right || after.m_bottom != mark.m_bottom)
+			fail("drawing the windows changed the bleed clip");
+		renderer.setBleedClip(saved);
+		system.render();
+
+		return failures;
 	}
 
 	gui::event mouseButton(bool down)
@@ -902,6 +1223,8 @@ int main(int argc, char** argv)
 		}
 
 		failures += checkMemoryStats(system);
+		failures += checkFieldSkin(system, device);
+		failures += checkControls(system, device);
 		failures += checkSandbox(system);
 		failures += checkManyBatches(system, renderer, device, window);
 		failures += checkTiledClip(renderer, device);

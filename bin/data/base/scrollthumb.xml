@@ -4,7 +4,7 @@
 		<Visible>true</Visible>
 		<TabStop>false</TabStop>
 		<Horizontal>false</Horizontal>
-		<States imageset="skin">
+		<States>
 			<Normal Background="VScrollThumbFillNormal" Left="VScrollThumbTopNormal" Right="VScrollThumbBottomNormal"/>
 			<Hovered Background="VScrollThumbFillHovered" Left="VScrollThumbTopHovered" Right="VScrollThumbBottomHovered"/>
 			<Pushed Background="VScrollThumbFillPushed" Left="VScrollThumbTopPushed" Right="VScrollThumbBottomPushed"/>

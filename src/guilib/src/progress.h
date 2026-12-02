@@ -54,6 +54,9 @@ namespace gui
 		const Image*	m_leftImg;
 		const Image*	m_rightImg;
 		const Image*	m_backImg;
+		const Image*	m_trackImg;	// optional: drawn over the whole control, under the bar
+		const Image*	m_stopImg;	// optional: marks the end of the track
+		float			m_trackGap;	// between the bar and the rest of the track
 
 		bool m_signed;
 	};

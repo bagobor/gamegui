@@ -5,7 +5,9 @@
 		<Formatting>Centred</Formatting>
 		<Visible>true</Visible>
 		<Text></Text>
-		<Bar imageset="skin">
+		<Bar>
+			<Track Image="ProgressBarTrack" Gap="4" />
+			<Stop Image="ProgressBarStop" />
 			<Left Image="ProgressBarLeft" />
 			<Right Image="ProgressBarRight" />
 			<Background Image="ProgressBarFill" />

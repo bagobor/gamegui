@@ -3,6 +3,8 @@
 	<Properties>
 		<Visible>true</Visible>
 		<TabStop>true</TabStop>
+		<!-- optional: the track either side of the thumb, and its far end -->
+		<Track Active="SliderActiveTrack" Inactive="SliderInactiveTrack" Stop="SliderStop" />
 	</Properties>
 	<Children>
 		<Thumb name ="thumb" file="base\thumb.xml" >

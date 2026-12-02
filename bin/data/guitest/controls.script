@@ -16,6 +16,9 @@ click TestWindow.TestCheck 6 6
 lua Gallery.expect("TestWindow.CheckStatus", "checked: both")
 click TestWindow.TestCheck2 6 6
 lua Gallery.expect("TestWindow.CheckStatus", "checked: first")
+# their images are distance field layers of the skin: the imageset has them
+lua assert(to_imagebox(gui:find("SkinFields.Field8x")).image == "CheckboxChecked", "no field check box image")
+lua assert(to_imagebox(gui:find("SkinFields.ThemeNight")).image == "CheckboxThemeNight", "no recoloured check box image")
 
 # Edit boxes: plain, numeric (letters are refused) and password
 click TestWindow.TestEdit 200 12

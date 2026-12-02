@@ -24,6 +24,7 @@
 #include "list.h"
 #include "combobox.h"
 #include "markuptext.h"
+#include "utils.h"
 
 
 namespace gui
@@ -119,10 +120,14 @@ void WindowManager::loadScheme(const std::string& scheme)
 	std::string filename = "scheme\\" + scheme + ".scheme";
 
 	XmlDocumentPtr pdoc = loadCachedXml(filename);
-	if(!pdoc) return;
-
-	xml::node schemenode = pdoc->child("Scheme");
-	if(schemenode.empty()) return;
+	// a file that is missing is an empty document
+	xml::node schemenode = pdoc ? pdoc->child("Scheme") : xml::node();
+	if(schemenode.empty())
+	{
+		m_system.logEvent(log::warning, std::string("The scheme ") + scheme + " cannot be loaded: " + filename
+			+ " is missing or has no Scheme node. No skin, font or colours are set.");
+		return;
+	}
 
 
 	// A reset that keeps the resources keeps the defaults too.
@@ -140,6 +145,25 @@ void WindowManager::loadScheme(const std::string& scheme)
 		if (m_defaultFont = createFont(file))
 			m_fontRegistry[m_defaultFont->getName()] = m_defaultFont;
 	}
+
+	// the colours of what the skin does not draw: text
+	m_schemeColors.clear();
+	xml::node colors = schemenode("Colors");
+	if (!colors.empty())
+	{
+		for (xml::node color = colors.first_child(); !color.empty(); color = color.next_sibling())
+		{
+			const std::string name = color["name"].value();
+			if (!name.empty())
+				m_schemeColors[name] = StringToColor(color["value"].value());
+		}
+	}
+}
+
+Color WindowManager::getSchemeColor(const std::string& name, const Color& fallback) const
+{
+	std::map<std::string, Color>::const_iterator it = m_schemeColors.find(name);
+	return it != m_schemeColors.end() ? it->second : fallback;
 }
 
 ImagesetPtr WindowManager::loadImageset(const std::string& name)

@@ -4,6 +4,7 @@
 #include "system.h"
 #include "renderer.h"
 #include "memorystats.h"
+#include "utils.h"
 
 namespace gui
 {
@@ -14,10 +15,27 @@ namespace gui
 		, m_isAdditiveBlend(isAdditiveBlend)
 	{
 		m_data.swap(data);
+		for (const SubImage& sub : m_data)
+			m_hasFieldLayers = m_hasFieldLayers || sub.isField();
 	}
 
 	Image::Image() : m_parent(NULL)
 	{
+	}
+
+	namespace
+	{
+		// "n" for all four sides, "horizontal vertical" or "left top right bottom"
+		Rect StringToSides(const std::string& str)
+		{
+			float v[4] = { 0.f, 0.f, 0.f, 0.f };
+			const int n = sscanf(str.c_str(), "%f %f %f %f", &v[0], &v[1], &v[2], &v[3]);
+			if (n == 1)
+				return Rect(v[0], v[0], v[0], v[0]);
+			if (n == 2)
+				return Rect(v[0], v[1], v[0], v[1]);
+			return Rect(v[0], v[1], v[2], v[3]);
+		}
 	}
 
 	Imageset::Imageset(System& sys, const std::string& name, xml::node* imgset)
@@ -118,13 +136,14 @@ namespace gui
 					Image::SubImages subImages;
 
 					xml::node rectnode = imgnode.first_child();
-					while(!rectnode.empty())
+					for(; !rectnode.empty(); rectnode = rectnode.next_sibling())
 					{
 						if (std::string(rectnode.name()) != "Rect") continue;
 						
+						// no texture named: the first one the imageset loaded
 						std::string texname = rectnode["texture"].value();
-						TextureOrdinals::iterator it = texname.empty() ? textureOrdinals.begin() : textureOrdinals.find(texname);
-						if (it == textureOrdinals.end()) {
+						TextureOrdinals::iterator it = textureOrdinals.find(texname);
+						if (texname.empty() ? m_textures.empty() : it == textureOrdinals.end()) {
 							sys.logEvent(log::warning, std::string("The imageset ")
 								+ name + " can't find texture '" + texname + "' for the image '"
 								+ imgname + "'.");
@@ -132,15 +151,15 @@ namespace gui
 						}
 
 						SubImage sub;
-						sub.m_ordinal = it->second;
+						sub.m_ordinal = texname.empty() ? 0 : it->second;
 
 						sub.m_src.m_left = rectnode["left"].as_int();
 						sub.m_src.m_top = rectnode["top"].as_int();
 						sub.m_src.m_right = rectnode["right"].as_int();
 						sub.m_src.m_bottom = rectnode["bottom"].as_int();
 
-						sub.m_offset.x = rectnode["x"].as_int();
-						sub.m_offset.y = rectnode["y"].as_int();
+						sub.m_offset.x = rectnode["x"].as_float();
+						sub.m_offset.y = rectnode["y"].as_float();
 
 						if (!rectnode["CropLeft"].empty())
 						{
@@ -150,14 +169,76 @@ namespace gui
 							float h = rectnode["OrigHeight"].as_int();
 							sub.m_crop = Rect(point(cropx, cropy), Size(w, h));
 						}
+
+						// a distance field layer: field="<spread in texels>"
+						sub.m_fieldSpread = rectnode["field"].as_float();
+						if (sub.isField())
+						{
+							if (sub.m_src.getWidth() <= 2.f * sub.m_fieldSpread || sub.m_src.getHeight() <= 2.f * sub.m_fieldSpread)
+							{
+								sys.logEvent(log::warning, std::string("The imageset ")
+									+ name + ": the field rectangle of the image '" + imgname
+									+ "' is no larger than its margins. Skipping this rectangle...");
+								continue;
+							}
+							// the shape's box in the image: the whole image unless sized
+							const float w = rectnode["width"].empty() ? width - sub.m_offset.x : rectnode["width"].as_float();
+							const float h = rectnode["height"].empty() ? height - sub.m_offset.y : rectnode["height"].as_float();
+							sub.m_fieldBox = Rect(sub.m_offset, Size(w, h));
+
+							// corners that keep their size: slice="<units>", cut
+							// from sliceTexels of the shape (half of it by default)
+							if (!rectnode["slice"].empty())
+							{
+								sub.m_slice = StringToSides(rectnode["slice"].value());
+								const float inner_w = sub.m_src.getWidth() - 2.f * sub.m_fieldSpread;
+								const float inner_h = sub.m_src.getHeight() - 2.f * sub.m_fieldSpread;
+								sub.m_sliceTexels = Rect(0.5f * inner_w, 0.5f * inner_h, 0.5f * inner_w, 0.5f * inner_h);
+								if (!rectnode["sliceTexels"].empty())
+								{
+									const Rect t = StringToSides(rectnode["sliceTexels"].value());
+									if (t.m_left >= 0.f && t.m_right >= 0.f && t.m_left + t.m_right <= inner_w
+										&& t.m_top >= 0.f && t.m_bottom >= 0.f && t.m_top + t.m_bottom <= inner_h)
+										sub.m_sliceTexels = t;
+									else
+										sys.logEvent(log::warning, std::string("The imageset ")
+											+ name + ": sliceTexels of the image '" + imgname
+											+ "' do not fit its shape. Using half of it...");
+								}
+								// a side with no corner takes no texels either
+								if (sub.m_slice.m_left <= 0.f) sub.m_slice.m_left = sub.m_sliceTexels.m_left = 0.f;
+								if (sub.m_slice.m_top <= 0.f) sub.m_slice.m_top = sub.m_sliceTexels.m_top = 0.f;
+								if (sub.m_slice.m_right <= 0.f) sub.m_slice.m_right = sub.m_sliceTexels.m_right = 0.f;
+								if (sub.m_slice.m_bottom <= 0.f) sub.m_slice.m_bottom = sub.m_sliceTexels.m_bottom = 0.f;
+							}
+
+							if (!rectnode["color"].empty())
+								sub.m_color = StringToColor(rectnode["color"].value());
+							TextEffects& fx = sub.m_effects;
+							if (!rectnode["outline"].empty())
+								fx.outlineColor = StringToColor(rectnode["outline"].value());
+							if (!rectnode["outlineWidth"].empty())
+								fx.outlineWidth = rectnode["outlineWidth"].as_float();
+							if (!rectnode["glow"].empty())
+								fx.glowColor = StringToColor(rectnode["glow"].value());
+							if (!rectnode["glowSize"].empty())
+								fx.glowSize = rectnode["glowSize"].as_float();
+							if (!rectnode["shadow"].empty())
+								fx.shadowColor = StringToColor(rectnode["shadow"].value());
+							if (!rectnode["shadowOffset"].empty())
+								fx.shadowOffset = StringToPoint(rectnode["shadowOffset"].value());
+							if (!rectnode["shadowSoftness"].empty())
+								fx.shadowSoftness = rectnode["shadowSoftness"].as_float();
+						}
 						subImages.push_back(sub);
-						
-						rectnode = rectnode.next_sibling();
 					}
 					if(!subImages.empty())
 					{
 						// TODO: optimize multiple copy
-						m_images.insert(std::make_pair(imgname, Image(this, imgname, Size(width, height), subImages, isAdditiveBlend)));
+						Image image(this, imgname, Size(width, height), subImages, isAdditiveBlend);
+						if (!imgnode["bleed"].empty())
+							image.setBleed(StringToSides(imgnode["bleed"].value()));
+						m_images.insert(std::make_pair(imgname, image));
 					}
 					else
 					{

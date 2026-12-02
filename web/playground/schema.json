@@ -176,7 +176,9 @@
     "Slider": {
       "extends": "WindowBase",
       "template": "base\\slider.xml",
-      "properties": [],
+      "properties": [
+        "Track"
+      ],
       "events": [
         "On_Tracked"
       ]
@@ -235,6 +237,12 @@
           ],
           "UncheckedHovered": [
             "Image"
+          ],
+          "CheckedPushed": [
+            "Image"
+          ],
+          "UncheckedPushed": [
+            "Image"
           ]
         }
       }
@@ -271,6 +279,9 @@
           ],
           "Selection": [
             "Image"
+          ],
+          "Focused": [
+            "Image"
           ]
         }
       }
@@ -298,6 +309,9 @@
             "Image"
           ],
           "Background": [
+            "Image"
+          ],
+          "Focused": [
             "Image"
           ]
         }
@@ -437,6 +451,13 @@
             "Image"
           ],
           "Background": [
+            "Image"
+          ],
+          "Track": [
+            "Image",
+            "Gap"
+          ],
+          "Stop": [
             "Image"
           ]
         }
@@ -648,6 +669,9 @@
           ],
           "Selection": [
             "Image"
+          ],
+          "Focused": [
+            "Image"
           ]
         }
       }
@@ -804,7 +828,8 @@
   ],
   "imagesets": [
     "skin",
-    "Cursors"
+    "Cursors",
+    "material"
   ],
   "propertyValues": {
     "Formatting": [
@@ -969,7 +994,8 @@
         "Margin",
         "MinWidth",
         "MaxWidth",
-        "SelectImagery"
+        "SelectImagery",
+        "RightPadding"
       ],
       "events": [
         "On_MenuClicked"

@@ -39,7 +39,7 @@ WindowBase::WindowBase(System& sys, const std::string& name) :
 	TreeNode<WindowBase>(name)
 {
 	m_backColor = Color(1.f, 1.f, 1.f);
-	m_foreColor = Color(0.f, 0.f, 0.f);
+	m_foreColor = sys.getSchemeColor("text", Color(0.f, 0.f, 0.f));
 }
 
 
@@ -711,9 +711,15 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	Rect cliprect(destrect);
 	cliprect = cliprect.getIntersection(clip);
 	m_parentClip = clip;
+	// given back on the way out: what is drawn after the children of this
+	// window, or after the GUI, is not left with the last child's
+	const Rect outerBleedClip = m_system.getRenderer().getBleedClip();
 
 	//if (m_invalidated)
 	{
+		// skin images with a shadow may draw past the window, inside its parent
+		m_system.getRenderer().setBleedClip(clip);
+
 		// Nothing of a window shows when its rectangle is clipped away, unless
 		// its text effects reach back into the clip from outside it. The
 		// children are still visited: they clip to this window, so each of
@@ -762,6 +768,8 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	}
 
 	callAfterRenderCallback(destrect,cliprect);
+
+	m_system.getRenderer().setBleedClip(outerBleedClip);
 }
 
 point WindowBase::transformToWndCoord(const point& global) const

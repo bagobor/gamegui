@@ -149,3 +149,226 @@ Typed arguments are reached with a cast, e.g. `to_mouseargs(eventArgs)`.
 
 Script can attach a handler at run time as well, as the gallery does for the context menu:
 `gui.menu:addScriptEventHandler("On_MenuClicked", "Gallery.onMenu()")`.
+
+## Imagesets
+
+An imageset (`imageset/<name>.imageset` in the data directory) names the pieces of one or more
+textures that the skin is drawn from. Windows refer to an image by imageset and name, as
+`base\checkbox.xml` does for its four states.
+
+```xml
+<Imageset id="skin">
+	<Textures>
+		<Texture id="0" file="skin.png" />
+		<Texture id="field" file="skin_field.png" />
+	</Textures>
+	<Images>
+		<Image id="Background" width="30" height="20">
+			<Rect left="52" top="27" right="82" bottom="47" />
+		</Image>
+	</Images>
+</Imageset>
+```
+
+An `Image` has a size in GUI units and one or more `Rect` layers, drawn in order. `left`, `top`,
+`right` and `bottom` are the layer's texels; `x` and `y` place it in the image; `texture` names its
+texture (the first one when left out). `additive="true"` on the image blends it additively.
+
+### Distance field layers
+
+A bitmap layer is sharp at one size only. A layer with a `field` attribute holds a shape as a
+distance field instead: the alpha of each texel is its distance to the shape's outline. The
+renderer turns that into an edge one screen pixel wide at whatever size the image is drawn, so the
+shape stays sharp when a control is scaled or the display is denser, and a small texture is enough
+(the sample's check box is two 48 texel cells). The layer has no colours of its own: the imageset
+gives it a fill colour and, as for text, an outline, a glow and a shadow. A theme is the same
+shapes with other colours.
+
+```xml
+<Image id="CheckboxChecked" width="13" height="13">
+	<!-- the box: white, with a grey outline one unit wide -->
+	<Rect texture="field" left="0" top="0" right="48" bottom="48" field="8"
+		x="1" y="1" width="11" height="11"
+		color="1 1 1 1" outline="0.45 0.45 0.45 1" outlineWidth="1" />
+	<!-- the tick, over it -->
+	<Rect texture="field" left="48" top="0" right="96" bottom="48" field="8"
+		x="2.75" y="2.75" width="7.5" height="7.5" color="0.05 0.05 0.05 1" />
+</Image>
+```
+
+| Attribute | Meaning |
+| --- | --- |
+| `field` | The field's spread in texels: how far either side of the outline the distances reach. The rectangle is the shape's box plus this margin all round |
+| `x`, `y`, `width`, `height` | The shape's box in the image, in GUI units (by default the image from `x`, `y` to its far corner). The margin and the effects lie outside it |
+| `color` | Fill colour, `r g b a` (white by default; an alpha of 0 draws the effects only) |
+| `outline`, `outlineWidth` | Outline colour and its width outwards from the shape (1) |
+| `glow`, `glowSize` | Glow colour and how far it reaches past the outline (4) |
+| `shadow`, `shadowOffset`, `shadowSoftness` | Shadow colour, its offset `x y` (`2 2`) and its blur (1.5) |
+| `slice` | Corner sizes in GUI units, `n`, `h v` or `l t r b`: the layer is [sliced](#sliced-layers) |
+| `sliceTexels` | The same corners in the field's texels (half the shape's box by default) |
+
+Sizes are in the image's units and grow with the image when it is drawn larger. Things to know:
+
+- The outline grows outwards, so inset the box by the outline's width to keep the image's size
+  (above, an 11 unit box with a 1 unit outline in a 13 unit image).
+- An effect can reach no further than the field: a little under `field` texels, measured in the
+  image that is `field` × box width ÷ (rectangle width − 2 × `field`) units. Wider effects need a
+  larger spread.
+- A window that stretches an image over its area clips it there, so leave room in the image for a
+  glow or a shadow (the sample's `CheckboxTheme…` images are 17 units with the box at 3).
+- The box is placed on whole screen pixels, so straight edges are crisp. Corners rounder than about
+  three texels come out clean; finer detail than a texel is lost, as in any distance field.
+- The window's colour multiplies every layer, as it does a bitmap's.
+
+`tools/make_distance_field.py` makes the texture from masks: one PNG per shape, drawn large in its
+box, white or opaque inside. It needs only Python 3 and prints the `Rect` of each cell:
+
+```sh
+tools/make_distance_field.py --size 32 --spread 8 bin/data/imageset/skin_field.png \
+	tools/skin_field/box.png tools/skin_field/tick.png
+```
+
+The field is 128 on the outline, 255 `spread` texels inside and 0 that far outside, the encoding
+the fonts' fields use, and every render device draws it with the shader the text effects use.
+
+### Sliced layers
+
+A plain layer is stretched with its image, corners and all. A layer with `slice` keeps its corners:
+the field is cut in nine, the four corners are drawn at the size `slice` gives and the pieces
+between them take up the rest, so one rounded box skins a button of any width, a panel, a window.
+
+```xml
+<!-- a pill: a circle whose two halves stay round up to 48 units of height -->
+<Image id="ButtonMiddleNormal" width="28" height="28">
+	<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12"
+		x="0" y="0" width="28" height="28" slice="24" color="0.910 0.871 0.973 1" />
+</Image>
+<!-- a card: a filled box with corners of 12 units and an outline of 1 -->
+<Image id="WindowFill" width="8" height="8">
+	<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12"
+		x="1" y="1" width="6" height="6" slice="11"
+		color="0.996 0.969 1 1" outline="0.792 0.769 0.816 1" outlineWidth="1" />
+</Image>
+<!-- a text field: a hollow outline 1 unit thick with corners of 4 -->
+<Image id="EditFrameMiddle" width="16" height="16">
+	<Rect texture="field" left="552" top="0" right="624" bottom="72" field="12"
+		x="0" y="0" width="16" height="16" slice="6" color="0.475 0.455 0.494 1" />
+</Image>
+```
+
+- `slice` is the size of a corner piece on screen, in GUI units; `sliceTexels` is the part of the
+  field it shows, by default half the shape's box, the whole corner of a symmetric shape. The
+  radius follows: the mask's radius × `slice` ÷ `sliceTexels`. `tools/skin_field/box.png` has a
+  radius of 2/11 of its side, so `slice="11"` gives 4 units and `slice="22"` gives 8; the circle
+  gives a radius of `slice` itself.
+- Where the image is drawn larger, the box keeps its distance from the image's edges (`x`, `y` and
+  what is left on the far side) and the outline, glow and shadow keep their sizes.
+- Corners that do not fit shrink together, keeping their shape: the pill above drawn 24 units high
+  has ends of 12.
+- The `outline` effect is drawn behind the fill, everywhere within its width of the shape, so a
+  transparent fill does not make a hollow outline. A control that shows what is behind it takes a
+  ring for its shape: `tools/skin_field/frame.png` (a line of 4 texels round a corner of 16) sliced
+  by 6 is 1 unit thick with corners of 4, `frame_bold.png` sliced by 8 is 2 thick with corners of 2.
+- A side with a slice of 0 has no corner: `slice="4 0"` slices across only.
+- An image with field layers is always stretched over the window, never tiled.
+- Give a thin shape a slice on both axes, or its antialiasing follows the more stretched one.
+
+Controls that are drawn from a left, a middle and a right image (buttons, edit boxes, scroll bars,
+captions) and frames with eight border images need only the middle one in such a skin: an image the
+imageset does not have is skipped, and the middle is drawn over the whole control.
+
+### Bleed
+
+A window clips its images to its own area, which cuts a shadow off. `bleed` on an `Image` lets it
+draw that far past the rect it is given, `n`, `h v` or `l t r b` in GUI units:
+
+```xml
+<Image id="MenuFill" width="16" height="16" bleed="4 2 4 6">
+	<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12"
+		x="0" y="0" width="16" height="16" slice="16" color="0.969 0.949 0.980 1"
+		shadow="0 0 0 0.3" shadowOffset="0 2" shadowSoftness="3" />
+</Image>
+```
+
+The bleed stops at the clip of the window's parent, so a shadow shows over the window's siblings and
+not outside a scroll pane, and a side that is itself clipped (a control half scrolled out) does not
+bleed. A window that fills its parent has nowhere to bleed into: the gallery's tooltip is a window
+12 units larger all round than the panel that draws it.
+
+Two images can share one shape. The material skin's caption and window body are the top and the
+bottom half of one rounded box: the caption's box runs past the bottom of its image (`y="0"
+height="64"` in an image 32 high), the body's starts above its top (`y="-32"`), and each bleeds only
+on the sides where it has no neighbour.
+
+## Skins
+
+A scheme (`scheme/<name>.scheme`) names the default imageset and font; `System` takes the scheme's
+name when it is created. The base templates (`base\button.xml` and the rest) name no imageset, so
+they take their images from the scheme's, and another skin is another imageset with the same image
+names.
+
+```xml
+<Scheme Name="default-ui">
+	<DefaultImageset file="material" />
+	<DefaultFont file="default.font" />
+	<Colors>
+		<Color name="text" value="0.110 0.110 0.110 1" />
+		<Color name="tooltipText" value="0.960 0.960 0.960 1" />
+	</Colors>
+</Scheme>
+```
+
+`<Colors>` names the text colours that go with the skin, since text is not in the imageset. `text`
+is the colour a window starts with (black without it) and `captionText` the colour of a frame
+window's title (black without it, or the window's own `CaptionColor`); the context menu asks for `menuText` and
+`menuSelectedText`. A script reads any of them with `gui:schemeColor("tooltipText", Color(0, 0, 0,
+1))`, the second argument being what it gets from a scheme that has no such colour, and C++ with
+`System::getSchemeColor`.
+
+| Scheme | Imageset | |
+| --- | --- | --- |
+| `default` | `material.imageset` | Material 3: every image is distance field layers over ten shapes (`material_field.png`, 696 × 72 texels), sharp at any size |
+| `classic` | `skin.imageset` | The bitmap skin the library started with |
+
+`guitest --scheme classic` shows the gallery with the other one. A window can still name an imageset
+itself (`<Button imageset="skin" ...>`, or `<imageset>skin</imageset>` for an image box; an empty
+`<imageset />` gives an image box the scheme's).
+
+The material skin takes its colour roles, corner sizes, elevations and state layers from the Material 3
+design tokens (the Expressive update, as published in `androidx.compose.material3`): tonal pill
+buttons whose corners tighten to 8 when pressed, outlined text fields
+with a primary outline 3 thick when focused, check boxes with a round state layer, a slider
+with an active and an inactive track, a line handle and a stop dot, a 4 unit progress line with a
+gap and a stop dot, a menu at elevation level 2 whose row under the cursor gets an 8% state layer,
+and a dark tooltip without a shadow. The
+sizes are compact: the gallery lays its controls out at about 60% of Material's own heights.
+
+In three things the skin goes its own way. Its colours are not Material's tinted ones: the surfaces
+are the plain greys of a desktop interface and the primary is a muted blue, laid out in Material's
+roles. A frame window is not Material's dialog (corners of 28,
+one colour): it has corners of 8 and a caption in the primary colour, with the title in
+`captionText`. And whatever is pressed stands above the panel it is on.
+Buttons, icon buttons (the close button, the arrows of a scroll bar and of a combo box), check
+boxes, the slider's handle and the scroll bar's thumb cast a shadow at rest and under the cursor
+(elevation level 1; a button rises to level 2 under the cursor) and none while they are held down,
+when they lie level with the panel. Material itself raises only its elevated buttons. Rows of lists
+and menus stay flat.
+
+Some of that needs more than images, so the templates name a few parts that the bitmap skin simply
+does not have (a part whose image is missing is not drawn):
+
+| Template | Part | |
+| --- | --- | --- |
+| `editbox.xml`, `combobox.xml`, `keybinder.xml` | `<Focused Image="..." />` in `FrameImagery` | Drawn instead of the background while the box has the keyboard focus |
+| `progressbar.xml` | `<Track Image="..." Gap="4" />`, `<Stop Image="..." />` in `Bar` | The track is drawn over the whole bar under the fill; with a field image and a `Gap` it stops that far from the fill on either side. The stop is drawn at the end of the track. A fill that is a field image is drawn over the filled part only, so both its ends keep their shape |
+| `checkbox.xml` | `<CheckedPushed Image="..." />`, `<UncheckedPushed Image="..." />` in `StateImagery` | Drawn while the mouse button is held on the box; without them it keeps the image it has under the cursor |
+| `slider.xml` | `<Track Active="..." Inactive="..." Stop="..." />` | The track left and right of the thumb (above and below it when the thumb moves vertically), and a mark at its far end |
+| `listbox.xml` | `<SelectImagery Image="ListSelection" />` | The row under the cursor; a field image is stretched across the list |
+| `combobox.xml` | `DropdownFill` as the list's background | The dropped list is a menu in the material skin, a panel in the bitmap one |
+| `menu.xml` | `<Margin>`, `<RightPadding>` | Space round an item (a row is the item height plus two margins) and after the longest item's text |
+
+To recolour the material skin, copy `material.imageset` and change the colours: the palette is
+listed at its top, and no texture changes. To change its shapes, edit the masks:
+`tools/skin_field/draw_masks.py` draws the circle, the arrows, the close cross, the resize grip and
+the two outline rings (`box.png` and `tick.png` are drawn by hand), and its header has the command that packs them into
+`material_field.png`.

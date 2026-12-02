@@ -26,6 +26,7 @@ namespace gui
 		virtual bool onLoad();
 		virtual bool onSized(bool update = true);
 		virtual void init(xml::node& node);
+		virtual void render(const Rect& finalRect, const Rect& finalClip);
 
 		void onTrack(const events::TrackEvent& e);
 
@@ -34,6 +35,11 @@ namespace gui
 
 	protected:
 		Thumb* m_thumb;
+		// optional: the track, drawn either side of the thumb
+		ImagesetPtr m_trackImgset;
+		const Image* m_activeImg;
+		const Image* m_inactiveImg;
+		const Image* m_stopImg;	// marks the far end of the track
 		float m_pos;
 		float m_doc;
 		float m_step;

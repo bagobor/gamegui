@@ -66,9 +66,10 @@ named, in lower case: `bigdefault`, `bigdefaultuni`, `osddefault`, `smalldefault
 `smalldefaultbold`. A file system that ignores case forgives `OSDDefault`; Linux does not.
 
 **Imagery sections.** Controls that are drawn from images take a section such as `<FrameImagery>`
-or `<States>`. Its `imageset` attribute names an imageset in `bin/data/imageset` (`skin` or
-`Cursors`); left out or empty, it means the scheme's default imageset, `skin`. The child elements
-name images in that set. A part whose image is missing or not named is not drawn.
+or `<States>`. Its `imageset` attribute names an imageset in `bin/data/imageset` (`material`,
+`skin` or `Cursors`); left out or empty, it means the scheme's default imageset: `material` for the
+`default` scheme, `skin` for `classic`. The base templates leave it out, so they work with either
+scheme. The child elements name images in that set. A part whose image is missing or not named is not drawn.
 
 **Templates and their children.** A template may already contain named children (the `thumb` of a
 slider, the `Close` button of a frame window). An element in the layout with the same type and
@@ -315,9 +316,16 @@ The excerpt is from `base\scrollbar.xml`.
 A value between 0 and 1, set by dragging a thumb. Template: `base\slider.xml`, which contains the
 thumb and an `On_MouseWheel` handler that moves the value by 0.01 per notch.
 
-A slider reads no properties of its own. It needs a child named `thumb` that is a `Thumb`, and it
-draws nothing itself, so the track in the example below is a separate `ImageBox` placed behind
-it.
+A slider reads no properties of its own. It needs a child named `thumb` that is a `Thumb`.
+
+It draws its own track from a `<Track imageset="..." Active="..." Inactive="..." Stop="...">`
+element, whose attributes name images: `Active` fills the track up to the thumb, `Inactive` the
+rest of it after the thumb, and `Stop` marks the far end while the thumb is clear of it. A slider
+whose thumb moves vertically draws the same down its height, from the top. Each image is optional,
+and without a `<Track>` the slider draws nothing. The template names the `material` images, which
+the `skin` imageset lacks, so with the `classic` scheme the track has to be a separate `ImageBox`
+placed behind the slider, as in the example below. With the default scheme its image is missing
+and the box draws nothing.
 
 | Event | Raised when |
 | --- | --- |
@@ -331,7 +339,8 @@ In script the value is `scroll`.
 		<ImageBox name="SliderTrack">
 			<Properties>
 				<Area>16 26 220 4</Area>
-				<imageset>skin</imageset>
+				<!-- empty: the image comes from the scheme's imageset -->
+				<imageset />
 				<Image>SliderTrack</Image>
 				<IgnoreInputEvents>true</IgnoreInputEvents>
 			</Properties>
@@ -417,7 +426,9 @@ A box that is checked or not, with a label to its right. Template: `base\checkbo
 
 The imagery section is `<StateImagery imageset="...">` with four children, each with an `Image`
 attribute: `<Checked>`, `<Unchecked>`, `<CheckedHovered>` and `<UncheckedHovered>`. The hovered
-images fall back to the plain ones when they are missing.
+images fall back to the plain ones when they are missing. Two more are optional: `<CheckedPushed>`
+and `<UncheckedPushed>` are shown while the left mouse button is held down on the box, with the
+cursor still over it.
 
 | Event | Raised when |
 | --- | --- |
@@ -459,7 +470,8 @@ A single line of editable text with a caret and a selection. Template: `base\edi
 The text is always left aligned: `Formatting` is ignored.
 
 The imagery section is `<FrameImagery imageset="...">` with five children, each with an `Image`
-attribute: `<Left>`, `<Right>` and `<Background>` for the frame, `<Caret>` and `<Selection>`.
+attribute: `<Left>`, `<Right>` and `<Background>` for the frame, `<Caret>` and `<Selection>`. An
+optional `<Focused>` image takes the place of `<Background>` while the box has the keyboard focus.
 
 An edit box raises no events of its own. To react to typing, handle the common `On_Char` or
 `On_KeyboardButton` event.
@@ -486,7 +498,8 @@ Template: `base\keybinder.xml`.
 
 It reads the `Label` properties, of which `Formatting` is ignored (the text is left aligned) and
 `TabStop` is forced off. The imagery section is `<FrameImagery imageset="...">` with `<Left>`,
-`<Right>` and `<Background>`, each with an `Image` attribute.
+`<Right>` and `<Background>`, each with an `Image` attribute, and an optional `<Focused>` that takes
+the place of `<Background>` while the box has the focus or is armed.
 
 A left click on the box arms it: it then takes all input, and the next key release, mouse button
 release, double click or wheel movement is reported and disarms it. The left Alt, Shift and Ctrl
@@ -657,7 +670,12 @@ Template: `base\progressbar.xml`.
 | `Signed` | bool | The bar grows from the middle: to the right for positive values, to the left for negative ones |
 
 The imagery section is `<Bar imageset="...">` with `<Left>`, `<Right>` and `<Background>`, each
-with an `Image` attribute.
+with an `Image` attribute. Two parts are optional:
+
+- `<Track Image="..." Gap="...">` is drawn behind the bar across the whole control. When the bar is
+  a single distance field image (no `<Left>` or `<Right>`), `Gap` leaves that many units clear
+  either side of the filled part.
+- `<Stop Image="...">` marks where a bar that grows from the left ends. A `Signed` bar has none.
 
 It raises no events. From script a `ProgressBar` arrives as a plain window: cast it with
 `to_progress` to reach `progress`.
@@ -900,6 +918,7 @@ Template: `base\combobox.xml`, which is read-only and contains the two children 
 `_Btn` (an `ImageButton`) and `_List` (a `ListBox`).
 
 It reads the [`Editbox`](#editbox) properties and nothing more, and raises no events of its own.
+Its `<FrameImagery>` takes the edit box's optional `<Focused>` image too.
 Rows are added from script with `AddItem(text)`; note the capital `A`.
 
 The template's `On_Load` handler assigns the box its own area again. A layout that gives the box
@@ -1104,7 +1123,8 @@ imagery and:
 | `ItemHeight` | number | Height of one item. Initially 16 |
 | `Margin` | number | Space around each item. Initially 1 |
 | `MinWidth`, `MaxWidth` | number | Limits of the menu's width. Initially 48 and 512 |
-| `SelectImagery` | attributes `imageset` and `Image` | The image drawn behind the item under the cursor |
+| `RightPadding` | number | Space added after the widest item. Initially 0; the template sets 8 |
+| `SelectImagery` | attributes `imageset` and `Image` | The image drawn behind the item under the cursor, across the whole row |
 
 | Event | Raised when |
 | --- | --- |

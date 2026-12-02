@@ -2,6 +2,8 @@
 
 #include "rect.h"
 #include "size.h"
+#include "color.h"
+#include "texteffects.h"
 #include <memory>
 #include <unordered_map>
 
@@ -19,10 +21,32 @@ namespace gui
 
 	struct SubImage
 	{
-		size_t m_ordinal; // ordinal to texture in atlas
+		size_t m_ordinal = 0; // ordinal to texture in atlas
 		Rect m_src; // area in atlas
 		Rect m_crop; // for a cropped images, offset, and original size
 		point m_offset; // offset in result image
+
+		// A distance field layer. The texels' alpha is the distance to a
+		// shape's outline: 128 on it, more inside, reaching m_fieldSpread
+		// texels either side. m_src is the shape's box plus that many texels
+		// of margin all round. The layer is drawn in m_color over its
+		// effects, the box filling m_fieldBox of the image, and stays sharp
+		// at any size. A spread of 0 marks an ordinary sub-image.
+		float m_fieldSpread = 0.f;
+		Rect m_fieldBox;
+		Color m_color = Color(1.f, 1.f, 1.f, 1.f);
+		TextEffects m_effects;
+
+		// A sliced layer keeps its corners when the image is stretched: the
+		// outer m_slice units of the box (left, top, right, bottom) are drawn
+		// at their own size from the outer m_sliceTexels texels of the shape,
+		// only the middle stretches, and the box keeps its distance from the
+		// image's edges. All zero: the layer scales with the image.
+		Rect m_slice = Rect(0.f, 0.f, 0.f, 0.f);
+		Rect m_sliceTexels = Rect(0.f, 0.f, 0.f, 0.f);
+
+		bool isField() const { return m_fieldSpread > 0.f; }
+		bool isSliced() const { return m_slice.m_left + m_slice.m_right > 0.f || m_slice.m_top + m_slice.m_bottom > 0.f; }
 	};
 
 	struct RenderImageInfo
@@ -32,6 +56,7 @@ namespace gui
 		point offset;
 		point crop;
 		bool  isAdditiveBlend;
+		const SubImage* field;	// the distance field layer this is, or null
 	};
 
 	class Image
@@ -61,12 +86,25 @@ namespace gui
 		void setAdditiveBlend(bool is_addivie) { m_isAdditiveBlend = is_addivie; }
 		bool getAdditiveBlend()  const { return m_isAdditiveBlend; }
 
+		/// @brief - true if the image has distance field layers. Such an
+		/// image is always stretched over its area, never tiled.
+		bool hasFieldLayers() const { return m_hasFieldLayers; }
+
+		/// @brief - how far (left, top, right, bottom, in GUI units) the
+		/// image may draw past the area it is given: room for a shadow or a
+		/// glow around a control. See Renderer::setBleedClip.
+		const Rect& bleed() const { return m_bleed; }
+		void setBleed(const Rect& bleed) { m_bleed = bleed; }
+		bool hasBleed() const { return m_bleed.m_left > 0.f || m_bleed.m_top > 0.f || m_bleed.m_right > 0.f || m_bleed.m_bottom > 0.f; }
+
 	private:
 		Size m_size;
 		SubImages m_data;
 		Imageset* m_parent;
 		std::string m_name;
 		bool m_isAdditiveBlend;
+		bool m_hasFieldLayers = false;
+		Rect m_bleed = Rect(0.f, 0.f, 0.f, 0.f);
 	};
 
 	inline const Size& Image::size() const
@@ -100,6 +138,17 @@ namespace gui
 	//			<Rect Texture="UberTex" SrcLeft="0" SrcTop="0" SrcRight="100" SrcBottom="100" XPos="0" YPos="0" />
 	//			<Rect Texture="test1.tga" SrcLeft="0" SrcTop="0" SrcRight="100" SrcBottom="100" XPos="0" YPos="100"
 	//				CropLeft="5" CropTop="5" OrigWidth="110" OrigHeight="110" />
+	//		</Image>
+	//		<!-- distance field layers: see SubImage and docs/xml-reference.md -->
+	//		<Image id="tick box" width="13" height="13">
+	//			<Rect texture="fields" left="0" top="0" right="40" bottom="40" field="4"
+	//				color="1 1 1 1" outline="0.3 0.3 0.3 1" outlineWidth="1" />
+	//		</Image>
+	//		<!-- a sliced layer: the corners keep their size at any area; the
+	//		     image may draw a shadow up to 6 units past its area -->
+	//		<Image id="card" width="24" height="24" bleed="6">
+	//			<Rect texture="fields" left="0" top="0" right="40" bottom="40" field="4" slice="12"
+	//				color="1 1 1 1" shadow="0 0 0 0.3" shadowOffset="0 2" shadowSoftness="3" />
 	//		</Image>
 	//	</Images>
 	//</Imageset>
@@ -177,6 +226,7 @@ namespace gui
 			info.offset = sb.m_offset;
 			info.crop = sb.m_crop.getPosition();
 			info.isAdditiveBlend = m_isAdditiveBlend;
+			info.field = sb.isField() ? &sb : 0;
 		}
 		return info;
 	}
