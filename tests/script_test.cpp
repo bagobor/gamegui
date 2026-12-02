@@ -4,6 +4,7 @@
 // Any error the library logs fails the test.
 
 #include "guilib.h"
+#include "src/events.h"
 #include "src/menu.h"
 #include "test_support.h"
 
@@ -1043,6 +1044,59 @@ static int checkTiledClip(gui::Renderer& renderer, NullDevice& device)
 	return 0;
 }
 
+// Sending an event must not leave anything behind for a sender nobody
+// listens to, and a listener's subscriptions go when it does. Every window
+// sends events, and destroying each one used to walk a list kept for every
+// sender that had ever sent, so tearing down a big layout took quadratic time.
+namespace
+{
+	struct ProbeEvent { int value; };
+
+	struct ProbeSender : gui::events::sender
+	{
+		void fire(int value) { send(ProbeEvent{ value }); }
+	};
+
+	struct ProbeListener : gui::events::listener
+	{
+		int received = 0;
+		void onProbe(ProbeEvent e) { received += e.value; }
+	};
+}
+
+static int checkEventSubscriptions()
+{
+	const int before = g_failures;
+	gui::events::manager<ProbeEvent>& events = gui::events::manager<ProbeEvent>::get();
+
+	ProbeSender watched;
+	{
+		ProbeListener listener;
+		listener.subscribe<ProbeEvent, ProbeListener>(&ProbeListener::onProbe, &watched);
+		CHECK(events.senderCount() == 1, "events: one sender after one subscription");
+
+		std::vector<ProbeSender> others(64);
+		for (ProbeSender& s : others)
+			s.fire(100);
+		CHECK(events.senderCount() == 1, "events: sending without listeners adds no senders");
+		CHECK(listener.received == 0, "events: other senders do not reach the listener");
+
+		watched.fire(1);
+		CHECK(listener.received == 1, "events: the watched sender reaches the listener");
+
+		ProbeListener broadcast;
+		broadcast.subscribe<ProbeEvent, ProbeListener>(&ProbeListener::onProbe);
+		watched.fire(2);
+		CHECK(broadcast.received == 2 && listener.received == 3, "events: broadcast and concrete both delivered");
+		broadcast.unsubscribe<ProbeEvent>();
+		CHECK(events.senderCount() == 1, "events: unsubscribing drops the emptied broadcast list");
+	}
+	CHECK(events.senderCount() == 0, "events: a destroyed listener leaves no senders");
+	watched.fire(4); // nobody is listening any more; must not crash
+
+	return g_failures - before;
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2)
@@ -1192,6 +1246,7 @@ int main(int argc, char** argv)
 		failures += checkSandbox(system);
 		failures += checkManyBatches(system, renderer, device, window);
 		failures += checkTiledClip(renderer, device);
+		failures += checkEventSubscriptions();
 
 		// A full reset closes the script state and opens a new one (the
 		// sample does this to reload edited files); everything must bind again.

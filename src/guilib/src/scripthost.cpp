@@ -454,13 +454,14 @@ bool ScriptSystem::ExecuteFile(const std::string& filename)
 
 const std::string& ScriptSystem::LoadFile(const std::string& filename)
 {
-	std::string str = m_filesystem->load_text(filename);
-
+	// The cache answers first: a hit returned the cached text anyway, and
+	// every window loaded from a file asks for that file's script, most of
+	// which do not exist. A miss is cached as well, until reset().
 	auto it = m_cache.find(filename);
 	if (it == m_cache.end())
-		it = m_cache.insert(std::make_pair(filename, str)).first;
-	
-	if (str.empty())
+		it = m_cache.insert(std::make_pair(filename, m_filesystem->load_text(filename))).first;
+
+	if (it->second.empty())
 	{
 		m_error = " '" + filename + "' not found.";
 	}
