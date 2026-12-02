@@ -835,7 +835,8 @@ The gallery layout has no plain `BaseList`; this example follows the source:
 ## ListBox
 
 A list of text rows; the row under the cursor is highlighted. Template: `base\listbox.xml`, which
-turns the frame on.
+turns the frame on and keeps the rows inside it with `<Borders>8 6 8 6</Borders>`, clear of the
+frame's rounded corners.
 
 It reads the `BaseList` properties and:
 
@@ -856,7 +857,6 @@ Rows are added from script with `addItem(text)`; each row is a `Label`.
 		<ListBox name="TestList" file="base\listbox.xml">
 			<Properties>
 				<Area>16 16 140 1</Area>
-				<Borders>4 3 4 3</Borders>
 			</Properties>
 			<Events>
 				<On_Load>

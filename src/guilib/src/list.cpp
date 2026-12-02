@@ -357,7 +357,10 @@ namespace gui
 
 				m_font->drawText(p->name, s, 1.0f, finalClip, LeftAligned, m_foreColor, 1.f, 1.f, textEffects());
 
+				// the mark is m_indent square, centred on the text's ascender to
+				// descender box rather than hung from the top of the row
 				s.m_left = finalRect.m_left;
+				s.m_top += (m_font->getFontHeight() - m_indent) * 0.5f;
 				s.setSize(Size(m_indent, m_indent));
 
 				const Image* img = p->collapsed ? m_folded : m_unfolded;

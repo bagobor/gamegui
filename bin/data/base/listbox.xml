@@ -4,6 +4,8 @@
 		<Font>Default</Font>
 		<Visible>true</Visible>
 		<HasFrame>true</HasFrame>
+		<!-- rows sit inside the frame, clear of its rounded corners -->
+		<Borders>8 6 8 6</Borders>
 		<FrameImagery>
 			<Background Image="WindowFill" />
 			<Top Image="WindowBorderTop" />

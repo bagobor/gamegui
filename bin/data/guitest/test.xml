@@ -391,7 +391,6 @@
 				<ListBox name="TestList" file="base\listbox.xml">
 					<Properties>
 						<Area>16 60 140 1</Area>
-						<Borders>4 3 4 3</Borders>
 					</Properties>
 					<Events>
 						<On_Load>Gallery.fillList()</On_Load>
