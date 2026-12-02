@@ -168,6 +168,8 @@ void Menu::clear()
 	m_selected = (size_t)-1;
 	m_items.clear();
 	m_area.setHeight(0.f);
+	// the next items set the width again
+	m_actualWidth = m_minWidth;
 }
 
 void Menu::init(xml::node& node)

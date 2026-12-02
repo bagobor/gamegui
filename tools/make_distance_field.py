@@ -5,6 +5,8 @@
 
 Each mask is a PNG of one shape, drawn large (eight or more mask pixels per
 field texel) in its box: white or opaque is inside, black or clear outside.
+A mask with an alpha channel is read by its alpha, unless it is opaque all
+over: then, like a mask without one, by its brightness.
 The shape's box becomes --size texels on its longer side, plus --spread texels
 of margin all round, and the cells are packed left to right into out.png. The
 alpha of a texel is the distance to the outline: 128 on it, 255 --spread texels
@@ -80,6 +82,11 @@ def read_png(path):
         rows.append(line)
         prev = line
 
+    # An image with an alpha channel is read by it, unless it is opaque all
+    # over: then its shape is in the colours, as in an image without alpha.
+    opaque = ctype in (4, 6) and all(line[i] == 255 for line in rows
+                                     for i in range(channels - 1, stride, channels))
+
     coverage = []
     for line in rows:
         if ctype == 0:
@@ -94,7 +101,10 @@ def read_png(path):
                 coverage.append([(palette[i * 3] * 299 + palette[i * 3 + 1] * 587 + palette[i * 3 + 2] * 114) // 1000
                                  for i in line])
         elif ctype == 4:
-            coverage.append([line[i + 1] for i in range(0, stride, 2)])
+            coverage.append([line[i if opaque else i + 1] for i in range(0, stride, 2)])
+        elif opaque:
+            coverage.append([(line[i] * 299 + line[i + 1] * 587 + line[i + 2] * 114) // 1000
+                             for i in range(0, stride, 4)])
         else:
             coverage.append([line[i + 3] for i in range(0, stride, 4)])
     return width, height, coverage

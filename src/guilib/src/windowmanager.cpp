@@ -120,10 +120,14 @@ void WindowManager::loadScheme(const std::string& scheme)
 	std::string filename = "scheme\\" + scheme + ".scheme";
 
 	XmlDocumentPtr pdoc = loadCachedXml(filename);
-	if(!pdoc) return;
-
-	xml::node schemenode = pdoc->child("Scheme");
-	if(schemenode.empty()) return;
+	// a file that is missing is an empty document
+	xml::node schemenode = pdoc ? pdoc->child("Scheme") : xml::node();
+	if(schemenode.empty())
+	{
+		m_system.logEvent(log::warning, std::string("The scheme ") + scheme + " cannot be loaded: " + filename
+			+ " is missing or has no Scheme node. No skin, font or colours are set.");
+		return;
+	}
 
 
 	std::string file = schemenode("DefaultImageset")["file"].value();

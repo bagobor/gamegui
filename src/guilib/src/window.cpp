@@ -711,6 +711,9 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	Rect cliprect(destrect);
 	cliprect = cliprect.getIntersection(clip);
 	m_parentClip = clip;
+	// given back on the way out: what is drawn after the children of this
+	// window, or after the GUI, is not left with the last child's
+	const Rect outerBleedClip = m_system.getRenderer().getBleedClip();
 
 	//if (m_invalidated)
 	{
@@ -762,6 +765,8 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	}
 
 	callAfterRenderCallback(destrect,cliprect);
+
+	m_system.getRenderer().setBleedClip(outerBleedClip);
 }
 
 point WindowBase::transformToWndCoord(const point& global) const

@@ -65,7 +65,9 @@ void ProgressBar::render(const Rect& finalRect, const Rect& finalClip)
 	
 	Size imgSize;
 
-	Rect targetRect(finalClip);
+	// The bar is measured from the control, not from what is seen of it: a
+	// bar that its parent cuts keeps its fraction.
+	Rect targetRect(finalRect);
 	if(m_signed)
 	{
 		float offset = targetRect.getWidth() / 2.f;
@@ -88,6 +90,9 @@ void ProgressBar::render(const Rect& finalRect, const Rect& finalClip)
 		clip.m_left = targetRect.m_right - clipsize;
 		clip.m_right = targetRect.m_right;
 	}	
+
+	// the filled part, as far as it is seen
+	const Rect fillClip = clip.getIntersection(finalClip);
 
 	// A distance field shape is not revealed from under the clip: it is the
 	// filled part itself, so that both its ends keep their shape.
@@ -133,7 +138,7 @@ void ProgressBar::render(const Rect& finalRect, const Rect& finalClip)
 		height = imgSize.height;
 
         // draw this element.
-		r.draw(*m_leftImg, componentRect, 1.f, clip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		r.draw(*m_leftImg, componentRect, 1.f, fillClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
     }
 	componentRect = targetRect;
 	// right image
@@ -146,7 +151,7 @@ void ProgressBar::render(const Rect& finalRect, const Rect& finalClip)
 		right = imgSize.width;
 
         // draw this element.
-		r.draw(*m_rightImg, componentRect, 1.f, clip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		r.draw(*m_rightImg, componentRect, 1.f, fillClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
     }
 	componentRect = targetRect;
 	// center image
@@ -162,7 +167,7 @@ void ProgressBar::render(const Rect& finalRect, const Rect& finalClip)
 		}
         
 		// draw this element.
-		r.draw(*m_backImg, componentRect, 1.f, clip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+		r.draw(*m_backImg, componentRect, 1.f, fillClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
     }
 
 	Progress::render(finalRect, finalClip);

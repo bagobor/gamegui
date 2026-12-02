@@ -46,6 +46,10 @@ namespace gui
 
 	bool Checkbox::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
 	{
+		// as a button: the left mouse button only
+		if(btn != EventArgs::Left)
+			return true;
+
 		if(state == EventArgs::Down)
 		{
 			m_system.queryCaptureInput(this);

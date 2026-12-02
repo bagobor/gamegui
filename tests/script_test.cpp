@@ -4,6 +4,7 @@
 // Any error the library logs fails the test.
 
 #include "guilib.h"
+#include "src/menu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -413,13 +414,9 @@ namespace
 		bool hasY(float v) const { for (float e : ys) if (std::fabs(e - v) < 0.05f) return true; return false; }
 	};
 
-	Drawn drawImage(gui::Renderer& renderer, NullDevice& device, const gui::Image& image, const gui::Rect& dest, const gui::Rect& clip)
+	// the quads of the frame the device drew last
+	Drawn collectDrawn(const NullDevice& device)
 	{
-		renderer.beginBatching();
-		renderer.draw(image, dest, 1.f, clip, gui::ColorRect(gui::Color(1.f, 1.f, 1.f, 1.f)), gui::ImageOps::Stretch, gui::ImageOps::Stretch);
-		renderer.endBatching();
-		renderer.doRender();
-
 		Drawn d;
 		d.count = device.drawn.size();
 		for (const gui::QuadInfo& q : device.drawn)
@@ -434,6 +431,15 @@ namespace
 			Drawn::note(d.ys, q.positions[3].y);
 		}
 		return d;
+	}
+
+	Drawn drawImage(gui::Renderer& renderer, NullDevice& device, const gui::Image& image, const gui::Rect& dest, const gui::Rect& clip)
+	{
+		renderer.beginBatching();
+		renderer.draw(image, dest, 1.f, clip, gui::ColorRect(gui::Color(1.f, 1.f, 1.f, 1.f)), gui::ImageOps::Stretch, gui::ImageOps::Stretch);
+		renderer.endBatching();
+		renderer.doRender();
+		return collectDrawn(device);
 	}
 
 	// The default skin is made of distance field layers. A sliced layer keeps
@@ -623,6 +629,93 @@ namespace
 		return e;
 	}
 
+	// What the controls of the sample layout do, where a picture would not
+	// show it.
+	int checkControls(gui::System& system, NullDevice& device)
+	{
+		int failures = 0;
+		auto fail = [&](const char* what) { printf("FAIL: controls: %s\n", what); ++failures; };
+		gui::Renderer& renderer = system.getRenderer();
+
+		// A check box is pressed with the left mouse button only, as a button is.
+		gui::Checkbox* check = dynamic_cast<gui::Checkbox*>(system.find("TestWindow.TestCheck"));
+		if (!check)
+			fail("TestWindow.TestCheck is missing");
+		else
+		{
+			// the cursor over it: the cursor reads its place in units of the
+			// layout, which here are the device's
+			const gui::Size layout = renderer.getOriginalSize();
+			renderer.setOriginalSize(renderer.getViewportSize());
+			const gui::point at = check->transformToRootCoord(check->getArea().getPosition());
+			system.getCursor().setPosition(gui::point(at.x + 4.f, at.y + 4.f));
+			const bool was = check->isChecked();
+			check->onMouseButton(gui::EventArgs::Right, gui::EventArgs::Down);
+			if (system.getCaptureWindow() == check)
+				fail("the right mouse button pressed a check box");
+			check->onMouseButton(gui::EventArgs::Right, gui::EventArgs::Up);
+			if (check->isChecked() != was)
+				fail("the right mouse button toggled a check box");
+			check->onMouseButton(gui::EventArgs::Left, gui::EventArgs::Down);
+			check->onMouseButton(gui::EventArgs::Left, gui::EventArgs::Up);
+			if (check->isChecked() == was)
+				fail("the left mouse button did not toggle a check box");
+			check->setChecked(was);
+			renderer.setOriginalSize(layout);
+		}
+
+		// A menu is as wide as its own items, not as the widest it ever had.
+		if (gui::Menu* menu = system.getMenu())
+		{
+			gui::MenuItem item;
+			menu->clear();
+			item.text = "An item a good deal longer than the one that follows it";
+			menu->addItem(item);
+			const float wide = menu->getArea().getWidth();
+			menu->clear();
+			item.text = "Cut";
+			menu->addItem(item);
+			if (!(menu->getArea().getWidth() < wide))
+				fail("a menu kept the width of items it no longer has");
+			menu->clear();
+		}
+		else
+			fail("the system has no menu");
+
+		// A progress bar that its parent cuts keeps its fraction: half of a
+		// bar 200 wide ends 100 along it, so nothing of the fill is seen in its
+		// right half, only the track, which starts its gap of 4 after the fill.
+		gui::ProgressBar* bar = dynamic_cast<gui::ProgressBar*>(system.find("TestWindow2.TestProgress"));
+		if (!bar)
+			fail("TestWindow2.TestProgress is missing");
+		else
+		{
+			const float was = bar->getProgress();
+			bar->setProgress(0.5f);
+			renderer.beginBatching();
+			bar->render(gui::Rect(100.f, 100.f, 300.f, 116.f), gui::Rect(200.f, 100.f, 300.f, 116.f));
+			renderer.endBatching();
+			renderer.doRender();
+			const Drawn half = collectDrawn(device);
+			if (!half.count || std::fabs(half.left - 204.f) > 0.1f)
+				fail("a clipped progress bar is measured from what is seen of it");
+			bar->setProgress(was);
+		}
+
+		// Drawing the windows leaves the bleed clip as it was found.
+		const gui::Rect saved = renderer.getBleedClip();
+		const gui::Rect mark(-5.f, -6.f, 7.f, 8.f);
+		renderer.setBleedClip(mark);
+		system.draw();
+		const gui::Rect& after = renderer.getBleedClip();
+		if (after.m_left != mark.m_left || after.m_top != mark.m_top || after.m_right != mark.m_right || after.m_bottom != mark.m_bottom)
+			fail("drawing the windows changed the bleed clip");
+		renderer.setBleedClip(saved);
+		system.render();
+
+		return failures;
+	}
+
 	gui::event mouseButton(bool down)
 	{
 		gui::event e = {};
@@ -744,6 +837,7 @@ int main(int argc, char** argv)
 
 		failures += checkMemoryStats(system);
 		failures += checkFieldSkin(system, device);
+		failures += checkControls(system, device);
 		failures += checkSandbox(system);
 
 		// A full reset closes the script state and opens a new one (the

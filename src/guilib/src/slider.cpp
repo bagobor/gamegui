@@ -128,6 +128,23 @@ namespace gui
 		Renderer& r = m_system.getRenderer();
 		const Rect thumb = m_thumb->getArea();
 		Rect part(finalRect);
+		if(!m_thumb->isHorizontal())
+		{
+			// the same down the slider: the thumb is dragged from the top
+			part.m_bottom = finalRect.m_top + thumb.m_top;
+			if(m_activeImg && part.getHeight() > 0.f)
+				r.draw(*m_activeImg, part, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			part = finalRect;
+			part.m_top = finalRect.m_top + thumb.m_bottom;
+			if(m_inactiveImg && part.getHeight() > 0.f)
+				r.draw(*m_inactiveImg, part, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			if(m_stopImg && part.getHeight() >= m_stopImg->size().height)
+			{
+				part.m_top = part.m_bottom - m_stopImg->size().height;
+				r.draw(*m_stopImg, part, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			}
+			return;
+		}
 		part.m_right = finalRect.m_left + thumb.m_left;
 		if(m_activeImg && part.getWidth() > 0.f)
 			r.draw(*m_activeImg, part, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);

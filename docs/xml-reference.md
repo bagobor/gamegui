@@ -362,7 +362,7 @@ does not have (a part whose image is missing is not drawn):
 | `editbox.xml`, `combobox.xml`, `keybinder.xml` | `<Focused Image="..." />` in `FrameImagery` | Drawn instead of the background while the box has the keyboard focus |
 | `progressbar.xml` | `<Track Image="..." Gap="4" />`, `<Stop Image="..." />` in `Bar` | The track is drawn over the whole bar under the fill; with a field image and a `Gap` it stops that far from the fill on either side. The stop is drawn at the end of the track. A fill that is a field image is drawn over the filled part only, so both its ends keep their shape |
 | `checkbox.xml` | `<CheckedPushed Image="..." />`, `<UncheckedPushed Image="..." />` in `StateImagery` | Drawn while the mouse button is held on the box; without them it keeps the image it has under the cursor |
-| `slider.xml` | `<Track Active="..." Inactive="..." Stop="..." />` | The track left and right of the thumb, and a mark at its far end |
+| `slider.xml` | `<Track Active="..." Inactive="..." Stop="..." />` | The track left and right of the thumb (above and below it when the thumb moves vertically), and a mark at its far end |
 | `listbox.xml` | `<SelectImagery Image="ListSelection" />` | The row under the cursor; a field image is stretched across the list |
 | `combobox.xml` | `DropdownFill` as the list's background | The dropped list is a menu in the material skin, a panel in the bitmap one |
 | `menu.xml` | `<Margin>`, `<RightPadding>` | Space round an item (a row is the item height plus two margins) and after the longest item's text |
