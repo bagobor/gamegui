@@ -63,6 +63,8 @@ namespace gui
 		void setLayoutSpec(const LayoutSpec& spec);
 		void setLayoutDirection(LayoutDirection d);
 		LayoutDirection getLayoutDirection() const { return m_layout.direction; }
+		/// Gap and padding take finite values >= 0; any other logs a warning
+		/// and changes nothing (setLayoutSpec keeps the old gap or padding).
 		void setLayoutGap(float gap);
 		float getLayoutGap() const { return m_layout.gap; }
 		void setLayoutPadding(const Rect& p);
@@ -264,15 +266,25 @@ namespace gui
 
 	private:
 		friend struct LayoutAccess;
-		/// Where a layout puts this window: sets the area, then onMoved()
-		/// and onSized(), and sends SizedEvent when the size changed.
-		/// Nothing happens when the area is unchanged.
-		void applyLayoutArea(const Rect& rc);
+		/// What placeByLayout() changed, for notifyLaidOut().
+		enum { LayoutMoved = 1, LayoutResized = 2 };
+		/// The first half of a solve's apply: records the sizes the solve
+		/// gave and sets the area. Runs no handler, so a solve places its
+		/// whole tree before anyone is told. Returns LayoutMoved/LayoutResized.
+		unsigned int placeByLayout(const Rect& rc);
+		/// The second half: onMoved() and onSized(), and SizedEvent when the
+		/// size changed. A root is told as setSize() would tell it, so its
+		/// Align and Stick anchors move it. Size changes this window's own
+		/// handlers make meanwhile queue no solve; any other window's do.
+		void notifyLaidOut(unsigned int changes, bool root);
 		/// Reads the layout properties; true if there was any.
 		bool initLayout(xml::node& node);
 		/// One layout property from its XML text, without queuing a solve.
 		/// Logs a warning and keeps the value when it can't be read.
 		bool readLayoutProperty(const std::string& property, const std::string& value);
+		/// False, with a warning, unless the gap or padding is finite and >= 0.
+		bool checkLayoutGap(float gap);
+		bool checkLayoutPadding(const Rect& p);
 		/// Queues a solve when the size differs from the one the layout
 		/// last gave or solved at; called from onSized().
 		void checkLayoutSize();
@@ -311,6 +323,7 @@ namespace gui
 		LayoutSpec		m_layout;
 		Size			m_layoutSolvedSize;		//!< as a container: the size of its last solve
 		Size			m_layoutAppliedSize;	//!< as a child: the size the layout last gave it
+		bool			m_notifyingLayout;		//!< notifyLaidOut() is running for this window
 
 		std::string		m_drawhandler;
 		System&			m_system;

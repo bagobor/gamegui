@@ -39,6 +39,7 @@ WindowBase::WindowBase(System& sys, const std::string& name) :
 	m_disableRise(false),
 	m_layoutSolvedSize(-1.f, -1.f),
 	m_layoutAppliedSize(-1.f, -1.f),
+	m_notifyingLayout(false),
 	ScriptObject<WindowBase>(sys.getScriptSystem()),
 	TreeNode<WindowBase>(name)
 {
@@ -120,12 +121,51 @@ WindowBase::~WindowBase()
 	m_system.getRenderer().clearCache(this);
 }
 
+namespace
+{
+	bool layoutLength(float v)
+	{
+		return std::isfinite(v) && v >= 0.f;
+	}
+
+	std::string number(float v)
+	{
+		char text[32];
+		snprintf(text, sizeof(text), "%g", v);
+		return text;
+	}
+}
+
+bool WindowBase::checkLayoutGap(float gap)
+{
+	if (layoutLength(gap))
+		return true;
+	m_system.logEvent(log::warning, std::string("Window '") + getName() + "': gap " + number(gap)
+		+ " is not a finite value >= 0, the value is kept");
+	return false;
+}
+
+bool WindowBase::checkLayoutPadding(const Rect& p)
+{
+	if (layoutLength(p.m_left) && layoutLength(p.m_top) && layoutLength(p.m_right) && layoutLength(p.m_bottom))
+		return true;
+	m_system.logEvent(log::warning, std::string("Window '") + getName() + "': padding " + number(p.m_left) + " "
+		+ number(p.m_top) + " " + number(p.m_right) + " " + number(p.m_bottom)
+		+ " has a side that is not a finite value >= 0, the value is kept");
+	return false;
+}
+
 void WindowBase::setLayoutSpec(const LayoutSpec& spec)
 {
+	LayoutSpec checked = spec;
+	if (!checkLayoutGap(checked.gap))
+		checked.gap = m_layout.gap;
+	if (!checkLayoutPadding(checked.padding))
+		checked.padding = m_layout.padding;
 	// queued while still a container too: a window that stops being one
 	// is still a change the queue must see
 	invalidateLayout();
-	m_layout = spec;
+	m_layout = checked;
 	invalidateLayout();
 }
 
@@ -138,12 +178,16 @@ void WindowBase::setLayoutDirection(LayoutDirection d)
 
 void WindowBase::setLayoutGap(float gap)
 {
+	if (!checkLayoutGap(gap))
+		return;
 	m_layout.gap = gap;
 	invalidateLayout();
 }
 
 void WindowBase::setLayoutPadding(const Rect& p)
 {
+	if (!checkLayoutPadding(p))
+		return;
 	m_layout.padding = p;
 	invalidateLayout();
 }
@@ -211,32 +255,62 @@ void WindowBase::updateLayout()
 	m_system.updateLayouts();
 }
 
-void WindowBase::applyLayoutArea(const Rect& rc)
+unsigned int WindowBase::placeByLayout(const Rect& rc)
 {
-	// recorded first: the notifications below must not queue this again
+	// recorded first: the notifications that follow must not queue this again
 	m_layoutAppliedSize = rc.getSize();
 	if (isLayoutContainer())
 		m_layoutSolvedSize = rc.getSize();
 	if (rc == m_area)
-		return;
-	const bool resized = rc.getSize() != m_area.getSize();
+		return 0;
+	unsigned int changes = 0;
+	if (rc.getPosition() != m_area.getPosition())
+		changes |= LayoutMoved;
+	if (rc.getSize() != m_area.getSize())
+		changes |= LayoutResized;
 	invalidate();
 	m_area = rc;
-	onMoved();
-	onSized();
-	if (resized)
+	return changes;
+}
+
+void WindowBase::notifyLaidOut(unsigned int changes, bool root)
+{
+	if (!changes)
+		return;
+	const bool wasNotifying = m_notifyingLayout;
+	m_notifyingLayout = true;
+	if (root)
+	{
+		// as setSize(): align() keeps the anchor from the margins recorded
+		// before the resize; onMoved() re-sticks a Stick'ed root
+		onSized();
+		if (m_stick && !m_alignment)
+			onMoved();
+	}
+	else
+	{
+		onMoved();
+		onSized();
+	}
+	if (changes & LayoutResized)
 		send(events::SizedEvent());
+	m_notifyingLayout = wasNotifying;
 }
 
 void WindowBase::checkLayoutSize()
 {
+	// A window being told about its own placement queues nothing for it;
+	// every other size change does, even in the middle of a solve: the
+	// next pass of the same flush picks it up.
+	if (m_notifyingLayout)
+		return;
 	const Size size = m_area.getSize();
 	if (isLayoutContainer())
 	{
 		if (size != m_layoutSolvedSize)
 			invalidateLayout();
 	}
-	else if (!m_system.isApplyingLayout() && isLaidOutByParent() && size != m_layoutAppliedSize)
+	else if (isLaidOutByParent() && size != m_layoutAppliedSize)
 	{
 		invalidateLayout();
 	}

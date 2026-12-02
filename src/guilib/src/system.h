@@ -167,6 +167,8 @@ namespace gui
 		bool isApplyingLayout() const { return m_applyingLayout; }
 		/// Windows waiting for the next updateLayouts().
 		size_t pendingLayoutCount() const { return m_dirtyLayouts.size(); }
+		/// Layout roots solved since the system was made, for tests.
+		size_t layoutSolveCount() const { return m_layoutSolves; }
 
 		WindowBase&	getRootWindow() const { return *(m_rootWindow.get()); }
 		window_ptr		getRootPtr();
@@ -287,6 +289,7 @@ namespace gui
 
 		std::vector<WindowBase*>	m_dirtyLayouts;
 		bool						m_flushingLayouts;
+		size_t						m_layoutSolves;
 		bool						m_applyingLayout;
 	};
 }

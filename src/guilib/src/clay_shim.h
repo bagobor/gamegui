@@ -43,6 +43,7 @@ void gg_layout_end(void);
 /* out = x, y, w, h relative to the layout origin. Returns 0 if not found. */
 int  gg_layout_rect(int index, float out[4]);
 int  gg_layout_capacity(void);   /* current max element count, for tests */
+int  gg_layout_context_generation(void); /* contexts created so far, for tests */
 void gg_layout_shutdown(void);   /* frees the context; next begin re-creates it */
 
 #ifdef __cplusplus

@@ -616,6 +616,146 @@ namespace
 		areaIs(f.find("Column.Inner"), 10, 10, 300, 28, "no_work_when_clean inner row followed");
 	}
 
+	bool warnedWith(Fixture& f, const char* text)
+	{
+		for (const std::string& w : f.log.warnings)
+			if (w.find(text) != std::string::npos)
+				return true;
+		return false;
+	}
+
+	void test_handler_resizes_sibling()
+	{
+		// a handler run by the apply resizes a sibling placed earlier
+		{
+			Fixture f;
+			if (!f.load("row_basic.xml")) return;
+			gui::WindowBase* a = f.find("Row.A");
+			struct : gui::events::listener {} l;
+			bool done = false;
+			l.subscribe<gui::events::SizedEvent>([&](gui::events::SizedEvent) {
+				if (!done) { done = true; a->setSize(gui::Size(80, 20)); }
+			}, f.find("Row.B"));
+			f.find("Row")->setSize(gui::Size(400, 100));
+			frame(f);
+			CHECK(done, "handler_resizes_sibling handler ran");
+			CHECK(f.system.pendingLayoutCount() == 0, "handler_resizes_sibling earlier: settled in one flush");
+			areaIs(a, 10, 10, 80, 20, "handler_resizes_sibling earlier A keeps the handler's size");
+			areaIs(f.find("Row.B"), 95, 10, 240, 20, "handler_resizes_sibling earlier B made room");
+			areaIs(f.find("Row.C"), 340, 10, 50, 20, "handler_resizes_sibling earlier C");
+		}
+		// ... and one placed later
+		{
+			Fixture f;
+			if (!f.load("row_basic.xml")) return;
+			gui::WindowBase* c = f.find("Row.C");
+			struct : gui::events::listener {} l;
+			bool done = false;
+			l.subscribe<gui::events::SizedEvent>([&](gui::events::SizedEvent) {
+				if (!done) { done = true; c->setSize(gui::Size(80, 20)); }
+			}, f.find("Row.B"));
+			f.find("Row")->setSize(gui::Size(400, 100));
+			frame(f);
+			CHECK(f.system.pendingLayoutCount() == 0, "handler_resizes_sibling later: settled in one flush");
+			areaIs(f.find("Row.B"), 65, 10, 240, 20, "handler_resizes_sibling later B made room");
+			areaIs(c, 310, 10, 80, 20, "handler_resizes_sibling later C keeps the handler's size");
+		}
+		// a handler that never settles ends with the warning, not a hang
+		{
+			Fixture f;
+			f.log.quiet = true;
+			if (!f.load("row_basic.xml")) return;
+			gui::WindowBase* a = f.find("Row.A");
+			struct : gui::events::listener {} l;
+			int calls = 0;
+			l.subscribe<gui::events::SizedEvent>([&](gui::events::SizedEvent) {
+				++calls;
+				a->setSize(gui::Size(a->getSize().width == 50 ? 80.f : 50.f, 20));
+			}, f.find("Row.B"));
+			f.find("Row")->setSize(gui::Size(400, 100));
+			frame(f);
+			CHECK(calls >= 8 && calls < 100, "handler_resizes_sibling toggling: bounded passes");
+			CHECK(warnedWith(f, "kept changing"), "handler_resizes_sibling toggling: warns");
+		}
+	}
+
+	void test_fit_root_anchors()
+	{
+		Fixture f;
+		if (!f.load("fit_align.xml")) return;
+		const gui::Size screen = f.system.getRootWindow().getSize();
+		gui::WindowBase* right = f.find("FitRight");
+		gui::WindowBase* bottom = f.find("FitBottom");
+		gui::WindowBase* stuck = f.find("FitStick");
+		gui::WindowBase* plainRight = f.find("PlainRight");
+		gui::WindowBase* plainBottom = f.find("PlainBottom");
+		if (!right || !bottom || !stuck || !plainRight || !plainBottom) return;
+
+		// the reference: plain windows given the same size by setSize
+		plainRight->setSize(gui::Size(60, 10));
+		plainBottom->setSize(gui::Size(10, 60));
+		areaIs(plainRight, 441, 80, 60, 10, "fit_root_anchors plain right keeps its margin");
+		areaIs(plainBottom, 80, 441, 10, 60, "fit_root_anchors plain bottom keeps its margin");
+
+		areaIs(right, 441, 40, 60, 10, "fit_root_anchors right");
+		areaIs(bottom, 40, 441, 10, 60, "fit_root_anchors bottom");
+		areaIs(stuck, screen.width - 7 - 60, screen.height - 9 - 10, 60, 10, "fit_root_anchors stick");
+
+		// growth after the first solve
+		f.find("FitRight.A")->setSize(gui::Size(100, 10));
+		f.find("FitBottom.A")->setSize(gui::Size(10, 100));
+		f.find("FitStick.A")->setSize(gui::Size(100, 30));
+		frame(f);
+		areaIs(right, 401, 40, 100, 10, "fit_root_anchors right grown");
+		areaIs(bottom, 40, 401, 10, 100, "fit_root_anchors bottom grown");
+		areaIs(stuck, screen.width - 7 - 100, screen.height - 9 - 30, 100, 30, "fit_root_anchors stick grown");
+		areaIs(f.find("FitRight.A"), 0, 0, 100, 10, "fit_root_anchors child stays root-relative");
+	}
+
+	void test_nested_single_pass()
+	{
+		Fixture f;
+		gui::WindowBase* outer = f.system.createWindow(&f.system.getRootWindow(), "Outer", "WindowBase");
+		if (!CHECK(outer != nullptr, "nested_single_pass outer")) return;
+		outer->setPosition(gui::point(10, 20));
+		gui::SizeRule fit;
+		fit.kind = gui::SizeRule::Fit;
+		outer->setLayoutDirection(gui::LayoutColumn);
+		outer->setLayoutWidth(fit);
+		outer->setLayoutHeight(fit);
+		gui::WindowBase* inner = f.system.createWindow(outer, "Inner", "WindowBase");
+		inner->setLayoutDirection(gui::LayoutRow);
+		inner->setLayoutPadding(gui::Rect(4, 4, 4, 4));
+		gui::WindowBase* leaf = f.system.createWindow(inner, "Leaf", "WindowBase");
+		leaf->setSize(gui::Size(20, 20));
+
+		gui::Rect innerSeen, leafSeen;
+		int sized = 0;
+		struct : gui::events::listener {} l;
+		l.subscribe<gui::events::SizedEvent>([&](gui::events::SizedEvent) {
+			++sized;
+			innerSeen = inner->getArea();
+			leafSeen = leaf->getArea();
+		}, outer);
+
+		const size_t before = f.system.layoutSolveCount();
+		f.system.updateLayouts();
+		CHECK(f.system.layoutSolveCount() - before == 1, "nested_single_pass one solve");
+		CHECK(f.system.pendingLayoutCount() == 0, "nested_single_pass nothing left queued");
+		areaIs(outer, 10, 20, 28, 28, "nested_single_pass outer fits");
+		areaIs(inner, 0, 0, 28, 28, "nested_single_pass inner");
+		areaIs(leaf, 4, 4, 20, 20, "nested_single_pass leaf");
+		CHECK(sized == 1, "nested_single_pass outer resized once");
+		CHECK(innerSeen == inner->getArea(), "nested_single_pass handler saw the inner child's final area");
+		CHECK(leafSeen == leaf->getArea(), "nested_single_pass handler saw the leaf's final area");
+
+		// a loaded file, solved by loadXml
+		Fixture g;
+		const size_t loadedBefore = g.system.layoutSolveCount();
+		if (!g.load("nested.xml")) return;
+		CHECK(g.system.layoutSolveCount() - loadedBefore == 1, "nested_single_pass loaded nested.xml in one solve");
+	}
+
 	// ---------------------------------------------------------------------
 	// Natural sizes and frame window insets
 
@@ -845,6 +985,54 @@ namespace
 		CHECK(ok, "script_bindings Luau assertions");
 		CHECK(f.log.warnings.size() >= warningsBefore + 4, "script_bindings unreadable values warn");
 	}
+
+	const char* const s_numericSetterChecks = R"lua(
+		this.padding = Rect(1, 2, 3, 4)
+		local function paddingIs(l, t, r, b)
+			local p = this.padding
+			return p.left == l and p.top == t and p.right == r and p.bottom == b
+		end
+		assert(paddingIs(1, 2, 3, 4), "padding set")
+		this.padding = Rect(-1, 0, 0, 0)
+		assert(paddingIs(1, 2, 3, 4), "negative padding refused")
+		this.padding = Rect(0, 0/0, 0, 0)
+		assert(paddingIs(1, 2, 3, 4), "NaN padding refused")
+		this.padding = Rect(0, 0, math.huge, 0)
+		assert(paddingIs(1, 2, 3, 4), "infinite padding refused")
+
+		this.gap = 1e-7
+		assert(this.gap > 0 and math.abs(this.gap - 1e-7) < 1e-12, "a tiny gap is kept exactly: " .. this.gap)
+		this.gap = 2.125
+		assert(this.gap == 2.125, "gap set")
+		this.gap = 0/0
+		assert(this.gap == 2.125, "NaN gap refused")
+		this.gap = math.huge
+		assert(this.gap == 2.125, "infinite gap refused")
+		this.gap = -1
+		assert(this.gap == 2.125, "negative gap refused")
+	)lua";
+
+	void test_script_numeric_setters()
+	{
+		Fixture f;
+		if (!f.load("script_row.xml")) return;
+		gui::WindowBase* host = f.find("Host");
+		if (!host) return;
+		const size_t warningsBefore = f.log.warnings.size();
+		bool ok = f.system.getScriptSystem().ExecuteString(s_numericSetterChecks, host, "layout_numeric");
+		if (!ok)
+			printf("  %s\n", f.system.getScriptSystem().GetLastError().c_str());
+		CHECK(ok, "script_numeric_setters Luau assertions");
+		CHECK(f.log.warnings.size() >= warningsBefore + 6, "script_numeric_setters refused values warn");
+
+		// the C++ setters refuse the same values
+		host->setLayoutGap(3.f);
+		host->setLayoutGap(-2.f);
+		CHECK(host->getLayoutGap() == 3.f, "script_numeric_setters setLayoutGap refuses a negative gap");
+		host->setLayoutPadding(gui::Rect(5, 5, 5, 5));
+		host->setLayoutPadding(gui::Rect(5, -5, 5, 5));
+		CHECK(host->getLayoutPadding() == gui::Rect(5, 5, 5, 5), "script_numeric_setters setLayoutPadding refuses a negative side");
+	}
 }
 
 int main(int argc, char** argv)
@@ -892,6 +1080,9 @@ int main(int argc, char** argv)
 	test_reparent_before_flush();
 	test_destroy_during_apply();
 	test_no_work_when_clean();
+	test_handler_resizes_sibling();
+	test_fit_root_anchors();
+	test_nested_single_pass();
 
 	// Task 5: natural sizes and frame window insets
 	test_label_fit();
@@ -905,6 +1096,7 @@ int main(int argc, char** argv)
 
 	// Task 6: script bindings
 	test_script_bindings();
+	test_script_numeric_setters();
 
 	if (g_failures)
 	{

@@ -276,6 +276,57 @@ namespace
 		return true;
 	}
 
+	/// A column of `count` nodes: the root at `base`, leaves 10 x 2 after it.
+	void solveColumn(int base, int count)
+	{
+		gg_layout_begin(0.f, 0.f, count);
+		gg_layout_node root = node(fit(), fit(), GG_DIR_COLUMN);
+		gg_layout_open(base, &root);
+		for (int i = 1; i < count; ++i)
+			leaf(base + i, node(fixed(10), fixed(2)));
+		gg_layout_close();
+		gg_layout_end();
+	}
+
+	void steady_tree_keeps_context()
+	{
+		// between half the capacity and the capacity: ids are reused, so
+		// nothing has to be re-created after the first solve
+		gg_layout_shutdown();
+		const int before = gg_layout_context_generation();
+		const int count = 600;
+		for (int pass = 0; pass < 20; ++pass)
+		{
+			solveColumn(0, count);
+			checkRect(count - 1, 0, (count - 2) * 2.f, 10, 2, "steady_tree_keeps_context: last leaf, pass " + std::to_string(pass));
+		}
+		const int created = gg_layout_context_generation() - before;
+		if (created != 1)
+			printf("  steady_tree_keeps_context: %d contexts created\n", created);
+		check(created == 1, "steady_tree_keeps_context: one context for 20 solves");
+	}
+
+	void fresh_indices_stay_correct()
+	{
+		// every solve uses ids never seen before: the id table must be
+		// renewed in time, and every solve still comes out right
+		gg_layout_shutdown();
+		const int count = 300;
+		for (int pass = 0; pass < 60; ++pass)
+		{
+			const int base = pass * count;
+			solveColumn(base, count);
+			const std::string tag = ", pass " + std::to_string(pass);
+			checkRect(base, 0, 0, 10, (count - 1) * 2.f, "fresh_indices_stay_correct: root" + tag);
+			checkRect(base + 1, 0, 0, 10, 2, "fresh_indices_stay_correct: first leaf" + tag);
+			checkRect(base + count - 1, 0, (count - 2) * 2.f, 10, 2, "fresh_indices_stay_correct: last leaf" + tag);
+			float out[4];
+			if (pass > 0)
+				check(gg_layout_rect(base - 1, out) == 0, "fresh_indices_stay_correct: the last solve's ids are gone" + tag);
+		}
+		check(gg_layout_context_generation() > 1, "fresh_indices_stay_correct: the id table was renewed");
+	}
+
 	void overflow_no_nan()
 	{
 		gg_layout_begin(20.f, 20.f, 3);
@@ -312,6 +363,8 @@ int main()
 	not_found();
 	shutdown_restart();
 	overflow_no_nan();
+	steady_tree_keeps_context();
+	fresh_indices_stay_correct();
 
 	gg_layout_shutdown();
 	check(g_lastError.empty(), "no Clay errors");

@@ -225,8 +225,9 @@ size, and the layout overwrites its position. `Align` on a placed child has no e
 
 **The outermost container** (one whose parent is not a layout container) keeps the size its
 `Area`, `Align` and `Stick` give it and places its children inside. With `fit` on an axis it
-resizes itself to its content on that axis instead, keeping its position. Containers inside it
-take part in the same solve.
+resizes itself to its content on that axis instead, the way `setSize` would: it keeps its position,
+or, with `Align` right or bottom or with `Stick`, the margin to that edge of its parent. Containers
+inside it take part in the same solve.
 
 **Lists.** `BaseList`, `ListBox` and `CategorizedList` place their own items: `Layout` on them is
 ignored with a warning. Inside a layout they work as ordinary children, and when a list resizes
@@ -236,6 +237,10 @@ itself to its items the layout around it follows.
 file. `On_Load` handlers run before that first solve, so a handler that needs the placed areas
 calls `updateLayout()` on the window first. A script that changes a layout property, or shows,
 hides or resizes a placed child, reads the old `area` until the next frame or `updateLayout()`.
+A solve places the whole tree before it runs any `On_Sized` or `On_Moved` handler, so a handler
+sees every window in its final place. A handler that resizes another window placed by the layout
+gets a new solve in the same flush; one that keeps changing sizes is stopped after 8 passes with a
+warning, and the rest waits for the next frame.
 `suspendLayout()` holds a container's solve back until `resumeLayout()`, for example while adding
 many children.
 

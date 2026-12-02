@@ -436,13 +436,14 @@ Any other key is a field of your own: `this.counter = 1` stores a value on the w
 
 Every window has them. They are the [`Layouts`](xml-reference.md#layouts) properties of the XML
 and take the same words: a string property set to something it can't read logs a warning and
-keeps its value.
+keeps its value. `padding` and `gap` take numbers: a negative, infinite or NaN value logs a warning
+and changes nothing.
 
 | Property | Access | XML | Meaning |
 | --- | --- | --- | --- |
 | `layout` | read/write | `Layout` | `"none"`, `"row"` or `"column"`: how the window places its children |
-| `padding` | read/write | `Padding` | Space inside the window's edges, a `Rect` used as four insets (`left`, `top`, `right`, `bottom`) |
-| `gap` | read/write | `Gap` | Space between children along the direction. Negative values are refused |
+| `padding` | read/write | `Padding` | Space inside the window's edges, a `Rect` used as four insets (`left`, `top`, `right`, `bottom`). Negative or non-finite sides are refused |
+| `gap` | read/write | `Gap` | Space between children along the direction. Negative or non-finite values are refused |
 | `childAlign` | read/write | `ChildAlign` | Where the children sit, e.g. `"right \| vcenter"`. Reads back as the flags that are set, `"left \| top"` by default |
 | `layoutWidth`, `layoutHeight` | read/write | `Width`, `Height` | How the parent's layout sizes this window: `"auto"`, `"120"`, `"fixed 120"`, `"fit 70 200"`, `"grow"`, `"25%"`. Reads back in the same grammar (`"fixed 120"` reads back as `"120"`) |
 | `layoutIgnore` | read/write | `LayoutIgnore` | The parent's layout leaves this window where it is |

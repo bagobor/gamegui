@@ -13,6 +13,7 @@
 static Clay_Context*      s_ctx = NULL;
 static void*              s_arena = NULL;
 static int                s_capacity = 0;
+static int                s_generation = 0; /* contexts created */
 static int                s_open = 0;     /* between begin and end */
 static int                s_depth = 0;    /* open elements of ours */
 static int                s_solved = 0;   /* the last end produced a layout */
@@ -75,6 +76,7 @@ static int gg_create(int capacity)
 
 	s_ctx = ctx;
 	s_arena = memory;
+	++s_generation;
 	s_capacity = capacity;
 	free(oldArena);
 	return 1;
@@ -142,15 +144,52 @@ static Clay_ElementId gg_id(int index)
 	return Clay__HashString(key, (uint32_t)index, 0);
 }
 
+/* One solve is recorded between begin and end, then handed to Clay in one go:
+   only then are all its ids known. */
+typedef struct gg_op {
+	int index;            /* -1 closes the open element */
+	gg_layout_node node;
+} gg_op;
+
+static gg_op*  s_ops = NULL;
+static int     s_opCount = 0;
+static int     s_opCapacity = 0;
+static int     s_opFailed = 0;    /* an op could not be recorded */
+static float   s_width = 0.f;
+static float   s_height = 0.f;
+
+static void gg_record(int index, const gg_layout_node* node)
+{
+	if (s_opFailed)
+		return;
+	if (s_opCount == s_opCapacity)
+	{
+		int capacity = s_opCapacity ? s_opCapacity * 2 : 256;
+		gg_op* ops = (gg_op*)realloc(s_ops, (size_t)capacity * sizeof(gg_op));
+		if (!ops)
+		{
+			s_opFailed = 1;
+			return;
+		}
+		s_ops = ops;
+		s_opCapacity = capacity;
+	}
+	s_ops[s_opCount].index = index;
+	if (node)
+		s_ops[s_opCount].node = *node;
+	++s_opCount;
+}
+
 int gg_layout_begin(float width, float height, int nodeCount)
 {
 	int need;
 	int capacity;
-	Clay_Dimensions dimensions;
 
 	s_open = 0;
 	s_depth = 0;
 	s_solved = 0;
+	s_opCount = 0;
+	s_opFailed = 0;
 
 	if (nodeCount < 0)
 		nodeCount = 0;
@@ -167,28 +206,32 @@ int gg_layout_begin(float width, float height, int nodeCount)
 		if (!gg_create(capacity))
 			return 0;
 	}
-	else if (s_ctx->layoutElementsHashMapInternal.length + need >= s_ctx->layoutElementsHashMapInternal.capacity)
-	{
-		/* Clay never forgets an element id; start over before its id table fills. */
-		if (!gg_create(capacity))
-			return 0;
-	}
 
-	Clay_SetCurrentContext(s_ctx);
-	dimensions.width = gg_size(width);
-	dimensions.height = gg_size(height);
-	Clay_SetLayoutDimensions(dimensions);
-	Clay_BeginLayout();
+	s_width = width;
+	s_height = height;
 	s_open = 1;
 	return 1;
 }
 
 void gg_layout_open(int index, const gg_layout_node* node)
 {
-	Clay_ElementDeclaration decl;
 	if (!s_open || !node || index < 0)
 		return;
+	gg_record(index, node);
+	++s_depth;
+}
 
+void gg_layout_close(void)
+{
+	if (!s_open || s_depth <= 0)
+		return;
+	gg_record(-1, NULL);
+	--s_depth;
+}
+
+static void gg_declare(int index, const gg_layout_node* node)
+{
+	Clay_ElementDeclaration decl;
 	memset(&decl, 0, sizeof(decl));
 	decl.id = gg_id(index);
 	decl.layout.sizing.width = gg_axis(&node->width);
@@ -206,26 +249,58 @@ void gg_layout_open(int index, const gg_layout_node* node)
 
 	Clay__OpenElement();
 	Clay__ConfigureOpenElement(decl);
-	++s_depth;
-}
-
-void gg_layout_close(void)
-{
-	if (!s_open || s_depth <= 0)
-		return;
-	Clay__CloseElement();
-	--s_depth;
 }
 
 void gg_layout_end(void)
 {
+	int n;
+	int fresh = 0;
+	int opens = 0;
+	Clay_Dimensions dimensions;
+
 	if (!s_open)
 		return;
 	while (s_depth > 0)
 		gg_layout_close();
+	s_open = 0;
+	if (s_opFailed)
+		return;
+
+	/* Clay never forgets an element id, and its id table holds `capacity`
+	   of them. Ids repeat from solve to solve, so only those it has not
+	   seen yet take room: count them, and start over only when they would
+	   not fit. */
+	Clay_SetCurrentContext(s_ctx);
+	for (n = 0; n < s_opCount; ++n)
+	{
+		if (s_ops[n].index < 0)
+			continue;
+		++opens;
+		if (Clay__GetHashMapItem(gg_id(s_ops[n].index).id) == &Clay_LayoutElementHashMapItem_DEFAULT)
+			++fresh;
+	}
+	if (opens + 2 > s_capacity)
+		return; /* more nodes than begin was told */
+	if (s_ctx->layoutElementsHashMapInternal.length + fresh + 2 >= s_ctx->layoutElementsHashMapInternal.capacity)
+	{
+		if (!gg_create(s_capacity))
+			return;
+		Clay_SetCurrentContext(s_ctx);
+	}
+
+	dimensions.width = gg_size(s_width);
+	dimensions.height = gg_size(s_height);
+	Clay_SetLayoutDimensions(dimensions);
+	Clay_BeginLayout();
+	for (n = 0; n < s_opCount; ++n)
+	{
+		if (s_ops[n].index >= 0)
+			gg_declare(s_ops[n].index, &s_ops[n].node);
+		else
+			Clay__CloseElement();
+	}
 	Clay_EndLayout(); /* v0.14 takes no arguments */
 	s_solved = !s_ctx->booleanWarnings.maxElementsExceeded;
-	s_open = 0;
 }
 
 int gg_layout_rect(int index, float out[4])
@@ -259,12 +334,21 @@ int gg_layout_capacity(void)
 	return s_capacity;
 }
 
+int gg_layout_context_generation(void)
+{
+	return s_generation;
+}
+
 void gg_layout_shutdown(void)
 {
 	if (s_ctx && Clay_GetCurrentContext() == s_ctx)
 		Clay_SetCurrentContext(NULL);
 	free(s_arena);
 	s_arena = NULL;
+	free(s_ops);
+	s_ops = NULL;
+	s_opCount = 0;
+	s_opCapacity = 0;
 	s_ctx = NULL;
 	s_capacity = 0;
 	s_open = 0;

@@ -457,8 +457,9 @@ void System::makeLuaBinding(void)
 			.addProperty("layout",
 				+[](const WindowBase* self) { return LayoutDirectionToString(self->getLayoutDirection()); },
 				+[](WindowBase* self, const std::string& v) { self->setLayoutProperty("Layout", v); })
-			.addProperty("gap", &WindowBase::getLayoutGap,
-				+[](WindowBase* self, float v) { self->setLayoutProperty("Gap", std::to_string(v)); })
+			// numbers go straight to the setters, which refuse (with a
+			// warning) anything but finite values >= 0
+			.addProperty("gap", &WindowBase::getLayoutGap, &WindowBase::setLayoutGap)
 			.addProperty("padding", &WindowBase::getLayoutPadding, &WindowBase::setLayoutPadding)
 			.addProperty("childAlign",
 				+[](const WindowBase* self) { return AlignmentToString(self->getChildAlign()); },

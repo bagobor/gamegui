@@ -9,10 +9,11 @@
 
 namespace gui
 {
-	/// The one way into WindowBase's private apply method.
+	/// The one way into WindowBase's private apply methods.
 	struct LayoutAccess
 	{
-		static void apply(WindowBase& wnd, const Rect& area) { wnd.applyLayoutArea(area); }
+		static unsigned int place(WindowBase& wnd, const Rect& area) { return wnd.placeByLayout(area); }
+		static void notify(WindowBase& wnd, unsigned int changes, bool root) { wnd.notifyLaidOut(changes, root); }
 	};
 
 	namespace
@@ -217,31 +218,46 @@ namespace gui
 		if (!found[0])
 			return false;
 
-		// A root that fits its content takes that size; its position stays.
+		// Two halves. First every area is set and every solved size recorded,
+		// with no handler run: the tree is consistent before anyone hears of
+		// it, and the onSized() cascade of a parent finds its nested
+		// containers already solved, so the first solve settles in one pass.
+		// Then the windows are told, parents before their children; a size
+		// a handler changes from here on is queued for the next pass.
+		std::vector<unsigned int> changes(entries.size(), 0);
 		{
+			// A root that fits its content takes that size at its current
+			// position; telling it moves it to its Align or Stick anchor.
 			const LayoutSpec& spec = root->getLayoutSpec();
 			Rect area = root->getArea();
 			if (spec.width.kind == SizeRule::Fit)
 				area.m_right = area.m_left + rects[0].getWidth();
 			if (spec.height.kind == SizeRule::Fit)
 				area.m_bottom = area.m_top + rects[0].getHeight();
-			LayoutAccess::apply(*root, area);
+			changes[0] = LayoutAccess::place(*root, area);
 		}
-
-		// Parents come before their children. Handlers run by an apply may
-		// move or remove windows: only a window still placed by the same
-		// parent is touched.
 		for (size_t n = 1; n < entries.size(); ++n)
 		{
 			const Entry& e = entries[n];
 			const int p = e.parent;
 			if (!found[n] || !found[p])
 				continue;
-			if (e.wnd->getParent() != entries[p].wnd.get() || !e.wnd->isLaidOutByParent())
-				continue;
 			Rect area(rects[n]);
 			area.offset(point(-rects[p].m_left, -rects[p].m_top));
-			LayoutAccess::apply(*e.wnd, area);
+			changes[n] = LayoutAccess::place(*e.wnd, area);
+		}
+
+		// Handlers may move or remove windows: only a window still placed by
+		// the same parent is told.
+		LayoutAccess::notify(*root, changes[0], true);
+		for (size_t n = 1; n < entries.size(); ++n)
+		{
+			const Entry& e = entries[n];
+			if (!changes[n])
+				continue;
+			if (e.wnd->getParent() != entries[e.parent].wnd.get() || !e.wnd->isLaidOutByParent())
+				continue;
+			LayoutAccess::notify(*e.wnd, changes[n], false);
 		}
 		return true;
 	}
