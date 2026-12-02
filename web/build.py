@@ -228,6 +228,11 @@ def fonts(out):
 # --- the site --------------------------------------------------------------------
 
 def build(engine, out, cache):
+    # Before anything is cleared: a build that cannot finish leaves the old site.
+    engine_files = [engine / name for name in ("playground.js", "playground.wasm", "playground.data")]
+    for path in engine_files:
+        if not path.exists():
+            sys.exit(f"{path} is missing: build the `playground` target first (web/build.sh)")
     if out.exists():
         # Only a directory this script wrote is cleared: --out may name any.
         if not out.is_dir() or (any(out.iterdir()) and not (out / MARK).exists()):
@@ -242,10 +247,8 @@ def build(engine, out, cache):
     fonts(out)
 
     (out / "engine").mkdir()
-    for name in ("playground.js", "playground.wasm", "playground.data"):
-        if not (engine / name).exists():
-            sys.exit(f"{engine / name} is missing: build the `playground` target first (web/build.sh)")
-        shutil.copy(engine / name, out / "engine")
+    for path in engine_files:
+        shutil.copy(path, out / "engine")
 
     shutil.copytree(WEB / "playground", out / "playground")
     page = out / "playground" / "index.html"

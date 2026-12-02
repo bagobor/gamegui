@@ -47,10 +47,13 @@ Nothing can interrupt a script from outside, so a layout whose script never retu
 end`) would hold the worker for good. The page gives a load eight seconds, then ends the worker,
 starts a new one and shows the last layout that loaded. The editor's text is saved before each load
 and marked as loaded only once the library answers: a layout that hung is shown again the next
-time the page opens, but is not run until it is edited.
+time the page opens, but is not run until it is edited. A handler that never returns holds the
+worker the same way after the load: the page notices by the frame that does not come back, and
+the next edit starts a new worker.
 
-A layout opened from a link is not saved until it is edited. A layout of the reader's own that
-the browser held before then moves to the example list, as "Your layout before the link".
+A layout opened from a link is not saved until it is edited. A layout the reader wrote is not
+lost when a link's layout or an example takes its place: it moves to the example list, as "Your
+previous layout".
 
 A native application can reload the same way: watch the files, and call `reset(false, true)` and
 `loadXml` when one changes.
@@ -93,8 +96,13 @@ const { ok, errors } = await view.load("my/layout.xml");
 message. A `load()` that a script keeps from returning is never answered: race it against a timer
 and call `await view.restart()`, which ends the worker, starts another and sets the same files and
 size again. `view.stopped` says the library ended on its own (the `onStopped` option is called
-with the reason); `restart()` brings it back too. `await view.hasFile(name)` tells whether the
-library can read a file, one set by the page or one packed with the build.
+with the reason); `restart()` brings it back too. `view.frameWait()` is how long, in
+milliseconds, the frame asked for has been on its way: a handler that never returns keeps it from
+coming back. `await view.hasFile(name)` tells whether the library can read a file, one set by the
+page or one packed with the build.
+
+The page scrolls under a finger or the wheel until the canvas has the focus, which a tap or a
+click gives it and Escape takes away; from then on they drag and scroll what is in the GUI.
 
 The canvas takes the size its CSS gives it; the GUI is laid out in CSS pixels and drawn at the
 display's pixel density, up to two device pixels per CSS pixel.

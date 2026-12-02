@@ -42,6 +42,7 @@ export class GameGuiView {
 		this.hovered = false;
 		this.skipped = 0;
 		this.waiting = false;	// a frame was asked for and has not come back
+		this.asked = 0;			// when it was asked for
 		this.spare = null;		// the last frame's buffer, on its way back
 		this.replies = new Map();
 		this.nextId = 1;
@@ -228,6 +229,10 @@ export class GameGuiView {
 		return new Promise((resolve) => this.frameWaiters.push({ resolve, armed: false }));
 	}
 
+	/// How long the frame asked for has been on its way, in ms; 0 if none is.
+	/// A handler of the layout that never returns keeps it from coming back.
+	frameWait() { return this.waiting ? performance.now() - this.asked : 0; }
+
 	touch() { this.lastInput = performance.now(); }
 
 	draw(time) {
@@ -247,6 +252,7 @@ export class GameGuiView {
 		const dt = this.lastTime ? Math.min((time - this.lastTime) / 1000, 0.25) : 0;
 		this.lastTime = time;
 		this.waiting = true;
+		this.asked = performance.now();
 		for (const waiter of this.frameWaiters)
 			waiter.armed = true;
 		const buffer = this.spare;
@@ -345,7 +351,13 @@ export class GameGuiView {
 		c.addEventListener("keyup", (e) => {
 			this.send({ op: "key", key: e.keyCode, down: 0 });
 		});
-		c.addEventListener("blur", () => this.send({ op: "blur" }));
+		// A finger scrolls the page until the preview is tapped, as the wheel
+		// does; from then on it drags what is under it. Pinching still zooms.
+		c.addEventListener("focus", () => { c.style.touchAction = "pinch-zoom"; });
+		c.addEventListener("blur", () => {
+			c.style.touchAction = "";
+			this.send({ op: "blur" });
+		});
 	}
 
 	leave() {

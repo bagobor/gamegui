@@ -8,7 +8,7 @@ import { layoutHints } from "./hints.js";
 const FILES = { xml: "playground/layout.xml", lua: "playground/layout.lua" };
 const STORE = "gamegui-playground";
 const RELOAD_DELAY = 250;	// ms after the last keystroke
-const LOAD_TIMEOUT = 8000;	// ms before a load that has not answered is given up on
+const LOAD_TIMEOUT = 8000;	// ms before a library that has not answered is given up on
 
 // Examples marked `packed` are read out of the data the library ships with.
 const EXAMPLES = [
@@ -18,8 +18,9 @@ const EXAMPLES = [
 	{ id: "effects", title: "Text outline, glow and shadow" },
 	{ id: "gallery", title: "Every control (the library's test gallery)", packed: "guitest/test" },
 ];
-// What the store held when a link's layout took its place.
-const PREVIOUS = { id: "previous", title: "Your layout before the link" };
+// The layout the reader wrote, as it was when a link's layout or an example
+// took its place.
+const PREVIOUS = { id: "previous", title: "Your previous layout" };
 
 const $ = (id) => document.getElementById(id);
 const statusEl = $("status");
@@ -42,6 +43,7 @@ let fromLink = false;					// the source came from a link and is unedited
 let linked = null;						// that source
 let answered = null;					// the last source the library answered for
 let ready = false;						// start() is through
+let opening = 0;						// requests to open a layout: the latest wins
 let entries = [];						// log lines of the layout now showing
 let schema = null;					// schema.json: what the library knows
 const fileKnown = new Map();			// template name -> whether the library has it
@@ -85,12 +87,14 @@ function showTab(which) {
 		tab.tabIndex = name === which ? 0 : -1;
 	}
 	$("editor").setAttribute("aria-labelledby", "tab-" + which);
-	editor.focus();
 }
 
 for (const name of ["xml", "lua"]) {
 	const tab = $("tab-" + name);
-	tab.addEventListener("click", () => showTab(name));
+	tab.addEventListener("click", () => {
+		showTab(name);
+		editor.focus();
+	});
 	tab.addEventListener("keydown", (e) => {
 		if (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
 			return;
@@ -204,6 +208,8 @@ function luaLine(text) {
 
 // What the library skips without a word: an element under <Children> that is
 // not a window type, and a `file` that is not there. Each is { line, text }.
+// null means the library did not say which files it has: a handler of the
+// layout never returns.
 async function skipped(text) {
 	if (!schema)
 		return [];
@@ -227,7 +233,9 @@ async function skipped(text) {
 		const file = inChildren && el.getAttribute("file");
 		if (file) {
 			if (!fileKnown.has(file)) {
-				const has = await view.hasFile(file);
+				const has = await answer(view.hasFile(file));
+				if (has === null)
+					return null;
 				if (view.stopped)
 					return found;	// no answer, which says nothing about the file
 				fileKnown.set(file, has);
@@ -244,14 +252,44 @@ function scheduleReload() {
 	reloadTimer = setTimeout(reload, RELOAD_DELAY);
 }
 
-// Loads the layout the page last set. null means the library did not answer:
-// a script of the layout never returns.
-async function load() {
+// What the library answers, or null if it has not within LOAD_TIMEOUT: a
+// script of the layout never returns, and nothing can interrupt it.
+async function answer(question) {
 	let timer;
 	const late = new Promise((resolve) => { timer = setTimeout(resolve, LOAD_TIMEOUT, null); });
-	const result = await Promise.race([view.load(FILES.xml), late]);
+	const result = await Promise.race([question, late]);
 	clearTimeout(timer);
 	return result;
+}
+
+// Loads the layout the page last set.
+const load = () => answer(view.load(FILES.xml));
+
+// A frame that does not come back: a handler of the layout showing never
+// returned.
+const held = () => view.frameWait() > LOAD_TIMEOUT;
+
+// The layout showing holds the library up: it is not one to show again, or
+// to run the next time the page opens.
+function disown() {
+	if (!lastGood)
+		return;
+	if (same(lastGood, answered))
+		answered = null;
+	if (same(lastGood, source()))
+		keep(lastGood, true);
+	lastGood = null;
+}
+
+// Starts the library again if it stopped, or if the layout showing holds it up.
+async function revive() {
+	const stuck = held();
+	if (stuck)
+		disown();
+	if (stuck || view.stopped) {
+		await view.restart();
+		stageNote.hidden = true;
+	}
 }
 
 async function reload() {
@@ -292,10 +330,7 @@ async function reloadNow() {
 	clearMark("xml");
 	clearMark("lua");
 
-	if (view.stopped) {
-		await view.restart();
-		stageNote.hidden = true;
-	}
+	await revive();
 
 	// Kept as not loaded until the library answers: a layout that hangs or
 	// stops it must not run again the next time the page opens. One it has
@@ -306,9 +341,18 @@ async function reloadNow() {
 	entries = [];
 	view.setFile(FILES.xml, current.xml);
 	view.setFile(FILES.lua, current.lua);
+	const sent = performance.now();
 	const result = await load();
 	reloading = false;
 	if (!result) {
+		// A frame asked for before the load has not come back either: it is
+		// the layout showing that holds the library up, so this one gets its
+		// turn without it.
+		if (lastGood && view.frameWait() > performance.now() - sent) {
+			disown();
+			await view.restart();
+			return reloadNow();
+		}
 		await recover();
 		return;
 	}
@@ -353,8 +397,15 @@ async function reloadNow() {
 		return;
 	}
 
-	lastGood = current;
 	const warnings = await skipped(current.xml);
+	if (!warnings) {
+		// It loaded, and then a frame of it did not come back.
+		answered = null;
+		keep(current, true);
+		await recover();
+		return;
+	}
+	lastGood = current;
 	for (const warning of warnings)
 		entries.push({ level: 2, text: "layout.xml, line " + warning.line + ": " + warning.text });
 	if (warnings.length)
@@ -411,10 +462,13 @@ async function loadExample(entry) {
 		return { xml: mine ? mine.xml : "", lua: mine ? mine.lua : "" };
 	}
 	if (entry.packed) {
-		return {
-			xml: await view.getFile(entry.packed + ".xml"),
-			lua: await view.getFile(entry.packed + ".lua"),
-		};
+		// The library holds this one, so it has to be running to hand it over.
+		await revive();
+		const xml = await answer(view.getFile(entry.packed + ".xml"));
+		const lua = xml && await answer(view.getFile(entry.packed + ".lua"));
+		if (!xml || lua == null || view.stopped)
+			throw new Error("the library did not hand over " + entry.packed + ".xml");
+		return { xml, lua };
 	}
 	const [xml, lua] = await Promise.all([
 		fetchText("examples/" + entry.id + ".xml"),
@@ -423,14 +477,42 @@ async function loadExample(entry) {
 	return { xml, lua };
 }
 
-async function openExample(entry) {
-	const text = await loadExample(entry);
+// Opens an example. `how` says what becomes of the layout it replaces: "pick"
+// is the reader's choice in the list, and keeps a layout they wrote within
+// reach; "link" leaves the store alone until the first edit (see keep()).
+async function openExample(entry, how = "") {
+	const turn = ++opening;
+	const text = await loadExample(entry).catch((error) => {
+		if (turn === opening)
+			throw error;
+	});
+	if (turn !== opening)
+		return;	// another layout was asked for in the meantime
+	if (how === "pick") {
+		moveOn();
+		history.replaceState(null, "", location.pathname + location.search);
+	}
+	fromLink = how === "link";
+	if (fromLink)
+		linked = text;
 	example = entry;
 	picker.value = entry.id;
 	pristine = text;
+	$("revert").disabled = false;
 	setSource(pristine);
 	showTab("xml");
 	await reload();
+}
+
+// The example's own text, for Revert. The reader's layout does not wait on
+// it: without it there is nothing to revert to, and that is all.
+async function ownText() {
+	try {
+		pristine = await loadExample(example);
+	} catch (error) {
+		console.warn(error);
+		$("revert").disabled = true;
+	}
 }
 
 function notOpened(error) {
@@ -484,8 +566,8 @@ function saved(key = STORE) {
 	return null;
 }
 
-// The first edit of a link's layout makes it the reader's own. What they had
-// written before moves to the example list, unless it is that same layout.
+// What the reader wrote moves to the example list when another layout takes
+// its place in the store, unless it is the link's own layout.
 function keepPrevious() {
 	const mine = saved();
 	if (!mine || mine.edited === false || same(mine, linked))
@@ -509,6 +591,18 @@ function leaveLink() {
 		fromLink = false;
 		keepPrevious();
 	}
+}
+
+// The reader picks another layout. The one in the editor is in the store
+// already, short of the last keystrokes, unless it is a link's.
+function moveOn() {
+	if (fromLink) {
+		leaveLink();
+		return;
+	}
+	const mine = saved();
+	save(source(), !!mine && !!mine.unloaded);
+	keepPrevious();
 }
 
 function edited() {
@@ -569,22 +663,14 @@ async function sharedSource() {
 
 // Shows a link's layout, which is not saved until it is edited.
 async function openShared(shared) {
-	const before = fromLink;
+	if (shared.entry)
+		return openExample(shared.entry, "link");
+	++opening;
 	fromLink = true;
-	try {
-		if (shared.entry) {
-			await openExample(shared.entry);
-			linked = pristine;
-		} else {
-			linked = shared;
-			setSource(shared);
-			showTab("xml");
-			await reload();
-		}
-	} catch (error) {
-		fromLink = before;
-		throw error;
-	}
+	linked = shared;
+	setSource(shared);
+	showTab("xml");
+	await reload();
 }
 
 function unreadableLink() {
@@ -616,9 +702,7 @@ for (const entry of EXAMPLES) {
 }
 picker.addEventListener("change", () => {
 	const entry = picker.value === PREVIOUS.id ? PREVIOUS : EXAMPLES.find((e) => e.id === picker.value);
-	leaveLink();
-	history.replaceState(null, "", location.pathname + location.search);
-	openExample(entry).catch(notOpened);
+	openExample(entry, "pick").catch(notOpened);
 });
 
 $("revert").addEventListener("click", () => {
@@ -725,6 +809,12 @@ async function start() {
 	});
 	setInterval(() => {
 		meter.textContent = view.frameMs ? view.frameMs.toFixed(1) + " ms a frame" : "";
+		// Between reloads nothing else would notice a handler that never returns.
+		if (!busy && lastGood && held()) {
+			disown();
+			setStatus("The layout has not answered for " + LOAD_TIMEOUT / 1000
+				+ " seconds (a handler that never returns?). The next edit starts the library again.", "error");
+		}
 	}, 500);
 
 	let shared = null;
@@ -734,22 +824,28 @@ async function start() {
 	} catch {
 		unreadable = true;
 	}
-	if (shared) {
-		if (!shared.entry)
-			pristine = await loadExample(example);
-		await openShared(shared);
-	} else if (stored && stored.unloaded) {
-		// The library never answered for this source: it hung or stopped.
-		pristine = await loadExample(example);
-		setStatus("This layout did not finish loading last time, so it has not been run. The next edit, or Ctrl+Enter, loads it.", "warning");
-	} else if (stored) {
-		pristine = await loadExample(example);
-		await reload();
-	} else {
-		await openExample(EXAMPLES[0]);
+	// The library runs: a layout that cannot be opened is no reason to give
+	// the page up, and the next one may well open.
+	try {
+		if (shared) {
+			if (!shared.entry)
+				await ownText();
+			await openShared(shared);
+		} else if (stored && stored.unloaded) {
+			// The library never answered for this source: it hung or stopped.
+			await ownText();
+			setStatus("This layout did not finish loading last time, so it has not been run. The next edit, or Ctrl+Enter, loads it.", "warning");
+		} else if (stored) {
+			await ownText();
+			await reload();
+		} else {
+			await openExample(EXAMPLES[0]);
+		}
+		if (unreadable)
+			unreadableLink();
+	} catch (error) {
+		notOpened(error);
 	}
-	if (unreadable)
-		unreadableLink();
 
 	// From here on every edit reloads.
 	for (const doc of Object.values(docs)) {
