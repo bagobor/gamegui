@@ -1,0 +1,15 @@
+<?xml version="1.0" ?>
+<!-- layout_test: an unreadable size rule is reported and ignored. -->
+<root>
+	<Children>
+		<Panel name="Row">
+			<Properties>
+				<Area>0 0 200 50</Area>
+				<Layout>row</Layout>
+			</Properties>
+			<Children>
+				<WindowBase name="Bad"><Properties><Area>0 0 30 20</Area><Width>wide</Width></Properties></WindowBase>
+			</Children>
+		</Panel>
+	</Children>
+</root>

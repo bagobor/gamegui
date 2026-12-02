@@ -1,0 +1,19 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a plain panel that a script turns into a row. -->
+<root>
+	<Children>
+		<Panel name="Host">
+			<Properties>
+				<Area>0 0 300 100</Area>
+			</Properties>
+			<Children>
+				<WindowBase name="A"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+				<WindowBase name="B"><Properties><Area>0 0 1 20</Area></Properties></WindowBase>
+				<WindowBase name="C"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+		<Label name="Caption" file="base\label.xml">
+			<Properties><Area>0 120 10 10</Area><Text>Caption</Text></Properties>
+		</Label>
+	</Children>
+</root>

@@ -155,7 +155,15 @@ FetchContent_Declare(luabridge3
 	GIT_SUBMODULES ""
 	SOURCE_SUBDIR  Documentation)
 
-FetchContent_MakeAvailable(luau luabridge3)
+# Clay (header only) solves the layouts. Its own CMake project needs a newer
+# CMake and builds examples, so it is skipped the same way as LuaBridge3's.
+FetchContent_Declare(clay
+	GIT_REPOSITORY https://github.com/nicbarker/clay.git
+	GIT_TAG        v0.14
+	GIT_SHALLOW    TRUE
+	SOURCE_SUBDIR  cmake)
+
+FetchContent_MakeAvailable(luau luabridge3 clay)
 
 add_library(luabridge3 INTERFACE)
 target_include_directories(luabridge3 SYSTEM INTERFACE "${luabridge3_SOURCE_DIR}/Source")
@@ -169,10 +177,17 @@ file(GLOB GUILIB_SOURCES CONFIGURE_DEPENDS
 	src/guilib/src/*.cpp src/guilib/src/*.h
 	src/guilib/src/utf8/*.h
 	src/guilib/xml/*.cpp src/guilib/xml/*.h src/guilib/xml/*.inl)
-add_library(guilib STATIC ${GUILIB_SOURCES})
+# clay_shim.c is the only file that includes clay.h. It is C: clay.h does not
+# compile as C++ below C++20, and guilib is C++17.
+set(GUILIB_CLAY_SHIM src/guilib/src/clay_shim.c src/guilib/src/clay_shim.h)
+add_library(guilib STATIC ${GUILIB_SOURCES} ${GUILIB_CLAY_SHIM})
 target_include_directories(guilib
 	PUBLIC  src
-	PRIVATE src/guilib)
+	PRIVATE src/guilib ${clay_SOURCE_DIR})
+set_source_files_properties(src/guilib/src/clay_shim.c PROPERTIES
+	SKIP_PRECOMPILE_HEADERS ON
+	COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
+set_target_properties(guilib PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_link_libraries(guilib PUBLIC luabridge3 Luau.VM Luau.Compiler freetype)
 target_precompile_headers(guilib PRIVATE src/guilib/stdafx.h)
 if(MSVC)
@@ -323,6 +338,16 @@ if(GAMEGUI_BUILD_TESTS)
 	target_include_directories(script_test PRIVATE src/guilib)
 	target_link_libraries(script_test PRIVATE guilib)
 	add_test(NAME script_test COMMAND script_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+	add_executable(clay_shim_test tests/clay_shim_test.cpp)
+	target_include_directories(clay_shim_test PRIVATE src/guilib)
+	target_link_libraries(clay_shim_test PRIVATE guilib)
+	add_test(NAME clay_shim_test COMMAND clay_shim_test)
+
+	add_executable(layout_test tests/layout_test.cpp)
+	target_include_directories(layout_test PRIVATE src/guilib)
+	target_link_libraries(layout_test PRIVATE guilib)
+	add_test(NAME layout_test COMMAND layout_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	find_package(Threads REQUIRED)
 	add_executable(resource_manager_test tests/resource_manager_test.cpp)

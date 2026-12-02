@@ -10,6 +10,7 @@
 #include "scriptobject.h"
 #include "align.h"
 #include "renderer.h"
+#include "layout.h"
 
 #include "scriptbridge.h"
 
@@ -27,6 +28,7 @@ namespace gui
 {
 	class System;
 	class ScriptSystem;
+	struct LayoutAccess;
 
 	namespace events
 	{
@@ -50,7 +52,66 @@ namespace gui
 		virtual const char* getType() const { return self_t::GetType(); }
 
 		void suspendLayout() { m_suspended = true; onSuspendLayout(); }
-		void resumeLayout() { m_suspended = false; onResumeLayout(); }
+		void resumeLayout() { m_suspended = false; onResumeLayout(); invalidateLayout(); }
+		/// A suspended layout root is not solved; it stays queued until resumeLayout().
+		bool isLayoutSuspended() const { return m_suspended; }
+
+		// Layout: how this window places its children (direction, padding,
+		// gap, child alignment) and how its parent's layout sizes it (width,
+		// height, ignore). Every setter queues a solve; see layout.h.
+		const LayoutSpec& getLayoutSpec() const { return m_layout; }
+		void setLayoutSpec(const LayoutSpec& spec);
+		void setLayoutDirection(LayoutDirection d);
+		LayoutDirection getLayoutDirection() const { return m_layout.direction; }
+		/// Gap and padding take finite values >= 0; any other logs a warning
+		/// and changes nothing (setLayoutSpec keeps the old gap or padding).
+		void setLayoutGap(float gap);
+		float getLayoutGap() const { return m_layout.gap; }
+		void setLayoutPadding(const Rect& p);
+		Rect getLayoutPadding() const { return m_layout.padding; }
+		void setChildAlign(unsigned int flags);
+		unsigned int getChildAlign() const { return m_layout.childAlign; }
+		void setLayoutWidth(const SizeRule& r);
+		const SizeRule& getLayoutWidth() const { return m_layout.width; }
+		void setLayoutHeight(const SizeRule& r);
+		const SizeRule& getLayoutHeight() const { return m_layout.height; }
+		void setLayoutIgnore(bool ignore);
+		bool getLayoutIgnore() const { return m_layout.ignore; }
+		/// Sets a layout property from its XML text, as <Properties> does:
+		/// "Layout", "Padding", "Gap", "ChildAlign", "Width", "Height" or
+		/// "LayoutIgnore". A value that can't be read logs a warning and
+		/// changes nothing. Returns whether the value was set.
+		bool setLayoutProperty(const std::string& property, const std::string& value);
+
+		/// Places its children: a direction is set and the type allows it.
+		bool isLayoutContainer() const;
+		/// Placed by its parent: the parent is a layout container and this
+		/// window is visible, not ignored and not sticked.
+		bool isLaidOutByParent() const;
+		/// The topmost layout container reached through isLaidOutByParent(),
+		/// starting with this window; nullptr when no layout covers it.
+		WindowBase* getLayoutRoot();
+		/// Queues this window's layout to be solved at the next flush.
+		void invalidateLayout();
+		/// Solves now: invalidateLayout() and System::updateLayouts().
+		void updateLayout();
+
+		/// Lists, which place their own children, return false.
+		virtual bool canBeLayoutContainer() const { return true; }
+		// A layout container that draws nothing of its own (a plain WindowBase
+		// row or column, with no On_Draw handler or after-render callback) is
+		// only a grouping: it lets the shadow or glow of its
+		// children's skin images reach past it, as far as it may reach itself.
+		// Their bodies still clip to it.
+		bool letsChildrenBleed() const;
+		// Where the skin images of this window could reach at the last draw().
+		const Rect& getBleedRegion() const { return m_bleedRegion; }
+		/// Space a layout leaves free inside this window, added to the padding.
+		virtual Rect getLayoutInsets() const { return Rect(0, 0, 0, 0); }
+		/// The size `fit` gives this window as a leaf: its current size here.
+		virtual Size getPreferredSize() { return getSize(); }
+		/// its preferred height changes with its width (wrapped text)
+		virtual bool preferredHeightFollowsWidth() const { return false; }
 
 		void setArea(const Rect& rc);
 		const Rect& getArea(void) const { return m_area; }
@@ -209,6 +270,35 @@ namespace gui
 
 		void callAfterRenderCallback(const Rect& dest, const Rect& clip);
 
+		// a child added or removed changes this window's layout
+		void onChildAdd(node_ptr& node) override;
+		void onChildRemove(node_ptr& node) override;
+
+	private:
+		friend struct LayoutAccess;
+		/// What placeByLayout() changed, for notifyLaidOut().
+		enum { LayoutMoved = 1, LayoutResized = 2 };
+		/// The first half of a solve's apply: records the sizes the solve
+		/// gave and sets the area. Runs no handler, so a solve places its
+		/// whole tree before anyone is told. Returns LayoutMoved/LayoutResized.
+		unsigned int placeByLayout(const Rect& rc);
+		/// The second half: onMoved() and onSized(), and SizedEvent when the
+		/// size changed. A root is told as setSize() would tell it, so its
+		/// Align and Stick anchors move it. Size changes this window's own
+		/// handlers make meanwhile queue no solve; any other window's do.
+		void notifyLaidOut(unsigned int changes, bool root);
+		/// Reads the layout properties; true if there was any.
+		bool initLayout(xml::node& node);
+		/// One layout property from its XML text, without queuing a solve.
+		/// Logs a warning and keeps the value when it can't be read.
+		bool readLayoutProperty(const std::string& property, const std::string& value);
+		/// False, with a warning, unless the gap or padding is finite and >= 0.
+		bool checkLayoutGap(float gap);
+		bool checkLayoutPadding(const Rect& p);
+		/// Queues a solve when the size differs from the one the layout
+		/// last gave or solved at; called from onSized().
+		void checkLayoutSize();
+
 	protected:
 		bool			m_suspended;
 
@@ -224,6 +314,7 @@ namespace gui
 		Color			m_foreColor;
 		TextEffects		m_textEffects;
 		Rect			m_parentClip;	//!< the clip the parent gave the last draw()
+		Rect			m_bleedRegion;	//!< how far its skin images could reach at the last draw()
 
 		size_t			m_userData;
 
@@ -239,6 +330,11 @@ namespace gui
 		bool			m_invalidated;
 
 		bool			m_disableRise;
+
+		LayoutSpec		m_layout;
+		Size			m_layoutSolvedSize;		//!< as a container: the size of its last solve
+		Size			m_layoutAppliedSize;	//!< as a child: the size the layout last gave it
+		bool			m_notifyingLayout;		//!< notifyLaidOut() is running for this window
 
 		std::string		m_drawhandler;
 		System&			m_system;

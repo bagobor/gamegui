@@ -1,0 +1,56 @@
+<?xml version="1.0" ?>
+<!-- layout_test: fit roots anchored right, bottom and by Stick keep their anchor
+     when the solve resizes them, like a plain window given the size by setSize. -->
+<root>
+	<Children>
+		<Panel name="FitRight">
+			<Properties>
+				<Area>500 40 1 1</Area>
+				<Align>right</Align>
+				<Layout>row</Layout>
+				<Width>fit</Width>
+				<Height>fit</Height>
+			</Properties>
+			<Children>
+				<WindowBase name="A"><Properties><Area>0 0 60 10</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+		<Panel name="PlainRight">
+			<Properties>
+				<Area>500 80 1 1</Area>
+				<Align>right</Align>
+			</Properties>
+		</Panel>
+		<Panel name="FitBottom">
+			<Properties>
+				<Area>40 500 1 1</Area>
+				<Align>bottom</Align>
+				<Layout>column</Layout>
+				<Width>fit</Width>
+				<Height>fit</Height>
+			</Properties>
+			<Children>
+				<WindowBase name="A"><Properties><Area>0 0 10 60</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+		<Panel name="PlainBottom">
+			<Properties>
+				<Area>80 500 1 1</Area>
+				<Align>bottom</Align>
+			</Properties>
+		</Panel>
+		<Panel name="FitStick">
+			<Properties>
+				<Area>0 0 1 1</Area>
+				<Stick>right | bottom</Stick>
+				<StickRect>0 0 7 9</StickRect>
+				<Layout>row</Layout>
+				<Width>fit</Width>
+				<Height>fit</Height>
+			</Properties>
+			<Children>
+				<WindowBase name="A"><Properties><Area>0 0 60 10</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+	</Children>
+</root>

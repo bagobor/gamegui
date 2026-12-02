@@ -4,7 +4,9 @@
 // Any error the library logs fails the test.
 
 #include "guilib.h"
+#include "src/events.h"
 #include "src/menu.h"
+#include "test_support.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,135 +16,10 @@
 #include <string>
 #include <vector>
 
+using namespace test_support;
+
 namespace
 {
-	struct NullTexture : gui::Texture
-	{
-		explicit NullTexture(gui::RenderDevice& owner) : gui::Texture(owner)
-		{
-			m_size = gui::Size(256.f, 256.f);
-			m_format = PF_RGBA8888;
-		}
-
-		void update(const void*, size_t, unsigned int width, unsigned int height, PixelFormat format) override
-		{
-			m_size = gui::Size((float)width, (float)height);
-			m_format = format;
-		}
-	};
-
-	struct NullDevice : gui::RenderDevice
-	{
-		NullDevice()
-		{
-			viewport.x = 0; viewport.y = 0; viewport.w = 1024; viewport.h = 768;
-		}
-
-		gui::TexturePtr createTexture(const void* data, size_t size, unsigned int width, unsigned int height, gui::Texture::PixelFormat format) override
-		{
-			gui::TexturePtr t = std::make_shared<NullTexture>(*this);
-			t->update(data, size, width, height, format);
-			return t;
-		}
-
-		gui::TexturePtr createTexture(const std::string&) override
-		{
-			return std::make_shared<NullTexture>(*this);
-		}
-
-		void renderImmediate(const gui::QuadInfo&, gui::Texture*, bool) override {}
-		void render(const gui::Batches& batches, const gui::Quads& all, size_t num_batches, gui::Size) override
-		{
-			batchesDrawn = num_batches;
-			batchesHeld = batches.size();
-			quadsDrawn = 0;
-			drawn.clear();
-			for (size_t i = 0; i < num_batches && i < batches.size(); ++i)
-			{
-				quadsDrawn += batches[i].numQuads;
-				for (size_t q = 0; q < batches[i].numQuads; ++q)
-					drawn.push_back(all[batches[i].startQuad + q]);
-			}
-			quads.assign(all.begin(), all.begin() + (quadsDrawn < all.size() ? quadsDrawn : all.size()));
-		}
-
-		// the last frame handed to render()
-		size_t batchesDrawn = 0;
-		size_t batchesHeld = 0;
-		size_t quadsDrawn = 0;
-		gui::Quads quads;
-		// its quads, batch by batch
-		std::vector<gui::QuadInfo> drawn;
-	};
-
-	struct DiskFilesystem : gui::filesystem
-	{
-		explicit DiskFilesystem(const std::string& root)
-		{
-			m_roots.push_back(root);
-		}
-
-		// The data files name each other with Windows separators.
-		std::string resolve(std::string filename)
-		{
-			for (char& c : filename)
-				if (c == '\\') c = '/';
-			return get_root_dir(0) + filename;
-		}
-
-		bool read(const std::string& filename, std::string& out)
-		{
-			FILE* fp = fopen(resolve(filename).c_str(), "rb");
-			if (!fp) return false;
-			char buffer[4096];
-			size_t n;
-			while ((n = fread(buffer, 1, sizeof(buffer), fp)) > 0)
-				out.append(buffer, n);
-			fclose(fp);
-			return true;
-		}
-
-		std::string load_text(const std::string& filename) override
-		{
-			std::string out;
-			read(filename, out);
-			return out;
-		}
-
-		gui::data_ptr load_binary(const std::string& filename) override
-		{
-			std::string bytes;
-			if (!read(filename, bytes) || bytes.empty())
-				return gui::data_ptr();
-
-			gui::data_ptr out(new gui::data);
-			out->ptr = new char[bytes.size()];
-			out->size = bytes.size();
-			memcpy(out->ptr, bytes.data(), bytes.size());
-			return out;
-		}
-	};
-
-	struct CollectingLog : gui::log
-	{
-		std::vector<std::string> errors;
-		std::vector<std::string> messages;
-
-		void write(level l, const std::string& msg) override
-		{
-			if (l >= error)
-			{
-				errors.push_back(msg);
-				printf("[error] %s\n", msg.c_str());
-			}
-			else if (l != system)
-			{
-				messages.push_back(msg);
-				printf("[log] %s\n", msg.c_str());
-			}
-		}
-	};
-
 	// Assertions on what scripts see. 'this' is the window the chunk runs for.
 	const char* const s_checks = R"lua(
 		assert(this ~= nil, "'this' is not set")
@@ -645,6 +522,88 @@ namespace
 		return e;
 	}
 
+	// The children a layout places in `container`, each inside its padded,
+	// inset content box and clear of its siblings, all the way down.
+	void checkLaidOutChildren(gui::WindowBase& container, int& failures)
+	{
+		const gui::LayoutSpec& spec = container.getLayoutSpec();
+		const gui::Rect insets = container.getLayoutInsets();
+		const gui::Size size = container.getSize();
+		const gui::Rect box(spec.padding.m_left + insets.m_left, spec.padding.m_top + insets.m_top,
+			size.width - spec.padding.m_right - insets.m_right, size.height - spec.padding.m_bottom - insets.m_bottom);
+
+		std::vector<gui::WindowBase*> placed;
+		for (const gui::window_ptr& child : container.getChildren())
+			if (child && child->isLaidOutByParent())
+				placed.push_back(child.get());
+
+		for (size_t i = 0; i < placed.size(); ++i)
+		{
+			const gui::Rect a = placed[i]->getArea();
+			if (a.getWidth() <= 0.f || a.getHeight() <= 0.f)
+			{
+				printf("FAIL: layouts: %s.%s is empty\n", container.getName().c_str(), placed[i]->getName().c_str());
+				++failures;
+			}
+			if (a.m_left < box.m_left || a.m_top < box.m_top || a.m_right > box.m_right || a.m_bottom > box.m_bottom)
+			{
+				printf("FAIL: layouts: %s.%s (%g %g %g %g) is outside %s's content box (%g %g %g %g)\n",
+					container.getName().c_str(), placed[i]->getName().c_str(), a.m_left, a.m_top, a.m_right, a.m_bottom,
+					container.getName().c_str(), box.m_left, box.m_top, box.m_right, box.m_bottom);
+				++failures;
+			}
+			for (size_t j = i + 1; j < placed.size(); ++j)
+			{
+				const gui::Rect b = placed[j]->getArea();
+				if (a.m_left < b.m_right && b.m_left < a.m_right && a.m_top < b.m_bottom && b.m_top < a.m_bottom)
+				{
+					printf("FAIL: layouts: %s.%s overlaps %s\n", container.getName().c_str(),
+						placed[i]->getName().c_str(), placed[j]->getName().c_str());
+					++failures;
+				}
+			}
+			if (placed[i]->isLayoutContainer())
+				checkLaidOutChildren(*placed[i], failures);
+		}
+	}
+
+	// The gallery's Layouts window places every child by its layout
+	// properties, at the size it loads with and after a resize.
+	int checkLayoutsWindow(gui::System& system)
+	{
+		int failures = 0;
+		gui::WindowBase* layouts = system.find("Layouts");
+		if (!layouts || !layouts->isLayoutContainer())
+		{
+			printf("FAIL: layouts: the Layouts window is missing or not a layout container\n");
+			return 1;
+		}
+		const gui::Size loaded = layouts->getSize();
+		checkLaidOutChildren(*layouts, failures);
+
+		layouts->setSize(gui::Size(loaded.width + 100.f, loaded.height + 60.f));
+		layouts->updateLayout();
+		checkLaidOutChildren(*layouts, failures);
+		gui::WindowBase* right = system.find("Layouts.Buttons.Right");
+		gui::WindowBase* footer = system.find("Layouts.Footer");
+		gui::WindowBase* ok = system.find("Layouts.Footer.Ok");
+		if (!right || !footer || !ok)
+		{
+			printf("FAIL: layouts: Buttons.Right or Footer.Ok is missing\n");
+			++failures;
+		}
+		else if (right->getParent()->getArea().m_left + right->getArea().m_right
+			!= footer->getArea().m_left + ok->getArea().m_right)
+		{
+			printf("FAIL: layouts: the right-hand button and the footer's OK do not end at the same edge\n");
+			++failures;
+		}
+
+		layouts->setSize(loaded);
+		layouts->updateLayout();
+		return failures;
+	}
+
 	// What the controls of the sample layout do, where a picture would not
 	// show it.
 	int checkControls(gui::System& system, NullDevice& device)
@@ -1085,6 +1044,92 @@ static int checkTiledClip(gui::Renderer& renderer, NullDevice& device)
 	return 0;
 }
 
+// Sending an event must not leave anything behind for a sender nobody
+// listens to, and a listener's subscriptions go when it does. Every window
+// sends events, and destroying each one used to walk a list kept for every
+// sender that had ever sent, so tearing down a big layout took quadratic time.
+namespace
+{
+	struct ProbeEvent { int value; };
+
+	struct ProbeSender : gui::events::sender
+	{
+		void fire(int value) { send(ProbeEvent{ value }); }
+	};
+
+	struct ProbeListener : gui::events::listener
+	{
+		int received = 0;
+		void onProbe(ProbeEvent e) { received += e.value; }
+	};
+}
+
+static int checkEventSubscriptions()
+{
+	const int before = g_failures;
+	gui::events::manager<ProbeEvent>& events = gui::events::manager<ProbeEvent>::get();
+
+	ProbeSender watched;
+	{
+		ProbeListener listener;
+		listener.subscribe<ProbeEvent, ProbeListener>(&ProbeListener::onProbe, &watched);
+		CHECK(events.senderCount() == 1, "events: one sender after one subscription");
+
+		std::vector<ProbeSender> others(64);
+		for (ProbeSender& s : others)
+			s.fire(100);
+		CHECK(events.senderCount() == 1, "events: sending without listeners adds no senders");
+		CHECK(listener.received == 0, "events: other senders do not reach the listener");
+
+		watched.fire(1);
+		CHECK(listener.received == 1, "events: the watched sender reaches the listener");
+
+		ProbeListener broadcast;
+		broadcast.subscribe<ProbeEvent, ProbeListener>(&ProbeListener::onProbe);
+		watched.fire(2);
+		CHECK(broadcast.received == 2 && listener.received == 3, "events: broadcast and concrete both delivered");
+		broadcast.unsubscribe<ProbeEvent>();
+		CHECK(events.senderCount() == 1, "events: unsubscribing drops the emptied broadcast list");
+	}
+	CHECK(events.senderCount() == 0, "events: a destroyed listener leaves no senders");
+	watched.fire(4); // nobody is listening any more; must not crash
+
+	// A handler may unsubscribe while its event is being sent: the sole
+	// subscriber leaving erases the sender's list, and another listener it
+	// drops is not called afterwards.
+	{
+		struct Quitter : gui::events::listener
+		{
+			gui::events::listener* drop = nullptr;
+			ProbeSender* from = nullptr;
+			int received = 0;
+			void onProbe(ProbeEvent e)
+			{
+				received += e.value;
+				unsubscribe<ProbeEvent>(from);
+				if (drop) drop->unsubscribe<ProbeEvent>(from);
+			}
+		};
+		Quitter alone;
+		alone.from = &watched;
+		alone.subscribe<ProbeEvent, Quitter>(&Quitter::onProbe, &watched);
+		watched.fire(1);
+		CHECK(alone.received == 1 && events.senderCount() == 0, "events: a handler unsubscribing the only listener mid-send");
+
+		Quitter first;
+		ProbeListener second;
+		first.from = &watched;
+		first.drop = &second;
+		first.subscribe<ProbeEvent, Quitter>(&Quitter::onProbe, &watched);
+		second.subscribe<ProbeEvent, ProbeListener>(&ProbeListener::onProbe, &watched);
+		watched.fire(5);
+		CHECK(first.received == 5 && second.received == 0, "events: a listener dropped mid-send is not called");
+		CHECK(events.senderCount() == 0, "events: both gone after the send");
+	}
+
+	return g_failures - before;
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2)
@@ -1212,6 +1257,9 @@ int main(int argc, char** argv)
 			system.render();
 		}
 
+		// before the pointer below clicks the window's Close button
+		failures += checkLayoutsWindow(system);
+
 		for (int y = 8; y < 768; y += 12)
 		{
 			for (int x = 8; x < 1024; x += 12)
@@ -1231,6 +1279,7 @@ int main(int argc, char** argv)
 		failures += checkSandbox(system);
 		failures += checkManyBatches(system, renderer, device, window);
 		failures += checkTiledClip(renderer, device);
+		failures += checkEventSubscriptions();
 
 		// A full reset closes the script state and opens a new one (the
 		// sample does this to reload edited files); everything must bind again.

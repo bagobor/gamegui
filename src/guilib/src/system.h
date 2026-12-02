@@ -6,6 +6,8 @@
 #include "scripthost.h"
 #include "memorystats.h"
 
+#include <unordered_set>
+
 namespace gui
 {
 	class WindowBase;
@@ -157,6 +159,17 @@ namespace gui
 
 		void draw();
 
+		/// Queues a window whose layout needs solving (WindowBase::invalidateLayout).
+		void invalidateLayout(WindowBase* wnd);
+		/// Solves every queued layout now: each queued window is resolved to
+		/// its layout root and each root is solved once. Roots queued while
+		/// this runs are solved in the same call, up to 8 passes.
+		void updateLayouts();
+		/// Windows waiting for the next updateLayouts().
+		size_t pendingLayoutCount() const { return m_dirtyLayouts.size(); }
+		/// Layout roots solved since the system was made, for tests.
+		size_t layoutSolveCount() const { return m_layoutSolves; }
+
 		WindowBase&	getRootWindow() const { return *(m_rootWindow.get()); }
 		window_ptr		getRootPtr();
 
@@ -273,5 +286,10 @@ namespace gui
 		std::vector<WindowBase*>	m_subscribeTickWnd;
 		bool						m_inTick;
 		bool						m_tickClear;
+
+		std::vector<WindowBase*>	m_dirtyLayouts;
+		std::unordered_set<WindowBase*>	m_dirtyLayoutSet;	// what m_dirtyLayouts holds
+		bool						m_flushingLayouts;
+		size_t						m_layoutSolves;
 	};
 }

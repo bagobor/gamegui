@@ -62,6 +62,10 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
 - **XML layouts** with templates: a window can inherit its look from a base file
   (`file="base\button.xml"`) and override only what differs. Windows align and stick to their
   parent's edges when it resizes.
+- **Layouts:** a window can place its children in a [row or a column](docs/xml-reference.md#layouts)
+  with padding, gaps and alignment, each child fixed, fitted to its text, a percentage, or growing
+  into the space left. Layouts follow resizes, shown and hidden children and changed text, and
+  scripts change them at run time. The solver is [Clay](https://github.com/nicbarker/clay).
 - **Luau scripting** through [LuaBridge3](https://github.com/kunitoki/LuaBridge3). Handlers are
   compiled to bytecode once and cached.
 - **Skinning** with imagesets (texture atlases) and nine-slice frame imagery. An image can be
@@ -156,7 +160,7 @@ software device rasterises the whole HiDPI frame in about 2 ms on eight threads 
 ## Quick start
 
 You need CMake 3.24 or newer and a C++17 compiler. Every dependency (zlib, libpng, FreeType, glm,
-Luau, LuaBridge3 and, for the sample, GLFW and efsw) is downloaded at configure time, at the
+Luau, LuaBridge3, Clay and, for the sample, GLFW and efsw) is downloaded at configure time, at the
 versions pinned in `CMakeLists.txt`.
 
 ```bash
@@ -373,3 +377,8 @@ to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The b
 Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the
 [MIT license](LICENSE-MIT), at your option. The headers in `external/GL` keep their own licences.
 The bundled DejaVu fonts are covered by `bin/data/font/DejaVu-LICENSE.txt`.
+
+Layouts are solved by [Clay](https://github.com/nicbarker/clay) (zlib licence), downloaded at
+configure time and compiled into `guilib` by `src/guilib/src/clay_shim.c`, which defines
+`CLAY_IMPLEMENTATION`. An application that uses Clay itself must not define `CLAY_IMPLEMENTATION`
+in a program that links `guilib` as well, or the linker sees Clay's functions twice.

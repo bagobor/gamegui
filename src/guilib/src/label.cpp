@@ -35,6 +35,7 @@ namespace gui
 			m_area.setHeight(height);
 		}
 		invalidate();
+		invalidateLayout();
 	}
 
 	void Label::setSpacing(float spacing)
@@ -55,6 +56,53 @@ namespace gui
 			m_area.setHeight(height);
 		}
 		invalidate();
+		invalidateLayout();
+	}
+
+	bool Label::measureText(Size& out)
+	{
+		if (!m_font || m_text.empty())
+			return false;
+
+		const std::wstring& text = wideText();
+		float width = 0.f;
+		size_t lines = 0;
+		size_t start = 0;
+		for (;;)
+		{
+			const size_t end = text.find(L'\n', start);
+			const size_t stop = end == std::wstring::npos ? text.size() : end;
+			width = (std::max)(width, m_font->getTextExtent(text.substr(start, stop - start)));
+			++lines;
+			if (end == std::wstring::npos)
+				break;
+			start = end + 1;
+		}
+		// a wrapping format breaks lines at the window's width (a solve that
+		// changes it measures again), unless the layout fits the width to the
+		// text: then only a max narrower than the text wraps it
+		if (m_format >= WordWrapLeftAligned)
+		{
+			const SizeRule& rule = getLayoutWidth();
+			float wrapAt = m_area.getWidth();
+			if (rule.kind == SizeRule::Fit)
+				wrapAt = rule.max > 0.f && rule.max < width ? rule.max : 0.f;
+			if (wrapAt > 0.f)
+			{
+				lines = m_font->getFormattedLineCount(text, Rect(0.f, 0.f, wrapAt, 0.f), m_format);
+				width = (std::min)(width, wrapAt);
+			}
+		}
+		out = Size(std::ceil(width), std::ceil(m_font->getLineSpacing() * (float)lines));
+		return true;
+	}
+
+	Size Label::getPreferredSize()
+	{
+		Size text;
+		if (!measureText(text))
+			return WindowBase::getPreferredSize();
+		return text;
 	}
 
 	const std::wstring& Label::wideText()
@@ -103,6 +151,16 @@ namespace gui
 		m_font = font;
 		m_font->setSpacing(m_spacing);
 		invalidate();
+		invalidateLayout();
+	}
+
+	void Label::setFont(FontPtr font)
+	{
+		m_font = font;
+		if (m_font)
+			m_font->setSpacing(m_spacing);
+		invalidate();
+		invalidateLayout();
 	}
 
 	const std::string&	Label::getFontName() const { 

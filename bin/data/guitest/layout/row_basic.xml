@@ -1,0 +1,19 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a row with padding and a gap; B grows into the space left. -->
+<root>
+	<Children>
+		<Panel name="Row">
+			<Properties>
+				<Area>0 0 300 100</Area>
+				<Layout>row</Layout>
+				<Padding>10</Padding>
+				<Gap>5</Gap>
+			</Properties>
+			<Children>
+				<WindowBase name="A"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+				<WindowBase name="B"><Properties><Area>0 0 1 20</Area><Width>grow</Width></Properties></WindowBase>
+				<WindowBase name="C"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+	</Children>
+</root>

@@ -1,0 +1,21 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a panel that is not a layout keeps its hand-placed children. -->
+<root>
+	<Children>
+		<Panel name="Row">
+			<Properties>
+				<Area>0 0 300 100</Area>
+				<Layout>row</Layout>
+				<Padding>5</Padding>
+			</Properties>
+			<Children>
+				<Panel name="Leaf">
+					<Properties><Area>0 0 50 50</Area></Properties>
+					<Children>
+						<WindowBase name="Grand"><Properties><Area>5 6 10 10</Area></Properties></WindowBase>
+					</Children>
+				</Panel>
+			</Children>
+		</Panel>
+	</Children>
+</root>

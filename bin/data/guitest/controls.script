@@ -141,3 +141,29 @@ click TestWindow.Close
 frames 2
 lua assert(not gui:find("TestWindow").visible, "window still visible after Close")
 frames 2
+
+# Layouts window: move it into the space TestWindow left, then resize it.
+# Its children carry no areas; the layout places them on every resize.
+lua local a = gui:find("Layouts").area assert(a.position.x == 790 and a.position.y == 552, "Layouts starts at " .. a.position.x .. "," .. a.position.y)
+move 900 568
+down
+move 500 300
+move 120 26
+up
+frames 2
+lua local p = gui:find("Layouts").area.position assert(p.x == 10 and p.y == 10, "Layouts moved to " .. p.x .. "," .. p.y)
+lua Gallery.layoutsBefore = { grow = gui:find("Layouts.Panels.Grow").area.width, right = gui:find("Layouts.Buttons.Right").area.position.x, ok = gui:find("Layouts.Footer.Ok").area.position.x }
+move Layouts.Resize
+down
+move 276 244
+move 326 274
+up
+frames 2
+lua local a = gui:find("Layouts").area assert(a.width >= 320 and a.height >= 268, "Layouts is " .. a.width .. " x " .. a.height)
+lua local b, g = Gallery.layoutsBefore, gui:find("Layouts.Panels.Grow").area.width assert(g > b.grow, "grow panel stayed " .. g .. " wide")
+lua local b, x = Gallery.layoutsBefore, gui:find("Layouts.Buttons.Right").area.position.x assert(x > b.right, "right-hand button stayed at " .. x)
+lua local b, x = Gallery.layoutsBefore, gui:find("Layouts.Footer.Ok").area.position.x assert(x > b.ok, "footer OK stayed at " .. x)
+# Park the cursor on empty background so no hover hint covers the shot
+move 1000 750
+frames 2
+shot layouts.png

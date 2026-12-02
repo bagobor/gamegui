@@ -8,6 +8,7 @@
 #include "tooltip.h"
 #include "menu.h"
 #include "windowmanager.h"
+#include "layout.h"
 
 namespace gui
 {
@@ -39,6 +40,8 @@ System::System(Renderer& render, const std::string& scheme,
 	m_dragThreshold(8.f),
 	m_inTick(false),
 	m_tickClear(false),
+	m_flushingLayouts(false),
+	m_layoutSolves(0),
 	m_ttdelay(2.f),
 	m_ttlifetime(0.f),
 	m_tttime(0.f),
@@ -64,6 +67,8 @@ System::~System(void)
 	// window destructors call back into onWindowDestroyed().
 	m_tickedWnd.clear();
 	m_subscribeTickWnd.clear();
+	m_dirtyLayouts.clear();
+	m_dirtyLayoutSet.clear();
 	m_focusWindow = 0;
 	m_captureWindow = 0;
 	m_containsMouse = 0;
@@ -112,6 +117,8 @@ void System::onWindowDestroyed(WindowBase* wnd)
 		m_tickedWnd.erase(std::remove(m_tickedWnd.begin(), m_tickedWnd.end(), wnd), m_tickedWnd.end());
 	}
 	m_subscribeTickWnd.erase(std::remove(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), wnd), m_subscribeTickWnd.end());
+	if (m_dirtyLayoutSet.erase(wnd))
+		m_dirtyLayouts.erase(std::remove(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), wnd), m_dirtyLayouts.end());
 }
 
 void System::reset()
@@ -132,6 +139,8 @@ void System::reset(bool resources, bool scripts)
 	logEvent(log::system, "Resetting window tree...");
 	m_tickedWnd.clear();
 	m_subscribeTickWnd.clear();
+	m_dirtyLayouts.clear();
+	m_dirtyLayoutSet.clear();
 	m_dragContainer = 0;
 	m_tooltipWindow = 0;
 	m_dragWindow = 0;
@@ -237,6 +246,7 @@ WindowBase* System::loadXml(WindowBase& parent, const std::string& filename)
 
 	assert(!p->getParent() && "This window must be parentless!");
 	parent.add(p);
+	updateLayouts();
 	return p.get();	
 }
 WindowBase*	System::loadXml(const std::string& filename)
@@ -245,6 +255,7 @@ WindowBase*	System::loadXml(const std::string& filename)
 	if(!p) return NULL;
 
 	assert(p.get() == &getRootWindow()  && "This window must have the root window as a parent!");
+	updateLayouts();
 	return p.get();
 }
 
@@ -833,6 +844,7 @@ void System::tick(float delta)
 
 void System::draw()
 {
+	updateLayouts();
 	m_render.clearRenderList();
 
 	m_render.beginBatching();
@@ -846,6 +858,112 @@ void System::draw()
 	m_render.endBatching();
 
 }
+void System::invalidateLayout(WindowBase* wnd)
+{
+	if (!wnd) return;
+	// the set answers "already queued?" without a scan: a load queues
+	// every window it creates, several times over
+	if (m_dirtyLayoutSet.insert(wnd).second)
+		m_dirtyLayouts.push_back(wnd);
+}
+
+namespace
+{
+	window_ptr holdWindow(WindowBase* wnd)
+	{
+		if (!wnd) return window_ptr();
+		return std::static_pointer_cast<WindowBase>(wnd->weak_from_this().lock());
+	}
+
+	/// A suspended container from `wnd` up to `root` (both included).
+	bool heldBack(WindowBase* wnd, WindowBase* root)
+	{
+		for (WindowBase* w = wnd; w; w = w->getParentConst())
+		{
+			if (w->isLayoutSuspended() && w->isLayoutContainer())
+				return true;
+			if (w == root)
+				break;
+		}
+		return false;
+	}
+}
+
+void System::updateLayouts()
+{
+	// A handler run by a solve may ask for another flush: what it queues is
+	// solved by the next pass of this one.
+	if (m_flushingLayouts || m_dirtyLayouts.empty()) return;
+	m_flushingLayouts = true;
+
+	// Windows whose root is suspended; held so none is destroyed under
+	// the flush, queued again when it ends.
+	std::vector<window_ptr> deferred;
+	std::unordered_set<WindowBase*> deferredSet; // what deferred holds
+	const int maxPasses = 8;
+	for (int pass = 0; pass < maxPasses && !m_dirtyLayouts.empty(); ++pass)
+	{
+		// Resolve each queued window to the roots it affects: its own, and
+		// its parent's (a window that has just left its parent's layout has
+		// no root of its own). Nothing here runs a handler.
+		std::vector<window_ptr> roots;
+		std::unordered_set<WindowBase*> rootSet; // what roots holds
+		for (size_t n = 0; n < m_dirtyLayouts.size(); ++n)
+		{
+			WindowBase* wnd = m_dirtyLayouts[n];
+			if (!wnd) continue;
+			WindowBase* parent = wnd->getParentConst();
+			WindowBase* candidates[2] = {
+				wnd->getLayoutRoot(),
+				parent && parent->isLayoutContainer() ? parent->getLayoutRoot() : 0
+			};
+			for (WindowBase* root : candidates)
+			{
+				if (!root) continue;
+				// A suspended container on the way to the root (the root
+				// too) waits for resumeLayout(): the window stays queued
+				// until then.
+				if (heldBack(wnd, root))
+				{
+					if (deferredSet.count(wnd)) continue;
+					window_ptr held = holdWindow(wnd);
+					if (held)
+					{
+						deferredSet.insert(wnd);
+						deferred.push_back(held);
+					}
+					continue;
+				}
+				if (rootSet.count(root)) continue;
+				window_ptr held = holdWindow(root);
+				if (held)
+				{
+					rootSet.insert(root);
+					roots.push_back(held);
+				}
+			}
+		}
+		m_dirtyLayouts.clear();
+		m_dirtyLayoutSet.clear();
+
+		// The roots are held: a handler may destroy windows (they leave the
+		// queue in onWindowDestroyed) or queue more, never pull a root away
+		// from under its solve.
+		for (size_t r = 0; r < roots.size(); ++r)
+		{
+			++m_layoutSolves;
+			SolveLayout(*roots[r], *this);
+		}
+	}
+
+	if (!m_dirtyLayouts.empty())
+		logEvent(log::warning, "Layouts kept changing for 8 passes; the rest are solved next frame");
+	for (size_t n = 0; n < deferred.size(); ++n)
+		if (m_dirtyLayoutSet.insert(deferred[n].get()).second)
+			m_dirtyLayouts.push_back(deferred[n].get());
+	m_flushingLayouts = false;
+}
+
 void System::showTooltip(WindowBase* wnd)
 {
 	if(wnd && wnd->hasTooltip())

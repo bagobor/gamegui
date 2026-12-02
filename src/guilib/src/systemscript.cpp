@@ -320,6 +320,11 @@ void System::makeLuaBinding(void)
 			.addProperty("size", &Rect::getSize, &Rect::setSize)
 			.addProperty("width", &Rect::getWidth, &Rect::setWidth)
 			.addProperty("height", &Rect::getHeight, &Rect::setHeight)
+			// the edges, e.g. a layout's padding: four insets in one Rect
+			.addProperty("left", &Rect::m_left, &Rect::m_left)
+			.addProperty("top", &Rect::m_top, &Rect::m_top)
+			.addProperty("right", &Rect::m_right, &Rect::m_right)
+			.addProperty("bottom", &Rect::m_bottom, &Rect::m_bottom)
 			.addFunction("getPosition", &Rect::getPosition)
 			.addFunction("getWidth", &Rect::getWidth)
 			.addFunction("getHeight", &Rect::getHeight)
@@ -447,6 +452,28 @@ void System::makeLuaBinding(void)
 			.addProperty("acceptDrop", &WindowBase::isAcceptDrop, &WindowBase::setAcceptDrop)
 			.addProperty("disableRise", &WindowBase::getDisableRise, &WindowBase::setDisableRise)
 			.addProperty("name", &WindowBase::getName, &WindowBase::setName)
+			// layout: strings take the words and grammar of the XML properties;
+			// a value that can't be read logs a warning and changes nothing
+			.addProperty("layout",
+				+[](const WindowBase* self) { return LayoutDirectionToString(self->getLayoutDirection()); },
+				+[](WindowBase* self, const std::string& v) { self->setLayoutProperty("Layout", v); })
+			// numbers go straight to the setters, which refuse (with a
+			// warning) anything but finite values >= 0
+			.addProperty("gap", &WindowBase::getLayoutGap, &WindowBase::setLayoutGap)
+			.addProperty("padding", &WindowBase::getLayoutPadding, &WindowBase::setLayoutPadding)
+			.addProperty("childAlign",
+				+[](const WindowBase* self) { return AlignmentToString(self->getChildAlign()); },
+				+[](WindowBase* self, const std::string& v) { self->setLayoutProperty("ChildAlign", v); })
+			.addProperty("layoutWidth",
+				+[](const WindowBase* self) { return SizeRuleToString(self->getLayoutWidth()); },
+				+[](WindowBase* self, const std::string& v) { self->setLayoutProperty("Width", v); })
+			.addProperty("layoutHeight",
+				+[](const WindowBase* self) { return SizeRuleToString(self->getLayoutHeight()); },
+				+[](WindowBase* self, const std::string& v) { self->setLayoutProperty("Height", v); })
+			.addProperty("layoutIgnore", &WindowBase::getLayoutIgnore, &WindowBase::setLayoutIgnore)
+			// read-only; measuring text is not const on the C++ side
+			.addProperty("preferredSize", +[](const WindowBase* self) { return const_cast<WindowBase*>(self)->getPreferredSize(); })
+			.addFunction("updateLayout", &WindowBase::updateLayout)
 			.addFunction("getName", &WindowBase::getName)
 			.addFunction("setName", &WindowBase::setName)
 			.addFunction("getType", &WindowBase::getType)

@@ -1,0 +1,25 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a list box sizes itself inside a column; Layout on a list is ignored. -->
+<root>
+	<Children>
+		<Panel name="Column">
+			<Properties>
+				<Area>0 0 200 300</Area>
+				<Layout>column</Layout>
+				<Gap>4</Gap>
+			</Properties>
+			<Children>
+				<ListBox name="List" file="base\listbox.xml">
+					<Properties><Area>0 0 150 10</Area></Properties>
+				</ListBox>
+				<WindowBase name="Below"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+		<ListBox name="RowList" file="base\listbox.xml">
+			<Properties>
+				<Area>300 0 150 10</Area>
+				<Layout>row</Layout>
+			</Properties>
+		</ListBox>
+	</Children>
+</root>

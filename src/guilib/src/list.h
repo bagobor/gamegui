@@ -30,6 +30,8 @@ namespace gui
 		virtual void layoutItems();
 		virtual void onChildAdd(window_ptr& node);
 		virtual void onChildRemove(window_ptr& node);
+		// a list places its own children: in a layout it is a leaf
+		virtual bool canBeLayoutContainer() const { return false; }
 		virtual bool onResumeLayout();
 
 	protected:

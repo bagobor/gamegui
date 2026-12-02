@@ -46,6 +46,12 @@ A type reads the properties of the types it extends as well as its own: a `Butto
 handler sees in `this` or gets back from `gui:find`; see
 [Scripting](scripting.md#window-classes).
 
+Every type also reads the [layout properties](xml-reference.md#layouts) (`Layout`, `Padding`,
+`Gap`, `ChildAlign`, `Width`, `Height`, `LayoutIgnore`). Where a type behaves differently in a
+layout, its section says so: a `Label`, `Button` or `Checkbox` measures its text for `fit`, a
+`FrameWindow` starts its layout below the title bar, and the lists place their own items, so
+`Layout` on them is ignored.
+
 ## How values are written
 
 Property and attribute names are case-sensitive, and a name the type does not know is skipped
@@ -113,6 +119,8 @@ only.
 
 One block of text in one font and one colour (`Forecolor`), aligned and optionally word-wrapped
 inside the window's area. Template: `base\label.xml`. In script the class is called `StaticText`.
+With `<Width>fit</Width>` or `<Height>fit</Height>` in a [layout](xml-reference.md#layouts) it is as
+wide as its widest line and as tall as its lines.
 
 | Property | Value | Meaning |
 | --- | --- | --- |
@@ -183,7 +191,9 @@ The formatting words may also be written in lower case. An image box raises no e
 ## Button
 
 A push button: a `Label` drawn over a background that changes with the state of the button.
-Template: `base\button.xml`.
+Template: `base\button.xml`. With `<Width>fit</Width>` in a [layout](xml-reference.md#layouts) it
+is as wide as its caption plus its end caps (at least 12 each side); its height stays as the
+template sets it.
 
 Beyond the `Label` properties it reads one imagery section, `<States imageset="...">`, with one
 child per state: `<Normal>`, `<Hovered>`, `<Pushed>` and `<Disabled>`. Each takes three
@@ -419,6 +429,7 @@ It raises `On_Tracked` as a `Slider` does.
 ## Checkbox
 
 A box that is checked or not, with a label to its right. Template: `base\checkbox.xml`.
+With `fit` in a [layout](xml-reference.md#layouts) it is its box, a 4 unit space and its text.
 
 | Property | Value | Meaning |
 | --- | --- | --- |
@@ -585,6 +596,9 @@ parent.
 A panel with a caption bar that the user can drag. Template: `base\framewindow.xml`, which adds a
 `Close` button (`base\closebutton.xml`) and a `Resize` grip (`base\resize_button.xml`). The sample
 layouts load it through `guitest\testfr.xml`, a thin wrapper around the same template.
+With a `Layout` of its own, its children start below the caption bar: the caption's height is
+added to the top `Padding`. The `Close` and `Resize` buttons are stuck to its edges, so the layout
+leaves them where they are (see [Layouts](xml-reference.md#layouts)).
 
 | Property | Value | Meaning |
 | --- | --- | --- |
@@ -732,6 +746,8 @@ A window that shows a taller window through itself and moves it with a scroll ba
 A scroll pane reads no properties of its own and raises no events of its own. What it scrolls is
 set from script with `setTarget`, usually in `On_Load`; the pane scrolls vertically and passes the
 mouse wheel on to its bar. It draws no frame, so the gallery puts a `Panel` behind it.
+A target that is a [layout](xml-reference.md#layouts) column with `<Height>fit</Height>` grows
+with its children, and the pane's scroll range follows it.
 
 ```xml
 <root>
@@ -761,7 +777,10 @@ mouse wheel on to its bar. It draws no frame, so the gallery puts a `Panel` behi
 ## BaseList
 
 A container that arranges its children in rows of one or more columns and sets its own size to
-fit them. `ListBox` and `CategorizedList` build on it. There is no template for it.
+fit them. `ListBox` and `CategorizedList` build on it. There is no template for it. Because it
+places its own items, `Layout` on a list is ignored with a warning; inside a parent's
+[layout](xml-reference.md#layouts) it is an ordinary child, and the layout follows when the list
+resizes itself.
 
 | Property | Value | Meaning |
 | --- | --- | --- |
@@ -816,7 +835,8 @@ The gallery layout has no plain `BaseList`; this example follows the source:
 ## ListBox
 
 A list of text rows; the row under the cursor is highlighted. Template: `base\listbox.xml`, which
-turns the frame on.
+turns the frame on and keeps the rows inside it with `<Borders>8 6 8 6</Borders>`, clear of the
+frame's rounded corners.
 
 It reads the `BaseList` properties and:
 
@@ -837,7 +857,6 @@ Rows are added from script with `addItem(text)`; each row is a `Label`.
 		<ListBox name="TestList" file="base\listbox.xml">
 			<Properties>
 				<Area>16 16 140 1</Area>
-				<Borders>4 3 4 3</Borders>
 			</Properties>
 			<Events>
 				<On_Load>

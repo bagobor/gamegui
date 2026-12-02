@@ -29,6 +29,9 @@ namespace gui
 
 		virtual void init(xml::node& node);
 
+		/// Keeps its size in a layout: its text does not decide it.
+		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
+
 	protected:
 		float m_progress;
 	};

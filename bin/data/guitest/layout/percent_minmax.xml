@@ -1,0 +1,17 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a percent child, a capped grow child and a free grow child. -->
+<root>
+	<Children>
+		<Panel name="Row">
+			<Properties>
+				<Area>0 0 400 50</Area>
+				<Layout>row</Layout>
+			</Properties>
+			<Children>
+				<WindowBase name="Quarter"><Properties><Area>0 0 1 10</Area><Width>25%</Width></Properties></WindowBase>
+				<WindowBase name="Capped"><Properties><Area>0 0 1 10</Area><Width>grow 0 120</Width></Properties></WindowBase>
+				<WindowBase name="Free"><Properties><Area>0 0 1 10</Area><Width>grow</Width></Properties></WindowBase>
+			</Children>
+		</Panel>
+	</Children>
+</root>

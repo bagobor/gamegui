@@ -45,6 +45,9 @@ namespace gui
 
 		virtual void init(xml::node& node);
 
+		/// The caption's width plus padding on both sides; the height stays.
+		virtual Size getPreferredSize();
+
 		States getState() const { return m_state; }
 
 	protected:
@@ -71,6 +74,9 @@ namespace gui
 		virtual void render(const Rect& finalRect, const Rect& finalClip);
 
 		virtual void init(xml::node& node);
+
+		/// An image button keeps its size: it has no caption to fit.
+		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
 
 		void setStateImage(States state, const Image* image) { m_stateimg[state] = image; }
 		const Image* getStateImage(States state) { return m_stateimg[state]; }

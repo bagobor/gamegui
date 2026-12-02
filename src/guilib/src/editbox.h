@@ -50,6 +50,9 @@ namespace gui
 
 		virtual void init(xml::node& node);
 
+		/// Keeps its size in a layout: its text does not decide it.
+		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
+
 	protected:
 		size_t	getTextIndexAtPoint(const point& pt);	
 		void	clampCaret();
@@ -99,6 +102,9 @@ namespace gui
 		virtual bool onChar(const wchar_t* text);
 
 		virtual void init(xml::node& node);
+
+		/// Keeps its size in a layout: its text does not decide it.
+		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
 		
 	protected:
 		ImagesetPtr		m_imgset;

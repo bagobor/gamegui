@@ -38,8 +38,9 @@ namespace events
 		base_listener::base_listener() {}
 
 		base_listener::~base_listener()
-		{		
-			list_manager.unsubscribe_all(this);
+		{
+			if (m_subscribed)
+				list_manager.unsubscribe_all(this);
 		}
 
 		base_sender::base_sender() {}

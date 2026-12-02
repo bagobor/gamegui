@@ -9,6 +9,9 @@
 
 #include "../xml/xml.h"
 
+#include <cmath>
+#include <cstring>
+
 namespace gui
 {
 
@@ -35,6 +38,9 @@ WindowBase::WindowBase(System& sys, const std::string& name) :
 	m_afterRenderCallback(nullptr),
 	m_suspended(false),
 	m_disableRise(false),
+	m_layoutSolvedSize(-1.f, -1.f),
+	m_layoutAppliedSize(-1.f, -1.f),
+	m_notifyingLayout(false),
 	ScriptObject<WindowBase>(sys.getScriptSystem()),
 	TreeNode<WindowBase>(name)
 {
@@ -116,6 +122,218 @@ WindowBase::~WindowBase()
 	m_system.getRenderer().clearCache(this);
 }
 
+namespace
+{
+	bool layoutLength(float v)
+	{
+		return std::isfinite(v) && v >= 0.f;
+	}
+
+	std::string number(float v)
+	{
+		char text[32];
+		snprintf(text, sizeof(text), "%g", v);
+		return text;
+	}
+}
+
+bool WindowBase::checkLayoutGap(float gap)
+{
+	if (layoutLength(gap))
+		return true;
+	m_system.logEvent(log::warning, std::string("Window '") + getName() + "': gap " + number(gap)
+		+ " is not a finite value >= 0, the value is kept");
+	return false;
+}
+
+bool WindowBase::checkLayoutPadding(const Rect& p)
+{
+	if (layoutLength(p.m_left) && layoutLength(p.m_top) && layoutLength(p.m_right) && layoutLength(p.m_bottom))
+		return true;
+	m_system.logEvent(log::warning, std::string("Window '") + getName() + "': padding " + number(p.m_left) + " "
+		+ number(p.m_top) + " " + number(p.m_right) + " " + number(p.m_bottom)
+		+ " has a side that is not a finite value >= 0, the value is kept");
+	return false;
+}
+
+void WindowBase::setLayoutSpec(const LayoutSpec& spec)
+{
+	LayoutSpec checked = spec;
+	if (!checkLayoutGap(checked.gap))
+		checked.gap = m_layout.gap;
+	if (!checkLayoutPadding(checked.padding))
+		checked.padding = m_layout.padding;
+	// queued while still a container too: a window that stops being one
+	// is still a change the queue must see
+	invalidateLayout();
+	m_layout = checked;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutDirection(LayoutDirection d)
+{
+	invalidateLayout();
+	m_layout.direction = d;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutGap(float gap)
+{
+	if (!checkLayoutGap(gap))
+		return;
+	m_layout.gap = gap;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutPadding(const Rect& p)
+{
+	if (!checkLayoutPadding(p))
+		return;
+	m_layout.padding = p;
+	invalidateLayout();
+}
+
+void WindowBase::setChildAlign(unsigned int flags)
+{
+	m_layout.childAlign = flags;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutWidth(const SizeRule& r)
+{
+	m_layout.width = r;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutHeight(const SizeRule& r)
+{
+	m_layout.height = r;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutIgnore(bool ignore)
+{
+	m_layout.ignore = ignore;
+	invalidateLayout();
+}
+
+bool WindowBase::isLayoutContainer() const
+{
+	return m_layout.direction != LayoutNone && canBeLayoutContainer();
+}
+
+bool WindowBase::letsChildrenBleed() const
+{
+	// a script or callback that draws on it makes it more than a grouping
+	const bool drawsItself = (m_customDraw && !m_drawhandler.empty()) || m_afterRenderCallback;
+	return isLayoutContainer() && !drawsItself && std::strcmp(getType(), WindowBase::GetType()) == 0;
+}
+
+bool WindowBase::isLaidOutByParent() const
+{
+	return m_parent && m_parent->isLayoutContainer()
+		&& m_visible && !m_layout.ignore && m_stick == 0;
+}
+
+WindowBase* WindowBase::getLayoutRoot()
+{
+	WindowBase* root = isLayoutContainer() ? this : nullptr;
+	WindowBase* w = this;
+	while (w->isLaidOutByParent())
+	{
+		w = w->m_parent;
+		root = w;
+	}
+	return root;
+}
+
+void WindowBase::invalidateLayout()
+{
+	// Only a container, or a window its parent places, has a layout to redo.
+	// Whatever makes either true later (a direction set, the window added to
+	// a container) invalidates by itself.
+	if (!isLayoutContainer() && !(m_parent && m_parent->isLayoutContainer()))
+		return;
+	m_system.invalidateLayout(this);
+}
+
+void WindowBase::updateLayout()
+{
+	invalidateLayout();
+	m_system.updateLayouts();
+}
+
+unsigned int WindowBase::placeByLayout(const Rect& rc)
+{
+	// recorded first: the notifications that follow must not queue this again
+	m_layoutAppliedSize = rc.getSize();
+	if (isLayoutContainer())
+		m_layoutSolvedSize = rc.getSize();
+	if (rc == m_area)
+		return 0;
+	unsigned int changes = 0;
+	if (rc.getPosition() != m_area.getPosition())
+		changes |= LayoutMoved;
+	if (rc.getSize() != m_area.getSize())
+		changes |= LayoutResized;
+	invalidate();
+	m_area = rc;
+	return changes;
+}
+
+void WindowBase::notifyLaidOut(unsigned int changes, bool root)
+{
+	if (!changes)
+		return;
+	const bool wasNotifying = m_notifyingLayout;
+	m_notifyingLayout = true;
+	if (root)
+	{
+		// as setSize(): align() keeps the anchor from the margins recorded
+		// before the resize; onMoved() re-sticks a Stick'ed root
+		onSized();
+		if (m_stick && !m_alignment)
+			onMoved();
+	}
+	else
+	{
+		onMoved();
+		onSized();
+	}
+	if (changes & LayoutResized)
+		send(events::SizedEvent());
+	m_notifyingLayout = wasNotifying;
+}
+
+void WindowBase::checkLayoutSize()
+{
+	// A window being told about its own placement queues nothing for it;
+	// every other size change does, even in the middle of a solve: the
+	// next pass of the same flush picks it up.
+	if (m_notifyingLayout)
+		return;
+	const Size size = m_area.getSize();
+	if (isLayoutContainer())
+	{
+		if (size != m_layoutSolvedSize)
+			invalidateLayout();
+	}
+	else if (isLaidOutByParent() && size != m_layoutAppliedSize)
+	{
+		invalidateLayout();
+	}
+}
+
+void WindowBase::onChildAdd(node_ptr& node)
+{
+	invalidateLayout();
+}
+
+void WindowBase::onChildRemove(node_ptr& node)
+{
+	invalidateLayout();
+}
+
 void WindowBase::setArea(const Rect& rc) 
 { 
 	m_area = rc;
@@ -167,7 +385,10 @@ void WindowBase::setVisible(bool visible)
 	EventArgs a;
 	a.name = visible ? "On_Show" : "On_Hide";
 	callHandler(&a);
+	const bool changed = m_visible != visible;
 	m_visible = visible;
+	if (changed)
+		invalidateLayout();
 }
 
 void WindowBase::setInputFocus(bool query)
@@ -363,6 +584,8 @@ bool WindowBase::onLoad(void)
 
 bool WindowBase::onSized(bool update)
 {
+	checkLayoutSize();
+
 	if(update)
 	{
 		align();
@@ -387,6 +610,9 @@ bool WindowBase::onSized(bool update)
 void WindowBase::align()
 {
 	if(!m_parent)
+		return;
+	// the parent's layout places this window
+	if(isLaidOutByParent())
 		return;
 	if(!m_alignment)
 		return;
@@ -548,7 +774,8 @@ void WindowBase::stopTick(void)
 void WindowBase::init(xml::node& node)
 {
 	xml::node setting = node("Visible");
-	if(!setting.empty())
+	const bool visibility = !setting.empty();
+	if(visibility)
 	{
 		m_visible = StringToBool(setting.first_child().value());
 	}
@@ -660,7 +887,84 @@ void WindowBase::init(xml::node& node)
 		setDisableRise(StringToBool(setting.first_child().value()));
 	}
 
+	if (initLayout(node) || visibility)
+		invalidateLayout();
+
 	onMoved();
+}
+
+namespace
+{
+	/// The layout properties, by their XML names.
+	const char* const s_layoutProperties[] = { "Layout", "Padding", "Gap", "ChildAlign", "Width", "Height", "LayoutIgnore" };
+}
+
+bool WindowBase::readLayoutProperty(const std::string& property, const std::string& value)
+{
+	bool ok = true;
+	if (property == "Layout")
+	{
+		LayoutDirection d = m_layout.direction;
+		ok = StringToLayoutDirection(value, d);
+		if (ok)
+		{
+			m_layout.direction = d;
+			if (d != LayoutNone && !canBeLayoutContainer())
+				m_system.logEvent(log::warning, std::string("Window '") + getName() + "': a " + getType()
+					+ " places its own children, Layout is ignored");
+		}
+	}
+	else if (property == "Padding")
+		ok = StringToPadding(value, m_layout.padding);
+	else if (property == "Gap")
+	{
+		ok = StringToLength(value, m_layout.gap);
+	}
+	else if (property == "ChildAlign")
+	{
+		unsigned int flags = StringToAlignment(value);
+		ok = flags != 0;
+		if (ok)
+			m_layout.childAlign = flags;
+	}
+	else if (property == "Width")
+		ok = StringToSizeRule(value, m_layout.width);
+	else if (property == "Height")
+		ok = StringToSizeRule(value, m_layout.height);
+	else if (property == "LayoutIgnore")
+		m_layout.ignore = StringToBool(value);
+	else
+	{
+		m_system.logEvent(log::warning, std::string("Window '") + getName() + "': no layout property '" + property + "'");
+		return false;
+	}
+
+	if (!ok)
+		m_system.logEvent(log::warning, std::string("Window '") + getName() + "': can't read " + property
+			+ " '" + value + "', the value is kept");
+	return ok;
+}
+
+bool WindowBase::setLayoutProperty(const std::string& property, const std::string& value)
+{
+	if (!readLayoutProperty(property, value))
+		return false;
+	invalidateLayout();
+	return true;
+}
+
+bool WindowBase::initLayout(xml::node& node)
+{
+	bool any = false;
+	for (const char* property : s_layoutProperties)
+	{
+		xml::node setting = node(property);
+		if (setting.empty())
+			continue;
+		any = true;
+		readLayoutProperty(property, setting.first_child().value());
+	}
+	return any;
 }
 
 void WindowBase::parseEventHandlers(xml::node& node)
@@ -717,8 +1021,10 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 
 	//if (m_invalidated)
 	{
-		// skin images with a shadow may draw past the window, inside its parent
-		m_system.getRenderer().setBleedClip(clip);
+		// skin images with a shadow may draw past the window, inside its
+		// parent, or further when the parent is only a layout grouping
+		m_bleedRegion = (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
+		m_system.getRenderer().setBleedClip(m_bleedRegion);
 
 		// Nothing of a window shows when its rectangle is clipped away, unless
 		// its text effects reach back into the clip from outside it. The

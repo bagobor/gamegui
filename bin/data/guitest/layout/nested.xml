@@ -1,0 +1,25 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a row inside a column; areas come back relative to the parent. -->
+<root>
+	<Children>
+		<Panel name="Column">
+			<Properties>
+				<Area>0 0 300 200</Area>
+				<Layout>column</Layout>
+				<Padding>10</Padding>
+			</Properties>
+			<Children>
+				<Panel name="Inner">
+					<Properties>
+						<Layout>row</Layout>
+						<Padding>4</Padding>
+						<Width>grow</Width>
+					</Properties>
+					<Children>
+						<WindowBase name="Leaf"><Properties><Area>0 0 20 20</Area></Properties></WindowBase>
+					</Children>
+				</Panel>
+			</Children>
+		</Panel>
+	</Children>
+</root>
