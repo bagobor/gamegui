@@ -8,8 +8,10 @@
 #include "src/utils.h"
 #include "test_support.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -313,6 +315,34 @@ namespace
 			f.system.draw();
 			CHECK(f.system.pendingLayoutCount() == 0, (name + " queues nothing").c_str());
 			CHECK(f.system.layoutSolveCount() == 0, (name + " is never solved").c_str());
+		}
+	}
+
+	/// Every sample file loads, lays out and draws with no error and no
+	/// warning: the gallery's own files and every layout fixture, but the
+	/// two that are there to warn (a value that can't be read, a Layout on
+	/// a list).
+	void test_every_sample_loads_clean()
+	{
+		std::vector<std::string> files;
+		for (const char* dir : { "guitest", "guitest/layout" })
+			for (const auto& entry : std::filesystem::directory_iterator(g_root + "/" + dir))
+				if (entry.path().extension() == ".xml" && entry.path().filename() != "bad_property.xml"
+					&& entry.path().filename() != "list_leaf.xml")
+					files.push_back(std::string(dir) + "/" + entry.path().filename().string());
+		std::sort(files.begin(), files.end());
+		CHECK(files.size() >= 20, "every_sample finds the samples");
+		for (const std::string& file : files)
+		{
+			Fixture f;
+			f.log.quiet = true;
+			const bool loaded = f.system.loadXml(file) != nullptr;
+			f.system.draw();
+			f.system.draw();
+			std::string problems;
+			for (const std::string& e : f.log.errors) problems += "\n    error: " + e;
+			for (const std::string& w : f.log.warnings) problems += "\n    warning: " + w;
+			CHECK(loaded && problems.empty(), ("every_sample " + file + problems).c_str());
 		}
 	}
 
@@ -1150,6 +1180,7 @@ int main(int argc, char** argv)
 	test_leaf_with_children_untouched();
 	test_non_layout_tree_untouched();
 	test_files_without_layout_never_solve();
+	test_every_sample_loads_clean();
 	test_align_suppressed();
 	test_bad_property_logs();
 	test_zero_and_overflow();
