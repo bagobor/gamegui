@@ -414,6 +414,83 @@ namespace
 	}
 }
 
+// A state of the host's that the host made safe itself (luaL_sandbox). The
+// scripts run in its globals, where Luau resolves a dotted global path when
+// the bytecode is loaded, so a handler's loaded function must not be kept
+// there: each run has to read the value of that run. And the state stays the
+// host's, also in a script system that owned one before.
+static int checkHostState(const gui::filesystem_ptr& fs)
+{
+	int failures = 0;
+
+	lua_State* L = luaL_newstate();
+	luaL_openlibs(L);
+	lua_newtable(L);						// config
+	lua_newtable(L);						// config.live
+	lua_pushnumber(L, 3);
+	lua_setfield(L, -2, "volume");
+	lua_setfield(L, -2, "live");
+	lua_setglobal(L, "config");
+	luaL_sandbox(L);
+
+	{
+		gui::ScriptSystem scripts(fs, L);
+		if (scripts.ownsState())
+		{
+			printf("FAIL: a script system given a state reports it as its own\n");
+			++failures;
+		}
+
+		for (int run = 0; run < 4; ++run)
+		{
+			if (run == 3 && !scripts.ExecuteString("config.live.volume = 7", "set_volume"))
+			{
+				printf("FAIL: %s\n", scripts.GetLastError().c_str());
+				++failures;
+			}
+			if (!scripts.ExecuteString("config.live.seen = config.live.volume", "read_volume"))
+			{
+				printf("FAIL: %s\n", scripts.GetLastError().c_str());
+				++failures;
+			}
+		}
+
+		lua_getglobal(L, "config");
+		lua_getfield(L, -1, "live");
+		lua_getfield(L, -1, "seen");
+		const double seen = lua_tonumber(L, -1);
+		lua_pop(L, 3);
+		if (seen != 7)
+		{
+			printf("FAIL: a handler run again on a safe host state read %g, not the 7 set since\n", seen);
+			++failures;
+		}
+	}
+
+	{
+		gui::ScriptSystem scripts(fs);
+		const bool owned = scripts.ownsState();
+		scripts.reset(L);
+		if (!owned || scripts.ownsState())
+		{
+			printf("FAIL: after reset(state) the script system owns the host's state\n");
+			++failures;
+		}
+	}
+
+	// Both script systems are gone; the state must still be the host's to use.
+	lua_getglobal(L, "config");
+	if (!lua_istable(L, -1))
+	{
+		printf("FAIL: the host's state lost its globals\n");
+		++failures;
+	}
+	lua_pop(L, 1);
+	lua_close(L);
+
+	return failures;
+}
+
 // A frame may need any number of batches: one starts at every texture or
 // blend change and after every after-render callback, so a screen with a
 // few thousand windows has a few thousand of them. The renderer used to
@@ -506,10 +583,10 @@ int main(int argc, char** argv)
 			++failures;
 		}
 
-		// A handler's loaded function is kept and run again. It still counts
-		// as one text under each name it runs as, and each run sees the
-		// globals the one before it left.
-		for (int run = 0; run < 3; ++run)
+		// A handler's loaded function is kept from its second run on and run
+		// again. It still counts as one text under each name it runs as, and
+		// each run sees the globals the one before it left.
+		for (int run = 0; run < 4; ++run)
 		{
 			if (!scripts.ExecuteString("RepeatCount = (RepeatCount or 0) + 1", window, "repeat_count"))
 			{
@@ -517,12 +594,12 @@ int main(int argc, char** argv)
 				++failures;
 			}
 		}
-		if (!scripts.ExecuteString("assert(RepeatCount == 3, 'ran ' .. tostring(RepeatCount) .. ' times')", window, "repeat_check"))
+		if (!scripts.ExecuteString("assert(RepeatCount == 4, 'ran ' .. tostring(RepeatCount) .. ' times')", window, "repeat_check"))
 		{
 			printf("FAIL: %s\n", scripts.GetLastError().c_str());
 			++failures;
 		}
-		for (int run = 0; run < 2; ++run)
+		for (int run = 0; run < 3; ++run)
 		{
 			static const char* const names[] = { "first_name", "second_name" };
 			for (size_t n = 0; n < 2; ++n)
@@ -606,6 +683,8 @@ int main(int argc, char** argv)
 		system.draw();
 		system.render();
 	}
+
+	failures += checkHostState(fs);
 
 	int checksRan = 0;
 	for (const std::string& m : log.messages)

@@ -82,7 +82,7 @@ namespace gui
 		struct Compiled
 		{
 			std::string bytecode;
-			std::vector<std::pair<std::string, int> > functions; // chunk name, registry reference
+			std::vector<std::pair<std::string, int> > functions; // chunk name, registry reference (LUA_NOREF until it is kept)
 		};
 		typedef std::unordered_map<std::string, Compiled> bytecode_cache_t;
 		bytecode_cache_t m_bytecode;

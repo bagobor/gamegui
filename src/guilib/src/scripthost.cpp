@@ -172,12 +172,13 @@ void ScriptSystem::reset(lua_State* externalState) {
 	if (!m_ext && m_state)
 		lua_close(m_state);
 
+	// A state handed in stays the host's, also when the one before was ours.
 	m_state = externalState;
+	m_ext = externalState != nullptr;
 
 	if (!m_state)
 	{
 		m_state = luaL_newstate();
-		m_ext = false;
 		if (m_state)
 		{
 			luaL_openlibs(m_state);
@@ -290,8 +291,8 @@ bool ScriptSystem::ExecuteString(const std::string& script, const std::string& f
 bool ScriptSystem::Load(const std::string& script, const std::string& filename)
 {
 	// Event handlers are short strings executed again and again (On_Tick,
-	// On_Draw), so the compiled bytecode is kept per source text, and so is
-	// the function loaded from it.
+	// On_Draw), so the compiled bytecode is kept per source text, and from
+	// the second run on so is the function loaded from it.
 	bytecode_cache_t::iterator it = m_bytecode.find(script);
 	if (it == m_bytecode.end())
 	{
@@ -302,27 +303,58 @@ bool ScriptSystem::Load(const std::string& script, const std::string& filename)
 			m_error = "Can't compile LUA string: out of memory";
 			return false;
 		}
-		Compiled compiled;
-		compiled.bytecode.assign(bytecode, size);
+		it = m_bytecode.insert(std::make_pair(script, Compiled())).first;
+		it->second.bytecode.assign(bytecode, size);
 		free(bytecode);
-		it = m_bytecode.insert(std::make_pair(script, compiled)).first;
 	}
 
 	Compiled& compiled = it->second;
-	int function = LUA_NOREF;
+	size_t seen = compiled.functions.size();
 	for (size_t i = 0; i < compiled.functions.size(); ++i)
 	{
 		if (compiled.functions[i].first == filename)
 		{
-			function = compiled.functions[i].second;
+			seen = i;
 			break;
 		}
 	}
 
+	int function = seen < compiled.functions.size() ? compiled.functions[seen].second : LUA_NOREF;
 	if (function == LUA_NOREF)
 	{
+		// A script that runs once (a file, a layout's start-up code) is only
+		// loaded; the function is kept when the same text comes back under
+		// the same name.
+		//
+		// Nor is it kept where the globals are a safe environment that the
+		// scripts run in directly (a host's state after luaL_sandbox): Luau
+		// then resolves a dotted global path such as config.volume when the
+		// bytecode is loaded, and a kept function would go on reading the
+		// value of that moment. Read-only globals are how that shows from
+		// here. Under sandbox() the scripts run in an environment that is
+		// not safe, where such a path is looked up on every run.
+		const bool keep = seen < compiled.functions.size() &&
+			(m_sandboxed || !lua_getreadonly(m_state, LUA_GLOBALSINDEX));
+
 		// A compile error is carried inside the bytecode and reported by luau_load.
 		const std::string chunkname = "=" + filename;
+		if (!keep)
+		{
+			pushScriptEnvironment(m_state);
+			const int env = lua_gettop(m_state);
+			const int status = luau_load(m_state, chunkname.c_str(), compiled.bytecode.data(), compiled.bytecode.size(), env);
+			lua_remove(m_state, env);
+			if (status != 0)
+			{
+				m_error = "Can't parse LUA string: ";
+				m_error += GetLuaError();
+				return false;
+			}
+			if (seen == compiled.functions.size())
+				compiled.functions.push_back(std::make_pair(filename, (int)LUA_NOREF));
+			return true;
+		}
+
 		const int status = luau_load(m_state, chunkname.c_str(), compiled.bytecode.data(), compiled.bytecode.size(), 0);
 		if (status != 0)
 		{
@@ -332,7 +364,7 @@ bool ScriptSystem::Load(const std::string& script, const std::string& filename)
 		}
 		function = lua_ref(m_state, -1);
 		lua_pop(m_state, 1);
-		compiled.functions.push_back(std::make_pair(filename, function));
+		compiled.functions[seen].second = function;
 	}
 
 	// Every run gets a function of its own, in the script environment as it
