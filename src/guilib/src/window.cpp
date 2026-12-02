@@ -39,7 +39,7 @@ WindowBase::WindowBase(System& sys, const std::string& name) :
 	TreeNode<WindowBase>(name)
 {
 	m_backColor = Color(1.f, 1.f, 1.f);
-	m_foreColor = Color(0.f, 0.f, 0.f);
+	m_foreColor = sys.getSchemeColor("text", Color(0.f, 0.f, 0.f));
 }
 
 

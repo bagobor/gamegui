@@ -24,6 +24,7 @@
 #include "list.h"
 #include "combobox.h"
 #include "markuptext.h"
+#include "utils.h"
 
 
 namespace gui
@@ -138,6 +139,25 @@ void WindowManager::loadScheme(const std::string& scheme)
 		m_defaultFont = createFont(file);
 		m_fontRegistry[m_defaultFont->getName()] = m_defaultFont;
 	}
+
+	// the colours of what the skin does not draw: text
+	m_schemeColors.clear();
+	xml::node colors = schemenode("Colors");
+	if (!colors.empty())
+	{
+		for (xml::node color = colors.first_child(); !color.empty(); color = color.next_sibling())
+		{
+			const std::string name = color["name"].value();
+			if (!name.empty())
+				m_schemeColors[name] = StringToColor(color["value"].value());
+		}
+	}
+}
+
+Color WindowManager::getSchemeColor(const std::string& name, const Color& fallback) const
+{
+	std::map<std::string, Color>::const_iterator it = m_schemeColors.find(name);
+	return it != m_schemeColors.end() ? it->second : fallback;
 }
 
 ImagesetPtr WindowManager::loadImageset(const std::string& name)

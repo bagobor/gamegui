@@ -19,6 +19,7 @@ namespace gui
 		m_rightImg(0),
 		m_caretImg(0),
 		m_selectImg(0),
+		m_focusImg(0),
 		m_caretPos(0),
 		m_selectionStart(0),
 		m_selectionEnd(0),
@@ -363,7 +364,7 @@ namespace gui
 			componentRect.m_right -= right;
 	        
 			// draw this element.
-			r.draw(*m_backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+			r.draw(m_focus && m_focusImg ? *m_focusImg : *m_backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 		}
 
 		if(!m_font) return;
@@ -493,6 +494,7 @@ namespace gui
 				m_rightImg = set[frame("Right")["Image"].value()];
 				m_caretImg = set[frame("Caret")["Image"].value()];
 				m_selectImg = set[frame("Selection")["Image"].value()];
+				m_focusImg = set[frame("Focused")["Image"].value()];
 			}
 		}
 	}
@@ -502,6 +504,7 @@ namespace gui
 		m_backImg(0),
 		m_leftImg(0),
 		m_rightImg(0),
+		m_focusImg(0),
 		m_active(false)
 	{
 	}
@@ -642,7 +645,7 @@ namespace gui
 			componentRect.m_right -= right;
 	        
 			// draw this element.
-			r.draw(*m_backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+			r.draw((m_active || m_focus) && m_focusImg ? *m_focusImg : *m_backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 		}
 
 		if(m_font)
@@ -691,6 +694,7 @@ namespace gui
 				m_backImg = set[frame("Background")["Image"].value()];
 				m_leftImg = set[frame("Left")["Image"].value()];
 				m_rightImg = set[frame("Right")["Image"].value()];
+				m_focusImg = set[frame("Focused")["Image"].value()];
 			}
 		}
 	}

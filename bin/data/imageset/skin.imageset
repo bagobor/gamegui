@@ -164,9 +164,15 @@
     <Image id="TextSelectionBrush" width="9.0" height="16.0" >
       <Rect left="80" top="56" right="89" bottom="72" />
     </Image>
+    <Image id="ListSelection" width="9.0" height="16.0" >
+      <Rect left="80" top="56" right="89" bottom="72" />
+    </Image>
 
     <!-- Panel, list, progress, slider and scroll bar images -->
     <Image id="WindowFill" width="8" height="8" >
+      <Rect left="2" top="256" right="10" bottom="264" />
+    </Image>
+    <Image id="DropdownFill" width="8" height="8" >
       <Rect left="2" top="256" right="10" bottom="264" />
     </Image>
     <Image id="WindowBorderTop" width="8" height="1" >

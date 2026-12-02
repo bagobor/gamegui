@@ -203,6 +203,12 @@ DragContainer* System::getDragContainer() const
 	return static_cast<DragContainer*>(m_dragContainer.get()); 
 }
 
+Color System::getSchemeColor(const std::string& name, const Color& fallback) const
+{
+	// windows made before the scheme is loaded get the fallback
+	return m_windowMgr ? m_windowMgr->getSchemeColor(name, fallback) : fallback;
+}
+
 Menu* System::getMenu() const
 { 
 	return static_cast<Menu*>(m_menuWindow.get()); 

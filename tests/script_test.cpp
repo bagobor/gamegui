@@ -453,7 +453,7 @@ namespace
 			return failures;
 		}
 
-		// A button: a circle of 28 units sliced at 14, so a pill. In a rect 24
+		// A button: a circle sliced at 24, so a pill at any height up to 48. In a rect 24
 		// high its ends shrink to 12 units. The image has no bleed, so the
 		// field's margin outside the rect is clipped away.
 		const gui::Image* button = skin->GetImage("ButtonMiddleNormal");
@@ -480,7 +480,7 @@ namespace
 				fail("an image without a bleed drew outside its rect");
 		}
 
-		// A menu: its shadow bleeds 10 units to the sides, 6 up and 12 down.
+		// A menu: its shadow bleeds 4 units to the sides, 2 up and 6 down.
 		const gui::Image* menu = skin->GetImage("MenuFill");
 		if (!menu || !menu->hasBleed())
 			fail("MenuFill has no bleed");
@@ -491,25 +491,48 @@ namespace
 
 			renderer.setBleedClip(everything);
 			const Drawn open = drawImage(renderer, device, *menu, dest, dest);
-			if (open.left > 96.f || open.right < 204.f || open.bottom < 166.f)
+			if (open.left > 98.f || open.right < 202.f || open.bottom < 164.f)
 				fail("the shadow does not leave the rect");
-			if (open.left < 89.9f || open.top < 93.9f || open.right > 210.1f || open.bottom > 172.1f)
+			if (open.left < 95.9f || open.top < 97.9f || open.right > 204.1f || open.bottom > 166.1f)
 				fail("the shadow leaves the bleed");
 
 			// the parent's clip stops it
 			renderer.setBleedClip(gui::Rect(98.f, 100.f, 500.f, 500.f));
 			const Drawn fenced = drawImage(renderer, device, *menu, dest, dest);
-			if (fenced.left < 97.9f || fenced.top < 99.9f || fenced.bottom < 166.f)
+			if (fenced.left < 97.9f || fenced.top < 99.9f || fenced.bottom < 164.f)
 				fail("the bleed clip does not limit the shadow");
 
 			// a side the clip cut inside the rect does not bleed
 			renderer.setBleedClip(everything);
 			const Drawn cut = drawImage(renderer, device, *menu, dest, gui::Rect(120.f, 100.f, 200.f, 160.f));
-			if (cut.left < 119.9f || cut.right < 204.f)
+			if (cut.left < 119.9f || cut.right < 202.f)
 				fail("a clipped side bled");
 
 			renderer.setBleedClip(saved);
 		}
+
+		// what the controls' templates name on top of the bitmap skin's images
+		const char* const parts[] = { "EditFrameFocused", "ProgressBarStop", "SliderActiveTrack",
+			"SliderInactiveTrack", "SliderStop", "ListSelection", "DropdownFill" };
+		for (const char* part : parts)
+		{
+			const gui::Image* image = skin->GetImage(part);
+			if (!image || !image->hasFieldLayers())
+			{
+				printf("FAIL: field skin: %s is not a field image\n", part);
+				++failures;
+			}
+		}
+
+		// The scheme names the text colours that go with the skin; a name it
+		// does not have gives the caller's own colour back.
+		const gui::Color black(0.f, 0.f, 0.f);
+		const gui::Color tip = system.getSchemeColor("tooltipText", black);
+		if (tip.getRed() < 0.9f || tip.getGreen() < 0.9f || tip.getBlue() < 0.9f)
+			fail("the scheme's tooltip text colour");
+		const gui::Color none = system.getSchemeColor("no such colour", gui::Color(0.25f, 0.5f, 0.75f));
+		if (none.getRed() != 0.25f || none.getGreen() != 0.5f || none.getBlue() != 0.75f)
+			fail("a colour the scheme does not have");
 
 		// the bitmap skin is still there, under the same image names
 		gui::ImagesetPtr classic = system.getWindowManager().loadImageset("skin");

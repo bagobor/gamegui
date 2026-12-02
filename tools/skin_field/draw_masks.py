@@ -3,12 +3,13 @@
 
     tools/skin_field/draw_masks.py [directory]
 
-Writes circle.png, arrow_up.png, arrow_down.png, arrow_right.png, close.png and
-grip.png next to this script (or into the directory given). box.png and
-tick.png were drawn by hand and are kept as they are. Then build the atlas:
+Writes circle.png, arrow_up.png, arrow_down.png, arrow_right.png, close.png,
+grip.png, frame.png and frame_bold.png next to this script (or into the
+directory given). box.png and tick.png were drawn by hand and are kept as they
+are. Then build the atlas:
 
     tools/make_distance_field.py --size 48 --spread 12 bin/data/imageset/material_field.png \\
-        tools/skin_field/{box,circle,tick,arrow_up,arrow_down,arrow_right,close,grip}.png
+        tools/skin_field/{box,circle,tick,arrow_up,arrow_down,arrow_right,close,grip,frame,frame_bold}.png
 
 Needs only Python 3.
 """
@@ -58,6 +59,24 @@ def triangle(a, b, c):
     return inside
 
 
+def rounded_box(x0, y0, x1, y1, radius):
+    def inside(x, y):
+        if not (x0 <= x <= x1 and y0 <= y <= y1):
+            return False
+        cx = min(max(x, x0 + radius), x1 - radius)
+        cy = min(max(y, y0 + radius), y1 - radius)
+        return (x - cx) ** 2 + (y - cy) ** 2 <= radius * radius
+    return inside
+
+
+def frame(radius, thickness):
+    """A hollow rounded box: the outline of a control that shows what is behind it."""
+    outer = rounded_box(0.0, 0.0, 1.0, 1.0, radius)
+    inner = rounded_box(thickness, thickness, 1.0 - thickness, 1.0 - thickness,
+                        max(radius - thickness, 0.0))
+    return lambda x, y: outer(x, y) and not inner(x, y)
+
+
 def strokes(lines, width):
     """Lines with round ends."""
     half = width * 0.5
@@ -90,6 +109,11 @@ def main():
     # two strokes across the bottom right corner
     write_mask(path("grip.png"), UNIT, UNIT,
                strokes([((0.93, 0.25), (0.25, 0.93)), ((0.93, 0.62), (0.62, 0.93))], 0.13))
+    # Outlines, sliced by the skin: 16 texels of corner under a 4 texel line
+    # (a text field: 4 units of corner, 1 of line), and a line as thick as
+    # its corner (a check box: 2 and 2).
+    write_mask(path("frame.png"), UNIT, UNIT, frame(16.0 / 48.0, 4.0 / 48.0))
+    write_mask(path("frame_bold.png"), UNIT, UNIT, frame(6.0 / 48.0, 6.0 / 48.0))
 
 
 if __name__ == "__main__":

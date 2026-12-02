@@ -14,6 +14,9 @@ namespace gui
 	Slider::Slider(System& sys, const std::string& name) : 
 		WindowBase(sys, name),
 		m_thumb(0),
+		m_activeImg(0),
+		m_inactiveImg(0),
+		m_stopImg(0),
 		m_pos(0.f),
 		m_step(0.f),
 		m_doc(1.f)
@@ -100,6 +103,44 @@ namespace gui
 	void Slider::init(xml::node& node)
 	{
 		WindowBase::init(node);
+
+		xml::node track = node("Track");
+		if(!track.empty())
+		{
+			m_trackImgset = m_system.getWindowManager().loadImageset(track["imageset"].value());
+			if(m_trackImgset)
+			{
+				const Imageset& set = *m_trackImgset;
+				m_activeImg = set[track["Active"].value()];
+				m_inactiveImg = set[track["Inactive"].value()];
+				m_stopImg = set[track["Stop"].value()];
+			}
+		}
+	}
+
+	void Slider::render(const Rect& finalRect, const Rect& finalClip)
+	{
+		if(!m_thumb || (!m_activeImg && !m_inactiveImg && !m_stopImg))
+			return;
+
+		// The track up to the thumb, then the rest of it. The gap between the
+		// two is the thumb's: whatever its image leaves clear.
+		Renderer& r = m_system.getRenderer();
+		const Rect thumb = m_thumb->getArea();
+		Rect part(finalRect);
+		part.m_right = finalRect.m_left + thumb.m_left;
+		if(m_activeImg && part.getWidth() > 0.f)
+			r.draw(*m_activeImg, part, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		part = finalRect;
+		part.m_left = finalRect.m_left + thumb.m_right;
+		if(m_inactiveImg && part.getWidth() > 0.f)
+			r.draw(*m_inactiveImg, part, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		// where the track ends, while the thumb is clear of it
+		if(m_stopImg && part.getWidth() >= m_stopImg->size().width)
+		{
+			part.m_left = part.m_right - m_stopImg->size().width;
+			r.draw(*m_stopImg, part, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		}
 	}
 
 	ScrollBar::ScrollBar(System& sys, const std::string& name) : 

@@ -16,8 +16,9 @@ function ContextMenu.show(items)
 		else
 			item.text = entry;
 		end
-		item.col = Color(0, 0, 0, 1);
-		item.selcol = Color(1, 1, 1, 1);
+		-- the scheme may name its skin's colours
+		item.col = gui:schemeColor("menuText", Color(0, 0, 0, 1));
+		item.selcol = gui:schemeColor("menuSelectedText", Color(1, 1, 1, 1));
 		menu:addItem(item);
 	end
 	menu:show(Point(0, 0));

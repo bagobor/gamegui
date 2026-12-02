@@ -169,9 +169,10 @@ function Gallery.showTooltip(text)
 	local left, top = pos.x + 14 - margin, pos.y + 18 - margin
 
 	caption.text = text
-	caption.area = Rect(6, 3, width - 6, 19)
-	panel.area = Rect(margin, margin, margin + width, margin + 22)
-	tooltip.area = Rect(left, top, left + width + 2 * margin, top + 22 + 2 * margin)
+	caption.forecolor = gui:schemeColor("tooltipText", Color(0, 0, 0, 1))
+	caption.area = Rect(8, 4, width - 8, 20)
+	panel.area = Rect(margin, margin, margin + width, margin + 24)
+	tooltip.area = Rect(left, top, left + width + 2 * margin, top + 24 + 2 * margin)
 	Gallery.tooltipText = text
 end
 

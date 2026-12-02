@@ -6,7 +6,8 @@
 		<Visible>true</Visible>
 		<Text></Text>
 		<Bar>
-			<Track Image="ProgressBarTrack" />
+			<Track Image="ProgressBarTrack" Gap="4" />
+			<Stop Image="ProgressBarStop" />
 			<Left Image="ProgressBarLeft" />
 			<Right Image="ProgressBarRight" />
 			<Background Image="ProgressBarFill" />

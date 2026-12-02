@@ -44,6 +44,8 @@ ProgressBar::ProgressBar(System& sys, const std::string& name) :
 	m_rightImg(0),
 	m_backImg(0),
 	m_trackImg(0),
+	m_stopImg(0),
+	m_trackGap(0.f),
 	m_signed(false)
 {
 }
@@ -62,9 +64,6 @@ void ProgressBar::render(const Rect& finalRect, const Rect& finalClip)
 	float height = 0;
 	
 	Size imgSize;
-	// what the bar fills, behind it
-	if (m_trackImg)
-		r.draw(*m_trackImg, finalRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 
 	Rect targetRect(finalClip);
 	if(m_signed)
@@ -89,6 +88,36 @@ void ProgressBar::render(const Rect& finalRect, const Rect& finalClip)
 		clip.m_left = targetRect.m_right - clipsize;
 		clip.m_right = targetRect.m_right;
 	}	
+
+	// A distance field shape is not revealed from under the clip: it is the
+	// filled part itself, so that both its ends keep their shape.
+	const bool shaped = m_backImg && m_backImg->hasFieldLayers() && !m_leftImg && !m_rightImg;
+
+	// what the bar fills, behind it
+	if (m_trackImg)
+	{
+		if (shaped && m_trackGap > 0.f && clip.getWidth() > 0.f)
+		{
+			// the track stops short of the bar, either side of it
+			Rect part(finalRect);
+			part.m_right = clip.m_left - m_trackGap;
+			if (part.getWidth() > 0.f)
+				r.draw(*m_trackImg, part, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			part = finalRect;
+			part.m_left = clip.m_right + m_trackGap;
+			if (part.getWidth() > 0.f)
+				r.draw(*m_trackImg, part, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		}
+		else
+			r.draw(*m_trackImg, finalRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+	}
+	// where a bar that grows from the left would end
+	if (m_stopImg && !m_signed)
+	{
+		Rect stop(finalRect);
+		stop.m_left = stop.m_right - m_stopImg->size().width;
+		r.draw(*m_stopImg, stop, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+	}
 
 	Rect componentRect(targetRect);
 	// without end pieces the bar is as tall as the control
@@ -126,9 +155,7 @@ void ProgressBar::render(const Rect& finalRect, const Rect& finalClip)
 		componentRect.m_left += left;
 		componentRect.m_right -= right;
 		componentRect.m_bottom = componentRect.m_top + height;
-		// A distance field shape is not revealed from under the clip: it is
-		// the filled part itself, so that both its ends keep their shape.
-		if (m_backImg->hasFieldLayers() && !m_leftImg && !m_rightImg)
+		if (shaped)
 		{
 			componentRect.m_left = clip.m_left;
 			componentRect.m_right = clip.m_right;
@@ -161,6 +188,8 @@ void ProgressBar::init(xml::node& node)
 			m_leftImg = set[frame("Left")["Image"].value()];
 			m_rightImg = set[frame("Right")["Image"].value()];
 			m_trackImg = set[frame("Track")["Image"].value()];
+			m_stopImg = set[frame("Stop")["Image"].value()];
+			m_trackGap = (float)atof(frame("Track")["Gap"].value());
 		}
 	}
 }

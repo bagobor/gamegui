@@ -8,6 +8,7 @@
 			<Left Image="EditFrameLeft" />
 			<Right Image="EditFrameRight" />
 			<Background Image="EditFrameMiddle" />
+			<Focused Image="EditFrameFocused" />
 		</FrameImagery>
 	</Properties>
 	<Children />

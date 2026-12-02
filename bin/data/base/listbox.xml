@@ -15,7 +15,7 @@
 			<BottomRight Image="WindowBorderBottomRight" />
 			<Bottom Image="WindowBorderBottom" />
 		</FrameImagery>
-		<SelectImagery Image="TextSelectionBrush" />	
+		<SelectImagery Image="ListSelection" />
 	</Properties>
 	<Events />
 </ListBox>

@@ -12,6 +12,7 @@
 			<Background Image="EditFrameMiddle" />
 			<Caret Image="EditBoxCarat" />
 			<Selection Image="TextSelectionBrush" />
+			<Focused Image="EditFrameFocused" />
 		</FrameImagery>
 	</Properties>
 	<Children />

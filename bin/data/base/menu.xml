@@ -2,6 +2,8 @@
 <Menu name="Menu" file="">
     <Properties>
         <Font>Default</Font>
+        <Margin>4</Margin>
+        <RightPadding>8</RightPadding>
         <FrameImagery>
             <Background Image="MenuFill" />
             <Top Image="WindowBorderTop" />

@@ -185,11 +185,16 @@ namespace gui
 
 		if(m_selection && m_selectedItem)
 		{
+			// across the list, whatever width the item was made with
 			Rect rc(m_selectedItem->getArea());
+			rc.m_left = m_borders.m_left;
+			rc.m_right = (std::max)(finalRect.getWidth() - m_borders.m_right, rc.m_left);
 			rc.offset(finalRect.getPosition());
 
 			Renderer& r = m_system.getRenderer();
-			r.draw(*m_selection, rc, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+			// a shaped selection is one piece: tiled, each tile would get its own corners
+			const ImageOps horz = m_selection->hasFieldLayers() ? ImageOps::Stretch : ImageOps::Tile;
+			r.draw(*m_selection, rc, 1.f, finalClip, m_backColor, horz, ImageOps::Stretch);
 		}
 	}
 
