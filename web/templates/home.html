@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gamegui: a GUI library for games</title>
+<meta name="description" content="A retained-mode GUI library for games in C++17: XML layouts, Luau scripts, and OpenGL, Metal, Vulkan and software render devices. Try it in the browser.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="home">
+{{header}}
+<main>
+	<section class="hero">
+		<h1>Game GUI from XML layouts and Luau scripts</h1>
+		<p>gamegui is a retained-mode GUI library in C++17. Windows are laid out in XML, scripted in Luau, and drawn with OpenGL, Metal, Vulkan or a software rasteriser.</p>
+		<div class="actions">
+			<a class="button" href="playground/">Open the playground</a>
+			<a href="docs/">Read the guide</a>
+		</div>
+	</section>
+
+	<div class="live">
+		<canvas id="gallery" tabindex="0" aria-label="The library's control gallery, running live. Click to type into it; Escape returns the keyboard to the page."></canvas>
+	</div>
+	<p class="live-note" id="live-note">These windows are the library itself, compiled to WebAssembly and drawing its test gallery. Drag them, press the buttons, type in the edit boxes.</p>
+
+	<section class="topic">
+		<div>
+			<h2>A layout is a tree of windows in XML</h2>
+			<p>Each element is a window, named after its type. A template such as <code>base\button.xml</code> supplies the look, so the layout states only what differs: where the window is, what it says, which handler it calls.</p>
+			<p><a href="{{hello-link}}">Edit this layout in the playground</a>, or read the <a href="docs/xml-reference.html">XML reference</a> and the list of <a href="docs/window-types.html">window types</a>.</p>
+		</div>
+		<pre><code>{{hello-xml}}</code></pre>
+	</section>
+
+	<section class="topic">
+		<div>
+			<h2>Handlers are Luau</h2>
+			<p>A layout <code>name.xml</code> runs <code>name.lua</code> next to it. Handlers find windows by their dotted path and set properties; in a handler, <code>this</code> is the window the event came from.</p>
+			<p>The <a href="docs/scripting.html">scripting reference</a> lists what scripts can reach.</p>
+		</div>
+		<pre><code>{{hello-lua}}</code></pre>
+	</section>
+
+	<section class="topic wide">
+		<div>
+			<h2>One layout, four render devices</h2>
+			<p>The same controls drawn by each device. The software rasteriser needs no GPU, which is how the library runs on this page.</p>
+		</div>
+		<ul class="devices">
+			<li><img src="docs/images/renderer-gl.png" alt="The gallery's basic controls drawn with OpenGL" width="350" height="450" loading="lazy"><span>OpenGL 3.3 core</span></li>
+			<li><img src="docs/images/renderer-metal.png" alt="The same controls drawn with Metal" width="350" height="450" loading="lazy"><span>Metal</span></li>
+			<li><img src="docs/images/renderer-vulkan.png" alt="The same controls drawn with Vulkan" width="350" height="450" loading="lazy"><span>Vulkan</span></li>
+			<li><img src="docs/images/renderer-software.png" alt="The same controls drawn by the software renderer" width="350" height="450" loading="lazy"><span>Software</span></li>
+		</ul>
+	</section>
+</main>
+<footer class="site-footer">
+	gamegui is licensed under MIT or Apache 2.0, at your option. Source and issues are on <a href="{{github}}">GitHub</a>; <a href="docs/web-playground.html">how this site runs the library</a>.
+</footer>
+
+<script type="module">
+import { GameGuiView } from "./assets/gamegui-view.js";
+
+const canvas = document.getElementById("gallery");
+GameGuiView.create(canvas, { engine: "engine/" }).then(async (view) => {
+	await view.load("guitest/test.xml");
+	await view.nextFrame();
+	// the screenshot that held the place
+	canvas.parentElement.style.backgroundImage = "none";
+}).catch(() => {
+	document.getElementById("live-note").textContent =
+		"This is a screenshot of the library's test gallery: the live version needs a browser with WebAssembly.";
+});
+</script>
+</body>
+</html>

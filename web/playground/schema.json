@@ -1,0 +1,982 @@
+{
+  "windowTypes": {
+    "WindowBase": {
+      "extends": null,
+      "template": null,
+      "properties": [],
+      "events": []
+    },
+    "Label": {
+      "extends": "WindowBase",
+      "template": "base\\label.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred"
+      ],
+      "events": []
+    },
+    "ImageBox": {
+      "extends": "WindowBase",
+      "template": null,
+      "properties": [
+        "imageset",
+        "Image",
+        "HorzFormatting",
+        "VertFormatting"
+      ],
+      "events": []
+    },
+    "Button": {
+      "extends": "Label",
+      "template": "base\\button.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "States"
+      ],
+      "events": [
+        "On_Clicked"
+      ],
+      "imagery": {
+        "States": {
+          "Normal": [
+            "Background",
+            "Left",
+            "Right"
+          ],
+          "Hovered": [
+            "Background",
+            "Left",
+            "Right"
+          ],
+          "Pushed": [
+            "Background",
+            "Left",
+            "Right"
+          ],
+          "Disabled": [
+            "Background",
+            "Left",
+            "Right"
+          ]
+        }
+      }
+    },
+    "ImageButton": {
+      "extends": "Button",
+      "template": "base\\imagebutton.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "States"
+      ],
+      "events": [
+        "On_Clicked"
+      ],
+      "imagery": {
+        "States": {
+          "Normal": [
+            "image"
+          ],
+          "Hovered": [
+            "image"
+          ],
+          "Pushed": [
+            "image"
+          ],
+          "Disabled": [
+            "image"
+          ]
+        }
+      }
+    },
+    "Thumb": {
+      "extends": "ImageButton",
+      "template": "base\\thumb.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "States",
+        "Horizontal",
+        "TrackArea",
+        "Progress",
+        "Movable"
+      ],
+      "events": [],
+      "imagery": {
+        "States": {
+          "Normal": [
+            "image"
+          ],
+          "Hovered": [
+            "image"
+          ],
+          "Pushed": [
+            "image"
+          ],
+          "Disabled": [
+            "image"
+          ]
+        }
+      }
+    },
+    "ScrollThumb": {
+      "extends": "Thumb",
+      "template": "base\\scrollthumb.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "States",
+        "Horizontal",
+        "TrackArea",
+        "Progress",
+        "Movable"
+      ],
+      "events": [],
+      "imagery": {
+        "States": {
+          "Normal": [
+            "Background",
+            "Left",
+            "Right"
+          ],
+          "Hovered": [
+            "Background",
+            "Left",
+            "Right"
+          ],
+          "Pushed": [
+            "Background",
+            "Left",
+            "Right"
+          ],
+          "Disabled": [
+            "Background",
+            "Left",
+            "Right"
+          ]
+        }
+      }
+    },
+    "Slider": {
+      "extends": "WindowBase",
+      "template": "base\\slider.xml",
+      "properties": [],
+      "events": [
+        "On_Tracked"
+      ]
+    },
+    "ScrollBar": {
+      "extends": "Slider",
+      "template": "base\\scrollbar.xml",
+      "properties": [
+        "Horizontal",
+        "Step",
+        "Document",
+        "Frame"
+      ],
+      "events": [
+        "On_Tracked"
+      ],
+      "imagery": {
+        "Frame": {
+          "Background": [
+            "Image"
+          ],
+          "Left": [
+            "Image"
+          ],
+          "Right": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "Checkbox": {
+      "extends": "Label",
+      "template": "base\\checkbox.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "Checked",
+        "StateImagery"
+      ],
+      "events": [
+        "On_StateChanged"
+      ],
+      "imagery": {
+        "StateImagery": {
+          "Checked": [
+            "Image"
+          ],
+          "Unchecked": [
+            "Image"
+          ],
+          "CheckedHovered": [
+            "Image"
+          ],
+          "UncheckedHovered": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "Editbox": {
+      "extends": "Label",
+      "template": "base\\editbox.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "MaxLength",
+        "Password",
+        "Numeric",
+        "ReadOnly",
+        "FrameImagery"
+      ],
+      "events": [],
+      "imagery": {
+        "FrameImagery": {
+          "Left": [
+            "Image"
+          ],
+          "Right": [
+            "Image"
+          ],
+          "Background": [
+            "Image"
+          ],
+          "Caret": [
+            "Image"
+          ],
+          "Selection": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "KeyBinder": {
+      "extends": "Label",
+      "template": "base\\keybinder.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "FrameImagery"
+      ],
+      "events": [
+        "On_KeyBind"
+      ],
+      "imagery": {
+        "FrameImagery": {
+          "Left": [
+            "Image"
+          ],
+          "Right": [
+            "Image"
+          ],
+          "Background": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "FrameWindow": {
+      "extends": "Panel",
+      "template": "base\\framewindow.xml",
+      "properties": [
+        "FrameImagery",
+        "Title",
+        "Font",
+        "Formatting",
+        "CaptionColor",
+        "Movable",
+        "ClampToScreen",
+        "Caption"
+      ],
+      "events": [
+        "On_Move"
+      ],
+      "imagery": {
+        "FrameImagery": {
+          "Background": [
+            "Image"
+          ],
+          "Top": [
+            "Image"
+          ],
+          "TopLeft": [
+            "Image"
+          ],
+          "TopRight": [
+            "Image"
+          ],
+          "Left": [
+            "Image"
+          ],
+          "Right": [
+            "Image"
+          ],
+          "Bottom": [
+            "Image"
+          ],
+          "BottomLeft": [
+            "Image"
+          ],
+          "BottomRight": [
+            "Image"
+          ]
+        },
+        "Caption": {
+          "Left": [
+            "Image"
+          ],
+          "Right": [
+            "Image"
+          ],
+          "Background": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "Panel": {
+      "extends": "WindowBase",
+      "template": "base\\panel.xml",
+      "properties": [
+        "FrameImagery"
+      ],
+      "events": [],
+      "imagery": {
+        "FrameImagery": {
+          "Background": [
+            "Image"
+          ],
+          "Top": [
+            "Image"
+          ],
+          "TopLeft": [
+            "Image"
+          ],
+          "TopRight": [
+            "Image"
+          ],
+          "Left": [
+            "Image"
+          ],
+          "Right": [
+            "Image"
+          ],
+          "Bottom": [
+            "Image"
+          ],
+          "BottomLeft": [
+            "Image"
+          ],
+          "BottomRight": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "Progress": {
+      "extends": "Label",
+      "template": null,
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "Progress"
+      ],
+      "events": []
+    },
+    "ProgressBar": {
+      "extends": "Progress",
+      "template": "base\\progressbar.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "Progress",
+        "Signed",
+        "Bar"
+      ],
+      "events": [],
+      "imagery": {
+        "Bar": {
+          "Left": [
+            "Image"
+          ],
+          "Right": [
+            "Image"
+          ],
+          "Background": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "ImageBar": {
+      "extends": "Progress",
+      "template": "base\\imagebar.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "Progress",
+        "Bar"
+      ],
+      "events": [],
+      "imagery": {
+        "Bar": {
+          "Background": [
+            "Image"
+          ],
+          "Foreground": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "ScrollPane": {
+      "extends": "WindowBase",
+      "template": "base\\scrollpane.xml",
+      "properties": [],
+      "events": []
+    },
+    "BaseList": {
+      "extends": "Panel",
+      "template": null,
+      "properties": [
+        "FrameImagery",
+        "HasFrame",
+        "Columns",
+        "ColumnWidth",
+        "Borders"
+      ],
+      "events": [],
+      "imagery": {
+        "FrameImagery": {
+          "Background": [
+            "Image"
+          ],
+          "Top": [
+            "Image"
+          ],
+          "TopLeft": [
+            "Image"
+          ],
+          "TopRight": [
+            "Image"
+          ],
+          "Left": [
+            "Image"
+          ],
+          "Right": [
+            "Image"
+          ],
+          "Bottom": [
+            "Image"
+          ],
+          "BottomLeft": [
+            "Image"
+          ],
+          "BottomRight": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "ListBox": {
+      "extends": "BaseList",
+      "template": "base\\listbox.xml",
+      "properties": [
+        "FrameImagery",
+        "HasFrame",
+        "Columns",
+        "ColumnWidth",
+        "Borders",
+        "Font",
+        "SelectImagery"
+      ],
+      "events": [
+        "On_Clicked"
+      ],
+      "imagery": {
+        "FrameImagery": {
+          "Background": [
+            "Image"
+          ],
+          "Top": [
+            "Image"
+          ],
+          "TopLeft": [
+            "Image"
+          ],
+          "TopRight": [
+            "Image"
+          ],
+          "Left": [
+            "Image"
+          ],
+          "Right": [
+            "Image"
+          ],
+          "Bottom": [
+            "Image"
+          ],
+          "BottomLeft": [
+            "Image"
+          ],
+          "BottomRight": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "CategorizedList": {
+      "extends": "BaseList",
+      "template": "base\\categorizedlist.xml",
+      "properties": [
+        "FrameImagery",
+        "HasFrame",
+        "Columns",
+        "ColumnWidth",
+        "Borders",
+        "Font",
+        "Indent",
+        "Folding"
+      ],
+      "events": [],
+      "imagery": {
+        "FrameImagery": {
+          "Background": [
+            "Image"
+          ],
+          "Top": [
+            "Image"
+          ],
+          "TopLeft": [
+            "Image"
+          ],
+          "TopRight": [
+            "Image"
+          ],
+          "Left": [
+            "Image"
+          ],
+          "Right": [
+            "Image"
+          ],
+          "Bottom": [
+            "Image"
+          ],
+          "BottomLeft": [
+            "Image"
+          ],
+          "BottomRight": [
+            "Image"
+          ]
+        },
+        "Folding": {
+          "Folded": [
+            "Image"
+          ],
+          "Unfolded": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "Combobox": {
+      "extends": "Editbox",
+      "template": "base\\combobox.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "MaxLength",
+        "Password",
+        "Numeric",
+        "ReadOnly",
+        "FrameImagery"
+      ],
+      "events": [],
+      "imagery": {
+        "FrameImagery": {
+          "Left": [
+            "Image"
+          ],
+          "Right": [
+            "Image"
+          ],
+          "Background": [
+            "Image"
+          ],
+          "Caret": [
+            "Image"
+          ],
+          "Selection": [
+            "Image"
+          ]
+        }
+      }
+    },
+    "MarkupBase": {
+      "extends": "Label",
+      "template": "base\\markupbase.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "Margin",
+        "TextSpacing",
+        "ListSpacing",
+        "MinWidth"
+      ],
+      "events": []
+    },
+    "MarkupText": {
+      "extends": "MarkupBase",
+      "template": "base\\markuptext.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "Margin",
+        "TextSpacing",
+        "ListSpacing",
+        "MinWidth"
+      ],
+      "events": [
+        "On_MarkupMouseButton",
+        "On_MarkupTooltipShow",
+        "On_MarkupTooltipHide"
+      ]
+    }
+  },
+  "commonProperties": [
+    "Area",
+    "Pos",
+    "Size",
+    "Visible",
+    "Align",
+    "Stick",
+    "StickRect",
+    "Backcolor",
+    "Forecolor",
+    "TabStop",
+    "Draggable",
+    "AcceptDrop",
+    "AlwaysOnTop",
+    "DisableRise",
+    "Tooltip",
+    "IgnoreInputEvents",
+    "TextOutline",
+    "TextGlow",
+    "TextShadow"
+  ],
+  "commonEvents": [
+    "On_Load",
+    "On_Draw",
+    "On_Tick",
+    "On_Show",
+    "On_Hide",
+    "On_Sized",
+    "On_Moved",
+    "On_MouseEnter",
+    "On_MouseLeave",
+    "On_MouseMove",
+    "On_MouseWheel",
+    "On_MouseButton",
+    "On_MouseDouble",
+    "On_Char",
+    "On_KeyboardButton",
+    "On_FocusGained",
+    "On_FocusLost",
+    "On_CaptureGained",
+    "On_CaptureLost",
+    "On_SuspendLayout",
+    "On_ResumeLayout",
+    "On_TooltipShow",
+    "On_TooltipHide",
+    "On_DragStarted",
+    "On_DragStopped",
+    "On_DragDropped"
+  ],
+  "templates": [
+    "base\\button.xml",
+    "base\\categorizedlist.xml",
+    "base\\checkbox.xml",
+    "base\\closebutton.xml",
+    "base\\combobox.xml",
+    "base\\editbox.xml",
+    "base\\framewindow.xml",
+    "base\\imagebar.xml",
+    "base\\imagebutton.xml",
+    "base\\keybinder.xml",
+    "base\\label.xml",
+    "base\\listbox.xml",
+    "base\\lockbutton.xml",
+    "base\\markupbase.xml",
+    "base\\markuptext.xml",
+    "base\\panel.xml",
+    "base\\progressbar.xml",
+    "base\\resize_button.xml",
+    "base\\scrollbar.xml",
+    "base\\scrollpane.xml",
+    "base\\scrollthumb.xml",
+    "base\\slider.xml",
+    "base\\tab.xml",
+    "base\\thumb.xml",
+    "guitest\\testfr.xml",
+    "guitest\\tooltip.xml"
+  ],
+  "templateTypes": {
+    "base\\button.xml": "Button",
+    "base\\categorizedlist.xml": "CategorizedList",
+    "base\\checkbox.xml": "Checkbox",
+    "base\\closebutton.xml": "ImageButton",
+    "base\\combobox.xml": "Combobox",
+    "base\\editbox.xml": "Editbox",
+    "base\\framewindow.xml": "FrameWindow",
+    "base\\imagebar.xml": "ImageBar",
+    "base\\imagebutton.xml": "ImageButton",
+    "base\\keybinder.xml": "KeyBinder",
+    "base\\label.xml": "Label",
+    "base\\listbox.xml": "ListBox",
+    "base\\lockbutton.xml": "ImageButton",
+    "base\\markupbase.xml": "MarkupBase",
+    "base\\markuptext.xml": "MarkupText",
+    "base\\panel.xml": "Panel",
+    "base\\progressbar.xml": "ProgressBar",
+    "base\\resize_button.xml": "ImageButton",
+    "base\\scrollbar.xml": "ScrollBar",
+    "base\\scrollpane.xml": "ScrollPane",
+    "base\\scrollthumb.xml": "ScrollThumb",
+    "base\\slider.xml": "Slider",
+    "base\\tab.xml": "Button",
+    "base\\thumb.xml": "Thumb",
+    "guitest\\testfr.xml": "FrameWindow",
+    "guitest\\tooltip.xml": "Panel"
+  },
+  "fonts": [
+    "default",
+    "bigdefault",
+    "bigdefaultuni",
+    "osddefault",
+    "smalldefault",
+    "smalldefaultbold"
+  ],
+  "imagesets": [
+    "skin",
+    "Cursors"
+  ],
+  "propertyValues": {
+    "Formatting": [
+      "LeftAligned",
+      "RightAligned",
+      "Centred",
+      "Justified",
+      "WordWrapLeftAligned",
+      "WordWrapRightAligned",
+      "WordWrapCentred",
+      "WordWrapJustified"
+    ],
+    "Align": [
+      "left",
+      "top",
+      "right",
+      "bottom",
+      "hcenter",
+      "vcenter"
+    ],
+    "Stick": [
+      "left",
+      "top",
+      "right",
+      "bottom",
+      "hcenter",
+      "vcenter"
+    ],
+    "HorzFormatting": [
+      "Stretch",
+      "Tile",
+      "None",
+      "Zoom",
+      "Center"
+    ],
+    "VertFormatting": [
+      "Stretch",
+      "Tile",
+      "None",
+      "Zoom",
+      "Center"
+    ],
+    "Font": [
+      "default",
+      "bigdefault",
+      "bigdefaultuni",
+      "osddefault",
+      "smalldefault",
+      "smalldefaultbold"
+    ],
+    "imageset": [
+      "skin",
+      "Cursors"
+    ],
+    "Visible": [
+      "true",
+      "false"
+    ],
+    "TabStop": [
+      "true",
+      "false"
+    ],
+    "Draggable": [
+      "true",
+      "false"
+    ],
+    "AcceptDrop": [
+      "true",
+      "false"
+    ],
+    "AlwaysOnTop": [
+      "true",
+      "false"
+    ],
+    "DisableRise": [
+      "true",
+      "false"
+    ],
+    "Tooltip": [
+      "true",
+      "false"
+    ],
+    "IgnoreInputEvents": [
+      "true",
+      "false"
+    ],
+    "Centred": [
+      "true",
+      "false"
+    ],
+    "Checked": [
+      "true",
+      "false"
+    ],
+    "Password": [
+      "true",
+      "false"
+    ],
+    "Numeric": [
+      "true",
+      "false"
+    ],
+    "ReadOnly": [
+      "true",
+      "false"
+    ],
+    "Horizontal": [
+      "true",
+      "false"
+    ],
+    "Movable": [
+      "true",
+      "false"
+    ],
+    "ClampToScreen": [
+      "true",
+      "false"
+    ],
+    "Signed": [
+      "true",
+      "false"
+    ],
+    "HasFrame": [
+      "true",
+      "false"
+    ]
+  },
+  "propertyAttributes": {
+    "Font": [
+      "shadow",
+      "shadow_scale",
+      "shadow_offset"
+    ],
+    "TextOutline": [
+      "width"
+    ],
+    "TextGlow": [
+      "size"
+    ],
+    "TextShadow": [
+      "offset",
+      "softness"
+    ],
+    "SelectImagery": [
+      "imageset",
+      "Image"
+    ]
+  },
+  "systemWindows": {
+    "Tooltip": {
+      "script": "gui.tooltip",
+      "properties": [],
+      "events": []
+    },
+    "Menu": {
+      "script": "gui.menu",
+      "template": "base\\menu.xml",
+      "properties": [
+        "FrameImagery",
+        "Font",
+        "ItemHeight",
+        "Margin",
+        "MinWidth",
+        "MaxWidth",
+        "SelectImagery"
+      ],
+      "events": [
+        "On_MenuClicked"
+      ]
+    }
+  },
+  "rootEvents": [
+    "On_Init"
+  ]
+}

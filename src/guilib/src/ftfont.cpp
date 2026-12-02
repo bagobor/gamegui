@@ -500,21 +500,6 @@ void FreeTypeFont::updateFont()
         //m_cp_map[codepoint] = FontGlyph (adv);
 		CodepointMap::iterator glyph_it = m_cp_map.insert(CodepointMap::value_type(codepoint, FontGlyph(adv))).first;
 		m_cp_map_index.insert(std::make_pair(codepoint, glyph_it));
-#ifdef GUI_KERNING_ENABLED
-		if (FT_HAS_KERNING(m_fontFace))
-		{
-			FT_UInt  right;
-			FT_ULong right_code = FT_Get_First_Char(m_fontFace, &right);
-			for (;right; right_code = FT_Get_Next_Char(m_fontFace, right_code, &right))
-			{
-				FT_Vector kern_vect;
-				FT_Get_Kerning(m_fontFace, gindex, right, FT_KERNING_DEFAULT, &kern_vect);
-				if (!kern_vect.x)
-					continue;
-				(*glyph_it).second.addKerning(right_code, kern_vect.x * float(FT_POS_COEF) * to_units);
-			}
-		}
-#endif
 
         // proceed to next glyph
         codepoint = FT_Get_Next_Char (m_fontFace, codepoint, &gindex);
@@ -522,5 +507,32 @@ void FreeTypeFont::updateFont()
 
     setMaxCodepoint (max_codepoint);
 }
+
+#ifdef GUI_KERNING_ENABLED
+// One glyph's row of the kerning table. Doing this for every glyph while the
+// font loads meant a FreeType lookup for each pair of the font's glyphs,
+// tens of millions for a font that covers a few scripts.
+void FreeTypeFont::loadKerning(utf32 codepoint, const FontGlyph& glyph)
+{
+	if (!m_fontFace || !FT_HAS_KERNING(m_fontFace))
+		return;
+
+	const FT_UInt left = FT_Get_Char_Index(m_fontFace, codepoint);
+	if (!left)
+		return;
+
+	const float to_units = 1.0f / m_pixelScale;
+	FT_UInt  right;
+	FT_ULong right_code = FT_Get_First_Char(m_fontFace, &right);
+	for (;right; right_code = FT_Get_Next_Char(m_fontFace, right_code, &right))
+	{
+		FT_Vector kern_vect;
+		FT_Get_Kerning(m_fontFace, left, right, FT_KERNING_DEFAULT, &kern_vect);
+		if (!kern_vect.x)
+			continue;
+		glyph.addKerning(right_code, kern_vect.x * float(FT_POS_COEF) * to_units);
+	}
+}
+#endif
 
 }

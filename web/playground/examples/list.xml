@@ -1,0 +1,29 @@
+<?xml version="1.0" ?>
+<!-- A list box filled from script when it loads. Click a row to pick it. -->
+<root>
+	<Children>
+		<FrameWindow name="Pantry" file="base\framewindow.xml">
+			<Properties>
+				<Area>40 30 260 250</Area>
+				<Title>List box</Title>
+			</Properties>
+			<Children>
+				<ListBox name="Fruit" file="base\listbox.xml">
+					<Properties>
+						<Area>16 44 228 150</Area>
+					</Properties>
+					<Events>
+						<On_Load>Pantry.fill()</On_Load>
+						<On_Clicked>Pantry.onClick()</On_Clicked>
+					</Events>
+				</ListBox>
+				<Label name="Picked" file="base\label.xml">
+					<Properties>
+						<Area>16 206 228 16</Area>
+						<Text>nothing picked</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</FrameWindow>
+	</Children>
+</root>

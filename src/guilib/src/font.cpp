@@ -211,10 +211,11 @@ namespace gui
 		{
 	#ifdef GUI_KERNING_ENABLED
 			if (extent.last)
-				extent.advance += extent.last->getKerning(text[c]) * x_scale;
+				extent.advance += getKerning(extent.lastChar, *extent.last, text[c]) * x_scale;
 	#endif
 			const FontGlyph* glyph = getGlyphData(text[c]);
 			extent.last = glyph;
+			extent.lastChar = text[c];
 
 			if (glyph)
 			{
@@ -268,7 +269,7 @@ namespace gui
 				cur_extent += glyph->getAdvance(x_scale);
 	#ifdef GUI_KERNING_ENABLED
 				if (c < char_count - 1)
-					cur_extent += glyph->getKerning(text[c+1]) * x_scale;
+					cur_extent += getKerning(text[c], *glyph, text[c+1]) * x_scale;
 	#endif
 				if (pixel < cur_extent)
 					return c;
@@ -655,7 +656,7 @@ namespace gui
 				cur_pos.x += glyph->getAdvance(x_scale);
 	#ifdef GUI_KERNING_ENABLED
 				if (c < length - 1)
-					cur_pos.x += glyph->getKerning(text[c+1]) * x_scale;
+					cur_pos.x += getKerning(text[c], *glyph, text[c+1]) * x_scale;
 	#endif
 			}
 		}
@@ -705,7 +706,7 @@ namespace gui
 					cur_pos.x += glyph->getAdvance(x_scale);
 	#ifdef GUI_KERNING_ENABLED
 					if (c < char_count - 1)
-						cur_pos.x += glyph->getKerning(text[c+1]) * x_scale;
+						cur_pos.x += getKerning(text[c], *glyph, text[c+1]) * x_scale;
 	#endif
 					// That's where we adjust the size of each space character
 					if ((text[c] == ' ') || (text[c] == '\t'))

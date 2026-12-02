@@ -1,0 +1,5 @@
+# What web/build.py needs. brotli is for writing woff2 fonts.
+Markdown==3.10
+Pygments==2.19.2
+fonttools==4.60.1
+brotli==1.2.0

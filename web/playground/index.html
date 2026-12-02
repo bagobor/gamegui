@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playground · gamegui</title>
+<meta name="description" content="Edit a gamegui XML layout and its Luau script and watch the library draw it, live, in your browser.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/vendor/codemirror/lib/codemirror.css">
+<link rel="stylesheet" href="../assets/vendor/codemirror/addon/hint/show-hint.css">
+<link rel="stylesheet" href="playground.css">
+</head>
+<body class="playground">
+{{header}}
+<main class="bench" id="bench">
+	<section class="pane editor-pane" aria-label="Layout source">
+		<div class="pane-bar">
+			<div class="tabs" role="tablist" aria-label="Files">
+				<button role="tab" id="tab-xml" aria-selected="true" aria-controls="editor">layout.xml</button>
+				<button role="tab" id="tab-lua" aria-selected="false" aria-controls="editor" tabindex="-1">layout.lua</button>
+			</div>
+			<div class="tools">
+				<label for="example">Example</label>
+				<select id="example"></select>
+				<button type="button" id="revert" title="Put the example's own text back">Revert</button>
+				<button type="button" id="share" title="Copy a link that opens this layout">Copy link</button>
+			</div>
+		</div>
+		<div id="editor" role="tabpanel" aria-labelledby="tab-xml"></div>
+		<details class="log" id="log">
+			<summary><span id="log-summary">Log</span></summary>
+			<ol id="log-lines" aria-live="polite"></ol>
+		</details>
+	</section>
+
+	<div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the editor and the preview" tabindex="0"></div>
+
+	<section class="pane preview-pane" aria-label="Live preview">
+		<div class="pane-bar">
+			<span class="pane-title">Preview</span>
+			<output id="status" class="status" aria-live="polite">Loading the library…</output>
+		</div>
+		<div class="stage">
+			<canvas id="preview" tabindex="0" aria-label="The layout, drawn by gamegui. Click to type into it; Escape returns the keyboard to the page."></canvas>
+			<p class="stage-note" id="stage-note" hidden></p>
+		</div>
+		<p class="pane-foot">
+			<span>The library itself draws this, compiled to WebAssembly. Click it to type; Esc hands the keyboard back.</span>
+			<span id="meter"></span>
+		</p>
+	</section>
+</main>
+
+<script src="../assets/vendor/codemirror/lib/codemirror.js"></script>
+<script src="../assets/vendor/codemirror/mode/xml/xml.js"></script>
+<script src="../assets/vendor/codemirror/mode/lua/lua.js"></script>
+<script src="../assets/vendor/codemirror/addon/hint/show-hint.js"></script>
+<script src="../assets/vendor/codemirror/addon/edit/closetag.js"></script>
+<script src="../assets/vendor/codemirror/addon/edit/matchbrackets.js"></script>
+<script src="../assets/vendor/codemirror/addon/fold/xml-fold.js"></script>
+<script src="../assets/vendor/codemirror/addon/edit/matchtags.js"></script>
+<script src="../assets/vendor/codemirror/addon/selection/active-line.js"></script>
+<script type="module" src="playground.js"></script>
+</body>
+</html>
