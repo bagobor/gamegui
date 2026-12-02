@@ -715,6 +715,8 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	//if (m_invalidated)
 	{
 		m_system.getRenderer().startCaptureForCache(this);
+		// skin images with a shadow may draw past the window, inside its parent
+		m_system.getRenderer().setBleedClip(clip);
 
 		render(destrect, cliprect); // render self first
 		m_system.getRenderer().endCaptureForCache(this);		

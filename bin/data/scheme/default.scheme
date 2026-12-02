@@ -1,5 +1,7 @@
 <?xml version="1.0" ?>
+<!-- A scheme names the skin: the imageset the base templates take their
+     images from, and the default font. The classic scheme has the bitmap skin. -->
 <Scheme Name="default-ui">
-	<DefaultImageset file="skin" />
+	<DefaultImageset file="material" />
 	<DefaultFont file="default.font" />	
 </Scheme>

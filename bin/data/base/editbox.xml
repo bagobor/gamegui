@@ -6,7 +6,7 @@
 		<Visible>true</Visible>
 		<TabStop>true</TabStop>
 		<Text />
-		<FrameImagery imageset="skin">
+		<FrameImagery>
 			<Left Image="EditFrameLeft" />
 			<Right Image="EditFrameRight" />
 			<Background Image="EditFrameMiddle" />

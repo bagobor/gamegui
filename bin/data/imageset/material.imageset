@@ -1,0 +1,197 @@
+<?xml version="1.0" ?>
+<!-- The material skin: every image is made of distance field layers, so the
+     controls stay sharp at any size and pixel density. The shapes come from
+     one small atlas, material_field.png; colour, outline and shadow are set
+     here, layer by layer.
+
+     The image ids are those of the classic bitmap skin (skin.imageset), which
+     the templates in base/ ask for. Ids this skin leaves out, such as the end
+     pieces of a button or the edges of a window frame, are not drawn: a
+     sliced layer draws the whole control from one shape. To restyle the skin
+     change the colours below; the palette is Material 3's baseline light
+     scheme:
+
+       primary               0.404 0.314 0.643    surface              0.996 0.969 1
+       primary container     0.918 0.867 1        surface container    0.969 0.949 0.980 (low),
+       secondary container   0.910 0.871 0.973      0.953 0.929 0.969, 0.902 0.878 0.914 (highest)
+       outline               0.475 0.455 0.494    on surface           0.114 0.106 0.125
+       outline variant       0.792 0.769 0.816    on surface variant   0.286 0.271 0.310
+
+     The atlas is built from the masks in tools/skin_field by
+     tools/make_distance_field.py; tools/skin_field/draw_masks.py has the command.
+     See "Distance field layers" in docs/xml-reference.md. -->
+<Imageset id="material">
+	<Textures>
+		<Texture id="field" file="material_field.png" />
+	</Textures>
+	<Images>
+		<!-- A frame window is one rounded box in two images. The caption's box runs
+		on below the image and the body's starts above it: each draws the half
+		that lies in its own rect, so the caption keeps the top corners and the
+		body the bottom ones. Their shadows bleed out of the window on the
+		sides that have no neighbour. -->
+		<Image id="TitlebarMiddle" width="32" height="32" bleed="14 10 14 0">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="0" width="32" height="64" slice="22" color="0.918 0.867 1 1" shadow="0 0 0 0.4" shadowOffset="0 3" shadowSoftness="6" />
+		</Image>
+		<Image id="Background" width="32" height="32" bleed="14 0 14 16">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="-32" width="32" height="64" slice="22" color="0.969 0.949 0.980 1" shadow="0 0 0 0.4" shadowOffset="0 3" shadowSoftness="6" />
+		</Image>
+
+		<!-- Icon buttons: the icon alone, with a state layer behind it when the
+		cursor is over the button or presses it. A frame window hangs this
+		button from the top of its caption, so the icon sits low in the image,
+		level with the title, and the state layer bleeds out below. -->
+		<Image id="CloseButton" width="44" height="20" bleed="0 0 0 4">
+			<Rect texture="field" left="408" top="0" right="480" bottom="72" field="12" x="17" y="9" width="10" height="10" color="0.286 0.271 0.310 1" />
+		</Image>
+		<Image id="CloseButtonHover" width="44" height="20" bleed="0 0 0 4">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="12" y="4" width="20" height="20" color="0.114 0.106 0.125 0.10" />
+			<Rect texture="field" left="408" top="0" right="480" bottom="72" field="12" x="17" y="9" width="10" height="10" color="0.114 0.106 0.125 1" />
+		</Image>
+		<Image id="CloseButtonPushed" width="44" height="20" bleed="0 0 0 4">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="12" y="4" width="20" height="20" color="0.114 0.106 0.125 0.20" />
+			<Rect texture="field" left="408" top="0" right="480" bottom="72" field="12" x="17" y="9" width="10" height="10" color="0.114 0.106 0.125 1" />
+		</Image>
+
+		<!-- Check box: an outlined box, filled with the primary colour and ticked
+		when checked. -->
+		<Image id="CheckboxUnchecked" width="13" height="13">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="1.5" y="1.5" width="10" height="10" color="1 1 1 1" outline="0.286 0.271 0.310 1" outlineWidth="1.25" />
+		</Image>
+		<Image id="CheckboxUncheckedHovered" width="13" height="13">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="1.5" y="1.5" width="10" height="10" color="0.918 0.867 1 1" outline="0.404 0.314 0.643 1" outlineWidth="1.25" />
+		</Image>
+		<Image id="CheckboxChecked" width="13" height="13">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="1.5" y="1.5" width="10" height="10" color="0.404 0.314 0.643 1" outline="0.404 0.314 0.643 1" outlineWidth="1.25" />
+			<Rect texture="field" left="144" top="0" right="216" bottom="72" field="12" x="3" y="3" width="7" height="7" color="1 1 1 1" />
+		</Image>
+		<Image id="CheckboxCheckedHovered" width="13" height="13">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="1.5" y="1.5" width="10" height="10" color="0.498 0.404 0.745 1" outline="0.498 0.404 0.745 1" outlineWidth="1.25" />
+			<Rect texture="field" left="144" top="0" right="216" bottom="72" field="12" x="3" y="3" width="7" height="7" color="1 1 1 1" />
+		</Image>
+
+		<!-- Button: a tonal pill. The circle is sliced down the middle, so it
+		stretches into a pill of any length; where the button is lower than the
+		slice the ends shrink to fit. There are no end pieces. -->
+		<Image id="ButtonMiddleNormal" width="28" height="28">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="28" height="28" slice="14" color="0.910 0.871 0.973 1" />
+		</Image>
+		<Image id="ButtonMiddleHovered" width="28" height="28">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="28" height="28" slice="14" color="0.847 0.808 0.910 1" />
+		</Image>
+		<Image id="ButtonMiddlePushed" width="28" height="28">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="28" height="28" slice="14" color="0.816 0.776 0.875 1" />
+		</Image>
+
+		<!-- Edit box, key binder and combo box: an outlined field. -->
+		<Image id="EditFrameMiddle" width="22" height="31">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="1" y="1" width="20" height="29" slice="11" color="1 1 1 1" outline="0.475 0.455 0.494 1" outlineWidth="1" />
+		</Image>
+		<Image id="EditBoxCarat" width="3" height="16">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="1" y="0" width="1" height="16" slice="0.5" color="0.404 0.314 0.643 1" />
+		</Image>
+		<Image id="TextSelectionBrush" width="9" height="16">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="0" width="9" height="16" slice="5.5" color="0.816 0.737 1 1" />
+		</Image>
+
+		<!-- Panel and list box: an outlined card. -->
+		<Image id="WindowFill" width="8" height="8">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="1" y="1" width="6" height="6" slice="16.5" color="0.996 0.969 1 1" outline="0.792 0.769 0.816 1" outlineWidth="1" />
+		</Image>
+
+		<!-- Menu and tooltip float above the windows. -->
+		<Image id="MenuFill" width="16" height="16" bleed="10 6 10 12">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="0" width="16" height="16" slice="11" color="0.953 0.929 0.969 1" shadow="0 0 0 0.4" shadowOffset="0 2" shadowSoftness="4" />
+		</Image>
+		<Image id="MenuSelection" width="16" height="16">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="2" y="0" width="12" height="16" slice="8.25" color="0.404 0.314 0.643 1" />
+		</Image>
+		<Image id="TooltipFill" width="16" height="16" bleed="8 5 8 10">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="0" width="16" height="16" slice="11" color="0.902 0.878 0.914 1" shadow="0 0 0 0.4" shadowOffset="0 2" shadowSoftness="3" />
+		</Image>
+
+		<!-- Progress bar: a thin pill on its track, both 5 units clear of the
+		control's top and bottom. -->
+		<Image id="ProgressBarTrack" width="16" height="16">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="5" width="16" height="6" slice="3" color="0.910 0.871 0.973 1" />
+		</Image>
+		<Image id="ProgressBarFill" width="16" height="16">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="5" width="16" height="6" slice="3" color="0.404 0.314 0.643 1" />
+		</Image>
+		<Image id="GrayImageBar" width="64" height="12">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="64" height="12" slice="6" color="0.902 0.878 0.914 1" />
+		</Image>
+		<Image id="HealthImageBar" width="64" height="12">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="64" height="12" slice="6" color="0.220 0.557 0.235 1" />
+		</Image>
+
+		<!-- Slider: a track and a bar for the thumb. -->
+		<Image id="SliderTrack" width="8" height="4">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="8" height="4" slice="2" color="0.792 0.769 0.816 1" />
+		</Image>
+		<Image id="VScrollThumbNormal" width="10" height="16">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="3" y="0" width="4" height="16" slice="2" color="0.404 0.314 0.643 1" />
+		</Image>
+		<Image id="VScrollThumbHovered" width="10" height="16">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="3" y="0" width="4" height="16" slice="2" color="0.498 0.404 0.745 1" />
+		</Image>
+		<Image id="VScrollThumbPushed" width="10" height="16">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="3.5" y="0" width="3" height="16" slice="1.5" color="0.310 0.216 0.545 1" />
+		</Image>
+
+		<!-- Scroll bar: a faint track between the arrows, a pill for the thumb. -->
+		<Image id="VScrollFill" width="17" height="48">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="6" y="17" width="5" height="14" slice="2.5" color="0.114 0.106 0.125 0.08" />
+		</Image>
+		<Image id="VScrollThumbFillNormal" width="17" height="8">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="5" y="0" width="7" height="8" slice="3.5" color="0.475 0.455 0.494 1" />
+		</Image>
+		<Image id="VScrollThumbFillHovered" width="17" height="8">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="5" y="0" width="7" height="8" slice="3.5" color="0.286 0.271 0.310 1" />
+		</Image>
+		<Image id="VScrollThumbFillPushed" width="17" height="8">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="5" y="0" width="7" height="8" slice="3.5" color="0.404 0.314 0.643 1" />
+		</Image>
+		<Image id="VScrollUpNormal" width="17" height="17">
+			<Rect texture="field" left="216" top="0" right="288" bottom="48" field="12" x="4.5" y="6.5" width="8" height="4" color="0.286 0.271 0.310 1" />
+		</Image>
+		<Image id="VScrollUpHovered" width="17" height="17">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0.5" y="0.5" width="16" height="16" color="0.114 0.106 0.125 0.10" />
+			<Rect texture="field" left="216" top="0" right="288" bottom="48" field="12" x="4.5" y="6.5" width="8" height="4" color="0.114 0.106 0.125 1" />
+		</Image>
+		<Image id="VScrollUpPushed" width="17" height="17">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0.5" y="0.5" width="16" height="16" color="0.114 0.106 0.125 0.20" />
+			<Rect texture="field" left="216" top="0" right="288" bottom="48" field="12" x="4.5" y="6.5" width="8" height="4" color="0.114 0.106 0.125 1" />
+		</Image>
+		<Image id="VScrollDownNormal" width="17" height="17">
+			<Rect texture="field" left="288" top="0" right="360" bottom="48" field="12" x="4.5" y="6.5" width="8" height="4" color="0.286 0.271 0.310 1" />
+		</Image>
+		<Image id="VScrollDownHovered" width="17" height="17">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0.5" y="0.5" width="16" height="16" color="0.114 0.106 0.125 0.10" />
+			<Rect texture="field" left="288" top="0" right="360" bottom="48" field="12" x="4.5" y="6.5" width="8" height="4" color="0.114 0.106 0.125 1" />
+		</Image>
+		<Image id="VScrollDownPushed" width="17" height="17">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0.5" y="0.5" width="16" height="16" color="0.114 0.106 0.125 0.20" />
+			<Rect texture="field" left="288" top="0" right="360" bottom="48" field="12" x="4.5" y="6.5" width="8" height="4" color="0.114 0.106 0.125 1" />
+		</Image>
+
+		<!-- Fold marks of the categorized list: folded, then open. -->
+		<Image id="PlusNormal" width="16" height="16">
+			<Rect texture="field" left="360" top="0" right="408" bottom="72" field="12" x="6" y="3.5" width="4.5" height="9" color="0.286 0.271 0.310 1" />
+		</Image>
+		<Image id="MinusNormal" width="16" height="16">
+			<Rect texture="field" left="288" top="0" right="360" bottom="48" field="12" x="3.5" y="6" width="9" height="4.5" color="0.286 0.271 0.310 1" />
+		</Image>
+
+		<!-- Resize grip of a frame window. -->
+		<Image id="ResizeGripNormal" width="10" height="10">
+			<Rect texture="field" left="480" top="0" right="552" bottom="72" field="12" x="0" y="0" width="10" height="10" color="0.475 0.455 0.494 1" />
+		</Image>
+		<Image id="ResizeGripHovered" width="10" height="10">
+			<Rect texture="field" left="480" top="0" right="552" bottom="72" field="12" x="0" y="0" width="10" height="10" color="0.286 0.271 0.310 1" />
+		</Image>
+		<Image id="ResizeGripPushed" width="10" height="10">
+			<Rect texture="field" left="480" top="0" right="552" bottom="72" field="12" x="0" y="0" width="10" height="10" color="0.404 0.314 0.643 1" />
+		</Image>
+	</Images>
+</Imageset>

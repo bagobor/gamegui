@@ -6,7 +6,7 @@
 		<Horizontal>false</Horizontal>
 		<Size>17 48</Size>
 		<Step>0.1</Step>
-		<Frame imageset="skin">
+		<Frame>
 			<Left Image="VScrollLeft" />
 			<Right Image="VScrollRight" />
 			<Background Image="VScrollFill" />
@@ -29,7 +29,7 @@
 				<TabStop>false</TabStop>
 				<Align>bottom | hcenter</Align>
 				<Stick>bottom | hcenter</Stick>
-				<States imageset="skin">
+				<States>
 					<Normal image="VScrollDownNormal" />
 					<Hovered image="VScrollDownHovered" />
 					<Pushed image="VScrollDownPushed" />
@@ -44,7 +44,7 @@
 				<TabStop>false</TabStop>
 				<Align>top | hcenter</Align>
 				<Stick>top | hcenter</Stick>
-				<States imageset="skin">
+				<States>
 					<Normal image="VScrollUpNormal" />
 					<Hovered image="VScrollUpHovered" />
 					<Pushed image="VScrollUpPushed" />

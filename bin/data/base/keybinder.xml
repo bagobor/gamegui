@@ -4,7 +4,7 @@
 		<Font>Default</Font>
 		<Visible>true</Visible>
 		<Text>Uninitialized key bind!</Text>
-		<FrameImagery imageset="skin">
+		<FrameImagery>
 			<Left Image="EditFrameLeft" />
 			<Right Image="EditFrameRight" />
 			<Background Image="EditFrameMiddle" />

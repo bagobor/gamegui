@@ -2,8 +2,8 @@
 <Menu name="Menu" file="">
     <Properties>
         <Font>Default</Font>
-        <FrameImagery imageset="skin">
-            <Background Image="WindowFill" />
+        <FrameImagery>
+            <Background Image="MenuFill" />
             <Top Image="WindowBorderTop" />
             <TopLeft Image="WindowBorderTopLeft" />
             <TopRight Image="WindowBorderTopRight" />
@@ -13,7 +13,7 @@
             <BottomRight Image="WindowBorderBottomRight" />
             <Bottom Image="WindowBorderBottom" />
         </FrameImagery>
-        <SelectImagery imageset="skin" Image="TextSelectionBrush" />
+        <SelectImagery Image="MenuSelection" />
     </Properties>
     <Events>
         <!-- Items are added by script: see ContextMenu in menu.lua. A layout

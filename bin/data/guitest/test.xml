@@ -207,7 +207,8 @@
 				<ImageBox name="SliderTrack">
 					<Properties>
 						<Area>16 66 220 4</Area>
-						<imageset>skin</imageset>
+						<!-- no name: the image comes from the scheme's skin -->
+						<imageset />
 						<Image>SliderTrack</Image>
 						<IgnoreInputEvents>true</IgnoreInputEvents>
 					</Properties>

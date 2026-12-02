@@ -20,7 +20,8 @@ class ApplicationGUI : public BaseApplicationGLFW, public efsw::FileWatchListene
 {
 public:
 	/// data_dir holds the GUI data (schemes, imagesets, layouts, scripts).
-	ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api, bool vsync = true);
+	/// scheme names the skin: scheme/<name>.scheme picks the default imageset and font.
+	ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api, bool vsync = true, const std::string& scheme = "default");
 	~ApplicationGUI();
 
 	/// Runs until the window closes, or for max_frames frames when not zero.
@@ -102,6 +103,7 @@ protected:
 protected:
 	std::string m_filename;
 	std::string m_data_dir;
+	std::string m_scheme;
 
 	gui::RenderDevicePtr m_render_device;
 	std::shared_ptr<gui::Renderer> m_render;

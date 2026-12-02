@@ -54,6 +54,7 @@ namespace gui
 		const Image*	m_leftImg;
 		const Image*	m_rightImg;
 		const Image*	m_backImg;
+		const Image*	m_trackImg;	// optional: drawn over the whole control, under the bar
 
 		bool m_signed;
 	};

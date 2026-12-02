@@ -37,7 +37,16 @@ namespace gui
 		Color m_color = Color(1.f, 1.f, 1.f, 1.f);
 		TextEffects m_effects;
 
+		// A sliced layer keeps its corners when the image is stretched: the
+		// outer m_slice units of the box (left, top, right, bottom) are drawn
+		// at their own size from the outer m_sliceTexels texels of the shape,
+		// only the middle stretches, and the box keeps its distance from the
+		// image's edges. All zero: the layer scales with the image.
+		Rect m_slice = Rect(0.f, 0.f, 0.f, 0.f);
+		Rect m_sliceTexels = Rect(0.f, 0.f, 0.f, 0.f);
+
 		bool isField() const { return m_fieldSpread > 0.f; }
+		bool isSliced() const { return m_slice.m_left + m_slice.m_right > 0.f || m_slice.m_top + m_slice.m_bottom > 0.f; }
 	};
 
 	struct RenderImageInfo
@@ -77,12 +86,25 @@ namespace gui
 		void setAdditiveBlend(bool is_addivie) { m_isAdditiveBlend = is_addivie; }
 		bool getAdditiveBlend()  const { return m_isAdditiveBlend; }
 
+		/// @brief - true if the image has distance field layers. Such an
+		/// image is always stretched over its area, never tiled.
+		bool hasFieldLayers() const { return m_hasFieldLayers; }
+
+		/// @brief - how far (left, top, right, bottom, in GUI units) the
+		/// image may draw past the area it is given: room for a shadow or a
+		/// glow around a control. See Renderer::setBleedClip.
+		const Rect& bleed() const { return m_bleed; }
+		void setBleed(const Rect& bleed) { m_bleed = bleed; }
+		bool hasBleed() const { return m_bleed.m_left > 0.f || m_bleed.m_top > 0.f || m_bleed.m_right > 0.f || m_bleed.m_bottom > 0.f; }
+
 	private:
 		Size m_size;
 		SubImages m_data;
 		Imageset* m_parent;
 		std::string m_name;
 		bool m_isAdditiveBlend;
+		bool m_hasFieldLayers = false;
+		Rect m_bleed = Rect(0.f, 0.f, 0.f, 0.f);
 	};
 
 	inline const Size& Image::size() const
@@ -121,6 +143,12 @@ namespace gui
 	//		<Image id="tick box" width="13" height="13">
 	//			<Rect texture="fields" left="0" top="0" right="40" bottom="40" field="4"
 	//				color="1 1 1 1" outline="0.3 0.3 0.3 1" outlineWidth="1" />
+	//		</Image>
+	//		<!-- a sliced layer: the corners keep their size at any area; the
+	//		     image may draw a shadow up to 6 units past its area -->
+	//		<Image id="card" width="24" height="24" bleed="6">
+	//			<Rect texture="fields" left="0" top="0" right="40" bottom="40" field="4" slice="12"
+	//				color="1 1 1 1" shadow="0 0 0 0.3" shadowOffset="0 2" shadowSoftness="3" />
 	//		</Image>
 	//	</Images>
 	//</Imageset>

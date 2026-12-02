@@ -8,7 +8,7 @@
 		<TabStop>true</TabStop>
 		<ReadOnly>true</ReadOnly>
 		<Text />
-		<FrameImagery imageset="skin">
+		<FrameImagery>
 			<Left Image="EditFrameLeft" />
 			<Right Image="EditFrameRight" />
 			<Background Image="EditFrameMiddle" />
@@ -22,7 +22,7 @@
 				<Area>0 0 17 17</Area>
 				<Visible>true</Visible>
 				<TabStop>true</TabStop>
-				<States imageset="skin">
+				<States>
 					<Normal image="VScrollDownNormal" />
 					<Hovered image="VScrollDownHovered" />
 					<Pushed image="VScrollDownPushed" />

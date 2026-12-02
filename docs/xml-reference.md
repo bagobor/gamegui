@@ -204,6 +204,8 @@ shapes with other colours.
 | `outline`, `outlineWidth` | Outline colour and its width outwards from the shape (1) |
 | `glow`, `glowSize` | Glow colour and how far it reaches past the outline (4) |
 | `shadow`, `shadowOffset`, `shadowSoftness` | Shadow colour, its offset `x y` (`2 2`) and its blur (1.5) |
+| `slice` | Corner sizes in GUI units, `n`, `h v` or `l t r b`: the layer is [sliced](#sliced-layers) |
+| `sliceTexels` | The same corners in the field's texels (half the shape's box by default) |
 
 Sizes are in the image's units and grow with the image when it is drawn larger. Things to know:
 
@@ -228,3 +230,96 @@ tools/make_distance_field.py --size 32 --spread 8 bin/data/imageset/skin_field.p
 
 The field is 128 on the outline, 255 `spread` texels inside and 0 that far outside, the encoding
 the fonts' fields use, and every render device draws it with the shader the text effects use.
+
+### Sliced layers
+
+A plain layer is stretched with its image, corners and all. A layer with `slice` keeps its corners:
+the field is cut in nine, the four corners are drawn at the size `slice` gives and the pieces
+between them take up the rest, so one rounded box skins a button of any width, a panel, a window.
+
+```xml
+<!-- a pill: a circle whose two halves stay 14 units wide -->
+<Image id="ButtonMiddleNormal" width="28" height="28">
+	<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12"
+		x="0" y="0" width="28" height="28" slice="14" color="0.910 0.871 0.973 1" />
+</Image>
+<!-- an outlined field with corners of 4 units -->
+<Image id="EditFrameMiddle" width="22" height="31">
+	<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12"
+		x="1" y="1" width="20" height="29" slice="11"
+		color="1 1 1 1" outline="0.475 0.455 0.494 1" outlineWidth="1" />
+</Image>
+```
+
+- `slice` is the size of a corner piece on screen, in GUI units; `sliceTexels` is the part of the
+  field it shows, by default half the shape's box, the whole corner of a symmetric shape. The
+  radius follows: the mask's radius × `slice` ÷ `sliceTexels`. `tools/skin_field/box.png` has a
+  radius of 2/11 of its side, so `slice="11"` gives 4 units and `slice="22"` gives 8; the circle
+  gives a radius of `slice` itself.
+- Where the image is drawn larger, the box keeps its distance from the image's edges (`x`, `y` and
+  what is left on the far side) and the outline, glow and shadow keep their sizes.
+- Corners that do not fit shrink together, keeping their shape: the pill above drawn 24 units high
+  has ends of 12.
+- A side with a slice of 0 has no corner: `slice="4 0"` slices across only.
+- An image with field layers is always stretched over the window, never tiled.
+- Give a thin shape a slice on both axes, or its antialiasing follows the more stretched one.
+
+Controls that are drawn from a left, a middle and a right image (buttons, edit boxes, scroll bars,
+captions) and frames with eight border images need only the middle one in such a skin: an image the
+imageset does not have is skipped, and the middle is drawn over the whole control.
+
+### Bleed
+
+A window clips its images to its own area, which cuts a shadow off. `bleed` on an `Image` lets it
+draw that far past the rect it is given, `n`, `h v` or `l t r b` in GUI units:
+
+```xml
+<Image id="MenuFill" width="16" height="16" bleed="10 6 10 12">
+	<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12"
+		x="0" y="0" width="16" height="16" slice="11" color="0.953 0.929 0.969 1"
+		shadow="0 0 0 0.4" shadowOffset="0 2" shadowSoftness="4" />
+</Image>
+```
+
+The bleed stops at the clip of the window's parent, so a shadow shows over the window's siblings and
+not outside a scroll pane, and a side that is itself clipped (a control half scrolled out) does not
+bleed. A window that fills its parent has nowhere to bleed into: the gallery's tooltip is a window
+12 units larger all round than the panel that draws it.
+
+Two images can share one shape. The material skin's caption and window body are the top and the
+bottom half of one rounded box: the caption's box runs past the bottom of its image (`y="0"
+height="64"` in an image 32 high), the body's starts above its top (`y="-32"`), and each bleeds only
+on the sides where it has no neighbour.
+
+## Skins
+
+A scheme (`scheme/<name>.scheme`) names the default imageset and font; `System` takes the scheme's
+name when it is created. The base templates (`base\button.xml` and the rest) name no imageset, so
+they take their images from the scheme's, and another skin is another imageset with the same image
+names.
+
+```xml
+<Scheme Name="default-ui">
+	<DefaultImageset file="material" />
+	<DefaultFont file="default.font" />
+</Scheme>
+```
+
+| Scheme | Imageset | |
+| --- | --- | --- |
+| `default` | `material.imageset` | Material style: every image is distance field layers over eight shapes (`material_field.png`, 552 × 72 texels), sharp at any size |
+| `classic` | `skin.imageset` | The bitmap skin the library started with |
+
+`guitest --scheme classic` shows the gallery with the other one. A window can still name an imageset
+itself (`<Button imageset="skin" ...>`, or `<imageset>skin</imageset>` for an image box; an empty
+`<imageset />` gives an image box the scheme's).
+
+A progress bar may have a `<Track Image="..." />` in its `<Bar>`, drawn over the whole bar under
+the fill; when the fill is a field image it is drawn over the filled part, so both its ends keep
+their shape.
+
+To recolour the material skin, copy `material.imageset` and change the colours: the palette is
+listed at its top, and no texture changes. To change its shapes, edit the masks:
+`tools/skin_field/draw_masks.py` draws the circle, the arrows, the close cross and the resize grip
+(`box.png` and `tick.png` are drawn by hand), and its header has the command that packs them into
+`material_field.png`.

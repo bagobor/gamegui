@@ -289,6 +289,14 @@
     <Image id="ResizeGripPushed" width="10" height="10" >
       <Rect left="138" top="275" right="148" bottom="285" />
     </Image>
+    <!-- The menu's own images: the material skin draws them differently
+         from a panel's, this one does not. -->
+    <Image id="MenuFill" width="8" height="8" >
+      <Rect left="2" top="256" right="10" bottom="264" />
+    </Image>
+    <Image id="MenuSelection" width="9.0" height="16.0" >
+      <Rect left="80" top="56" right="89" bottom="72" />
+    </Image>
     <Image id="TooltipFill" width="8" height="8" >
       <Rect left="150" top="275" right="158" bottom="283" />
     </Image>

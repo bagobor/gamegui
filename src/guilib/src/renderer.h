@@ -145,6 +145,12 @@ public:
 	// draws img, a distance field, as QuadInfo::sdfEdge describes
 	void	drawDistanceField(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors, float edge, float softness);
 
+	// How far an image with a bleed (a shadow or glow round its shape) may
+	// draw past the rect it is given: WindowBase::draw sets this to the clip
+	// of the window's parent before the window renders.
+	void	setBleedClip(const Rect& clip) { m_bleedClip = clip; }
+	const Rect& getBleedClip() const { return m_bleedClip; }
+
 	void	immediateDraw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors);
 	void	doRender();
 
@@ -238,6 +244,7 @@ protected:
 	// what the next quads are: see drawDistanceField
 	float m_sdfEdge = 0.f;
 	float m_sdfSoftness = 0.f;
+	Rect m_bleedClip = Rect(-1.0e9f, -1.0e9f, 1.0e9f, 1.0e9f);
 
 	bool m_isQueueing;
 	//bool m_autoScale;

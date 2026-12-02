@@ -26,6 +26,8 @@ namespace
 			"guitest [options]\n"
 			"  --renderer <api>     gl, metal, vulkan or software (default gl); this build has: %s\n"
 			"  --data <dir>         GUI data directory (default: ./data, then the source tree's bin/data)\n"
+			"  --scheme <name>      the skin, scheme/<name>.scheme in the data directory: default\n"
+			"                       (the material skin) or classic (the bitmap one)\n"
 			"  --size <w> <h>       window size (default 1024 768)\n"
 			"  --frames <n>         draw n frames, then exit\n"
 			"  --screenshot <file>  save the last frame as a PNG before exiting (implies --frames 30)\n"
@@ -109,6 +111,7 @@ int main(int argc, char** argv)
 	std::string screenshot;
 	std::string script;
 	std::string data_dir;
+	std::string scheme = "default";
 	GraphicsAPI api = GraphicsAPI::OpenGL;
 	bool checkFormats = false;
 
@@ -117,6 +120,9 @@ int main(int argc, char** argv)
 		const std::string arg = argv[i];
 		if (arg == "--data" && i + 1 < argc) {
 			data_dir = argv[++i];
+		}
+		else if (arg == "--scheme" && i + 1 < argc) {
+			scheme = argv[++i];
 		}
 		else if (arg == "--renderer" && i + 1 < argc) {
 			if (!Graphics::parse(argv[++i], api)) {
@@ -181,7 +187,7 @@ int main(int argc, char** argv)
 
 	int result = 0;
 	{
-		ApplicationGUI sample(width, height, "GUI sample", data_dir, api, vsync);
+		ApplicationGUI sample(width, height, "GUI sample", data_dir, api, vsync, scheme);
 		if (bench)
 			sample.setBenchmark(benchWarmup);
 		if (!script.empty()

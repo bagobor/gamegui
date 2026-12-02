@@ -5,6 +5,8 @@
 
 #include "guilib.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -47,7 +49,16 @@ namespace
 		}
 
 		void renderImmediate(const gui::QuadInfo&, gui::Texture*, bool) override {}
-		void render(const gui::Batches&, const gui::Quads&, size_t, gui::Size) override {}
+		void render(const gui::Batches& batches, const gui::Quads& quads, size_t num_batches, gui::Size) override
+		{
+			drawn.clear();
+			for (size_t b = 0; b < num_batches; ++b)
+				for (size_t q = 0; q < batches[b].numQuads; ++q)
+					drawn.push_back(quads[batches[b].startQuad + q]);
+		}
+
+		// the quads of the last frame
+		std::vector<gui::QuadInfo> drawn;
 	};
 
 	struct DiskFilesystem : gui::filesystem
@@ -384,6 +395,129 @@ namespace
 		return failures;
 	}
 
+	// The area the quads of one image cover, and where their edges fall.
+	struct Drawn
+	{
+		size_t count = 0;
+		float left = 1.e9f, top = 1.e9f, right = -1.e9f, bottom = -1.e9f;
+		std::vector<float> xs, ys;
+
+		static void note(std::vector<float>& edges, float v)
+		{
+			for (float e : edges)
+				if (std::fabs(e - v) < 0.05f)
+					return;
+			edges.push_back(v);
+		}
+		bool hasX(float v) const { for (float e : xs) if (std::fabs(e - v) < 0.05f) return true; return false; }
+		bool hasY(float v) const { for (float e : ys) if (std::fabs(e - v) < 0.05f) return true; return false; }
+	};
+
+	Drawn drawImage(gui::Renderer& renderer, NullDevice& device, const gui::Image& image, const gui::Rect& dest, const gui::Rect& clip)
+	{
+		renderer.beginBatching();
+		renderer.draw(image, dest, 1.f, clip, gui::ColorRect(gui::Color(1.f, 1.f, 1.f, 1.f)), gui::ImageOps::Stretch, gui::ImageOps::Stretch);
+		renderer.endBatching();
+		renderer.doRender();
+
+		Drawn d;
+		d.count = device.drawn.size();
+		for (const gui::QuadInfo& q : device.drawn)
+		{
+			d.left = (std::min)(d.left, q.positions[0].x);
+			d.top = (std::min)(d.top, q.positions[0].y);
+			d.right = (std::max)(d.right, q.positions[3].x);
+			d.bottom = (std::max)(d.bottom, q.positions[3].y);
+			Drawn::note(d.xs, q.positions[0].x);
+			Drawn::note(d.xs, q.positions[3].x);
+			Drawn::note(d.ys, q.positions[0].y);
+			Drawn::note(d.ys, q.positions[3].y);
+		}
+		return d;
+	}
+
+	// The default skin is made of distance field layers. A sliced layer keeps
+	// its corners when the image is stretched, and an image with a bleed may
+	// draw its shadow past the rect it is given, inside the bleed clip only.
+	int checkFieldSkin(gui::System& system, NullDevice& device)
+	{
+		int failures = 0;
+		auto fail = [&](const char* what) { printf("FAIL: field skin: %s\n", what); ++failures; };
+		gui::Renderer& renderer = system.getRenderer();
+		const gui::Rect everything(-10000.f, -10000.f, 10000.f, 10000.f);
+
+		gui::ImagesetPtr skin = system.getWindowManager().loadImageset("");
+		if (!skin || skin->GetName() != "material")
+		{
+			fail("the default imageset is not 'material'");
+			return failures;
+		}
+
+		// A button: a circle of 28 units sliced at 14, so a pill. In a rect 24
+		// high its ends shrink to 12 units. The image has no bleed, so the
+		// field's margin outside the rect is clipped away.
+		const gui::Image* button = skin->GetImage("ButtonMiddleNormal");
+		if (!button || !button->hasFieldLayers())
+			fail("ButtonMiddleNormal is not a field image");
+		else
+		{
+			const Drawn narrow = drawImage(renderer, device, *button, gui::Rect(100.f, 100.f, 210.f, 124.f), everything);
+			// three columns; the row between the two ends has no height
+			if (narrow.count != 6)
+				fail("a pill is two rows of three quads");
+			if (!narrow.hasX(100.f) || !narrow.hasX(112.f) || !narrow.hasX(198.f) || !narrow.hasX(210.f))
+				fail("pill ends are not 12 units wide");
+			if (!narrow.hasY(100.f) || !narrow.hasY(112.f) || !narrow.hasY(124.f))
+				fail("pill rows");
+
+			// twice as wide: the ends keep their size
+			const Drawn wide = drawImage(renderer, device, *button, gui::Rect(100.f, 100.f, 320.f, 124.f), everything);
+			if (!wide.hasX(100.f) || !wide.hasX(112.f) || !wide.hasX(308.f) || !wide.hasX(320.f))
+				fail("pill ends changed with the width");
+
+			// no bleed: nothing leaves the rect
+			if (narrow.left < 99.9f || narrow.top < 99.9f || narrow.right > 210.1f || narrow.bottom > 124.1f)
+				fail("an image without a bleed drew outside its rect");
+		}
+
+		// A menu: its shadow bleeds 10 units to the sides, 6 up and 12 down.
+		const gui::Image* menu = skin->GetImage("MenuFill");
+		if (!menu || !menu->hasBleed())
+			fail("MenuFill has no bleed");
+		else
+		{
+			const gui::Rect saved = renderer.getBleedClip();
+			const gui::Rect dest(100.f, 100.f, 200.f, 160.f);
+
+			renderer.setBleedClip(everything);
+			const Drawn open = drawImage(renderer, device, *menu, dest, dest);
+			if (open.left > 96.f || open.right < 204.f || open.bottom < 166.f)
+				fail("the shadow does not leave the rect");
+			if (open.left < 89.9f || open.top < 93.9f || open.right > 210.1f || open.bottom > 172.1f)
+				fail("the shadow leaves the bleed");
+
+			// the parent's clip stops it
+			renderer.setBleedClip(gui::Rect(98.f, 100.f, 500.f, 500.f));
+			const Drawn fenced = drawImage(renderer, device, *menu, dest, dest);
+			if (fenced.left < 97.9f || fenced.top < 99.9f || fenced.bottom < 166.f)
+				fail("the bleed clip does not limit the shadow");
+
+			// a side the clip cut inside the rect does not bleed
+			renderer.setBleedClip(everything);
+			const Drawn cut = drawImage(renderer, device, *menu, dest, gui::Rect(120.f, 100.f, 200.f, 160.f));
+			if (cut.left < 119.9f || cut.right < 204.f)
+				fail("a clipped side bled");
+
+			renderer.setBleedClip(saved);
+		}
+
+		// the bitmap skin is still there, under the same image names
+		gui::ImagesetPtr classic = system.getWindowManager().loadImageset("skin");
+		if (!classic || !classic->GetImage("ButtonMiddleNormal") || classic->GetImage("ButtonMiddleNormal")->hasFieldLayers())
+			fail("the bitmap skin");
+		return failures;
+	}
+
 	gui::event mouseMove(int x, int y)
 	{
 		gui::event e = {};
@@ -513,6 +647,7 @@ int main(int argc, char** argv)
 		}
 
 		failures += checkMemoryStats(system);
+		failures += checkFieldSkin(system, device);
 		failures += checkSandbox(system);
 
 		// A full reset closes the script state and opens a new one (the
