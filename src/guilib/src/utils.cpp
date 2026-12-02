@@ -16,6 +16,8 @@ namespace gui
 	std::wstring UTF8ToUTF16(const std::string& text)
 	{	
 		std::wstring out;
+		// never more units than bytes: one allocation, not one per doubling
+		out.reserve(text.size());
 		utf8::utf8to16(text.begin(), text.end(), std::back_inserter(out));
 		return out;
 	}

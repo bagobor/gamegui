@@ -24,6 +24,18 @@ namespace gui
 		}
 	};
 
+	const std::wstring& MarkupBase::Text::wideText(const std::string& text, size_t at) const
+	{
+		// compare, like the substr this stands in for, throws when the chunk
+		// starts past the end of the text
+		if (text.compare(at, len, wideSource) != 0)
+		{
+			wideSource = text.substr(at, len);
+			wide = UTF8ToUTF16(wideSource);
+		}
+		return wide;
+	}
+
 	void MarkupBase::TextLine::alignContent()
 	{
 		float lineheight = area.getHeight();
@@ -419,9 +431,9 @@ namespace gui
 					const Text* chunk = (*c).get();
 					if(chunk->len > 0 && chunk->len <= len)
 					{
-						FontPtr f = chunk->font;
+						Font* f = chunk->font.get();
 						Color col = chunk->selected ? chunk->selcol : chunk->col;
-						std::string buf = m_text.substr(chunk->start + offset, chunk->len);
+						const std::wstring& buf = chunk->wideText(m_text, chunk->start + offset);
 						Rect rc(chunk->area);
 						rc.offset(rl.getPosition());
 						rc.offset(finalRect.getPosition());

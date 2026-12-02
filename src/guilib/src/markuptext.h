@@ -21,7 +21,14 @@ namespace gui
 			bool			selected;
 			Color			selcol;
 			TextLine*		parent;
+			mutable std::string		wideSource;
+			mutable std::wstring	wide;
 			Text() : area(0.f, 0.f, 0.f, 0.f), start(0), len(0), col(1.f, 1.f, 1.f), selected(false), selcol(1.f, 1.f, 1.f), parent(0) {}
+
+			/// The chunk's characters, len bytes of the text from at, as the
+			/// font draws them. Converted when the bytes under the chunk
+			/// change, not at every draw.
+			const std::wstring& wideText(const std::string& text, size_t at) const;
 			bool isHit(point& pt) 
 			{ 
 				if(!parent) return false;
