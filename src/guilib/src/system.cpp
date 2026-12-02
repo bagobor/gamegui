@@ -68,6 +68,7 @@ System::~System(void)
 	m_tickedWnd.clear();
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
+	m_dirtyLayoutSet.clear();
 	m_focusWindow = 0;
 	m_captureWindow = 0;
 	m_containsMouse = 0;
@@ -116,7 +117,8 @@ void System::onWindowDestroyed(WindowBase* wnd)
 		m_tickedWnd.erase(std::remove(m_tickedWnd.begin(), m_tickedWnd.end(), wnd), m_tickedWnd.end());
 	}
 	m_subscribeTickWnd.erase(std::remove(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), wnd), m_subscribeTickWnd.end());
-	m_dirtyLayouts.erase(std::remove(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), wnd), m_dirtyLayouts.end());
+	if (m_dirtyLayoutSet.erase(wnd))
+		m_dirtyLayouts.erase(std::remove(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), wnd), m_dirtyLayouts.end());
 }
 
 void System::reset()
@@ -138,6 +140,7 @@ void System::reset(bool resources, bool scripts)
 	m_tickedWnd.clear();
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
+	m_dirtyLayoutSet.clear();
 	m_dragContainer = 0;
 	m_tooltipWindow = 0;
 	m_dragWindow = 0;
@@ -858,7 +861,9 @@ void System::draw()
 void System::invalidateLayout(WindowBase* wnd)
 {
 	if (!wnd) return;
-	if (std::find(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), wnd) == m_dirtyLayouts.end())
+	// the set answers "already queued?" without a scan: a load queues
+	// every window it creates, several times over
+	if (m_dirtyLayoutSet.insert(wnd).second)
 		m_dirtyLayouts.push_back(wnd);
 }
 
@@ -918,6 +923,7 @@ void System::updateLayouts()
 			}
 		}
 		m_dirtyLayouts.clear();
+		m_dirtyLayoutSet.clear();
 
 		// The roots are held: a handler may destroy windows (they leave the
 		// queue in onWindowDestroyed) or queue more, never pull a root away
@@ -932,7 +938,7 @@ void System::updateLayouts()
 	if (!m_dirtyLayouts.empty())
 		logEvent(log::warning, "Layouts kept changing for 8 passes; the rest are solved next frame");
 	for (size_t n = 0; n < deferred.size(); ++n)
-		if (std::find(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), deferred[n].get()) == m_dirtyLayouts.end())
+		if (m_dirtyLayoutSet.insert(deferred[n].get()).second)
 			m_dirtyLayouts.push_back(deferred[n].get());
 	m_flushingLayouts = false;
 }

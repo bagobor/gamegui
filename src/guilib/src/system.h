@@ -6,6 +6,8 @@
 #include "scripthost.h"
 #include "memorystats.h"
 
+#include <unordered_set>
+
 namespace gui
 {
 	class WindowBase;
@@ -286,6 +288,7 @@ namespace gui
 		bool						m_tickClear;
 
 		std::vector<WindowBase*>	m_dirtyLayouts;
+		std::unordered_set<WindowBase*>	m_dirtyLayoutSet;	// what m_dirtyLayouts holds
 		bool						m_flushingLayouts;
 		size_t						m_layoutSolves;
 	};
