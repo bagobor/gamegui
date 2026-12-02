@@ -6,6 +6,8 @@
 namespace gui
 {
 	std::wstring UTF8ToUTF16(const std::string& text);
+	/// The same into a string of the caller's, whose memory is used again.
+	void UTF8ToUTF16(const std::string& text, std::wstring& out);
 	std::string UTF16ToUTF8(const std::wstring& wtext);
 
 	class Size;

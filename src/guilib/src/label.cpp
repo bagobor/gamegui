@@ -29,7 +29,8 @@ namespace gui
 		m_text = text;
 		if (!m_centred)
 		{
-			size_t count = m_font->getFormattedLineCount(m_text, m_area, m_format);
+			// the wide text is kept: drawing does not convert it again
+			size_t count = m_font->getFormattedLineCount(wideText(), m_area, m_format);
 			float height = m_font->getLineSpacing() * (float)count;
 			m_area.setHeight(height);
 		}
@@ -48,7 +49,8 @@ namespace gui
 		m_text += text;
 		if (!m_centred)
 		{
-			size_t count = m_font->getFormattedLineCount(m_text, m_area, m_format);
+			// the wide text is kept: drawing does not convert it again
+			size_t count = m_font->getFormattedLineCount(wideText(), m_area, m_format);
 			float height = m_font->getLineSpacing() * (float)count;
 			m_area.setHeight(height);
 		}
@@ -59,7 +61,7 @@ namespace gui
 	{
 		if (m_wtextSource != m_text)
 		{
-			m_wtext = UTF8ToUTF16(m_text);
+			UTF8ToUTF16(m_text, m_wtext);
 			m_wtextSource = m_text;
 		}
 		return m_wtext;
