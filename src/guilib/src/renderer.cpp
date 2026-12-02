@@ -3,6 +3,8 @@
 
 #include "imagesetmanager.h"
 
+#include <cmath>
+
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
@@ -149,7 +151,8 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 	switch (horz)
     {		
 	case ImageOps::Tile:
-		if(dest_rect.getWidth() <= 0.f)
+		// an image without a width has no tiles to count
+		if(dest_rect.getWidth() <= 0.f || !(imgSz.width > 0.f))
 			return;
 		horzTiles = (unsigned int)((dest_rect.getWidth() + (imgSz.width - 1)) / imgSz.width);
 		break;
@@ -162,7 +165,7 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 	switch (vert)
     {
 	case ImageOps::Tile:
-		if(dest_rect.getHeight() <= 0.f)
+		if(dest_rect.getHeight() <= 0.f || !(imgSz.height > 0.f))
 			return;
 		vertTiles = (unsigned int)((dest_rect.getHeight() + (imgSz.height - 1)) / imgSz.height);
 		break;
@@ -182,9 +185,9 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
     // Tiled over an area far larger than its clip (the background of a long
     // list), most tiles would be clipped away one at a time: step over the
     // tiles that cannot reach the clip. 'pad' is how far a tile may draw
-    // outside its own rectangle: what its sub-images overhang, and a unit
-    // for rounding. A tile nearer to the clip than that is drawn, and
-    // clipped, as before.
+    // outside its own rectangle: what its sub-images overhang, and an
+    // allowance for rounding. A tile nearer to the clip than that is drawn,
+    // and clipped, as before.
     const Size& fullSz = img.size();
     bool cull = (horzTiles > 1 || vertTiles > 1) && imgSz.width > 0.f && imgSz.height > 0.f
         && fullSz.width > 0.f && fullSz.height > 0.f;
@@ -208,7 +211,20 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
                     pad = r;
             }
         }
-        // an image whose numbers make no sense: draw every tile
+        // Rounding: a unit, and more far from the origin, where a tile's
+        // size, the difference of two positions added up tile by tile, is a
+        // few float steps off and the overhang multiplies that.
+        const float edges[4] = { dest_rect.m_left, dest_rect.m_top, dest_rect.m_right, dest_rect.m_bottom };
+        float reach = 0.f;
+        for (int i = 0; i < 4; ++i)
+        {
+            if (!(fabsf(edges[i]) <= reach))
+                reach = fabsf(edges[i]);
+        }
+        const float tile = imgSz.width < imgSz.height ? imgSz.width : imgSz.height;
+        pad += (pad / tile + 2.f) * reach * 1.0e-6f;
+
+        // an image or an area whose numbers make no sense: draw every tile
         cull = pad < 1.0e6f;
     }
 

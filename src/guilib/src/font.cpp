@@ -572,9 +572,9 @@ namespace gui
 		Rect	dest_area(draw_area);
 		const float	wrap_width = draw_area.getWidth();
 
-		// The lines are ranges of the text and each character is measured
-		// once as its word joins a line; a line's width is known when it is
-		// drawn.
+		// The lines are ranges of the text. A word is measured on its own,
+		// and once more as it joins a line, never the line again from its
+		// start; a line's width is known when it is drawn.
 		WrapCursor line;
 		while (nextWrappedLine(text, length, wrap_width, x_scale, line))
 		{

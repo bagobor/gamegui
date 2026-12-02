@@ -7,6 +7,8 @@
 #include <luacode.h>
 
 #include <cstdlib>
+#include <memory>
+#include <new>
 
 namespace gui
 {
@@ -150,12 +152,43 @@ ScriptSystem::ScriptSystem(filesystem_ptr fs, lua_State* externalState)
 	reset(externalState);
 }
 
+namespace
+{
+	typedef std::shared_ptr<bool> StateClosed;
+
+	// the destructor of the userdata that watchHostState leaves in a state
+	void stateClosed(lua_State*, void* data)
+	{
+		StateClosed* closed = static_cast<StateClosed*>(data);
+		**closed = true;
+		closed->~StateClosed();
+	}
+}
+
+void ScriptSystem::watchHostState()
+{
+	m_hostStateClosed = std::make_shared<bool>(false);
+	new (lua_newuserdatadtor(m_state, sizeof(StateClosed), stateClosed)) StateClosed(m_hostStateClosed);
+	m_hostStateWatch = lua_ref(m_state, -1);
+	lua_pop(m_state, 1);
+}
+
+void ScriptSystem::unwatchHostState()
+{
+	// Let go of, the userdata is collected in time; what it then sets is a
+	// flag nobody reads any more.
+	if (m_hostStateClosed && !*m_hostStateClosed && m_state)
+		lua_unref(m_state, m_hostStateWatch);
+	m_hostStateClosed.reset();
+}
+
 void ScriptSystem::forgetCompiled()
 {
 	// The loaded functions are held by registry references. A state of the
-	// host's lives on after this, so they are given back; a state of our own
-	// is closed whole by the caller.
-	if (m_ext && m_state)
+	// host's lives on after this, so they are given back, unless the host
+	// has closed it already; a state of our own is closed whole by the
+	// caller.
+	if (m_ext && m_state && hostStateOpen())
 	{
 		for (bytecode_cache_t::iterator it = m_bytecode.begin(); it != m_bytecode.end(); ++it)
 			for (size_t i = 0; i < it->second.functions.size(); ++i)
@@ -167,6 +200,7 @@ void ScriptSystem::forgetCompiled()
 void ScriptSystem::reset(lua_State* externalState) {
 	m_cache.clear();
 	forgetCompiled();
+	unwatchHostState();
 	m_sandboxed = false;
 
 	if (!m_ext && m_state)
@@ -175,6 +209,8 @@ void ScriptSystem::reset(lua_State* externalState) {
 	// A state handed in stays the host's, also when the one before was ours.
 	m_state = externalState;
 	m_ext = externalState != nullptr;
+	if (m_ext)
+		watchHostState();
 
 	if (!m_state)
 	{
@@ -241,6 +277,7 @@ void ScriptSystem::sandbox()
 ScriptSystem::~ScriptSystem()
 {
 	forgetCompiled();
+	unwatchHostState();
 	if(!m_ext)
 		lua_close(m_state);
 }

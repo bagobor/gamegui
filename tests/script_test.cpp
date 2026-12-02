@@ -6,6 +6,7 @@
 #include "guilib.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -416,6 +417,74 @@ namespace
 	}
 }
 
+// Memory for a state whose every freed block is overwritten and kept, so a
+// touch of the state after lua_close reads rubbish at once and each time.
+struct PoisonedMemory
+{
+	std::vector<void*> freed;
+
+	static void* alloc(void* ud, void* ptr, size_t osize, size_t nsize)
+	{
+		PoisonedMemory& self = *static_cast<PoisonedMemory*>(ud);
+		void* fresh = nsize ? malloc(nsize) : nullptr;
+		if (ptr)
+		{
+			if (fresh)
+				memcpy(fresh, ptr, osize < nsize ? osize : nsize);
+			memset(ptr, 0xDD, osize);
+			self.freed.push_back(ptr);
+		}
+		return fresh;
+	}
+
+	~PoisonedMemory()
+	{
+		for (size_t i = 0; i < freed.size(); ++i)
+			free(freed[i]);
+	}
+};
+
+// A host may close its state before the script system that used it is reset
+// or destroyed. The handlers' loaded functions are kept in that state by
+// then, and giving them back to a state that is gone is a use after free.
+static int checkHostStateClosedFirst(const gui::filesystem_ptr& fs, lua_State* other)
+{
+	int failures = 0;
+
+	for (int way = 0; way < 2; ++way)
+	{
+		PoisonedMemory memory;
+		lua_State* gone = lua_newstate(PoisonedMemory::alloc, &memory);
+		luaL_openlibs(gone);
+
+		{
+			gui::ScriptSystem scripts(fs, gone);
+			for (int run = 0; run < 4; ++run)
+			{
+				if (!scripts.ExecuteString("local kept = 1", "kept_handler"))
+				{
+					printf("FAIL: %s\n", scripts.GetLastError().c_str());
+					++failures;
+				}
+			}
+
+			lua_close(gone);
+			if (way == 0)
+			{
+				scripts.reset(other);
+				if (!scripts.ExecuteString("local again = 1", "kept_handler"))
+				{
+					printf("FAIL: after its first state was closed: %s\n", scripts.GetLastError().c_str());
+					++failures;
+				}
+			}
+			// way 1: destroyed with the closed state still set
+		}
+	}
+
+	return failures;
+}
+
 // A state of the host's that the host made safe itself (luaL_sandbox). The
 // scripts run in its globals, where Luau resolves a dotted global path when
 // the bytecode is loaded, so a handler's loaded function must not be kept
@@ -480,7 +549,9 @@ static int checkHostState(const gui::filesystem_ptr& fs)
 		}
 	}
 
-	// Both script systems are gone; the state must still be the host's to use.
+	failures += checkHostStateClosedFirst(fs, L);
+
+	// The script systems are gone; the state must still be the host's to use.
 	lua_getglobal(L, "config");
 	if (!lua_istable(L, -1))
 	{
@@ -566,14 +637,21 @@ static int checkTiledClip(gui::Renderer& renderer, NullDevice& device)
 	auto rnd = [&seed](int n) { seed = seed * 1664525u + 1013904223u; return (int)((seed >> 8) % (unsigned)n); };
 
 	size_t drawn = 0;
-	for (int i = 0; i < 3000; ++i)
+	for (int i = 0; i < 3600; ++i)
 	{
 		const gui::Image& img = images[(size_t)rnd((int)images.size())];
 		const gui::ImageOps horz = rnd(4) ? gui::ImageOps::Tile : gui::ImageOps::Stretch;
 		const gui::ImageOps vert = rnd(4) ? gui::ImageOps::Tile : gui::ImageOps::Stretch;
 
 		// areas from nothing to far larger than the clip, on and off the pixel grid
-		const float x = 0.25f * (float)(rnd(4000) - 2000), y = 0.25f * (float)(rnd(4000) - 2000);
+		float x = 0.25f * (float)(rnd(4000) - 2000), y = 0.25f * (float)(rnd(4000) - 2000);
+		// the last cases far from the origin, where positions are coarse
+		if (i >= 3000)
+		{
+			const float away = 30000.f * (float)(1 << rnd(8));
+			x += rnd(2) ? away : -away;
+			y += rnd(2) ? away : -away;
+		}
 		float w = 0.25f * (float)rnd(1600), h = 0.25f * (float)rnd(1600);
 		// a long list's background: far taller, or wider, than anything shows
 		if (rnd(6) == 0) { h = 9000.f + (float)rnd(30000); w = 0.25f * (float)rnd(160); }
@@ -661,6 +739,23 @@ static int checkTiledClip(gui::Renderer& renderer, NullDevice& device)
 	if (drawn < 10000)
 	{
 		printf("FAIL: tiles: only %d quads drawn over all cases\n", (int)drawn);
+		return 1;
+	}
+
+	// an image without a size has no tiles: nothing drawn, and no endless count
+	const gui::Rect area(0.f, 0.f, 64.f, 64.f);
+	gui::Image::SubImages none { part(2.f, 2.f, 2.f, 10.f, 0.f, 0.f) };
+	const gui::Image flat(&set, "flat", gui::Size(0.f, 8.f), none);
+	const gui::Image thin(&set, "thin", gui::Size(8.f, 0.f), none);
+	renderer.beginBatching();
+	renderer.draw(flat, area, 1.f, area, white, gui::ImageOps::Tile, gui::ImageOps::Stretch);
+	renderer.draw(thin, area, 1.f, area, white, gui::ImageOps::Stretch, gui::ImageOps::Tile);
+	renderer.draw(flat, area, 1.f, area, white, gui::ImageOps::Tile, gui::ImageOps::Tile);
+	renderer.endBatching();
+	renderer.doRender();
+	if (!device.quads.empty())
+	{
+		printf("FAIL: tiles: an image without a size drew %d quads\n", (int)device.quads.size());
 		return 1;
 	}
 	return 0;

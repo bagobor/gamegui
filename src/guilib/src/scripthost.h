@@ -30,6 +30,8 @@ namespace gui
 	public:
 		/// @brief - ctor
 		/// @param externalState - to provide external luaState, 0 - to use own one.
+		/// A state handed in stays the host's. The host may close it before this
+		/// object is destroyed or reset, but must not use the object in between.
 		ScriptSystem(filesystem_ptr fs, lua_State* externalState = NULL);
 		~ScriptSystem();
 
@@ -87,5 +89,14 @@ namespace gui
 		typedef std::unordered_map<std::string, Compiled> bytecode_cache_t;
 		bytecode_cache_t m_bytecode;
 		void forgetCompiled();
+
+		// A host may close its state while this object still has it. A
+		// userdata kept in that state's registry is destroyed with the state
+		// and sets the flag; nothing is given back to a state that is gone.
+		std::shared_ptr<bool> m_hostStateClosed;
+		int m_hostStateWatch = 0;
+		bool hostStateOpen() const { return !m_hostStateClosed || !*m_hostStateClosed; }
+		void watchHostState();
+		void unwatchHostState();
 	};
 }
