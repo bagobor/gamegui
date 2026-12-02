@@ -335,12 +335,19 @@ itself (`<Button imageset="skin" ...>`, or `<imageset>skin</imageset>` for an im
 
 The material skin takes its colours, corner sizes, elevations and state layers from the Material 3
 design tokens (the Expressive update, as published in `androidx.compose.material3`): tonal pill
-buttons that gain a shadow under the cursor and corners of 8 when pressed, outlined text fields
-with a primary outline 3 thick when focused, hollow check boxes with a round state layer, a slider
+buttons whose corners tighten to 8 when pressed, outlined text fields
+with a primary outline 3 thick when focused, check boxes with a round state layer, a slider
 with an active and an inactive track, a line handle and a stop dot, a 4 unit progress line with a
 gap and a stop dot, a menu at elevation level 2 whose row under the cursor gets an 8% state layer,
 a dark tooltip without a shadow, and frame windows shaped as dialogs with corners of 28. The
 sizes are compact: the gallery lays its controls out at about 60% of Material's own heights.
+
+In one thing the skin goes its own way: whatever is pressed stands above the panel it is on.
+Buttons, icon buttons (the close button, the arrows of a scroll bar and of a combo box), check
+boxes, the slider's handle and the scroll bar's thumb cast a shadow at rest and under the cursor
+(elevation level 1; a button rises to level 2 under the cursor) and none while they are held down,
+when they lie level with the panel. Material itself raises only its elevated buttons. Rows of lists
+and menus stay flat.
 
 Some of that needs more than images, so the templates name a few parts that the bitmap skin simply
 does not have (a part whose image is missing is not drawn):
@@ -349,6 +356,7 @@ does not have (a part whose image is missing is not drawn):
 | --- | --- | --- |
 | `editbox.xml`, `combobox.xml`, `keybinder.xml` | `<Focused Image="..." />` in `FrameImagery` | Drawn instead of the background while the box has the keyboard focus |
 | `progressbar.xml` | `<Track Image="..." Gap="4" />`, `<Stop Image="..." />` in `Bar` | The track is drawn over the whole bar under the fill; with a field image and a `Gap` it stops that far from the fill on either side. The stop is drawn at the end of the track. A fill that is a field image is drawn over the filled part only, so both its ends keep their shape |
+| `checkbox.xml` | `<CheckedPushed Image="..." />`, `<UncheckedPushed Image="..." />` in `StateImagery` | Drawn while the mouse button is held on the box; without them it keeps the image it has under the cursor |
 | `slider.xml` | `<Track Active="..." Inactive="..." Stop="..." />` | The track left and right of the thumb, and a mark at its far end |
 | `listbox.xml` | `<SelectImagery Image="ListSelection" />` | The row under the cursor; a field image is stretched across the list |
 | `combobox.xml` | `DropdownFill` as the list's background | The dropped list is a menu in the material skin, a panel in the bitmap one |

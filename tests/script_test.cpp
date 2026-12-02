@@ -439,6 +439,18 @@ namespace
 	// The default skin is made of distance field layers. A sliced layer keeps
 	// its corners when the image is stretched, and an image with a bleed may
 	// draw its shadow past the rect it is given, inside the bleed clip only.
+	// true if one of the image's distance field layers has a shadow
+	bool castsShadow(const gui::Image& image)
+	{
+		for (size_t i = 0; i < image.count(); ++i)
+		{
+			const gui::RenderImageInfo info = image.getRenderInfo(i);
+			if (info.field && info.field->m_effects.hasShadow())
+				return true;
+		}
+		return false;
+	}
+
 	int checkFieldSkin(gui::System& system, NullDevice& device)
 	{
 		int failures = 0;
@@ -454,30 +466,87 @@ namespace
 		}
 
 		// A button: a circle sliced at 24, so a pill at any height up to 48. In a rect 24
-		// high its ends shrink to 12 units. The image has no bleed, so the
-		// field's margin outside the rect is clipped away.
+		// high its ends shrink to 12 units. It stands above its panel: the shape
+		// is drawn twice, its shadow first, and the shadow bleeds 2 units to the
+		// sides, 1 up and 3 down.
 		const gui::Image* button = skin->GetImage("ButtonMiddleNormal");
-		if (!button || !button->hasFieldLayers())
-			fail("ButtonMiddleNormal is not a field image");
+		if (!button || !button->hasFieldLayers() || !button->hasBleed())
+			fail("ButtonMiddleNormal is not a field image with a bleed");
 		else
 		{
-			const Drawn narrow = drawImage(renderer, device, *button, gui::Rect(100.f, 100.f, 210.f, 124.f), everything);
+			const gui::Rect saved = renderer.getBleedClip();
+			renderer.setBleedClip(everything);
+			const gui::Rect dest(100.f, 100.f, 210.f, 124.f);
+			const Drawn narrow = drawImage(renderer, device, *button, dest, dest);
 			// three columns; the row between the two ends has no height
-			if (narrow.count != 6)
-				fail("a pill is two rows of three quads");
-			if (!narrow.hasX(100.f) || !narrow.hasX(112.f) || !narrow.hasX(198.f) || !narrow.hasX(210.f))
+			if (narrow.count != 12)
+				fail("a raised pill is a shadow and a shape, each two rows of three quads");
+			// the ends reach 12 units into the rect; outside it they run on
+			// into the bleed
+			if (!narrow.hasX(112.f) || !narrow.hasX(198.f))
 				fail("pill ends are not 12 units wide");
-			if (!narrow.hasY(100.f) || !narrow.hasY(112.f) || !narrow.hasY(124.f))
+			// the shape's rows meet half way down, the shadow's a unit lower
+			if (!narrow.hasY(112.f) || !narrow.hasY(113.f))
 				fail("pill rows");
 
 			// twice as wide: the ends keep their size
-			const Drawn wide = drawImage(renderer, device, *button, gui::Rect(100.f, 100.f, 320.f, 124.f), everything);
-			if (!wide.hasX(100.f) || !wide.hasX(112.f) || !wide.hasX(308.f) || !wide.hasX(320.f))
+			const gui::Rect wide_dest(100.f, 100.f, 320.f, 124.f);
+			const Drawn wide = drawImage(renderer, device, *button, wide_dest, wide_dest);
+			if (!wide.hasX(112.f) || !wide.hasX(308.f) || wide.hasX(198.f))
 				fail("pill ends changed with the width");
 
-			// no bleed: nothing leaves the rect
-			if (narrow.left < 99.9f || narrow.top < 99.9f || narrow.right > 210.1f || narrow.bottom > 124.1f)
-				fail("an image without a bleed drew outside its rect");
+			// the shadow falls below the button, inside the bleed
+			if (narrow.bottom < 125.f)
+				fail("a button at rest casts no shadow");
+			if (narrow.left < 97.9f || narrow.top < 98.9f || narrow.right > 212.1f || narrow.bottom > 127.1f)
+				fail("the button's shadow leaves the bleed");
+			renderer.setBleedClip(saved);
+
+			// Pressed, it is level with the panel: one shape, no shadow, no
+			// bleed, so nothing leaves the rect.
+			const gui::Image* pushed = skin->GetImage("ButtonMiddlePushed");
+			if (!pushed || pushed->hasBleed())
+				fail("ButtonMiddlePushed bleeds");
+			else
+			{
+				const Drawn down = drawImage(renderer, device, *pushed, dest, everything);
+				if (down.left < 99.9f || down.top < 99.9f || down.right > 210.1f || down.bottom > 124.1f)
+					fail("an image without a bleed drew outside its rect");
+			}
+		}
+
+		// Everything that is pressed casts a shadow at rest and none while it
+		// is held down.
+		struct Raised { const char* rest; const char* pushed; };
+		const Raised raised[] = {
+			{ "ButtonMiddleNormal", "ButtonMiddlePushed" },
+			{ "CloseButton", "CloseButtonPushed" },
+			{ "CheckboxUnchecked", "CheckboxUncheckedPushed" },
+			{ "CheckboxChecked", "CheckboxCheckedPushed" },
+			{ "VScrollThumbNormal", "VScrollThumbPushed" },
+			{ "VScrollThumbFillNormal", "VScrollThumbFillPushed" },
+			{ "VScrollUpNormal", "VScrollUpPushed" },
+			{ "VScrollDownNormal", "VScrollDownPushed" } };
+		for (const Raised& r : raised)
+		{
+			const gui::Image* rest = skin->GetImage(r.rest);
+			const gui::Image* pushed = skin->GetImage(r.pushed);
+			if (!rest || !pushed)
+			{
+				printf("FAIL: field skin: %s or %s is missing\n", r.rest, r.pushed);
+				++failures;
+				continue;
+			}
+			if (!castsShadow(*rest))
+			{
+				printf("FAIL: field skin: %s casts no shadow\n", r.rest);
+				++failures;
+			}
+			if (castsShadow(*pushed))
+			{
+				printf("FAIL: field skin: %s casts a shadow\n", r.pushed);
+				++failures;
+			}
 		}
 
 		// A menu: its shadow bleeds 4 units to the sides, 2 up and 6 down.

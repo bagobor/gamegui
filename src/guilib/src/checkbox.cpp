@@ -22,6 +22,8 @@ namespace gui
 		m_imgCheckedHovered = nullptr;
 		m_imgUnchecked = nullptr;
 		m_imgChecked = nullptr;
+		m_imgUncheckedPushed = nullptr;
+		m_imgCheckedPushed = nullptr;
 	}
 
 	Checkbox::~Checkbox(void)
@@ -98,6 +100,13 @@ namespace gui
 		const Image* states[] = { m_imgUnchecked, m_imgChecked, m_imgUncheckedHovered, m_imgCheckedHovered };
 
 		const Image* state = states[(m_checked ? 1 : 0) + (m_hovered ? 2 : 0)];
+		// held down, with the cursor still on it: releasing here toggles the box
+		if (m_pushed && isCursorInside())
+		{
+			const Image* pushed = m_checked ? m_imgCheckedPushed : m_imgUncheckedPushed;
+			if (pushed)
+				state = pushed;
+		}
 		float offset = 0.f;
 		if(state)
 		{
@@ -144,6 +153,10 @@ namespace gui
 				if (!m_imgUncheckedHovered) {
 					m_imgUncheckedHovered = m_imgUnchecked;
 				}
+
+				// a skin without them shows the hovered images while pressed
+				m_imgCheckedPushed = set[state("CheckedPushed")["Image"].value()];
+				m_imgUncheckedPushed = set[state("UncheckedPushed")["Image"].value()];
 			}
 		}
 	}
