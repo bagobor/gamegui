@@ -214,6 +214,50 @@ namespace gui
 
 		size_t getNextWord (const std::wstring& in_string, size_t start_idx, size_t max_length, std::wstring& out_string) const;
 
+		// The same on a run of characters that lies inside a longer text: the
+		// lines of a text and the lines wrapping makes are drawn and measured
+		// where they are, without a copy of each.
+		float getTextExtent (const wchar_t* text, size_t length, float x_scale);
+		size_t getCharAtPixel (const wchar_t* text, size_t length, size_t start_char, float pixel, float x_scale);
+		size_t drawWrappedText (const wchar_t* text, size_t length, const Rect& draw_area, float z, const Rect& clip_rect,
+								TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale);
+		void drawTextLine (const wchar_t* text, size_t length, const Rect& draw_area, const vec3& position, const Rect& clip_rect,
+							const ColorRect& colours, float x_scale, float y_scale);
+		// 'extent' is the line's width where the caller knows it, or null
+		void drawTextLineJustified (const wchar_t* text, size_t length, const float* extent, const Rect& draw_area, const vec3& position,
+							const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale);
+		// one line, in one of the formats that do not wrap; 'pen' is the left
+		// end of the area on the line's baseline
+		void drawLine (const wchar_t* text, size_t length, const float* extent, const Rect& draw_area, const vec3& pen,
+							const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale);
+
+		// The width getTextExtent gives for the characters added so far, so
+		// that a line is measured once while words are added to it.
+		struct LineExtent
+		{
+			float advance = 0.f;	// where the next character starts
+			float reach = 0.f;		// the right edge of the widest glyph so far
+			const FontGlyph* last = nullptr;
+			// (std::max): windows.h may still define max as a macro here
+			float value() const { return (std::max)(advance, reach); }
+		};
+		void extendExtent (LineExtent& extent, const wchar_t* text, size_t length, float x_scale);
+
+		// Word wrap, a line per call: [begin, end) of the text and its width.
+		// Returns false after the last line.
+		struct WrapCursor
+		{
+			size_t begin = 0, end = 0;
+			float extent = 0.f;
+			bool last = false;
+
+			// where the search stands
+			size_t pos = 0, lineBegin = 0;
+			LineExtent line;
+			bool started = false;
+		};
+		bool nextWrappedLine (const wchar_t* text, size_t length, float wrap_width, float x_scale, WrapCursor& cursor);
+
 		void drawTextLine (const std::wstring& text, const Rect& draw_area, const vec3& position, const Rect& clip_rect, 
 							const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
 
