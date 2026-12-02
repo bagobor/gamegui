@@ -99,27 +99,35 @@ namespace gui
 
 			void send(const Event& event, void *sender)
 			{
-				// find(), not operator[]: a sender nobody listens to must not leave
-				// an empty list behind for unsubscribe() to walk forever after
-				typename subcriptions_map::iterator bi = m_subscriptions.find(0);
-				if (bi != m_subscriptions.end()) {
-					subscriptions_list& broadcast_subs = bi->second;
-					typename subscriptions_list::iterator i = broadcast_subs.begin();
-					for(;i != broadcast_subs.end();++i) {
-						i->handler(event);
-					}
-				}
-				typename subcriptions_map::iterator ci = m_subscriptions.find(sender);
-				if (ci != m_subscriptions.end()) {
-					subscriptions_list& concrete_subs = ci->second;
-					typename subscriptions_list::iterator i = concrete_subs.begin();
-					for(;i != concrete_subs.end();++i) {
-						i->handler(event);
-					}
-				}
+				deliver(event, 0);
+				deliver(event, sender);
 			}
 
 		private:
+			bool subscribed(details::base_listener *listener, void *sender) const
+			{
+				typename subcriptions_map::const_iterator mi = m_subscriptions.find(sender);
+				if (mi == m_subscriptions.end()) return false;
+				for (const subscription& s : mi->second)
+					if (s.m_listener == listener) return true;
+				return false;
+			}
+
+			// find(), not operator[]: a sender nobody listens to must not leave
+			// an empty list behind for unsubscribe() to walk forever after.
+			// The handlers run from a copy: one may unsubscribe or destroy a
+			// listener (its own as well), which erases from the list or the map,
+			// and a listener no longer subscribed by its turn is skipped.
+			void deliver(const Event& event, void *sender)
+			{
+				typename subcriptions_map::iterator mi = m_subscriptions.find(sender);
+				if (mi == m_subscriptions.end()) return;
+				const subscriptions_list subs = mi->second;
+				for (const subscription& s : subs)
+					if (subscribed(s.m_listener, sender))
+						s.handler(event);
+			}
+
 			manager () {}
 			~manager() {}
 

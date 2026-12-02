@@ -1094,6 +1094,39 @@ static int checkEventSubscriptions()
 	CHECK(events.senderCount() == 0, "events: a destroyed listener leaves no senders");
 	watched.fire(4); // nobody is listening any more; must not crash
 
+	// A handler may unsubscribe while its event is being sent: the sole
+	// subscriber leaving erases the sender's list, and another listener it
+	// drops is not called afterwards.
+	{
+		struct Quitter : gui::events::listener
+		{
+			gui::events::listener* drop = nullptr;
+			ProbeSender* from = nullptr;
+			int received = 0;
+			void onProbe(ProbeEvent e)
+			{
+				received += e.value;
+				unsubscribe<ProbeEvent>(from);
+				if (drop) drop->unsubscribe<ProbeEvent>(from);
+			}
+		};
+		Quitter alone;
+		alone.from = &watched;
+		alone.subscribe<ProbeEvent, Quitter>(&Quitter::onProbe, &watched);
+		watched.fire(1);
+		CHECK(alone.received == 1 && events.senderCount() == 0, "events: a handler unsubscribing the only listener mid-send");
+
+		Quitter first;
+		ProbeListener second;
+		first.from = &watched;
+		first.drop = &second;
+		first.subscribe<ProbeEvent, Quitter>(&Quitter::onProbe, &watched);
+		second.subscribe<ProbeEvent, ProbeListener>(&ProbeListener::onProbe, &watched);
+		watched.fire(5);
+		CHECK(first.received == 5 && second.received == 0, "events: a listener dropped mid-send is not called");
+		CHECK(events.senderCount() == 0, "events: both gone after the send");
+	}
+
 	return g_failures - before;
 }
 

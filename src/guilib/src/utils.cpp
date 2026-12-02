@@ -253,7 +253,9 @@ namespace gui
 		/// A whole word that is a finite number >= 0.
 		bool parseNonNegative(const std::string& word, float& out)
 		{
-			if (word.empty())
+			// no minus sign ("-0" reads as negative zero) and no hex ("0x10"),
+			// both of which strtof takes
+			if (word.empty() || word[0] == '-' || word.find_first_of("xX") != std::string::npos)
 				return false;
 			const char* begin = word.c_str();
 			char* end = nullptr;

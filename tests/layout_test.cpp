@@ -107,6 +107,8 @@ namespace
 		CHECK(!gui::StringToPadding("1 2", p) && p == kept, "padding 1 2 rejected");
 		CHECK(!gui::StringToPadding("a", p) && p == kept, "padding a rejected");
 		CHECK(!gui::StringToPadding("-1", p) && p == kept, "padding -1 rejected");
+		CHECK(!gui::StringToPadding("-0", p) && p == kept, "padding -0 rejected");
+		CHECK(!gui::StringToPadding("0x10", p) && p == kept, "padding 0x10 rejected");
 	}
 
 	// ---------------------------------------------------------------------

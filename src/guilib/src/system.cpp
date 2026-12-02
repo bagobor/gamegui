@@ -886,6 +886,7 @@ void System::updateLayouts()
 	// Windows whose root is suspended; held so none is destroyed under
 	// the flush, queued again when it ends.
 	std::vector<window_ptr> deferred;
+	std::unordered_set<WindowBase*> deferredSet; // what deferred holds
 	const int maxPasses = 8;
 	for (int pass = 0; pass < maxPasses && !m_dirtyLayouts.empty(); ++pass)
 	{
@@ -893,6 +894,7 @@ void System::updateLayouts()
 		// its parent's (a window that has just left its parent's layout has
 		// no root of its own). Nothing here runs a handler.
 		std::vector<window_ptr> roots;
+		std::unordered_set<WindowBase*> rootSet; // what roots holds
 		for (size_t n = 0; n < m_dirtyLayouts.size(); ++n)
 		{
 			WindowBase* wnd = m_dirtyLayouts[n];
@@ -909,17 +911,22 @@ void System::updateLayouts()
 				// stays queued until then.
 				if (root->isLayoutSuspended())
 				{
+					if (deferredSet.count(wnd)) continue;
 					window_ptr held = holdWindow(wnd);
-					if (held && std::find(deferred.begin(), deferred.end(), held) == deferred.end())
+					if (held)
+					{
+						deferredSet.insert(wnd);
 						deferred.push_back(held);
+					}
 					continue;
 				}
-				bool known = false;
-				for (size_t r = 0; r < roots.size() && !known; ++r)
-					known = roots[r].get() == root;
-				if (known) continue;
+				if (rootSet.count(root)) continue;
 				window_ptr held = holdWindow(root);
-				if (held) roots.push_back(held);
+				if (held)
+				{
+					rootSet.insert(root);
+					roots.push_back(held);
+				}
 			}
 		}
 		m_dirtyLayouts.clear();
