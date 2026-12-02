@@ -1,13 +1,18 @@
-// Layouts: the size grammar and its parsers, then (later) trees solved on the
-// null device. Argument: the bin/data directory.
+// Layouts: the size grammar and its parsers, then window trees loaded from
+// bin/data/guitest/layout and solved on the null device. Argument: the
+// bin/data directory.
 
 #include "guilib.h"
 #include "src/layout.h"
 #include "src/utils.h"
 #include "test_support.h"
 
+#include <cmath>
 #include <cstdio>
+#include <functional>
+#include <memory>
 #include <string>
+#include <vector>
 
 using namespace test_support;
 
@@ -100,6 +105,255 @@ namespace
 		CHECK(!gui::StringToPadding("a", p) && p == kept, "padding a rejected");
 		CHECK(!gui::StringToPadding("-1", p) && p == kept, "padding -1 rejected");
 	}
+
+	// ---------------------------------------------------------------------
+	// Trees solved on the null device
+
+	std::string g_root;
+
+	/// One gui::System on its own device and renderer.
+	struct Fixture
+	{
+		CollectingLog log;
+		NullDevice device;
+		gui::filesystem_ptr fs;
+		gui::Renderer renderer;
+		gui::System system;
+
+		Fixture()
+			: fs(std::make_shared<DiskFilesystem>(g_root))
+			, renderer(device, fs)
+			, system(renderer, "default", nullptr, log)
+		{
+		}
+
+		/// Loads a file from guitest/layout into the root window.
+		bool load(const char* file)
+		{
+			std::string path = std::string("guitest/layout/") + file;
+			return CHECK(system.loadXml(path) != nullptr, (std::string("loads ") + path).c_str());
+		}
+
+		gui::WindowBase* find(const char* path)
+		{
+			gui::WindowBase* w = system.find(path);
+			CHECK(w != nullptr, (std::string("finds ") + path).c_str());
+			return w;
+		}
+
+		~Fixture()
+		{
+			if (!log.errors.empty())
+				CHECK(false, "no errors logged");
+		}
+	};
+
+	/// Area as left, top, width, height.
+	bool areaIs(gui::WindowBase* w, float x, float y, float width, float height, const char* name)
+	{
+		if (!w)
+			return CHECK(false, name);
+		const gui::Rect& a = w->getArea();
+		bool same = a.m_left == x && a.m_top == y && a.getWidth() == width && a.getHeight() == height;
+		if (!same)
+			printf("  %s: %s is (%g, %g, %g, %g), expected (%g, %g, %g, %g)\n", name, w->getName().c_str(),
+				a.m_left, a.m_top, a.getWidth(), a.getHeight(), x, y, width, height);
+		return CHECK(same, name);
+	}
+
+	bool finite(gui::WindowBase* w)
+	{
+		if (!w) return false;
+		const gui::Rect& a = w->getArea();
+		return std::isfinite(a.m_left) && std::isfinite(a.m_top) && std::isfinite(a.m_right) && std::isfinite(a.m_bottom);
+	}
+
+	void test_row_basic()
+	{
+		Fixture f;
+		if (!f.load("row_basic.xml")) return;
+		f.system.updateLayouts();
+		areaIs(f.find("Row.A"), 10, 10, 50, 20, "row_basic A");
+		areaIs(f.find("Row.B"), 65, 10, 170, 20, "row_basic B");
+		areaIs(f.find("Row.C"), 240, 10, 50, 20, "row_basic C");
+		areaIs(f.find("Row"), 0, 0, 300, 100, "row_basic root keeps its area");
+	}
+
+	void test_column_align()
+	{
+		Fixture f;
+		if (!f.load("column_align.xml")) return;
+		f.system.updateLayouts();
+		areaIs(f.find("Column.Child"), 50, 80, 100, 40, "column_align");
+	}
+
+	void test_child_align_right_bottom()
+	{
+		Fixture f;
+		if (!f.load("align_right_bottom.xml")) return;
+		f.system.updateLayouts();
+		areaIs(f.find("Row.Child"), 160, 70, 40, 30, "child_align_right_bottom");
+	}
+
+	void test_nested_parent_relative()
+	{
+		Fixture f;
+		if (!f.load("nested.xml")) return;
+		f.system.updateLayouts();
+		areaIs(f.find("Column.Inner"), 10, 10, 280, 28, "nested_parent_relative row");
+		areaIs(f.find("Column.Inner.Leaf"), 4, 4, 20, 20, "nested_parent_relative leaf");
+	}
+
+	void test_fit_root()
+	{
+		Fixture f;
+		if (!f.load("fit_root.xml")) return;
+		f.system.updateLayouts();
+		areaIs(f.find("Fit"), 30, 40, 60, 24, "fit_root size");
+		areaIs(f.find("Fit.A"), 4, 4, 30, 10, "fit_root A");
+		areaIs(f.find("Fit.B"), 36, 4, 20, 16, "fit_root B");
+	}
+
+	void test_percent_and_minmax()
+	{
+		Fixture f;
+		if (!f.load("percent_minmax.xml")) return;
+		f.system.updateLayouts();
+		areaIs(f.find("Row.Quarter"), 0, 0, 100, 10, "percent_and_minmax 25%");
+		areaIs(f.find("Row.Capped"), 100, 0, 120, 10, "percent_and_minmax grow max 120");
+		areaIs(f.find("Row.Free"), 220, 0, 180, 10, "percent_and_minmax grow");
+	}
+
+	void test_skips()
+	{
+		Fixture f;
+		if (!f.load("skips.xml")) return;
+		f.system.updateLayouts();
+		areaIs(f.find("Row.N1"), 10, 10, 30, 20, "skips N1 at the padding edge");
+		areaIs(f.find("Row.N2"), 40, 10, 30, 20, "skips N2 next to N1");
+		areaIs(f.find("Row.Ignored"), 77, 66, 10, 10, "skips ignored child keeps its area");
+		areaIs(f.find("Row.Sticked"), 300 - 10 - 3, 2, 10, 10, "skips sticked child stays sticked");
+		areaIs(f.find("Row.Hidden"), 0, 0, 40, 20, "skips hidden child untouched");
+	}
+
+	void test_auto_container_fits()
+	{
+		Fixture f;
+		if (!f.load("auto_container.xml")) return;
+		f.system.updateLayouts();
+		areaIs(f.find("Row.Col"), 0, 0, 50, 34, "auto_container_fits");
+		areaIs(f.find("Row.Col.B"), 0, 14, 50, 20, "auto_container_fits B");
+	}
+
+	void test_leaf_with_children_untouched()
+	{
+		Fixture f;
+		if (!f.load("leaf_children.xml")) return;
+		f.system.updateLayouts();
+		areaIs(f.find("Row.Leaf"), 5, 5, 50, 50, "leaf_with_children_untouched leaf");
+		areaIs(f.find("Row.Leaf.Grand"), 5, 6, 10, 10, "leaf_with_children_untouched grandchild");
+	}
+
+	void collectAreas(gui::WindowBase& w, std::vector<std::pair<gui::WindowBase*, gui::Rect>>& out)
+	{
+		out.push_back(std::make_pair(&w, w.getArea()));
+		for (auto& child : w.getChildren())
+			collectAreas(*child, out);
+	}
+
+	void test_non_layout_tree_untouched()
+	{
+		Fixture f;
+		f.log.quiet = true;
+		if (!CHECK(f.system.loadXml("guitest/test.xml") != nullptr, "non_layout_tree_untouched loads")) return;
+		f.system.updateLayouts();   // whatever loading left behind
+		std::vector<std::pair<gui::WindowBase*, gui::Rect>> before, after;
+		collectAreas(f.system.getRootWindow(), before);
+		CHECK(f.system.pendingLayoutCount() == 0, "non_layout_tree_untouched nothing queued");
+		f.system.updateLayouts();
+		collectAreas(f.system.getRootWindow(), after);
+		bool same = before.size() == after.size();
+		for (size_t i = 0; same && i < before.size(); ++i)
+			same = before[i].first == after[i].first && before[i].second == after[i].second;
+		CHECK(same, "non_layout_tree_untouched areas identical");
+		CHECK(before.size() > 20, "non_layout_tree_untouched has a tree");
+	}
+
+	void test_align_suppressed()
+	{
+		Fixture f;
+		if (!f.load("align_suppressed.xml")) return;
+		f.system.updateLayouts();
+		gui::WindowBase* row = f.find("Row");
+		areaIs(f.find("Row.Aligned"), 10, 10, 30, 20, "align_suppressed after the solve");
+		if (!row) return;
+		row->setSize(gui::Size(300, 50));
+		areaIs(f.find("Row.Aligned"), 10, 10, 30, 20, "align_suppressed after setSize");
+		f.system.updateLayouts();
+		areaIs(f.find("Row.Aligned"), 10, 10, 30, 20, "align_suppressed after the next solve");
+	}
+
+	void test_bad_property_logs()
+	{
+		Fixture f;
+		if (!f.load("bad_property.xml")) return;
+		bool warned = false;
+		for (const std::string& w : f.log.warnings)
+			if (w.find("Width") != std::string::npos && w.find("Bad") != std::string::npos)
+				warned = true;
+		CHECK(warned, "bad_property_logs a warning names the window and the property");
+		gui::WindowBase* bad = f.find("Row.Bad");
+		CHECK(bad && bad->getLayoutWidth().kind == gui::SizeRule::Auto, "bad_property_logs rule stays Auto");
+	}
+
+	void test_zero_and_overflow()
+	{
+		Fixture f;
+		if (!f.load("zero_overflow.xml")) return;
+		f.system.updateLayouts();
+		CHECK(finite(f.find("Zero.Grow")), "zero_and_overflow grow child in a zero container");
+		CHECK(finite(f.find("Small.A")) && finite(f.find("Small.B")), "zero_and_overflow overflowing children");
+		areaIs(f.find("Small.B"), 50, 0, 50, 50, "zero_and_overflow overflow keeps going");
+	}
+
+	void test_two_systems()
+	{
+		Fixture a;
+		Fixture b;
+		if (!a.load("row_basic.xml") || !b.load("column_align.xml")) return;
+		a.system.updateLayouts();
+		b.system.updateLayouts();
+		areaIs(a.find("Row.B"), 65, 10, 170, 20, "two_systems A first");
+		areaIs(b.find("Column.Child"), 50, 80, 100, 40, "two_systems B");
+		gui::WindowBase* row = a.find("Row");
+		if (!row) return;
+		row->setSize(gui::Size(400, 100));
+		row->updateLayout();
+		areaIs(a.find("Row.B"), 65, 10, 270, 20, "two_systems A after a resize");
+		areaIs(a.find("Row.C"), 340, 10, 50, 20, "two_systems A C after a resize");
+		areaIs(b.find("Column.Child"), 50, 80, 100, 40, "two_systems B untouched");
+	}
+
+	void test_many_children()
+	{
+		Fixture f;
+		gui::WindowBase* column = f.system.createWindow(&f.system.getRootWindow(), "Many", "WindowBase");
+		if (!CHECK(column != nullptr, "many_children container")) return;
+		gui::SizeRule fit;
+		fit.kind = gui::SizeRule::Fit;
+		column->setLayoutDirection(gui::LayoutColumn);
+		column->setLayoutWidth(fit);
+		column->setLayoutHeight(fit);
+		gui::WindowBase* last = nullptr;
+		for (int i = 0; i < 1500; ++i)
+		{
+			last = f.system.createWindow(column, "c" + std::to_string(i), "WindowBase");
+			if (last) last->setSize(gui::Size(10, 2));
+		}
+		f.system.updateLayouts();
+		areaIs(last, 0, 2998, 10, 2, "many_children last child");
+		CHECK(column->getSize() == gui::Size(10, 3000), "many_children column fits");
+	}
 }
 
 int main(int argc, char** argv)
@@ -110,13 +364,35 @@ int main(int argc, char** argv)
 		return 1;
 	}
 
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	g_root = argv[1];
+	if (g_root.empty() || g_root[g_root.size() - 1] != '/')
+		g_root += '/';
+
 	test_parsers();
+
+	// Task 3: explicit solves
+	test_row_basic();
+	test_column_align();
+	test_child_align_right_bottom();
+	test_nested_parent_relative();
+	test_fit_root();
+	test_percent_and_minmax();
+	test_skips();
+	test_auto_container_fits();
+	test_leaf_with_children_untouched();
+	test_non_layout_tree_untouched();
+	test_align_suppressed();
+	test_bad_property_logs();
+	test_zero_and_overflow();
+	test_two_systems();
+	test_many_children();
 
 	if (g_failures)
 	{
 		printf("%d check(s) failed\n", g_failures);
 		return 1;
 	}
-	printf("layout_test: all checks passed\n");
+	printf("layout_test: all %d checks passed\n", g_checks);
 	return 0;
 }

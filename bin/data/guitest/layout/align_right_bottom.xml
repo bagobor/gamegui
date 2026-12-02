@@ -1,0 +1,16 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a row pushing its child to the right and bottom edges. -->
+<root>
+	<Children>
+		<Panel name="Row">
+			<Properties>
+				<Area>0 0 200 100</Area>
+				<Layout>row</Layout>
+				<ChildAlign>right | bottom</ChildAlign>
+			</Properties>
+			<Children>
+				<WindowBase name="Child"><Properties><Area>0 0 40 30</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+	</Children>
+</root>

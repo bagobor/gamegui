@@ -36,4 +36,13 @@ namespace gui
 		SizeRule width, height;
 		bool ignore = false;
 	};
+
+	class WindowBase;
+	class System;
+
+	/// Solves the layout rooted at `root` and applies the rectangles to the
+	/// windows it places (and the root's size on its `fit` axes). Returns
+	/// false if the solver failed; the windows are then left as they were.
+	/// Called by System::updateLayouts().
+	bool SolveLayout(WindowBase& root, System& sys);
 }

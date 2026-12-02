@@ -1,0 +1,16 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a column centring its only child on both axes. -->
+<root>
+	<Children>
+		<Panel name="Column">
+			<Properties>
+				<Area>0 0 200 200</Area>
+				<Layout>column</Layout>
+				<ChildAlign>hcenter | vcenter</ChildAlign>
+			</Properties>
+			<Children>
+				<WindowBase name="Child"><Properties><Area>0 0 100 40</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+	</Children>
+</root>

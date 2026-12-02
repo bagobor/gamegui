@@ -1,0 +1,20 @@
+<?xml version="1.0" ?>
+<!-- layout_test: hidden, ignored and sticked children take no part. -->
+<root>
+	<Children>
+		<Panel name="Row">
+			<Properties>
+				<Area>0 0 300 50</Area>
+				<Layout>row</Layout>
+				<Padding>10</Padding>
+			</Properties>
+			<Children>
+				<WindowBase name="Hidden"><Properties><Area>0 0 40 20</Area><Visible>false</Visible></Properties></WindowBase>
+				<WindowBase name="Ignored"><Properties><Area>77 66 10 10</Area><LayoutIgnore>true</LayoutIgnore></Properties></WindowBase>
+				<WindowBase name="Sticked"><Properties><Area>0 0 10 10</Area><Stick>right | top</Stick><StickRect>0 2 3 0</StickRect></Properties></WindowBase>
+				<WindowBase name="N1"><Properties><Area>0 0 30 20</Area></Properties></WindowBase>
+				<WindowBase name="N2"><Properties><Area>0 0 30 20</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+	</Children>
+</root>

@@ -122,7 +122,9 @@ namespace test_support
 	struct CollectingLog : gui::log
 	{
 		std::vector<std::string> errors;
-		std::vector<std::string> messages;
+		std::vector<std::string> messages;   // every non-error message, warnings included
+		std::vector<std::string> warnings;   // the warnings alone
+		bool quiet = false;                  // collect without printing
 
 		void write(level l, const std::string& msg) override
 		{
@@ -134,16 +136,21 @@ namespace test_support
 			else if (l != system)
 			{
 				messages.push_back(msg);
-				printf("[log] %s\n", msg.c_str());
+				if (l == warning)
+					warnings.push_back(msg);
+				if (!quiet)
+					printf("[log] %s\n", msg.c_str());
 			}
 		}
 	};
 
 	inline int g_failures = 0;
+	inline int g_checks = 0;
 
 	/// Prints "FAIL: name" and counts the failure when cond is false.
 	inline bool check(bool cond, const char* name)
 	{
+		++g_checks;
 		if (!cond)
 		{
 			++g_failures;

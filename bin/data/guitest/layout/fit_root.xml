@@ -1,0 +1,20 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a root that sizes itself to its content and keeps its position. -->
+<root>
+	<Children>
+		<Panel name="Fit">
+			<Properties>
+				<Area>30 40 1 1</Area>
+				<Layout>row</Layout>
+				<Width>fit</Width>
+				<Height>fit</Height>
+				<Padding>4</Padding>
+				<Gap>2</Gap>
+			</Properties>
+			<Children>
+				<WindowBase name="A"><Properties><Area>0 0 30 10</Area></Properties></WindowBase>
+				<WindowBase name="B"><Properties><Area>0 0 20 16</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+	</Children>
+</root>

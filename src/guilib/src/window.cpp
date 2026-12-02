@@ -9,6 +9,8 @@
 
 #include "../xml/xml.h"
 
+#include <cmath>
+
 namespace gui
 {
 
@@ -114,6 +116,106 @@ WindowBase::~WindowBase()
 {
 	m_system.onWindowDestroyed(this);
 	m_system.getRenderer().clearCache(this);
+}
+
+void WindowBase::setLayoutSpec(const LayoutSpec& spec)
+{
+	m_layout = spec;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutDirection(LayoutDirection d)
+{
+	m_layout.direction = d;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutGap(float gap)
+{
+	m_layout.gap = gap;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutPadding(const Rect& p)
+{
+	m_layout.padding = p;
+	invalidateLayout();
+}
+
+void WindowBase::setChildAlign(unsigned int flags)
+{
+	m_layout.childAlign = flags;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutWidth(const SizeRule& r)
+{
+	m_layout.width = r;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutHeight(const SizeRule& r)
+{
+	m_layout.height = r;
+	invalidateLayout();
+}
+
+void WindowBase::setLayoutIgnore(bool ignore)
+{
+	m_layout.ignore = ignore;
+	invalidateLayout();
+}
+
+bool WindowBase::isLayoutContainer() const
+{
+	return m_layout.direction != LayoutNone && canBeLayoutContainer();
+}
+
+bool WindowBase::isLaidOutByParent() const
+{
+	return m_parent && m_parent->isLayoutContainer()
+		&& m_visible && !m_layout.ignore && m_stick == 0;
+}
+
+WindowBase* WindowBase::getLayoutRoot()
+{
+	WindowBase* root = isLayoutContainer() ? this : nullptr;
+	WindowBase* w = this;
+	while (w->isLaidOutByParent())
+	{
+		w = w->m_parent;
+		root = w;
+	}
+	return root;
+}
+
+void WindowBase::invalidateLayout()
+{
+	// Only a container, or a window its parent places, has a layout to redo.
+	// Whatever makes either true later (a direction set, the window added to
+	// a container) invalidates by itself.
+	if (!isLayoutContainer() && !(m_parent && m_parent->isLayoutContainer()))
+		return;
+	m_system.invalidateLayout(this);
+}
+
+void WindowBase::updateLayout()
+{
+	invalidateLayout();
+	m_system.updateLayouts();
+}
+
+void WindowBase::applyLayoutArea(const Rect& rc)
+{
+	if (rc == m_area)
+		return;
+	const bool resized = rc.getSize() != m_area.getSize();
+	invalidate();
+	m_area = rc;
+	onMoved();
+	onSized();
+	if (resized)
+		send(events::SizedEvent());
 }
 
 void WindowBase::setArea(const Rect& rc) 
@@ -388,6 +490,9 @@ void WindowBase::align()
 {
 	if(!m_parent)
 		return;
+	// the parent's layout places this window
+	if(isLaidOutByParent())
+		return;
 	if(!m_alignment)
 		return;
 
@@ -660,7 +765,85 @@ void WindowBase::init(xml::node& node)
 		setDisableRise(StringToBool(setting.first_child().value()));
 	}
 
+	if (initLayout(node))
+		invalidateLayout();
+
 	onMoved();
+}
+
+bool WindowBase::initLayout(xml::node& node)
+{
+	bool any = false;
+	auto badValue = [this](const char* property, const std::string& value) {
+		m_system.logEvent(log::warning, std::string("Window '") + getName() + "': can't read " + property
+			+ " '" + value + "', the default is kept");
+	};
+
+	xml::node setting = node("Layout");
+	if (!setting.empty())
+	{
+		any = true;
+		std::string value = setting.first_child().value();
+		if (!StringToLayoutDirection(value, m_layout.direction))
+			badValue("Layout", value);
+		else if (m_layout.direction != LayoutNone && !canBeLayoutContainer())
+			m_system.logEvent(log::warning, std::string("Window '") + getName() + "': a " + getType()
+				+ " places its own children, Layout is ignored");
+	}
+	setting = node("Padding");
+	if (!setting.empty())
+	{
+		any = true;
+		std::string value = setting.first_child().value();
+		if (!StringToPadding(value, m_layout.padding))
+			badValue("Padding", value);
+	}
+	setting = node("Gap");
+	if (!setting.empty())
+	{
+		any = true;
+		std::string value = setting.first_child().value();
+		float gap = 0.f;
+		char rest = 0;
+		if (sscanf(value.c_str(), "%f %c", &gap, &rest) == 1 && gap >= 0.f && std::isfinite(gap))
+			m_layout.gap = gap;
+		else
+			badValue("Gap", value);
+	}
+	setting = node("ChildAlign");
+	if (!setting.empty())
+	{
+		any = true;
+		std::string value = setting.first_child().value();
+		unsigned int flags = StringToAlignment(value);
+		if (flags)
+			m_layout.childAlign = flags;
+		else
+			badValue("ChildAlign", value);
+	}
+	setting = node("Width");
+	if (!setting.empty())
+	{
+		any = true;
+		std::string value = setting.first_child().value();
+		if (!StringToSizeRule(value, m_layout.width))
+			badValue("Width", value);
+	}
+	setting = node("Height");
+	if (!setting.empty())
+	{
+		any = true;
+		std::string value = setting.first_child().value();
+		if (!StringToSizeRule(value, m_layout.height))
+			badValue("Height", value);
+	}
+	setting = node("LayoutIgnore");
+	if (!setting.empty())
+	{
+		any = true;
+		m_layout.ignore = StringToBool(setting.first_child().value());
+	}
+	return any;
 }
 
 void WindowBase::parseEventHandlers(xml::node& node)

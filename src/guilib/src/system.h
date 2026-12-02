@@ -157,6 +157,17 @@ namespace gui
 
 		void draw();
 
+		/// Queues a window whose layout needs solving (WindowBase::invalidateLayout).
+		void invalidateLayout(WindowBase* wnd);
+		/// Solves every queued layout now: each queued window is resolved to
+		/// its layout root and each root is solved once. Roots queued while
+		/// this runs are solved in the same call, up to 8 passes.
+		void updateLayouts();
+		/// True while updateLayouts() writes areas.
+		bool isApplyingLayout() const { return m_applyingLayout; }
+		/// Windows waiting for the next updateLayouts().
+		size_t pendingLayoutCount() const { return m_dirtyLayouts.size(); }
+
 		WindowBase&	getRootWindow() const { return *(m_rootWindow.get()); }
 		window_ptr		getRootPtr();
 
@@ -273,5 +284,9 @@ namespace gui
 		std::vector<WindowBase*>	m_subscribeTickWnd;
 		bool						m_inTick;
 		bool						m_tickClear;
+
+		std::vector<WindowBase*>	m_dirtyLayouts;
+		bool						m_flushingLayouts;
+		bool						m_applyingLayout;
 	};
 }

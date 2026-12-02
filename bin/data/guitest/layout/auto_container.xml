@@ -1,0 +1,24 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a column with no size rule fits its content. -->
+<root>
+	<Children>
+		<Panel name="Row">
+			<Properties>
+				<Area>0 0 400 100</Area>
+				<Layout>row</Layout>
+			</Properties>
+			<Children>
+				<Panel name="Col">
+					<Properties>
+						<Layout>column</Layout>
+						<Gap>4</Gap>
+					</Properties>
+					<Children>
+						<WindowBase name="A"><Properties><Area>0 0 30 10</Area></Properties></WindowBase>
+						<WindowBase name="B"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+					</Children>
+				</Panel>
+			</Children>
+		</Panel>
+	</Children>
+</root>

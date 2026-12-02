@@ -1,0 +1,16 @@
+<?xml version="1.0" ?>
+<!-- layout_test: Align on a laid-out child does not move it. -->
+<root>
+	<Children>
+		<Panel name="Row">
+			<Properties>
+				<Area>0 0 200 50</Area>
+				<Layout>row</Layout>
+				<Padding>10</Padding>
+			</Properties>
+			<Children>
+				<WindowBase name="Aligned"><Properties><Area>0 0 30 20</Area><Align>right</Align></Properties></WindowBase>
+			</Children>
+		</Panel>
+	</Children>
+</root>

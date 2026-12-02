@@ -10,6 +10,7 @@
 #include "scriptobject.h"
 #include "align.h"
 #include "renderer.h"
+#include "layout.h"
 
 #include "scriptbridge.h"
 
@@ -27,6 +28,7 @@ namespace gui
 {
 	class System;
 	class ScriptSystem;
+	struct LayoutAccess;
 
 	namespace events
 	{
@@ -51,6 +53,46 @@ namespace gui
 
 		void suspendLayout() { m_suspended = true; onSuspendLayout(); }
 		void resumeLayout() { m_suspended = false; onResumeLayout(); }
+
+		// Layout: how this window places its children (direction, padding,
+		// gap, child alignment) and how its parent's layout sizes it (width,
+		// height, ignore). Every setter queues a solve; see layout.h.
+		const LayoutSpec& getLayoutSpec() const { return m_layout; }
+		void setLayoutSpec(const LayoutSpec& spec);
+		void setLayoutDirection(LayoutDirection d);
+		LayoutDirection getLayoutDirection() const { return m_layout.direction; }
+		void setLayoutGap(float gap);
+		float getLayoutGap() const { return m_layout.gap; }
+		void setLayoutPadding(const Rect& p);
+		Rect getLayoutPadding() const { return m_layout.padding; }
+		void setChildAlign(unsigned int flags);
+		unsigned int getChildAlign() const { return m_layout.childAlign; }
+		void setLayoutWidth(const SizeRule& r);
+		const SizeRule& getLayoutWidth() const { return m_layout.width; }
+		void setLayoutHeight(const SizeRule& r);
+		const SizeRule& getLayoutHeight() const { return m_layout.height; }
+		void setLayoutIgnore(bool ignore);
+		bool getLayoutIgnore() const { return m_layout.ignore; }
+
+		/// Places its children: a direction is set and the type allows it.
+		bool isLayoutContainer() const;
+		/// Placed by its parent: the parent is a layout container and this
+		/// window is visible, not ignored and not sticked.
+		bool isLaidOutByParent() const;
+		/// The topmost layout container reached through isLaidOutByParent(),
+		/// starting with this window; nullptr when no layout covers it.
+		WindowBase* getLayoutRoot();
+		/// Queues this window's layout to be solved at the next flush.
+		void invalidateLayout();
+		/// Solves now: invalidateLayout() and System::updateLayouts().
+		void updateLayout();
+
+		/// Lists, which place their own children, return false.
+		virtual bool canBeLayoutContainer() const { return true; }
+		/// Space a layout leaves free inside this window, added to the padding.
+		virtual Rect getLayoutInsets() const { return Rect(0, 0, 0, 0); }
+		/// The size `fit` gives this window as a leaf: its current size here.
+		virtual Size getPreferredSize() { return getSize(); }
 
 		void setArea(const Rect& rc);
 		const Rect& getArea(void) const { return m_area; }
@@ -209,6 +251,15 @@ namespace gui
 
 		void callAfterRenderCallback(const Rect& dest, const Rect& clip);
 
+	private:
+		friend struct LayoutAccess;
+		/// Where a layout puts this window: sets the area, then onMoved()
+		/// and onSized(), and sends SizedEvent when the size changed.
+		/// Nothing happens when the area is unchanged.
+		void applyLayoutArea(const Rect& rc);
+		/// Reads the layout properties; true if there was any.
+		bool initLayout(xml::node& node);
+
 	protected:
 		bool			m_suspended;
 
@@ -239,6 +290,8 @@ namespace gui
 		bool			m_invalidated;
 
 		bool			m_disableRise;
+
+		LayoutSpec		m_layout;
 
 		std::string		m_drawhandler;
 		System&			m_system;
