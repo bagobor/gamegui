@@ -110,6 +110,8 @@ namespace gui
 		virtual Rect getLayoutInsets() const { return Rect(0, 0, 0, 0); }
 		/// The size `fit` gives this window as a leaf: its current size here.
 		virtual Size getPreferredSize() { return getSize(); }
+		/// its preferred height changes with its width (wrapped text)
+		virtual bool preferredHeightFollowsWidth() const { return false; }
 
 		void setArea(const Rect& rc);
 		const Rect& getArea(void) const { return m_area; }

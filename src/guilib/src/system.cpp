@@ -874,6 +874,19 @@ namespace
 		if (!wnd) return window_ptr();
 		return std::static_pointer_cast<WindowBase>(wnd->weak_from_this().lock());
 	}
+
+	/// A suspended container from `wnd` up to `root` (both included).
+	bool heldBack(WindowBase* wnd, WindowBase* root)
+	{
+		for (WindowBase* w = wnd; w; w = w->getParentConst())
+		{
+			if (w->isLayoutSuspended() && w->isLayoutContainer())
+				return true;
+			if (w == root)
+				break;
+		}
+		return false;
+	}
 }
 
 void System::updateLayouts()
@@ -907,9 +920,10 @@ void System::updateLayouts()
 			for (WindowBase* root : candidates)
 			{
 				if (!root) continue;
-				// A suspended root waits for resumeLayout(): the window
-				// stays queued until then.
-				if (root->isLayoutSuspended())
+				// A suspended container on the way to the root (the root
+				// too) waits for resumeLayout(): the window stays queued
+				// until then.
+				if (heldBack(wnd, root))
 				{
 					if (deferredSet.count(wnd)) continue;
 					window_ptr held = holdWindow(wnd);

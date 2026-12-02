@@ -384,6 +384,16 @@ namespace gui
 		}
 	}
 
+	bool StringToLength(const std::string& s, float& out)
+	{
+		std::vector<std::string> words = splitWords(s);
+		float v = 0.f;
+		if (words.size() != 1 || !parseNonNegative(words[0], v))
+			return false;
+		out = v;
+		return true;
+	}
+
 	bool StringToPadding(const std::string& s, Rect& out)
 	{
 		std::vector<std::string> words = splitWords(s);

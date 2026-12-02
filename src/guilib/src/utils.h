@@ -50,4 +50,6 @@ namespace gui
 	std::string LayoutDirectionToString(LayoutDirection d);
 	/// "8" (all four sides) or "left top right bottom"
 	bool StringToPadding(const std::string& s, Rect& out);
+	/// one number >= 0, e.g. a gap
+	bool StringToLength(const std::string& s, float& out);
 }

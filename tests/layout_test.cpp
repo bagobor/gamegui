@@ -109,6 +109,13 @@ namespace
 		CHECK(!gui::StringToPadding("-1", p) && p == kept, "padding -1 rejected");
 		CHECK(!gui::StringToPadding("-0", p) && p == kept, "padding -0 rejected");
 		CHECK(!gui::StringToPadding("0x10", p) && p == kept, "padding 0x10 rejected");
+
+		// Gap
+		float gap = 3.f;
+		CHECK(gui::StringToLength(" 8 ", gap) && gap == 8.f, "length 8");
+		CHECK(!gui::StringToLength("-0", gap) && gap == 8.f, "length -0 rejected");
+		CHECK(!gui::StringToLength("0x8", gap) && gap == 8.f, "length 0x8 rejected");
+		CHECK(!gui::StringToLength("1 2", gap) && gap == 8.f, "length 1 2 rejected");
 	}
 
 	// ---------------------------------------------------------------------
@@ -572,6 +579,32 @@ namespace
 		CHECK(f.system.pendingLayoutCount() == 0, "suspend_resume queue empty");
 	}
 
+	// A suspended container inside the root keeps its children where they
+	// are, whether its own change or one elsewhere under the root is queued.
+	void test_suspend_nested()
+	{
+		Fixture f;
+		if (!f.load("nested.xml")) return;
+		gui::WindowBase* column = f.find("Column");
+		gui::WindowBase* inner = f.find("Column.Inner");
+		gui::WindowBase* leaf = f.find("Column.Inner.Leaf");
+		if (!CHECK(column && inner && leaf, "suspend_nested windows")) return;
+		areaIs(leaf, 4, 4, 20, 20, "suspend_nested before");
+		inner->suspendLayout();
+		inner->setLayoutPadding(gui::Rect(8, 8, 8, 8));
+		frame(f);
+		areaIs(leaf, 4, 4, 20, 20, "suspend_nested unchanged while suspended");
+		CHECK(f.system.pendingLayoutCount() > 0, "suspend_nested stays queued");
+		column->setLayoutPadding(gui::Rect(12, 12, 12, 12));
+		frame(f);
+		CHECK(inner->getArea().m_left == 12.f, "suspend_nested the root is still solved");
+		areaIs(leaf, 4, 4, 20, 20, "suspend_nested children keep their places");
+		inner->resumeLayout();
+		frame(f);
+		areaIs(leaf, 8, 8, 20, 20, "suspend_nested updated");
+		CHECK(f.system.pendingLayoutCount() == 0, "suspend_nested queue empty");
+	}
+
 	void test_list_as_leaf()
 	{
 		Fixture f;
@@ -917,6 +950,28 @@ namespace
 		sizeIs(f.find("Column.Empty"), 44, 11, "label_fit empty text keeps its size");
 	}
 
+	// A wrapping label is as tall as its wrapped lines.
+	void test_label_wrap_fit()
+	{
+		Fixture f;
+		if (!f.load("text_fit.xml")) return;
+		gui::Label* label = dynamic_cast<gui::Label*>(f.find("Column.Lines"));
+		gui::FontPtr font = label ? fontOf(f, label) : gui::FontPtr();
+		if (!CHECK(label && font, "label_wrap_fit the label has a font")) return;
+		const std::string text = "aaa bbb ccc ddd";
+		const float wrapAt = std::ceil(font->getTextExtent(std::string("aaa bbb"))) - 1.f;
+		gui::SizeRule fixed;
+		fixed.kind = gui::SizeRule::Fixed;
+		fixed.value = wrapAt;
+		label->setTextFormatting(gui::WordWrapLeftAligned);
+		label->setLayoutWidth(fixed);
+		label->setText(text);
+		frame(f);
+		const size_t lines = font->getFormattedLineCount(text, gui::Rect(0, 0, wrapAt, 0), gui::WordWrapLeftAligned);
+		CHECK(lines > 1, "label_wrap_fit the text wraps");
+		sizeIs(label, wrapAt, std::ceil(font->getLineSpacing() * (float)lines), "label_wrap_fit as tall as its lines");
+	}
+
 	void test_label_text_change()
 	{
 		Fixture f;
@@ -1198,6 +1253,7 @@ int main(int argc, char** argv)
 	test_child_resized_outside();
 	test_setter_invalidates();
 	test_suspend_resume();
+	test_suspend_nested();
 	test_list_as_leaf();
 	test_reparent_before_flush();
 	test_destroy_during_apply();
@@ -1209,6 +1265,7 @@ int main(int argc, char** argv)
 
 	// Task 5: natural sizes and frame window insets
 	test_label_fit();
+	test_label_wrap_fit();
 	test_label_text_change();
 	test_button_fit();
 	test_checkbox_fit();

@@ -247,8 +247,10 @@ position is overwritten by the layout.
   - `setVisible` when the value actually changes (it has no change check
     today), and `init` writing `m_visible`;
   - any layout setter; `resumeLayout()`.
-- `suspendLayout()` on a root defers its solve: a suspended root stays in the
-  dirty list until `resumeLayout()`.
+- `suspendLayout()` on a container defers its solve: a window with a suspended
+  container between it and its root (the root included) stays in the dirty
+  list until `resumeLayout()`, and a root solve treats a suspended nested
+  container as a leaf of its current size.
 - Applying results goes through one internal path that sets `m_area`, then
   calls `onMoved()` and `onSized()` in that order (as `setArea` does) and
   sends `SizedEvent` when the size changed. An "applying" flag stops those

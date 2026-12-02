@@ -113,7 +113,9 @@ namespace gui
 				e.subtree = 0;
 				memset(&e.node, 0, sizeof(e.node));
 
-				const bool isContainer = child->isLayoutContainer();
+				// a suspended container keeps its size and its children
+				// their places until it resumes
+				const bool isContainer = child->isLayoutContainer() && !child->isLayoutSuspended();
 				const LayoutSpec& spec = child->getLayoutSpec();
 				const Size current = child->getSize();
 				Size preferred = current;
@@ -225,6 +227,8 @@ namespace gui
 		// Then the windows are told, parents before their children; a size
 		// a handler changes from here on is queued for the next pass.
 		std::vector<unsigned int> changes(entries.size(), 0);
+		// leaves whose fitted height was measured at a width this solve changes
+		std::vector<bool> remeasure(entries.size(), false);
 		{
 			// A root that fits its content takes that size at its current
 			// position; telling it moves it to its Align or Stick anchor.
@@ -244,6 +248,9 @@ namespace gui
 				continue;
 			Rect area(rects[n]);
 			area.offset(point(-rects[p].m_left, -rects[p].m_top));
+			remeasure[n] = e.wnd->preferredHeightFollowsWidth()
+				&& e.wnd->getLayoutHeight().kind == SizeRule::Fit
+				&& area.getWidth() != e.wnd->getSize().width;
 			changes[n] = LayoutAccess::place(*e.wnd, area);
 		}
 
@@ -258,6 +265,9 @@ namespace gui
 			if (e.wnd->getParent() != entries[e.parent].wnd.get() || !e.wnd->isLaidOutByParent())
 				continue;
 			LayoutAccess::notify(*e.wnd, changes[n], false);
+			// measured again at its new width by the next pass
+			if (remeasure[n])
+				e.wnd->invalidateLayout();
 		}
 		return true;
 	}

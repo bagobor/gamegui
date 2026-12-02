@@ -30,7 +30,9 @@ namespace gui
 		{
 			m_format = fmt;
 			invalidate();
+			invalidateLayout(); // a wrapping format changes the measured height
 		}
+		bool preferredHeightFollowsWidth() const override { return m_format >= WordWrapLeftAligned; }
 		TextFormatting getTextFormatting() const { return m_format; }
 
 		void setSpacing(float spacing);

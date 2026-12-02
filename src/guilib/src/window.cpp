@@ -918,11 +918,7 @@ bool WindowBase::readLayoutProperty(const std::string& property, const std::stri
 		ok = StringToPadding(value, m_layout.padding);
 	else if (property == "Gap")
 	{
-		float gap = 0.f;
-		char rest = 0;
-		ok = sscanf(value.c_str(), "%f %c", &gap, &rest) == 1 && gap >= 0.f && std::isfinite(gap);
-		if (ok)
-			m_layout.gap = gap;
+		ok = StringToLength(value, m_layout.gap);
 	}
 	else if (property == "ChildAlign")
 	{

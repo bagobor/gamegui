@@ -78,6 +78,21 @@ namespace gui
 				break;
 			start = end + 1;
 		}
+		// a wrapping format breaks lines at the window's width (a solve that
+		// changes it measures again), unless the layout fits the width to the
+		// text: then only a max narrower than the text wraps it
+		if (m_format >= WordWrapLeftAligned)
+		{
+			const SizeRule& rule = getLayoutWidth();
+			float wrapAt = m_area.getWidth();
+			if (rule.kind == SizeRule::Fit)
+				wrapAt = rule.max > 0.f && rule.max < width ? rule.max : 0.f;
+			if (wrapAt > 0.f)
+			{
+				lines = m_font->getFormattedLineCount(text, Rect(0.f, 0.f, wrapAt, 0.f), m_format);
+				width = (std::min)(width, wrapAt);
+			}
+		}
 		out = Size(std::ceil(width), std::ceil(m_font->getLineSpacing() * (float)lines));
 		return true;
 	}
