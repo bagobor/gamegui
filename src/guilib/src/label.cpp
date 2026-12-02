@@ -139,6 +139,15 @@ namespace gui
 		invalidateLayout();
 	}
 
+	void Label::setFont(FontPtr font)
+	{
+		m_font = font;
+		if (m_font)
+			m_font->setSpacing(m_spacing);
+		invalidate();
+		invalidateLayout();
+	}
+
 	const std::string&	Label::getFontName() const { 
 		static std::string empty_string;
 		return m_font ? m_font->getName() : empty_string;

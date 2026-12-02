@@ -191,8 +191,8 @@ a child, about itself.
 | Property | Value | Meaning |
 | --- | --- | --- |
 | `Layout` | `none`, `row` or `column` | How the window places its children. `none`, the default, leaves them where their `Area` puts them |
-| `Padding` | `n`, or `left top right bottom` | Space inside the window's edges, in GUI units |
-| `Gap` | `n` | Space between neighbouring children along the row or column |
+| `Padding` | `n`, or `left top right bottom` | Space inside the window's edges, in whole GUI units (a fraction rounds to the nearest) |
+| `Gap` | `n` | Space between neighbouring children along the row or column, in whole GUI units (a fraction rounds to the nearest) |
 | `ChildAlign` | flags | Where the children sit when they take less room than there is: `left`, `hcenter` or `right`, and `top`, `vcenter` or `bottom`, written as for `Align`. Default `left | top` |
 | `Width`, `Height` | a size rule, see below | How the parent's layout sizes this window on that axis |
 | `LayoutIgnore` | bool | The parent's layout leaves this window alone; its `Area`, `Align` and `Stick` place it as before |

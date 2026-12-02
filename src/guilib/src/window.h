@@ -99,7 +99,8 @@ namespace gui
 		/// Lists, which place their own children, return false.
 		virtual bool canBeLayoutContainer() const { return true; }
 		// A layout container that draws nothing of its own (a plain WindowBase
-		// row or column) is only a grouping: it lets the shadow or glow of its
+		// row or column, with no On_Draw handler or after-render callback) is
+		// only a grouping: it lets the shadow or glow of its
 		// children's skin images reach past it, as far as it may reach itself.
 		// Their bodies still clip to it.
 		bool letsChildrenBleed() const;

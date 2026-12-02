@@ -224,7 +224,9 @@ bool WindowBase::isLayoutContainer() const
 
 bool WindowBase::letsChildrenBleed() const
 {
-	return isLayoutContainer() && std::strcmp(getType(), WindowBase::GetType()) == 0;
+	// a script or callback that draws on it makes it more than a grouping
+	const bool drawsItself = (m_customDraw && !m_drawhandler.empty()) || m_afterRenderCallback;
+	return isLayoutContainer() && !drawsItself && std::strcmp(getType(), WindowBase::GetType()) == 0;
 }
 
 bool WindowBase::isLaidOutByParent() const

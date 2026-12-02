@@ -280,6 +280,42 @@ namespace
 		CHECK(before.size() > 20, "non_layout_tree_untouched has a tree");
 	}
 
+	/// Layout is optional: files written before it (no Layout, Width, Height,
+	/// Padding, Gap, ChildAlign or LayoutIgnore anywhere) queue nothing and
+	/// are never solved, however they are loaded, drawn or shown.
+	void test_files_without_layout_never_solve()
+	{
+		const char* files[] = { "guitest/interface_main.xml", "guitest/debug_menu.xml",
+			"guitest/tooltip.xml", "guitest/testfr.xml" };
+		for (const char* file : files)
+		{
+			Fixture f;
+			f.log.quiet = true;
+			const std::string name = std::string("files_without_layout ") + file;
+			if (!CHECK(f.system.loadXml(file) != nullptr, (name + " loads").c_str())) continue;
+			std::vector<std::pair<gui::WindowBase*, gui::Rect>> windows;
+			collectAreas(f.system.getRootWindow(), windows);
+			bool none = true;
+			for (auto& w : windows)
+				none = none && !w.first->isLayoutContainer() && !w.first->isLaidOutByParent();
+			CHECK(none, (name + " has no layout").c_str());
+			// what layout code runs anyway: resizes, hiding and showing, frames
+			for (auto& w : windows)
+			{
+				w.first->setSize(w.first->getSize());
+				if (w.first != &f.system.getRootWindow())
+				{
+					const bool visible = w.first->getVisible();
+					w.first->setVisible(!visible);
+					w.first->setVisible(visible);
+				}
+			}
+			f.system.draw();
+			CHECK(f.system.pendingLayoutCount() == 0, (name + " queues nothing").c_str());
+			CHECK(f.system.layoutSolveCount() == 0, (name + " is never solved").c_str());
+		}
+	}
+
 	void test_align_suppressed()
 	{
 		Fixture f;
@@ -754,6 +790,14 @@ namespace
 			CHECK(rect(group->getBleedRegion()), ("group_region_" + n).c_str());
 			group->setVisible(false);
 		}
+
+		// a row that draws on itself (here an after-render callback; an
+		// On_Draw handler counts the same) is more than a grouping
+		gui::WindowBase* drawn = f.system.createWindow(host, "Drawn", "WindowBase");
+		drawn->setLayoutDirection(gui::LayoutRow);
+		CHECK(drawn->letsChildrenBleed(), "bleed_flag_drawn before a callback");
+		drawn->setAfterRenderCallback([](gui::WindowBase*, const gui::Rect&, const gui::Rect&) {});
+		CHECK(!drawn->letsChildrenBleed(), "bleed_flag_drawn with a callback");
 	}
 
 	void test_nested_single_pass()
@@ -1105,6 +1149,7 @@ int main(int argc, char** argv)
 	test_auto_container_fits();
 	test_leaf_with_children_untouched();
 	test_non_layout_tree_untouched();
+	test_files_without_layout_never_solve();
 	test_align_suppressed();
 	test_bad_property_logs();
 	test_zero_and_overflow();

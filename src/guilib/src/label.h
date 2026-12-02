@@ -20,7 +20,7 @@ namespace gui
 		void setFont(const std::string& font);
 		const std::string&	getFontName() const;
 
-		void setFont(FontPtr font) { m_font = font; invalidateLayout(); }
+		void setFont(FontPtr font);
 		
 		virtual void setText(const std::string& text);
 		virtual std::string getText() const { return m_text; }

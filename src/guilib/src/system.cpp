@@ -42,7 +42,6 @@ System::System(Renderer& render, const std::string& scheme,
 	m_tickClear(false),
 	m_flushingLayouts(false),
 	m_layoutSolves(0),
-	m_applyingLayout(false),
 	m_ttdelay(2.f),
 	m_ttlifetime(0.f),
 	m_tttime(0.f),
@@ -923,13 +922,11 @@ void System::updateLayouts()
 		// The roots are held: a handler may destroy windows (they leave the
 		// queue in onWindowDestroyed) or queue more, never pull a root away
 		// from under its solve.
-		m_applyingLayout = true;
 		for (size_t r = 0; r < roots.size(); ++r)
 		{
 			++m_layoutSolves;
 			SolveLayout(*roots[r], *this);
 		}
-		m_applyingLayout = false;
 	}
 
 	if (!m_dirtyLayouts.empty())
