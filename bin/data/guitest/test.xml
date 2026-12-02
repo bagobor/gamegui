@@ -57,7 +57,7 @@
 
 				<ImageButton name="TestImageButton" file="base\imagebutton.xml">
 					<Properties>
-						<Area>16 128 44 20</Area>
+						<Area>16 127 44 20</Area>
 					</Properties>
 					<Events>
 						<On_Clicked>Gallery.onImageButton()</On_Clicked>

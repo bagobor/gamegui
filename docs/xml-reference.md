@@ -319,7 +319,8 @@ names.
 ```
 
 `<Colors>` names the text colours that go with the skin, since text is not in the imageset. `text`
-is the colour a window starts with (black without it); the context menu asks for `menuText` and
+is the colour a window starts with (black without it) and `captionText` the colour of a frame
+window's title (black without it, or the window's own `CaptionColor`); the context menu asks for `menuText` and
 `menuSelectedText`. A script reads any of them with `gui:schemeColor("tooltipText", Color(0, 0, 0,
 1))`, the second argument being what it gets from a scheme that has no such colour, and C++ with
 `System::getSchemeColor`.
@@ -339,10 +340,12 @@ buttons whose corners tighten to 8 when pressed, outlined text fields
 with a primary outline 3 thick when focused, check boxes with a round state layer, a slider
 with an active and an inactive track, a line handle and a stop dot, a 4 unit progress line with a
 gap and a stop dot, a menu at elevation level 2 whose row under the cursor gets an 8% state layer,
-a dark tooltip without a shadow, and frame windows shaped as dialogs with corners of 28. The
+and a dark tooltip without a shadow. The
 sizes are compact: the gallery lays its controls out at about 60% of Material's own heights.
 
-In one thing the skin goes its own way: whatever is pressed stands above the panel it is on.
+In two things the skin goes its own way. A frame window is not Material's dialog (corners of 28,
+one colour): it has corners of 8 and a caption in the primary colour, with the title in
+`captionText`. And whatever is pressed stands above the panel it is on.
 Buttons, icon buttons (the close button, the arrows of a scroll bar and of a combo box), check
 boxes, the slider's handle and the scroll bar's thumb cast a shadow at rest and under the cursor
 (elevation level 1; a button rises to level 2 under the cursor) and none while they are held down,

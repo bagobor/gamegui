@@ -37,18 +37,20 @@
 		<Texture id="field" file="material_field.png" />
 	</Textures>
 	<Images>
-		<!-- A frame window is Material's dialog: one box with extra-large (28) corners
-		in the "surface container high" colour, at elevation level 3. It comes in
-		two images. The caption's box runs on below the image and the body's
-		starts above it: each draws the half that lies in its own rect, so the
-		caption keeps the top corners and the body the bottom ones. Their shadows
-		bleed out of the window on the sides that have no neighbour. As on a
-		dialog or an app bar, the caption has the colour of the body. -->
+		<!-- A frame window is a box with small (8) corners at elevation level 3: a
+		caption in the primary colour over a "surface container high" body. It
+		comes in two images. The caption's box runs on below the image and the
+		body's starts above it: each draws the half that lies in its own rect, so
+		the caption keeps the top corners and the body the bottom ones, and they
+		meet in a straight line. Their shadows bleed out of the window on the
+		sides that have no neighbour. The title is "on primary": captionText in
+		scheme/default.scheme. (Material's own dialog has corners of 28 and no
+		caption of another colour.) -->
 		<Image id="TitlebarMiddle" width="32" height="32" bleed="6 2 6 0">
-			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="32" height="64" slice="28" shadow="0 0 0 0.3" shadowOffset="0 4" shadowSoftness="5" color="0.925 0.902 0.941 1" />
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="0" width="32" height="64" slice="8.25" sliceTexels="9" shadow="0 0 0 0.3" shadowOffset="0 4" shadowSoftness="5" color="0.404 0.314 0.643 1" />
 		</Image>
 		<Image id="Background" width="32" height="32" bleed="6 0 6 10">
-			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="-32" width="32" height="64" slice="28" shadow="0 0 0 0.3" shadowOffset="0 4" shadowSoftness="5" color="0.925 0.902 0.941 1" />
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="-32" width="32" height="64" slice="8.25" sliceTexels="9" shadow="0 0 0 0.3" shadowOffset="0 4" shadowSoftness="5" color="0.925 0.902 0.941 1" />
 		</Image>
 
 		<!-- Everything that is pressed stands above the panel it is on: it casts a
@@ -60,21 +62,22 @@
 		Icon buttons (filled tonal, extra small): a round "secondary container"
 		with the icon in "on secondary container", and a state layer of that
 		colour over it, 8% under the cursor and 10% when pressed. A frame window
-		hangs this button from the top of its caption, so the container sits low
-		in the image, level with the title, and bleeds out below. -->
+		hangs this button from the top right of its caption, so the container sits
+		low and to the right in the image, level with the title and as far from
+		the window's side as from its top, and bleeds out below. -->
 		<Image id="CloseButton" width="44" height="20" bleed="0 0 0 8">
-			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="12" y="4" width="20" height="20" shadow="0 0 0 0.3" shadowOffset="0 1" shadowSoftness="1.5" color="0.910 0.871 0.973 1" />
-			<Rect texture="field" left="408" top="0" right="480" bottom="72" field="12" x="17" y="9" width="10" height="10" color="0.114 0.098 0.169 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="18" y="5" width="20" height="20" shadow="0 0 0 0.3" shadowOffset="0 1" shadowSoftness="1.5" color="0.910 0.871 0.973 1" />
+			<Rect texture="field" left="408" top="0" right="480" bottom="72" field="12" x="23" y="10" width="10" height="10" color="0.114 0.098 0.169 1" />
 		</Image>
 		<Image id="CloseButtonHover" width="44" height="20" bleed="0 0 0 8">
-			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="12" y="4" width="20" height="20" shadow="0 0 0 0.3" shadowOffset="0 1" shadowSoftness="1.5" color="0.910 0.871 0.973 1" />
-			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="12" y="4" width="20" height="20" color="0.114 0.098 0.169 0.08" />
-			<Rect texture="field" left="408" top="0" right="480" bottom="72" field="12" x="17" y="9" width="10" height="10" color="0.114 0.098 0.169 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="18" y="5" width="20" height="20" shadow="0 0 0 0.3" shadowOffset="0 1" shadowSoftness="1.5" color="0.910 0.871 0.973 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="18" y="5" width="20" height="20" color="0.114 0.098 0.169 0.08" />
+			<Rect texture="field" left="408" top="0" right="480" bottom="72" field="12" x="23" y="10" width="10" height="10" color="0.114 0.098 0.169 1" />
 		</Image>
 		<Image id="CloseButtonPushed" width="44" height="20" bleed="0 0 0 8">
-			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="12" y="4" width="20" height="20" color="0.910 0.871 0.973 1" />
-			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="12" y="4" width="20" height="20" color="0.114 0.098 0.169 0.10" />
-			<Rect texture="field" left="408" top="0" right="480" bottom="72" field="12" x="17" y="9" width="10" height="10" color="0.114 0.098 0.169 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="18" y="5" width="20" height="20" color="0.910 0.871 0.973 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="18" y="5" width="20" height="20" color="0.114 0.098 0.169 0.10" />
+			<Rect texture="field" left="408" top="0" right="480" bottom="72" field="12" x="23" y="10" width="10" height="10" color="0.114 0.098 0.169 1" />
 		</Image>
 
 		<!-- Check box: an 18 unit container with corners of 2. Unchecked it is a
@@ -274,14 +277,14 @@
 
 		<!-- Resize grip of a frame window, drawn inside the window's round corner:
 		up and left of the button that holds it. -->
-		<Image id="ResizeGripNormal" width="10" height="10" bleed="6 6 0 0">
-			<Rect texture="field" left="480" top="0" right="552" bottom="72" field="12" x="-6" y="-6" width="10" height="10" color="0.475 0.455 0.494 1" />
+		<Image id="ResizeGripNormal" width="10" height="10" bleed="2 2 0 0">
+			<Rect texture="field" left="480" top="0" right="552" bottom="72" field="12" x="-2" y="-2" width="10" height="10" color="0.475 0.455 0.494 1" />
 		</Image>
-		<Image id="ResizeGripHovered" width="10" height="10" bleed="6 6 0 0">
-			<Rect texture="field" left="480" top="0" right="552" bottom="72" field="12" x="-6" y="-6" width="10" height="10" color="0.286 0.271 0.310 1" />
+		<Image id="ResizeGripHovered" width="10" height="10" bleed="2 2 0 0">
+			<Rect texture="field" left="480" top="0" right="552" bottom="72" field="12" x="-2" y="-2" width="10" height="10" color="0.286 0.271 0.310 1" />
 		</Image>
-		<Image id="ResizeGripPushed" width="10" height="10" bleed="6 6 0 0">
-			<Rect texture="field" left="480" top="0" right="552" bottom="72" field="12" x="-6" y="-6" width="10" height="10" color="0.114 0.106 0.125 1" />
+		<Image id="ResizeGripPushed" width="10" height="10" bleed="2 2 0 0">
+			<Rect texture="field" left="480" top="0" right="552" bottom="72" field="12" x="-2" y="-2" width="10" height="10" color="0.114 0.106 0.125 1" />
 		</Image>
 	</Images>
 </Imageset>

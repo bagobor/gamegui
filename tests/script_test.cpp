@@ -599,6 +599,10 @@ namespace
 		const gui::Color tip = system.getSchemeColor("tooltipText", black);
 		if (tip.getRed() < 0.9f || tip.getGreen() < 0.9f || tip.getBlue() < 0.9f)
 			fail("the scheme's tooltip text colour");
+		// a frame window's title is white on the skin's primary caption
+		const gui::Color title = system.getSchemeColor("captionText", black);
+		if (title.getRed() < 0.9f || title.getGreen() < 0.9f || title.getBlue() < 0.9f)
+			fail("the scheme's caption text colour");
 		const gui::Color none = system.getSchemeColor("no such colour", gui::Color(0.25f, 0.5f, 0.75f));
 		if (none.getRed() != 0.25f || none.getGreen() != 0.5f || none.getBlue() != 0.75f)
 			fail("a colour the scheme does not have");

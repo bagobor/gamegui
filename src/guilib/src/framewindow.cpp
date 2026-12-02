@@ -20,7 +20,7 @@ namespace gui
 		m_tracking(false),
 		m_movable(true),
 		m_clampToScreen(true),
-		m_captionColor(0.f, 0.f, 0.f)
+		m_captionColor(sys.getSchemeColor("captionText", Color(0.f, 0.f, 0.f)))
 	{
 	}
 
