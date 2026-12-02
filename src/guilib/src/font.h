@@ -55,7 +55,10 @@ namespace gui
 		const Rect& getDistanceFieldArea() const { return m_fieldArea; }
 		void setDistanceField(const Image* image, const Rect& area) { m_field = image; m_fieldArea = area; }
 #ifdef GUI_KERNING_ENABLED
-		void	addKerning(utf32 charcode, float kernvalue)
+		// The pairs that start with this glyph. The font fills them in the
+		// first time the glyph is followed by another (Font::getKerning), so
+		// they can be added to a glyph the text code holds as const.
+		void	addKerning(utf32 charcode, float kernvalue) const
 		{
 			m_kerning[charcode] = kernvalue;
 		}
@@ -65,6 +68,9 @@ namespace gui
 			KerningMap::const_iterator kern_it = m_kerning.find(charcode);
 			return kern_it == m_kerning.end() ? 0.0f : (*kern_it).second;
 		}
+
+		bool	isKerningLoaded() const { return m_kerningLoaded; }
+		void	setKerningLoaded() const { m_kerningLoaded = true; }
 #endif
 		size_t	kerningCount() const
 		{
@@ -84,7 +90,8 @@ namespace gui
 
 #ifdef GUI_KERNING_ENABLED
 		typedef std::map<utf32, float> KerningMap;
-		KerningMap	m_kerning;
+		mutable KerningMap	m_kerning;
+		mutable bool		m_kerningLoaded = false;
 #endif
 		// size in pixels
 		float m_width, m_height;
@@ -200,6 +207,25 @@ namespace gui
 		virtual size_t memoryUsage() const;
 
 	protected:
+#ifdef GUI_KERNING_ENABLED
+		/// Kerning between a character (and its glyph) and the one after it,
+		/// in GUI units at scale 1. A glyph's pairs are looked up the first
+		/// time text puts something after it: a font has thousands of glyphs
+		/// and a GUI draws a few hundred of them.
+		float getKerning(utf32 codepoint, const FontGlyph& glyph, utf32 next)
+		{
+			if (!glyph.isKerningLoaded())
+			{
+				loadKerning(codepoint, glyph);
+				glyph.setKerningLoaded();
+			}
+			return glyph.getKerning(next);
+		}
+
+		/// Adds (FontGlyph::addKerning) every pair that starts with codepoint.
+		virtual void loadKerning(utf32 /*codepoint*/, const FontGlyph& /*glyph*/) {}
+#endif
+
 		Font (const std::string& name, const std::string& fontname, unsigned int size, Renderer& render);
 		Font& operator=(const Font&);
 

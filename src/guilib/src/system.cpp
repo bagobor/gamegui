@@ -121,8 +121,13 @@ void System::reset()
 
 void System::reset(bool complete)
 {
-	m_render.cleanup(complete);
-	m_windowMgr->reset(complete);
+	reset(complete, complete);
+}
+
+void System::reset(bool resources, bool scripts)
+{
+	m_render.cleanup(resources);
+	m_windowMgr->reset(resources);
 
 	logEvent(log::system, "Resetting window tree...");
 	m_tickedWnd.clear();
@@ -144,7 +149,7 @@ void System::reset(bool complete)
 	m_tooltipWindow.reset();
 	m_menuWindow.reset();
 
-	if (complete) {
+	if (scripts) {
 		m_scriptSys.reset();
 		makeLuaBinding();
 	}

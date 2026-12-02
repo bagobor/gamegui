@@ -1,0 +1,748 @@
+# Scripting
+
+Behaviour is written in [Luau](https://luau.org), a sandboxed language close to Lua 5.1. A layout
+names a piece of script for each event it wants to handle; the script reaches the windows and the
+system through the classes listed on this page.
+
+The layout side is described in the [XML layout reference](xml-reference.md) and in
+[Window types](window-types.md). Everything below is taken from the bindings in
+`src/guilib/src/systemscript.cpp` and `scriptbinding.cpp`; the examples come from
+`bin/data/guitest/test.lua` and `bin/data/base/*.lua`.
+
+## Where scripts live
+
+**In the layout.** Each element of a window's `<Events>` section holds a chunk of script that runs
+when the event is raised:
+
+```xml
+<Button name="TestButton" file="base\button.xml">
+	<Properties>
+		<Area>16 98 110 24</Area>
+		<Text>Button</Text>
+	</Properties>
+	<Events>
+		<On_Clicked>Gallery.onButton()</On_Clicked>
+	</Events>
+</Button>
+```
+
+The chunk is XML text, so a `<` or `&` in it has to be written as `&lt;` or `&amp;`. Anything
+longer than a few lines is easier to keep in a script file and call from the layout, as the
+example does.
+
+**In a file beside the layout.** When a layout or template `name.xml` is loaded, the file
+`name.lua` in the same folder is run if it exists. `guitest/test.xml` runs `guitest/test.lua`,
+and every button made from `base\closebutton.xml` runs `base/closebutton.lua`. The file runs
+
+- with `this` set to the root window of that XML file,
+- after the windows of the file have been created and their properties and events read,
+- before any `On_Load` handler, so a function the file defines can be called from `On_Load`,
+- once for every time the XML file is loaded: a template used ten times runs its script ten
+  times. Defining functions again is harmless; a script that keeps state in a global table should
+  create it only if it is missing.
+
+A script file usually defines one global table of functions for the layout's handlers to call.
+Abridged from `test.lua`:
+
+```lua
+Gallery = {
+	buttonClicks = 0,
+}
+
+local function label(name)
+	return gui:find(name)
+end
+
+function Gallery.onButton()
+	Gallery.buttonClicks = Gallery.buttonClicks + 1
+	label("TestWindow.ButtonStatus").text = "clicked " .. Gallery.buttonClicks .. " time(s)"
+end
+```
+
+**From script.** `window:addScriptEventHandler(event, script)` sets the handler of one event to a
+chunk of script given as a string, replacing the one the window had. The gallery uses it to take
+over the system menu:
+
+```lua
+gui.menu:addScriptEventHandler("On_MenuClicked", "Gallery.onMenu()")
+```
+
+A handler in a layout replaces the template's handler for the same event, and an empty
+`<Events />` element removes every handler set so far.
+
+## What a handler sees
+
+| Name | What it is |
+| --- | --- |
+| `this` | The window the event was raised on. A function the handler calls sees the same `this` |
+| `eventArgs` | The arguments of the event; see [Event arguments](#event-arguments) |
+| `gui` | The system: windows, cursor, tooltip, menu, drag and drop. See [`gui`](#gui) |
+| `render` | Drawing calls for `On_Draw` handlers. See [`render`](#render) |
+| `log` | Writes to the application's log. See [`log`](#log) |
+
+`this` and `eventArgs` are set for the time the handler runs and cleared afterwards. When a
+handler causes another event (it changes a slider, say, which raises `On_Tracked`), the inner
+handler gets its own `this` and the outer one is restored when it returns; `eventArgs` is not
+restored, so read what you need from it before doing anything that raises another event.
+
+A handler that fails is reported in the log, with the name of the event and of the window, and
+the application carries on.
+
+Windows accept fields of your own. `base/resize_button.lua` keeps the start of a resize on the
+button itself:
+
+```lua
+function ResizeButton.On_MouseButton()
+	local args = to_mouseargs(eventArgs);
+	if args.mbutton ~= EventArgs.Left then return end
+	if args.mstate == EventArgs.Down then
+		local pos = gui.cursor.position;
+		local size = this.parent.area.size;
+		this.resizeFrom = { x = pos.x, y = pos.y, width = size.width, height = size.height };
+	else
+		this.resizeFrom = nil;
+	end
+end
+```
+
+## The sandbox
+
+The library creates its own Luau state and locks it down before any script runs:
+
+- Luau has no `loadstring`, `io` or `os.execute`, and the library removes `getfenv` and
+  `setfenv`.
+- The standard libraries and everything the library binds are read-only. `string.upper = nil` is
+  an error.
+- All scripts share one environment. A global one script defines (`Gallery = {}`) is seen by
+  every other script and handler, and `_G` names that environment.
+- A script global cannot take the name of something built in. `FrameWindow = {}` fails with
+  `'FrameWindow' is built in and cannot be replaced`.
+
+An application that gives the library a `lua_State` of its own keeps that state as it is; it can
+call `ScriptSystem::sandbox()` itself.
+
+## Things to know
+
+**A window comes back as the class it was created as, if that class is bound.** `this`,
+`window.parent`, `gui:find` and `window:find` hand back a `Checkbox` for a check box, so
+`gui:find("TestWindow.TestCheck").checked` works as it is. Two types have no class of their own,
+`ProgressBar` and `ImageBar`, and arrive as a plain `BaseWindow`; cast them to reach `progress`:
+
+```lua
+to_progress(gui:find("TestWindow2.TestProgress")).progress = 0.5
+```
+
+A cast does no harm when it is not needed, and returns `nil` when the window is not of that
+type, so casting whatever `gui:find` returns is a safe habit.
+
+**Take the mouse press, or a frame window takes it.** A mouse button event that no handler marks
+as handled travels up to the parent. A movable `FrameWindow` answers any press that reaches it by
+starting a drag, after which the release goes to the frame window and not to your window. A
+handler for `On_MouseButton`, `On_MarkupMouseButton` or `On_MenuClicked` therefore sets `handled`
+on the press as well as on the release:
+
+```lua
+function Gallery.onMarkupClick()
+	local args = to_markupargs(eventArgs)
+	-- take the press too: left unhandled it would start a drag of the frame
+	-- window, and the release would never reach the link
+	args.handled = true
+	if args.mstate ~= EventArgs.Up then return end
+	label("TestWindow3.MarkupStatus").text = "clicked " .. args.type .. " " .. tostring(args.id)
+end
+```
+
+**A `Rect` has `position`, `size`, `width` and `height`, and no `left` or `top`.** Its
+constructor, though, takes the four edges: `Rect(left, top, right, bottom)`. This differs from
+`<Area>` in a layout, which is `x y width height`. `Rect(point, size)` is the form that matches
+the layout.
+
+**Colours, points, sizes, rectangles and text effects come back as copies.** Changing a field of
+the copy does not change the window. Change the copy, then assign the whole value back:
+
+```lua
+local area = this.area
+area.width = 200
+this.area = area
+
+local fx = this.textEffects
+fx.outlineColor = Color(0, 0, 0, 1)
+fx.outlineWidth = 1
+this.textEffects = fx
+```
+
+`this.area.width = 200` on its own changes a temporary and is lost.
+
+**Names are case-sensitive.** `text`, `checked` and `progress` are lower case; `AddItem` of a
+combo box has a capital `A`, while `addItem` of a list box does not.
+
+## Reference
+
+In the tables below "read/write" properties can be assigned, "read-only" ones cannot. Methods are
+called with a colon: `window:find("name")`.
+
+### Free functions
+
+| Function | Returns |
+| --- | --- |
+| `to_label(window)` … | A window cast to another class; see [Window classes](#window-classes) |
+| `to_mouseargs(args)` … | Event arguments cast to another class; see [Event arguments](#event-arguments) |
+| `color2hex(colour)` | The colour as eight hexadecimal digits, `aarrggbb` |
+| `hex2color(text)` | A `Color` from hexadecimal digits. The alpha is always 1 |
+
+### Value types
+
+Each of these is created by calling its name. All their properties are read/write.
+
+| Class | Constructors | Properties |
+| --- | --- | --- |
+| `Point` | `Point()`, `Point(x, y)` | `x`, `y` |
+| `Size` | `Size()`, `Size(width, height)` | `width`, `height` |
+| `Color` | `Color()`, `Color(r, g, b, a)`, `Color(colour)` | `r`, `g`, `b`, `a`, each 0–1 |
+| `Rect` | `Rect()`, `Rect(left, top, right, bottom)`, `Rect(point, size)` | `position` (a `Point`), `size` (a `Size`), `width`, `height` |
+| `TextEffects` | `TextEffects()`, `TextEffects(effects)` | see below |
+
+Methods of `Rect`:
+
+| Method | Does |
+| --- | --- |
+| `getPosition()`, `getSize()`, `getWidth()`, `getHeight()` | The same values as the properties |
+| `setSize(size)`, `setWidth(number)`, `setHeight(number)` | Change the size; the top left corner stays |
+| `offset(point)` | Moves the rectangle by the point |
+| `scale(size)`, `scale_u(number)` | Scales the rectangle, by a factor per axis or by one factor |
+| `getIntersection(rect)` | The part shared with another rectangle |
+| `isPointInRect(point)` | Whether the point is inside |
+
+`TextEffects` holds the outline, glow and shadow described under
+[Text effects](xml-reference.md#text-effects). An effect whose colour has an alpha of 0, as all
+three have in a new `TextEffects()`, is not drawn.
+
+| Member | Type | Meaning |
+| --- | --- | --- |
+| `outlineColor` | `Color` | Colour of the outline |
+| `outlineWidth` | number | Width of the outline. 1 in a new value |
+| `glowColor` | `Color` | Colour of the glow |
+| `glowSize` | number | Reach of the glow. 4 in a new value |
+| `shadowColor` | `Color` | Colour of the shadow |
+| `shadowOffset` | `Point` | Offset of the shadow. `2, 2` in a new value |
+| `shadowSoftness` | number | Blur of the shadow. 1.5 in a new value |
+| `any()` | method | Whether any of the three effects is on |
+| `extent()` | method | How far the effects reach past the glyphs, in units |
+
+### `gui`
+
+The global `gui` is the system (class `System`).
+
+| Property | Access | Meaning |
+| --- | --- | --- |
+| `root` | read-only | The root window |
+| `cursor` | read-only | The [cursor](#cursor) |
+| `tooltip` | read-only | The system's [tooltip window](window-types.md#tooltip) |
+| `menu` | read-only | The system's [context menu](window-types.md#menu) |
+| `dragcontainer` | read-only | The window that carries what is being dragged |
+| `tooltipdelay` | read/write | Seconds the cursor rests on a window before its tooltip shows |
+| `tooltiplifetime` | read/write | Above 1: seconds after which a tooltip hides by itself |
+
+| Method | Does |
+| --- | --- |
+| `find(name)` | The window at a dotted path from the root, e.g. `"TestWindow.TestCheck"`, or `nil` |
+| `createWindow(parent, name, type)` | Creates a window of a [window type](window-types.md), with no template, and adds it to `parent`. `nil` if the type is unknown |
+| `loadXml(filename)` | Loads a `<root>` layout into the root window and returns the root window |
+| `loadWindow(parent, filename)` | Loads a file whose root element is a single window and adds that window to `parent` |
+| `getRootWindow()`, `getCursor()` | The same as the `root` and `cursor` properties |
+| `getWindowManager()` | The [window manager](#fonts-and-images), for fonts and imagesets |
+| `getRenderer()` | The renderer. None of its members are bound |
+| `getWindowWithFocus()` | The window that has the keyboard focus, or `nil` |
+| `getTargetWindow(point)` | The window under a point given in root coordinates |
+| `queryCaptureInput(window)` | Sends all mouse input to one window until the capture ends |
+| `setShowCursor(bool)` | Shows or hides the cursor |
+| `isSysKeyPressed(flag)` | Whether a modifier key is down. The flags are numbers and have no named constants in script: 1 Shift, 2 right Shift, 4 Ctrl, 8 right Ctrl, 16 Alt, 32 right Alt |
+| `startDrag(window, offset)` | Starts dragging a window that is `Draggable`; see [Drag and drop](#drag-and-drop) |
+| `stopDrag()` | Asks for the drag to end; returns whether it did |
+| `freezeDrag()`, `unfreezeDrag()` | While frozen, `stopDrag` does nothing |
+| `log(level, message)` | Writes to the log. Levels: 0 system, 1 message, 2 warning, 3 error, 4 critical |
+| `memoryStats()` | A table of memory use: `textures`, `cachedTextures`, `fonts` and `imagesets` (each `{ count, bytes }`), `scriptBytes` and `total` |
+
+`gui:loadWindow` is how the gallery fills the tooltip:
+
+```lua
+gui.tooltipdelay = 0.5
+gui:loadWindow(gui.tooltip, "guitest/tooltip.xml")
+```
+
+### Cursor
+
+| Member | Access | Meaning |
+| --- | --- | --- |
+| `position` | read/write | A `Point` in root coordinates |
+| `type` | read/write | Name of the cursor's image in the cursor imageset, e.g. `"CursorNormal"` |
+| `visible` | read/write | Whether the cursor is drawn |
+| `show()`, `hide()` | methods | Change `visible` |
+
+### `render`
+
+The global `render` draws directly, which is only useful inside an `On_Draw` handler. `On_Draw`
+runs after the window and its children have been drawn. Positions are in root coordinates.
+
+| Method | Does |
+| --- | --- |
+| `drawText(font, text, area, clip, format, colour)` | Draws text in a `Rect`, cut off at the `clip` rectangle. `format` is one of the `Font.*` [constants](#constants) |
+| `drawText(font, text, area, clip, format, colour, effects)` | The same with a `TextEffects`. The effects reach past the glyphs by `effects:extent()`, so leave them room in `clip` |
+| `drawImage(image, area, clip, colour, hformat, vformat)` | Draws an `Image` in a `Rect`. The formats are `Image.Stretch` or `Image.Tile` |
+
+The gallery draws one line of text this way, from the `On_Draw` handler of a plain `WindowBase`:
+
+```lua
+local area = this.area
+local pos = this:transformToRootCoord(area.position)
+local w, h = area.width, area.height
+local rect = Rect(pos.x, pos.y, pos.x + w, pos.y + h)
+-- the effects reach past the glyphs: leave room for them in the clip
+local fx = this.textEffects
+local reach = fx:extent()
+local clip = Rect(pos.x - reach, pos.y - reach, pos.x + w + reach, pos.y + h + reach)
+render:drawText(gui:getWindowManager():getFont("default"),
+	"Drawn from script", rect, clip, Font.LeftAligned, Color(1, 1, 1, 1), fx)
+```
+
+### `log`
+
+| Method | Level |
+| --- | --- |
+| `log:msg(text)` | warning (the same level as `warn`) |
+| `log:warn(text)` | warning |
+| `log:err(text)` | error |
+| `log:crit(text)` | critical |
+
+### Fonts and images
+
+`gui:getWindowManager()` returns the window manager.
+
+| Class | Member | Does |
+| --- | --- | --- |
+| `WindowManager` | `getFont(name)` | A font by name; an empty name is the default font. Names are those of [`<Font>`](window-types.md#how-values-are-written) |
+| | `getImageset(name)` | An imageset by name, e.g. `"skin"` |
+| `Imageset` | `getImage(name)` | An image by name |
+| | `getName()` | Name of the set |
+| | `getImageCount()`, `getImageByIdx(index)` | For walking over every image |
+| `Image` | `getName()`, `getSize()` | Name and size (a `Size`) |
+| | `AdditiveBlend`, `getAdditiveBlend()`, `setAdditiveBlend(bool)` | Additive blending for this image; the property is read/write |
+| `Font` | | No members; it carries the formatting [constants](#constants) |
+
+### Window classes
+
+Every window is a `BaseWindow`. The other classes add members to it or to the class they extend.
+
+| Class | Extends | Cast | Window type |
+| --- | --- | --- | --- |
+| `BaseWindow` | | | `WindowBase`, and `ProgressBar` and `ImageBar` until cast |
+| `StaticText` | `BaseWindow` | `to_label` | `Label` |
+| `ImageBox` | `BaseWindow` | `to_imagebox` | `ImageBox` |
+| `Button` | `StaticText` | `to_button` | `Button` |
+| `ImageButton` | `Button` | `to_imagebutton` | `ImageButton` |
+| `Thumb` | `StaticText` | `to_thumb` | `Thumb` |
+| `ScrollThumb` | `Thumb` | | `ScrollThumb` |
+| `Slider` | `BaseWindow` | `to_slider` | `Slider` |
+| `ScrollBar` | `Slider` | `to_scrollbar` | `ScrollBar` |
+| `Checkbox` | `StaticText` | `to_checkbox` | `Checkbox` |
+| `Editbox` | `StaticText` | `to_editbox` | `Editbox` |
+| `KeyBinder` | `StaticText` | | `KeyBinder` |
+| `Combobox` | `Editbox` | `to_combobox` | `Combobox` |
+| `Panel` | `BaseWindow` | `to_panel` | `Panel` |
+| `FrameWindow` | `Panel` | `to_framewindow` | `FrameWindow` |
+| `Progress` | `StaticText` | `to_progress` | `Progress`, `ProgressBar`, `ImageBar` |
+| `ScrollPane` | `BaseWindow` | `to_scrollpane` | `ScrollPane` |
+| `BaseList` | `BaseWindow` | `to_list` | `BaseList` |
+| `ListBox` | `BaseList` | `to_listbox` | `ListBox` |
+| `CategorizedList` | `BaseList` | `to_catlist` | `CategorizedList` |
+| `MarkupBase` | `StaticText` | `to_markup` | `MarkupBase` |
+| `MarkupText` | `MarkupBase` | | `MarkupText` |
+| `Tooltip` | `BaseWindow` | `to_tooltip` | the system tooltip |
+| `Menu` | `Panel` | `to_menu` | the system menu |
+| `DragContainer` | `BaseWindow` | `to_dragcontainer` | the system's drag container |
+
+A cast takes any window and returns it as the class named, or `nil` if the window is not of that
+type. The script classes do not always extend what the C++ classes extend: `Thumb` is bound as a
+`StaticText` and has no `getState`, and `BaseList` is bound as a plain `BaseWindow`.
+
+Older scripts in `bin/data` call `to_statictext` and `to_staticimage`. Neither is bound; use
+`to_label` and `to_imagebox`.
+
+#### `BaseWindow`
+
+| Property | Access | Meaning |
+| --- | --- | --- |
+| `name` | read/write | The window's name |
+| `type` | read-only | The window type as a string, e.g. `"Button"` |
+| `parent` | read-only | The parent window, or `nil` |
+| `area` | read/write | Position and size inside the parent, a `Rect` |
+| `visible` | read/write | Whether the window and its children are drawn |
+| `enabled` | read/write | Whether the window is enabled |
+| `backcolor`, `forecolor` | read/write | The two colours of the window, each a `Color` |
+| `textEffects` | read/write | All text effects at once, a `TextEffects` |
+| `textOutlineColor`, `textOutlineWidth` | read/write | The outline alone |
+| `textGlowColor`, `textGlowSize` | read/write | The glow alone |
+| `textShadowColor`, `textShadowOffset`, `textShadowSoftness` | read/write | The shadow alone |
+| `alwaysOnTop` | read/write | Kept above its siblings |
+| `disableRise` | read/write | Does not come to the front when clicked |
+| `draggable` | read/write | Can be picked up for drag and drop |
+| `acceptDrop` | read/write | Receives `On_DragDropped` |
+| `tag` | read/write | A whole number for the script's own use |
+
+Any other key is a field of your own: `this.counter = 1` stores a value on the window and
+`this.counter` reads it back.
+
+| Method | Does |
+| --- | --- |
+| `find(name)` | A descendant by name or dotted path (`"Panel.Caption"`), or `nil` |
+| `addChild(window)` | Makes a window a child of this one |
+| `moveToFront()`, `bringToBack()` | Changes the order among the window's siblings |
+| `isCursorInside()` | Whether the cursor is over the window |
+| `hitTest(point)` | Whether a point in root coordinates is over the window. Always false for a hidden window or one that ignores input |
+| `transformToRootCoord(point)` | Converts a point from the coordinates the window's `area` is in to root coordinates |
+| `transformToWndCoord(point)` | The opposite: a point in root coordinates, converted to the coordinates of the window's `area` |
+| `setInputFocus(query)` | With `true`, asks the system for the keyboard focus |
+| `resetInputFocus()`, `hasInputFocus()` | Drops the focus flag; reads it |
+| `setIgnoreInputEvents(bool)` | Makes the mouse pass through the window |
+| `enableTooltip(bool)`, `hasTooltip()` | The `Tooltip` property of the layout |
+| `suspendLayout()`, `resumeLayout()` | Holds back and resumes re-layout, e.g. while filling a list |
+| `addScriptEventHandler(event, script)` | Sets the handler of one event; see [Where scripts live](#where-scripts-live) |
+| `startTick()`, `stopTick()` | Starts and stops `On_Tick` for this window; see [Ticks](#ticks) |
+| `subscribe(name, sender, callback)`, `unsubscribe(name, sender)`, `send(name)` | Named events; see [Named events](#named-events) |
+| `getName()`, `setName(name)`, `getType()`, `getArea()`, `setArea(rect)`, `getVisible()`, `setVisible(bool)`, `getEnabled()`, `setEnabled(bool)`, `getBackColor()`, `setBackColor(colour)`, `getForeColor()`, `setForeColor(colour)`, `getAlwaysOnTop()`, `setAlwaysOnTop(bool)`, `getUserData()`, `setUserData(number)` | The properties above as methods (`tag` is `getUserData` and `setUserData`) |
+| `scriptState()` | The window itself as a script value |
+
+#### Text windows
+
+| Class | Member | Access | Meaning |
+| --- | --- | --- | --- |
+| `StaticText` | `text` | read/write | The text |
+| | `font` | read/write | Name of the font |
+| | `formatting` | read/write | One of the `Font.*` [constants](#constants) |
+| | `spacing` | read/write | The font spacing; the font is shared between windows |
+| | `appendText(text)` | method | Adds to the text |
+| | `getText()`, `setText(text)`, `getFont()`, `setFont(name)`, `getTextFormatting()`, `setTextFormatting(format)`, `getSpacing()`, `setSpacing(number)` | methods | The properties as methods |
+| `Button` | `getState()` | method | One of `Button.Normal`, `Button.Hovered`, `Button.Pushed`, `Button.Disabled` |
+| | `name` | read-only | The window's name. On a button it cannot be assigned; use `setName` |
+| `ImageButton` | `getStateImage(state)`, `setStateImage(state, image)` | methods | The `Image` drawn for a state |
+| `Checkbox` | `checked` | read/write | Whether the box is checked |
+| | `isChecked()`, `setChecked(bool)` | methods | The same |
+| `Editbox` | `text` | read/write | The text of the box |
+| | `password`, `numeric` | read/write | The `Password` and `Numeric` properties of the layout |
+| | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted |
+| | `setSelection(start, end)`, `clearSelection()` | methods | Selects characters by position; clears the selection |
+| | `setCaretPos(position)` | method | Moves the caret |
+| | `getText()`, `setText(text)`, `getPassword()`, `setPassword(bool)`, `isNumeric()`, `setNumeric(bool)` | methods | The properties as methods |
+| `Combobox` | `AddItem(text)` | method | Adds a row to the drop-down list |
+| `Progress` | `progress` | read/write | The value |
+| | `getProgress()`, `setProgress(number)` | methods | The same |
+| `Thumb` | `progress` | read/write | Position along the track, 0–1 |
+| | `trackarea` | read/write | The track, a `Rect` |
+| | `getProgress()`, `setProgress(number)`, `getTrackarea()`, `setTrackarea(rect)` | methods | The same |
+| `KeyBinder`, `MarkupBase`, `MarkupText`, `ScrollThumb` | | | No members of their own. Markup text is set through `text` |
+
+Assigning `checked` changes the box without raising `On_StateChanged`.
+
+#### Images, panels and frame windows
+
+| Class | Member | Access | Meaning |
+| --- | --- | --- | --- |
+| `ImageBox` | `imageset`, `image` | read/write | Names of the imageset and the image |
+| | `hformat`, `vformat` | read/write | Formatting words as in the layout: `"Stretch"`, `"Tile"`, … |
+| | `getImageset()`, `setImageset(name)`, `getImage()`, `setImage(name)`, `getHorzFormat()`, `setHorzFormat(text)`, `getVertFormat()`, `setVertFormat(text)` | methods | The properties as methods |
+| `Panel` | | | No members of its own |
+| `FrameWindow` | `caption` | read/write | The title text |
+| | `movable` | read/write | Whether the mouse can drag the window |
+| | `clamp` | read/write | Whether a dragged window is kept inside its parent |
+| | `formatting` | read/write | Alignment of the title, a `Font.*` constant |
+| | `captioncolor` | read/write | Colour of the title, a `Color` |
+| | `getCaption()`, `setCaption(text)`, `getMovable()`, `setMovable(bool)`, `getClamp()`, `setClamp(bool)`, `getCaptionFormatting()`, `setCaptionFormatting(format)`, `getCaptionColor()`, `setCaptionColor(colour)` | methods | The properties as methods |
+| `Tooltip` | `fadein`, `fadeout` | read/write | Fade times of the tooltip window |
+| `DragContainer` | | | No members of its own |
+
+`base\lockbutton.xml` uses `movable` to pin a frame window:
+
+```lua
+local fw = to_framewindow(this.parent)
+fw.movable = not fw.movable
+```
+
+#### Sliders and scroll panes
+
+| Class | Member | Access | Meaning |
+| --- | --- | --- | --- |
+| `Slider` | `scroll` | read/write | The position, 0–1 |
+| | `step` | read/write | How far one step moves `scroll` |
+| | `document` | read/write | The document size a scroll bar sizes its thumb by |
+| | `getScroll()`, `setScroll(number)`, `getStepSize()`, `setStepSize(number)`, `getDocumentSize()`, `setDocumentSize(number)` | methods | The properties as methods |
+| `ScrollBar` | | | No members of its own |
+| `ScrollPane` | `setTarget(window)` | method | The child window the pane scrolls |
+
+```lua
+function Gallery.onSlider()
+	local value = this.scroll
+	label("TestWindow2.SliderValue").text = percent(value)
+	-- gui:find returns a plain window: cast it to reach the progress property
+	to_progress(gui:find("TestWindow2.TestProgress")).progress = value
+	to_progress(gui:find("TestWindow2.TestSigned")).progress = value * 2 - 1
+	to_progress(gui:find("TestWindow2.TestImageBar")).progress = value
+end
+```
+
+`label` and `percent` are helpers defined in `test.lua`. Assigning `scroll` moves the thumb and
+raises `On_Tracked`, just as dragging does.
+
+#### Lists
+
+| Class | Member | Access | Meaning |
+| --- | --- | --- | --- |
+| `BaseList` | `columns`, `columnwidth` | read/write | The `Columns` and `ColumnWidth` properties of the layout |
+| | `clear()` | method | Removes every item |
+| | `getColumns()`, `setColumns(number)`, `getColumnWidth()`, `setColumnWidth(number)` | methods | The properties as methods |
+| `ListBox` | `addItem(text)` | method | Adds a row |
+| | `getSelectedItem()` | method | The row under the cursor, a `StaticText`, or `nil` |
+| `CategorizedList` | `addCategory(name)` | method | Adds a category and returns its index |
+| | `getCategoryByIndex(index)` | method | A `Category` |
+| | `getCategoryCount()`, `removeCategory(index)` | methods | Counts and removes categories |
+| `Category` | `add(window)` | method | Adds a window as an item and returns its index |
+| | `remove(index)`, `getWndByIndex(index)`, `getChildrenCount()` | methods | Removes, reads and counts items |
+| | `rename(name)` | method | Changes the heading |
+| | `expand()`, `collapse()`, `isCollapsed()` | methods | Unfolds and folds the category; a new one is folded |
+
+```lua
+function Gallery.onListClick()
+	local args = to_mouseargs(eventArgs)
+	if args.mstate ~= EventArgs.Up then return end
+	local item = this:getSelectedItem()
+	if item ~= nil then
+		label("TestWindow3.ListStatus").text = "picked " .. item.text
+	end
+end
+```
+
+#### Menu
+
+| Class | Member | Access | Meaning |
+| --- | --- | --- | --- |
+| `MenuItem` | `MenuItem()` | constructor | A new, empty item |
+| | `text` | read/write | The item's text |
+| | `icon` | read/write | An `Image` drawn before the text |
+| | `col`, `selcol` | read/write | Text colour, and text colour under the cursor |
+| `Menu` | `addItem(item)` | method | Adds a copy of the item |
+| | `clear()` | method | Removes every item |
+| | `getItem(index)` | method | The item at an index (the `id` of a `MenuEventArgs`), or `nil` |
+| | `getItemById(text)` | method | Despite its name, the item with this text |
+| | `show(point)` | method | Shows the menu at the cursor, moved up and left by the point |
+| | `hide()` | method | Hides the menu |
+| | `fadein`, `fadeout` | read/write | Fade times |
+
+`base/menu.lua` wraps these in `ContextMenu.show`:
+
+```lua
+function ContextMenu.show(items)
+	local menu = gui.menu;
+	menu:clear();
+	for _, entry in ipairs(items) do
+		local item = MenuItem();
+		if type(entry) == "table" then
+			item.text = entry.text;
+			if entry.icon ~= nil then item.icon = entry.icon end
+		else
+			item.text = entry;
+		end
+		item.col = Color(0, 0, 0, 1);
+		item.selcol = Color(1, 1, 1, 1);
+		menu:addItem(item);
+	end
+	menu:show(Point(0, 0));
+end
+```
+
+### Event arguments
+
+`eventArgs` arrives as the class the event uses, so its members can be read directly. The casts
+return `nil` for arguments of another class, which makes them a cheap check in a handler shared
+by several events.
+
+| Class | Extends | Cast | Members |
+| --- | --- | --- | --- |
+| `EventArgs` | | | `name`, `handled` |
+| `MouseEventArgs` | `EventArgs` | `to_mouseargs` | `mbutton`, `mstate`, `mouseX`, `mouseY`, `wheelDelta` |
+| `KeyEventArgs` | `EventArgs` | `to_keyargs` | `button`, `state` |
+| `TickEventArgs` | `EventArgs` | `to_tickargs` | `delta` |
+| `DragEventArgs` | `EventArgs` | `to_dragargs` | `offset`, `subj` |
+| `MarkupEventArgs` | `MouseEventArgs` | `to_markupargs` | `id`, `type` |
+| `MenuEventArgs` | `MouseEventArgs` | `to_menuargs` | `id` |
+| `BinderEventArgs` | `EventArgs` | `to_bindargs` | `isKbd`, `kbutton`, `isMouse`, `mbutton`, `isWheel`, `mwheel`, `doubleClick`, `systemkey` |
+
+All members are read/write. `name` is the name of the event, e.g. `"On_Clicked"`. Setting
+`handled` to `true` stops the event from being passed on to the parent window.
+
+An event fills only the members that concern it:
+
+| Event | Class | Filled |
+| --- | --- | --- |
+| `On_MouseButton` | `MouseEventArgs` | `mbutton` (`EventArgs.Left`, `Middle` or `Right`), `mstate` (`EventArgs.Down` or `Up`) |
+| `On_MouseDouble` | `MouseEventArgs` | `mbutton` |
+| `On_MouseMove` | `MouseEventArgs` | `mouseX`, `mouseY`: the cursor position |
+| `On_MouseWheel` | `MouseEventArgs` | `wheelDelta`; its sign is the direction |
+| `On_MouseEnter`, `On_MouseLeave` | `MouseEventArgs` | nothing |
+| `On_Clicked` of a button | `MouseEventArgs` | nothing |
+| `On_Clicked` of a list box | `MouseEventArgs` | `mbutton`, `mstate` |
+| `On_KeyboardButton` | `KeyEventArgs` | `button` (an `EventArgs.K_*` code), `state` (`EventArgs.Down` or `Up`) |
+| `On_Char` | `KeyEventArgs` | nothing a script can read: the character is not bound |
+| `On_Tick` | `TickEventArgs` | `delta`: the time step the application passed to the system |
+| `On_DragStarted`, `On_DragStopped`, `On_DragDropped` | `DragEventArgs` | see [Drag and drop](#drag-and-drop) |
+| `On_MarkupMouseButton` | `MarkupEventArgs` | `mbutton`, `mstate`, and `type` and `id` of the `[url]` tag |
+| `On_MarkupTooltipShow`, `On_MarkupTooltipHide` | `MarkupEventArgs` | `id` of the `[tt]` tag |
+| `On_MenuClicked` | `MenuEventArgs` | `mbutton`, `mstate`, `id`: the index of the item |
+| `On_KeyBind` | `BinderEventArgs` | `isKbd` and `kbutton` for a key, `isWheel` and `mwheel` for the wheel, otherwise `isMouse`, `mbutton` and `doubleClick`; `systemkey` holds the modifier flags listed under `gui:isSysKeyPressed` |
+| every other event | `EventArgs` | `name` only |
+
+The key binder's handler in the gallery reads them like this:
+
+```lua
+function Gallery.onKeyBind()
+	local args = to_bindargs(eventArgs)
+	local text
+	if args.isKbd then
+		text = "bound to key " .. tostring(args.kbutton)
+	elseif args.isWheel then
+		text = "bound to wheel " .. tostring(args.mwheel)
+	else
+		text = "bound to mouse button " .. tostring(args.mbutton)
+	end
+	this.text = text
+end
+```
+
+### Constants
+
+Constants are read as `Class.Name` and are plain numbers.
+
+| Constants | Used for |
+| --- | --- |
+| `Font.LeftAligned`, `Font.RightAligned`, `Font.Centred`, `Font.Justified`, `Font.WordWrapLeftAligned`, `Font.WordWrapRightAligned`, `Font.WordWrapCentred`, `Font.WordWrapJustified` | `formatting` of text windows and frame windows, `render:drawText` |
+| `Image.Stretch`, `Image.Tile` | `render:drawImage` |
+| `Button.Normal`, `Button.Hovered`, `Button.Pushed`, `Button.Disabled` | `getState`, `getStateImage`, `setStateImage` |
+| `EventArgs.Up`, `EventArgs.Down` | `mstate` and `state` |
+| `EventArgs.Left`, `EventArgs.Middle`, `EventArgs.Right` | `mbutton` |
+| `EventArgs.K_…` | Key codes: `K_RETURN`, `K_ESCAPE`, `K_SPACE`, `K_TAB`, `K_BACK`, `K_DELETE`, `K_LEFT`, `K_RIGHT`, `K_UP`, `K_DOWN`, `K_HOME`, `K_END`, `K_SHIFT`, `K_CONTROL`, `K_MENU` (Alt), `K_0`–`K_9`, `K_A`–`K_Z`, `K_F1`–`K_F24`, `K_NUMPAD0`–`K_NUMPAD9` and the rest of the Windows virtual-key set. The full list is in `systemscript.cpp` |
+
+## Recipes
+
+### Ticks
+
+After `startTick()` has been called on a window it gets `On_Tick` every time the application
+ticks the system, normally once per frame, until `stopTick()`. `delta` is the time step the
+application passes in; the sample application passes seconds.
+
+This layout is not part of the gallery. It follows the bindings above:
+
+```xml
+<root>
+	<Children>
+		<Label name="Clock" file="base\label.xml">
+			<Properties>
+				<Area>16 16 200 16</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Forecolor>1 1 1 1</Forecolor>
+				<Text>0 s</Text>
+			</Properties>
+			<Events>
+				<On_Load>
+					this.elapsed = 0
+					this:startTick()
+				</On_Load>
+				<On_Tick>
+					this.elapsed = this.elapsed + eventArgs.delta
+					this.text = math.floor(this.elapsed) .. " s"
+				</On_Tick>
+			</Events>
+		</Label>
+	</Children>
+</root>
+```
+
+### Tooltips
+
+A window with `<Tooltip>true</Tooltip>` gets `On_TooltipShow` and `On_TooltipHide`; the handler
+fills and places `gui.tooltip`. The gallery's handler:
+
+```lua
+function Gallery.showTooltip(text)
+	local tooltip = gui.tooltip
+	local panel = tooltip:find("TooltipPanel")
+	if panel == nil then return end
+
+	local caption = panel:find("TooltipText")
+	local width = #text * 6 + 16
+	local pos = gui.cursor.position
+
+	caption.text = text
+	caption.area = Rect(6, 3, width - 6, 19)
+	panel.area = Rect(0, 0, width, 22)
+	tooltip.area = Rect(pos.x + 14, pos.y + 18, pos.x + 14 + width, pos.y + 40)
+	Gallery.tooltipText = text
+end
+```
+
+### Context menu
+
+Fill and show `gui.menu` from a mouse handler, and set the handler that reacts to a choice:
+
+```lua
+function Gallery.onRootMouseButton()
+	local args = to_mouseargs(eventArgs)
+	if args.mbutton == EventArgs.Right and args.mstate == EventArgs.Up then
+		ContextMenu.show(Gallery.menuItems)
+		gui.menu:addScriptEventHandler("On_MenuClicked", "Gallery.onMenu()")
+		args.handled = true
+	end
+end
+
+function Gallery.onMenu()
+	local args = to_menuargs(eventArgs)
+	if args.mstate == EventArgs.Up then
+		local item = gui.menu:getItem(args.id)
+		local text = item ~= nil and item.text or tostring(args.id)
+		label("Notes.MenuStatus").text = "Context menu: chose \"" .. text .. "\""
+		gui.menu:hide()
+	end
+	args.handled = true
+end
+```
+
+### Drag and drop
+
+The sample data has no working drag-and-drop script, so this section describes what the source
+does (`dragcontainer.cpp`, `system.cpp`) without a tested example.
+
+- A drag is armed when the left button goes down on a window that is `Draggable`. Once the cursor
+  has moved more than 8 units with the button held, the system starts the drag. A script can
+  start one directly with `gui:startDrag(window, offset)`; the window still has to be
+  `Draggable`.
+- Starting a drag shows `gui.dragcontainer` and raises `On_DragStarted` on the dragged window.
+  `subj` is that window and `offset` the offset of the cursor inside it, which the handler may
+  change. The handler has to set `handled` to `true`, or the drag does not start.
+- While the drag lasts the container follows the cursor, `offset` up and left of it. The
+  container is an empty window: what it shows is up to the script.
+- The library does not end a drag by itself. A script calls `gui:stopDrag()`, typically from a
+  mouse button handler. If the window under the cursor (the root window when there is none) has
+  `AcceptDrop`, `On_DragDropped` is raised on it with the dragged window in `subj`. Then
+  `On_DragStopped` is raised on the dragged window; the drag ends, and the container is hidden,
+  only if that handler sets `handled` to `true`.
+- After `gui:freezeDrag()`, `stopDrag` does nothing until `gui:unfreezeDrag()`.
+
+### Named events
+
+Windows can send each other events with names of your own:
+
+- `receiver:subscribe(name, sender, callback)` asks for `callback` to be called when `sender`
+  sends `name`. `callback` is a function.
+- `sender:send(name)` sends the event.
+- `receiver:unsubscribe(name, sender)` ends the subscription.
+
+The callback is called with one argument, the string `"On_ScriptEvent"`, and `eventArgs.name` is
+`"On_ScriptEvent"` as well; the name that was sent is not passed on, so use one callback per name.
+The sample data does not use named events and this description comes from `window.cpp` alone.

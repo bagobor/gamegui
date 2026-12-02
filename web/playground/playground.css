@@ -1,0 +1,143 @@
+/* The playground fills the window: the editor on the library's deep slate,
+   the preview on the slate desktop its sample clears to, so the GUI's windows
+   sit on the page as they sit on a screen. */
+
+body.playground { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+
+.bench {
+	--split: 0.46;
+	flex: 1;
+	min-height: 0;
+	display: grid;
+	grid-template-columns: minmax(0, calc(var(--split) * 100%)) 7px minmax(0, 1fr);
+}
+.bench.dragging { cursor: col-resize; user-select: none; }
+.bench.dragging canvas, .bench.dragging .CodeMirror { pointer-events: none; }
+
+.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.editor-pane { background: var(--desk-deep); }
+.preview-pane { background: var(--desk); }
+
+.pane-bar {
+	display: flex;
+	align-items: stretch;
+	justify-content: space-between;
+	gap: 1rem;
+	min-height: 2.25rem;
+	padding: 0 0.75rem;
+	border-bottom: 1px solid #1b1c1f;
+	font-size: 0.8125rem;
+}
+.preview-pane .pane-bar { background: #494b50; align-items: center; }
+.pane-title { font-weight: 700; color: #fff; }
+
+.tabs { display: flex; gap: 0.25rem; align-items: flex-end; }
+.tabs button {
+	padding: 0.35rem 0.8rem 0.4rem;
+	background: none;
+	border: 1px solid transparent;
+	border-bottom: 0;
+	color: var(--desk-dim);
+	font: 0.8125rem var(--mono);
+	cursor: pointer;
+}
+.tabs button:hover { color: #fff; }
+.tabs button[aria-selected="true"] { background: var(--frame); color: var(--ink); border-color: #1b1c1f; }
+
+.tools { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.tools label { color: var(--desk-dim); }
+.tools select, .tools button {
+	height: 1.6rem;
+	padding: 0 0.6rem;
+	background: #3d3f45;
+	color: var(--desk-text);
+	border: 1px solid #1b1c1f;
+	font: inherit;
+	cursor: pointer;
+}
+.tools button { flex: none; white-space: nowrap; }
+.tools select { flex: 0 1 15rem; min-width: 4rem; text-overflow: ellipsis; }
+.tools button:hover, .tools select:hover { background: #4a4c53; }
+
+.status { color: var(--desk-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.status[data-kind="ok"] { color: var(--status); }
+.status[data-kind="warning"] { color: var(--status); }
+.status[data-kind="error"] { color: var(--alarm); }
+
+#editor { flex: 1; min-height: 0; }
+.CodeMirror { height: 100%; font: 0.8125rem/1.55 var(--mono); }
+
+.log { border-top: 1px solid #1b1c1f; font-size: 0.8125rem; }
+.log summary { padding: 0.35rem 0.75rem; cursor: pointer; color: var(--desk-dim); }
+.log[data-kind="warning"] summary { color: var(--status); }
+.log[data-kind="error"] summary { color: var(--alarm); }
+.log ol { list-style: none; margin: 0; padding: 0 0.75rem 0.5rem; max-height: 9rem; overflow-y: auto; font-family: var(--mono); font-size: 0.75rem; line-height: 1.5; }
+.log li { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--desk-dim); }
+.log li.warning { color: var(--status); }
+.log li.error { color: var(--alarm); }
+
+.splitter { background: #1b1c1f; cursor: col-resize; touch-action: none; }
+.splitter:hover, .splitter:focus-visible, .bench.dragging .splitter { background: var(--frame); outline: none; }
+
+.stage { position: relative; flex: 1; min-height: 0; }
+.stage canvas { display: block; width: 100%; height: 100%; outline-offset: -2px; }
+.stage-note {
+	position: absolute;
+	inset: 1rem 1rem auto;
+	margin: 0;
+	padding: 0.75rem 1rem;
+	background: var(--paper);
+	color: var(--ink);
+	border: 4px solid var(--frame);
+}
+.pane-foot {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+	margin: 0;
+	padding: 0.35rem 0.75rem;
+	border-top: 1px solid #3f4146;
+	font-size: 0.75rem;
+	color: var(--desk-dim);
+}
+.pane-foot #meter { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* --- the editor's colours -------------------------------------------------- */
+
+.cm-s-gamegui.CodeMirror { background: var(--desk-deep); color: var(--desk-text); }
+.cm-s-gamegui .CodeMirror-gutters { background: var(--desk-deep); border-right: 1px solid #3f4146; }
+.cm-s-gamegui .CodeMirror-linenumber { color: #8d9099; }
+.cm-s-gamegui .CodeMirror-cursor { border-left: 2px solid #fff; }
+.cm-s-gamegui .CodeMirror-selected { background: #4a5670; }
+.cm-s-gamegui.CodeMirror-focused .CodeMirror-selected { background: #4f6088; }
+.cm-s-gamegui .CodeMirror-activeline-background { background: #363940; }
+.cm-s-gamegui .CodeMirror-matchingtag { background: #45484f; }
+.cm-s-gamegui .CodeMirror-matchingbracket { color: #fff !important; background: #45484f; }
+.cm-s-gamegui .cm-comment { color: #a3a6ae; }
+.cm-s-gamegui .cm-tag, .cm-s-gamegui .cm-keyword { color: #e3c9ae; }
+.cm-s-gamegui .cm-bracket { color: #a3a6ae; }
+.cm-s-gamegui .cm-attribute, .cm-s-gamegui .cm-builtin, .cm-s-gamegui .cm-def { color: var(--status); }
+.cm-s-gamegui .cm-string { color: #a5d6c9; }
+.cm-s-gamegui .cm-number, .cm-s-gamegui .cm-atom { color: #f2b3a6; }
+.cm-s-gamegui .cm-meta { color: #a3a6ae; }
+.cm-s-gamegui .cm-error { color: var(--alarm); }
+.cm-s-gamegui .line-error { background: #5a3531; }
+.cm-s-gamegui .line-warning { background: #4d4526; }
+
+.CodeMirror-hints { background: var(--paper); border: 1px solid #1b1c1f; border-radius: 0; box-shadow: 0 6px 16px rgb(0 0 0 / 0.3); font: 0.8125rem/1.5 var(--mono); }
+.CodeMirror-hint { color: var(--ink); border-radius: 0; padding: 0.1rem 0.6rem; }
+li.CodeMirror-hint-active { background: var(--frame); color: var(--ink); }
+
+/* Narrow windows stack the two: the preview above, the source below. */
+@media (max-width: 52rem) {
+	body.playground { height: auto; min-height: 100dvh; overflow: visible; }
+	.bench { display: flex; flex-direction: column-reverse; }
+	.splitter { display: none; }
+	.preview-pane { height: 58dvh; position: sticky; top: 0; z-index: 3; border-bottom: 1px solid #1b1c1f; }
+	.editor-pane { min-height: 70dvh; }
+	#editor { min-height: 24rem; }
+	.pane-bar { flex-wrap: wrap; padding: 0.25rem 0.75rem 0; gap: 0.25rem 1rem; }
+	.tools { padding-bottom: 0.3rem; }
+	.tools label { display: none; }
+	.pane-foot span:first-child { display: none; }
+}
