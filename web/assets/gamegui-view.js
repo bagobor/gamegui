@@ -212,9 +212,10 @@ export class GameGuiView {
 	async hasFile(name) { return (await this.ask({ op: "has", name })).has; }
 
 	/// Drops every window and script, then loads the layout. Resolves to
-	/// { ok, errors, ms }: whether it loaded, and how many errors the GUI
-	/// logged doing it (they arrive through onLog first). options.complete
-	/// also loads the fonts and imagesets again.
+	/// { ok, errors, ms, log }: whether it loaded, how many errors the GUI
+	/// logged doing it, and every line it logged, as { level, text } (they
+	/// arrive through onLog first, among lines of the frames before the
+	/// load). options.complete also loads the fonts and imagesets again.
 	/// A script that never returns leaves this unanswered: see restart().
 	load(layout, options = {}) {
 		this.touch();
@@ -331,7 +332,10 @@ export class GameGuiView {
 				c.blur();
 				return;
 			}
-			if (e.metaKey || e.ctrlKey || KEYS_LEFT_TO_THE_PAGE.has(e.key))
+			// Shortcuts are the browser's. AltGr types characters, and Windows
+			// reports it as Ctrl+Alt.
+			const shortcut = (e.metaKey || e.ctrlKey) && !e.getModifierState("AltGraph");
+			if (shortcut || KEYS_LEFT_TO_THE_PAGE.has(e.key))
 				return;
 			this.send({ op: "key", key: e.keyCode, down: 1 });
 			if ([...e.key].length === 1)

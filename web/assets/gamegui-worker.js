@@ -7,8 +7,11 @@ let module = null;
 let api = null;
 let layout = null;
 let scale = 0;
+let loadLog = null;	// the lines logged while a layout loads
 
 function log(level, text) {
+	if (loadLog)
+		loadLog.push({ level, text });
 	self.postMessage({ op: "log", level, text });
 }
 
@@ -95,11 +98,16 @@ function handle(m) {
 		layout = m.layout;
 		const errorsBefore = api.errorCount();
 		const before = performance.now();
+		// A frame asked for earlier has run by now, so these lines are the
+		// load's own and not the layout's that was showing.
+		const lines = loadLog = [];
 		const ok = api.load(layout, m.complete ? 1 : 0) !== 0;
+		loadLog = null;
 		self.postMessage({
 			op: "reply", id: m.id, ok,
 			errors: api.errorCount() - errorsBefore,
 			ms: performance.now() - before,
+			log: lines,
 		});
 		break;
 	}

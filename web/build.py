@@ -33,6 +33,8 @@ REPO = Path(__file__).resolve().parent.parent
 WEB = REPO / "web"
 GITHUB = "https://github.com/bagobor/gamegui"
 SITE = "https://bagobor.github.io/gamegui/"
+# A file build() leaves in its output, so that it clears only its own.
+MARK = ".gamegui-site"
 
 # Output name, source, name in the header, window caption.
 PAGES = [
@@ -228,10 +230,11 @@ def fonts(out):
 def build(engine, out, cache):
     if out.exists():
         # Only a directory this script wrote is cleared: --out may name any.
-        if not out.is_dir() or (any(out.iterdir()) and not (out / ".nojekyll").exists()):
-            sys.exit(f"{out} is not a site this script built (it has no .nojekyll), so it is left alone")
+        if not out.is_dir() or (any(out.iterdir()) and not (out / MARK).exists()):
+            sys.exit(f"{out} is not a site this script built (it has no {MARK}), so it is left alone")
         shutil.rmtree(out)
     out.mkdir(parents=True)
+    (out / MARK).write_text("")
     (out / ".nojekyll").write_text("")
 
     shutil.copytree(WEB / "assets", out / "assets")

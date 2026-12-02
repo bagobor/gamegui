@@ -49,8 +49,8 @@ starts a new one and shows the last layout that loaded. The editor's text is sav
 and marked as loaded only once the library answers: a layout that hung is shown again the next
 time the page opens, but is not run until it is edited.
 
-A layout opened from a link is not saved until it is edited. What the browser held before then
-moves to the example list, as "Your layout before the link".
+A layout opened from a link is not saved until it is edited. A layout of the reader's own that
+the browser held before then moves to the example list, as "Your layout before the link".
 
 A native application can reload the same way: watch the files, and call `reset(false, true)` and
 `loadXml` when one changes.
@@ -88,12 +88,13 @@ view.setFile("my/layout.lua", lua);
 const { ok, errors } = await view.load("my/layout.xml");
 ```
 
-`create()` rejects if the library cannot start, with the reason as the error's message. A `load()`
-that a script keeps from returning is never answered: race it against a timer and call
-`await view.restart()`, which ends the worker, starts another and sets the same files and size
-again. `view.stopped` says the library ended on its own (the `onStopped` option is called with the
-reason); `restart()` brings it back too. `await view.hasFile(name)` tells whether the library can
-read a file, one set by the page or one packed with the build.
+`load()` also resolves with `log`, the lines the library logged while loading, each
+`{ level, text }`. `create()` rejects if the library cannot start, with the reason as the error's
+message. A `load()` that a script keeps from returning is never answered: race it against a timer
+and call `await view.restart()`, which ends the worker, starts another and sets the same files and
+size again. `view.stopped` says the library ended on its own (the `onStopped` option is called
+with the reason); `restart()` brings it back too. `await view.hasFile(name)` tells whether the
+library can read a file, one set by the page or one packed with the build.
 
 The canvas takes the size its CSS gives it; the GUI is laid out in CSS pixels and drawn at the
 display's pixel density, up to two device pixels per CSS pixel.
