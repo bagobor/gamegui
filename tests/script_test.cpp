@@ -5,6 +5,7 @@
 
 #include "guilib.h"
 #include "src/menu.h"
+#include "test_support.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,135 +15,10 @@
 #include <string>
 #include <vector>
 
+using namespace test_support;
+
 namespace
 {
-	struct NullTexture : gui::Texture
-	{
-		explicit NullTexture(gui::RenderDevice& owner) : gui::Texture(owner)
-		{
-			m_size = gui::Size(256.f, 256.f);
-			m_format = PF_RGBA8888;
-		}
-
-		void update(const void*, size_t, unsigned int width, unsigned int height, PixelFormat format) override
-		{
-			m_size = gui::Size((float)width, (float)height);
-			m_format = format;
-		}
-	};
-
-	struct NullDevice : gui::RenderDevice
-	{
-		NullDevice()
-		{
-			viewport.x = 0; viewport.y = 0; viewport.w = 1024; viewport.h = 768;
-		}
-
-		gui::TexturePtr createTexture(const void* data, size_t size, unsigned int width, unsigned int height, gui::Texture::PixelFormat format) override
-		{
-			gui::TexturePtr t = std::make_shared<NullTexture>(*this);
-			t->update(data, size, width, height, format);
-			return t;
-		}
-
-		gui::TexturePtr createTexture(const std::string&) override
-		{
-			return std::make_shared<NullTexture>(*this);
-		}
-
-		void renderImmediate(const gui::QuadInfo&, gui::Texture*, bool) override {}
-		void render(const gui::Batches& batches, const gui::Quads& all, size_t num_batches, gui::Size) override
-		{
-			batchesDrawn = num_batches;
-			batchesHeld = batches.size();
-			quadsDrawn = 0;
-			drawn.clear();
-			for (size_t i = 0; i < num_batches && i < batches.size(); ++i)
-			{
-				quadsDrawn += batches[i].numQuads;
-				for (size_t q = 0; q < batches[i].numQuads; ++q)
-					drawn.push_back(all[batches[i].startQuad + q]);
-			}
-			quads.assign(all.begin(), all.begin() + (quadsDrawn < all.size() ? quadsDrawn : all.size()));
-		}
-
-		// the last frame handed to render()
-		size_t batchesDrawn = 0;
-		size_t batchesHeld = 0;
-		size_t quadsDrawn = 0;
-		gui::Quads quads;
-		// its quads, batch by batch
-		std::vector<gui::QuadInfo> drawn;
-	};
-
-	struct DiskFilesystem : gui::filesystem
-	{
-		explicit DiskFilesystem(const std::string& root)
-		{
-			m_roots.push_back(root);
-		}
-
-		// The data files name each other with Windows separators.
-		std::string resolve(std::string filename)
-		{
-			for (char& c : filename)
-				if (c == '\\') c = '/';
-			return get_root_dir(0) + filename;
-		}
-
-		bool read(const std::string& filename, std::string& out)
-		{
-			FILE* fp = fopen(resolve(filename).c_str(), "rb");
-			if (!fp) return false;
-			char buffer[4096];
-			size_t n;
-			while ((n = fread(buffer, 1, sizeof(buffer), fp)) > 0)
-				out.append(buffer, n);
-			fclose(fp);
-			return true;
-		}
-
-		std::string load_text(const std::string& filename) override
-		{
-			std::string out;
-			read(filename, out);
-			return out;
-		}
-
-		gui::data_ptr load_binary(const std::string& filename) override
-		{
-			std::string bytes;
-			if (!read(filename, bytes) || bytes.empty())
-				return gui::data_ptr();
-
-			gui::data_ptr out(new gui::data);
-			out->ptr = new char[bytes.size()];
-			out->size = bytes.size();
-			memcpy(out->ptr, bytes.data(), bytes.size());
-			return out;
-		}
-	};
-
-	struct CollectingLog : gui::log
-	{
-		std::vector<std::string> errors;
-		std::vector<std::string> messages;
-
-		void write(level l, const std::string& msg) override
-		{
-			if (l >= error)
-			{
-				errors.push_back(msg);
-				printf("[error] %s\n", msg.c_str());
-			}
-			else if (l != system)
-			{
-				messages.push_back(msg);
-				printf("[log] %s\n", msg.c_str());
-			}
-		}
-	};
-
 	// Assertions on what scripts see. 'this' is the window the chunk runs for.
 	const char* const s_checks = R"lua(
 		assert(this ~= nil, "'this' is not set")

@@ -6,6 +6,7 @@
 #include "color.h"
 
 #include "utf8.h"
+#include <cmath>
 
 #include "base.h"
 
@@ -222,5 +223,176 @@ namespace gui
 		char buff[128] = {0};
 		snprintf(buff, sizeof (buff), "%08x", val.getARGB());
 		return std::string(buff);
+	}
+
+	namespace
+	{
+		std::vector<std::string> splitWords(const std::string& s)
+		{
+			std::vector<std::string> words;
+			std::string word;
+			for (char c : s)
+			{
+				if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+				{
+					if (!word.empty())
+						words.push_back(word);
+					word.clear();
+				}
+				else
+				{
+					word += (char)tolower((unsigned char)c);
+				}
+			}
+			if (!word.empty())
+				words.push_back(word);
+			return words;
+		}
+
+		/// A whole word that is a finite number >= 0.
+		bool parseNonNegative(const std::string& word, float& out)
+		{
+			if (word.empty())
+				return false;
+			const char* begin = word.c_str();
+			char* end = nullptr;
+			float v = strtof(begin, &end);
+			if (end != begin + word.size() || !std::isfinite(v) || v < 0.f)
+				return false;
+			out = v;
+			return true;
+		}
+
+		/// The shortest text that reads back as the same float.
+		std::string numberToString(float v)
+		{
+			char buff[64] = {0};
+			snprintf(buff, sizeof(buff), "%g", v);
+			if (strtof(buff, nullptr) != v)
+				snprintf(buff, sizeof(buff), "%.9g", v);
+			return buff;
+		}
+	}
+
+	bool StringToSizeRule(const std::string& s, SizeRule& out)
+	{
+		std::vector<std::string> words = splitWords(s);
+		if (words.empty())
+			return false;
+
+		SizeRule r;
+		// "25%", "25 %"
+		std::string& last = words.back();
+		if (last[last.size() - 1] == '%')
+		{
+			last.erase(last.size() - 1);
+			if (last.empty())
+				words.pop_back();
+			if (words.size() != 1 || !parseNonNegative(words[0], r.value) || r.value > 100.f)
+				return false;
+			r.kind = SizeRule::Percent;
+			out = r;
+			return true;
+		}
+
+		const std::string& head = words[0];
+		if (head == "auto")
+		{
+			if (words.size() != 1)
+				return false;
+			r.kind = SizeRule::Auto;
+		}
+		else if (head == "fixed")
+		{
+			if (words.size() != 2 || !parseNonNegative(words[1], r.value))
+				return false;
+			r.kind = SizeRule::Fixed;
+		}
+		else if (head == "fit" || head == "grow")
+		{
+			if (words.size() > 3)
+				return false;
+			if (words.size() > 1 && !parseNonNegative(words[1], r.min))
+				return false;
+			if (words.size() > 2 && !parseNonNegative(words[2], r.max))
+				return false;
+			if (r.max > 0.f && r.min > r.max)
+				return false;
+			r.kind = head == "fit" ? SizeRule::Fit : SizeRule::Grow;
+		}
+		else
+		{
+			if (words.size() != 1 || !parseNonNegative(head, r.value))
+				return false;
+			r.kind = SizeRule::Fixed;
+		}
+		out = r;
+		return true;
+	}
+
+	std::string SizeRuleToString(const SizeRule& r)
+	{
+		switch (r.kind)
+		{
+		case SizeRule::Fixed:
+			return numberToString(r.value);
+		case SizeRule::Percent:
+			return numberToString(r.value) + "%";
+		case SizeRule::Fit:
+		case SizeRule::Grow:
+		{
+			std::string out = r.kind == SizeRule::Fit ? "fit" : "grow";
+			if (r.min > 0.f || r.max > 0.f)
+				out += " " + numberToString(r.min);
+			if (r.max > 0.f)
+				out += " " + numberToString(r.max);
+			return out;
+		}
+		case SizeRule::Auto:
+		default:
+			return "auto";
+		}
+	}
+
+	bool StringToLayoutDirection(const std::string& s, LayoutDirection& out)
+	{
+		std::vector<std::string> words = splitWords(s);
+		if (words.size() != 1)
+			return false;
+		if (words[0] == "none")
+			out = LayoutNone;
+		else if (words[0] == "row")
+			out = LayoutRow;
+		else if (words[0] == "column")
+			out = LayoutColumn;
+		else
+			return false;
+		return true;
+	}
+
+	std::string LayoutDirectionToString(LayoutDirection d)
+	{
+		switch (d)
+		{
+		case LayoutRow: return "row";
+		case LayoutColumn: return "column";
+		case LayoutNone:
+		default: return "none";
+		}
+	}
+
+	bool StringToPadding(const std::string& s, Rect& out)
+	{
+		std::vector<std::string> words = splitWords(s);
+		float v[4];
+		if (words.size() != 1 && words.size() != 4)
+			return false;
+		for (size_t i = 0; i < words.size(); ++i)
+			if (!parseNonNegative(words[i], v[i]))
+				return false;
+		if (words.size() == 1)
+			v[1] = v[2] = v[3] = v[0];
+		out = Rect(v[0], v[1], v[2], v[3]);
+		return true;
 	}
 }

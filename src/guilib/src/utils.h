@@ -2,6 +2,7 @@
 
 
 #include "align.h"
+#include "layout.h"
 
 namespace gui
 {
@@ -38,4 +39,15 @@ namespace gui
 	std::string ColorToString(const Color& val);
 	Color HexStringToColor(const std::string& str);
 	std::string ColorToHexString(const Color& val);
+
+	// Layout properties. Case-insensitive, whitespace-tolerant; each returns
+	// false and leaves `out` untouched on bad input.
+	/// "<n>", "fixed <n>", "fit [min [max]]", "grow [min [max]]", "<n>%", "auto"
+	bool StringToSizeRule(const std::string& s, SizeRule& out);
+	std::string SizeRuleToString(const SizeRule& r);
+	/// "none", "row", "column"
+	bool StringToLayoutDirection(const std::string& s, LayoutDirection& out);
+	std::string LayoutDirectionToString(LayoutDirection d);
+	/// "8" (all four sides) or "left top right bottom"
+	bool StringToPadding(const std::string& s, Rect& out);
 }

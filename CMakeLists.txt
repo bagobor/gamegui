@@ -344,6 +344,11 @@ if(GAMEGUI_BUILD_TESTS)
 	target_link_libraries(clay_shim_test PRIVATE guilib)
 	add_test(NAME clay_shim_test COMMAND clay_shim_test)
 
+	add_executable(layout_test tests/layout_test.cpp)
+	target_include_directories(layout_test PRIVATE src/guilib)
+	target_link_libraries(layout_test PRIVATE guilib)
+	add_test(NAME layout_test COMMAND layout_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
 	find_package(Threads REQUIRED)
 	add_executable(resource_manager_test tests/resource_manager_test.cpp)
 	target_include_directories(resource_manager_test PRIVATE src/guilib)
