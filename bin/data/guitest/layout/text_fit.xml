@@ -1,0 +1,56 @@
+<?xml version="1.0" ?>
+<!-- layout_test: text controls sized to their text. -->
+<root>
+	<Children>
+		<Panel name="Row">
+			<Properties>
+				<Area>0 0 400 40</Area>
+				<Layout>row</Layout>
+			</Properties>
+			<Children>
+				<Label name="Hello" file="base\label.xml">
+					<Properties><Text>Hello</Text><Width>fit</Width><Height>fit</Height></Properties>
+				</Label>
+				<WindowBase name="Spacer"><Properties><Area>0 0 1 10</Area><Width>grow</Width></Properties></WindowBase>
+			</Children>
+		</Panel>
+		<Panel name="Column">
+			<Properties>
+				<Area>0 50 400 100</Area>
+				<Layout>column</Layout>
+			</Properties>
+			<Children>
+				<Label name="Lines" file="base\label.xml">
+					<Properties><Text>a&#10;bb</Text><Width>fit</Width><Height>fit</Height></Properties>
+				</Label>
+				<Label name="NoFont">
+					<Properties><Area>0 0 33 22</Area><Text>no font</Text><Width>fit</Width><Height>fit</Height></Properties>
+				</Label>
+				<Label name="Empty" file="base\label.xml">
+					<Properties><Area>0 0 44 11</Area><Width>fit</Width><Height>fit</Height></Properties>
+				</Label>
+			</Children>
+		</Panel>
+		<Panel name="Controls">
+			<Properties>
+				<Area>0 160 800 40</Area>
+				<Layout>row</Layout>
+				<Gap>4</Gap>
+			</Properties>
+			<Children>
+				<Button name="Ok" file="base\button.xml">
+					<Properties><Text>OK</Text><Width>fit 70</Width></Properties>
+				</Button>
+				<Button name="Long" file="base\button.xml">
+					<Properties><Text>A much longer caption</Text><Width>fit 70</Width></Properties>
+				</Button>
+				<Checkbox name="Check" file="base\checkbox.xml">
+					<Properties><Text>Check me</Text><Width>fit</Width></Properties>
+				</Checkbox>
+				<Editbox name="Edit" file="base\editbox.xml">
+					<Properties><Area>0 0 120 24</Area><Text>Some text that is wider than the box</Text><Width>fit</Width></Properties>
+				</Editbox>
+			</Children>
+		</Panel>
+	</Children>
+</root>

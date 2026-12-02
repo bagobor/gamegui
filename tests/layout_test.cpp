@@ -615,6 +615,158 @@ namespace
 		CHECK(counter.count == 1, "no_work_when_clean a resize resizes only what changed");
 		areaIs(f.find("Column.Inner"), 10, 10, 300, 28, "no_work_when_clean inner row followed");
 	}
+
+	// ---------------------------------------------------------------------
+	// Natural sizes and frame window insets
+
+	gui::FontPtr fontOf(Fixture& f, gui::WindowBase* w)
+	{
+		gui::Label* label = dynamic_cast<gui::Label*>(w);
+		if (!label || label->getFontName().empty())
+			return gui::FontPtr();
+		return f.system.getWindowManager().loadFont(label->getFontName());
+	}
+
+	bool sizeIs(gui::WindowBase* w, float width, float height, const char* name)
+	{
+		if (!w)
+			return CHECK(false, name);
+		const gui::Size s = w->getSize();
+		bool same = s.width == width && s.height == height;
+		if (!same)
+			printf("  %s: %s is %g x %g, expected %g x %g\n", name, w->getName().c_str(), s.width, s.height, width, height);
+		return CHECK(same, name);
+	}
+
+	void test_label_fit()
+	{
+		Fixture f;
+		if (!f.load("text_fit.xml")) return;
+		gui::WindowBase* hello = f.find("Row.Hello");
+		gui::FontPtr font = fontOf(f, hello);
+		if (!CHECK(font != nullptr, "label_fit the label has a font")) return;
+		const float width = std::ceil(font->getTextExtent(std::string("Hello")));
+		const float line = std::ceil(font->getLineSpacing());
+		CHECK(width > 0.f && line > 0.f, "label_fit the font measures");
+		sizeIs(hello, width, line, "label_fit one line");
+		CHECK(hello->getPreferredSize() == gui::Size(width, line), "label_fit preferredSize");
+
+		const float wide = std::ceil((std::max)(font->getTextExtent(std::string("a")), font->getTextExtent(std::string("bb"))));
+		sizeIs(f.find("Column.Lines"), wide, std::ceil(2.f * font->getLineSpacing()), "label_fit two lines");
+		sizeIs(f.find("Column.NoFont"), 33, 22, "null_font keeps its size");
+		sizeIs(f.find("Column.Empty"), 44, 11, "label_fit empty text keeps its size");
+	}
+
+	void test_label_text_change()
+	{
+		Fixture f;
+		if (!f.load("text_fit.xml")) return;
+		gui::Label* hello = dynamic_cast<gui::Label*>(f.find("Row.Hello"));
+		gui::WindowBase* spacer = f.find("Row.Spacer");
+		if (!CHECK(hello && spacer, "label_text_change windows")) return;
+		const float labelBefore = hello->getSize().width;
+		const float spacerBefore = spacer->getSize().width;
+		CHECK(labelBefore + spacerBefore == 400.f, "label_text_change the row is full");
+		hello->setText("Hello, world");
+		frame(f);
+		const float grew = hello->getSize().width - labelBefore;
+		CHECK(grew > 0.f, "label_text_change the label is wider");
+		CHECK(spacer->getSize().width == spacerBefore - grew, "label_text_change the grow sibling shrank by as much");
+		CHECK(spacer->getArea().m_left == hello->getSize().width, "label_text_change the sibling follows");
+	}
+
+	void test_button_fit()
+	{
+		Fixture f;
+		if (!f.load("text_fit.xml")) return;
+		gui::WindowBase* ok = f.find("Controls.Ok");
+		gui::WindowBase* longer = f.find("Controls.Long");
+		gui::FontPtr font = fontOf(f, longer);
+		if (!CHECK(ok && longer && font, "button_fit windows")) return;
+		sizeIs(ok, 70, 28, "button_fit short caption takes the minimum");
+		CHECK(longer->getSize().width > font->getTextExtent(std::string("A much longer caption")), "button_fit wider than its text");
+		CHECK(longer->getSize().height == 28.f, "button_fit keeps the template height");
+		CHECK(longer->getArea().m_left == 74.f, "button_fit placed after the first with the gap");
+	}
+
+	void test_checkbox_fit()
+	{
+		Fixture f;
+		if (!f.load("text_fit.xml")) return;
+		gui::WindowBase* check = f.find("Controls.Check");
+		gui::FontPtr font = fontOf(f, check);
+		if (!CHECK(check && font, "checkbox_fit windows")) return;
+		const float text = font->getTextExtent(std::string("Check me"));
+		CHECK(check->getSize().width > text + 4.f, "checkbox_fit the box and its spacing are included");
+		CHECK(check->getSize().width != 100.f, "checkbox_fit not the template width");
+	}
+
+	void test_editbox_keeps_size()
+	{
+		Fixture f;
+		if (!f.load("text_fit.xml")) return;
+		sizeIs(f.find("Controls.Edit"), 120, 24, "editbox_keeps_size");
+	}
+
+	void test_frame_insets()
+	{
+		Fixture f;
+		if (!f.load("frame.xml")) return;
+		gui::FrameWindow* framed = dynamic_cast<gui::FrameWindow*>(f.find("Framed"));
+		if (!CHECK(framed != nullptr, "frame_insets frame window")) return;
+		const float caption = framed->getCaptionHeight();
+		CHECK(caption > 0.f, "frame_insets the caption has a height");
+		CHECK(framed->getLayoutInsets().m_top == caption, "frame_insets inset by the caption");
+		areaIs(f.find("Framed.Child"), 0, caption, 50, 20, "frame_insets child below the caption");
+	}
+
+	void test_frame_template_buttons()
+	{
+		Fixture f;
+		if (!f.load("frame.xml")) return;
+		for (const char* name : { "Close", "Resize" })
+		{
+			gui::WindowBase* laid = f.find((std::string("Framed.") + name).c_str());
+			gui::WindowBase* plain = f.find((std::string("Plain.") + name).c_str());
+			if (!laid || !plain) continue;
+			bool same = laid->getArea() == plain->getArea();
+			if (!same)
+			{
+				const gui::Rect& a = laid->getArea();
+				const gui::Rect& b = plain->getArea();
+				printf("  %s: (%g %g %g %g) vs (%g %g %g %g)\n", name, a.m_left, a.m_top, a.m_right, a.m_bottom,
+					b.m_left, b.m_top, b.m_right, b.m_bottom);
+			}
+			CHECK(same, (std::string("frame_template_buttons ") + name).c_str());
+		}
+		// and after a resize
+		f.find("Framed")->setSize(gui::Size(360, 260));
+		f.find("Plain")->setSize(gui::Size(360, 260));
+		frame(f);
+		CHECK(f.find("Framed.Close")->getArea() == f.find("Plain.Close")->getArea(), "frame_template_buttons Close after a resize");
+		CHECK(f.find("Framed.Resize")->getArea() == f.find("Plain.Resize")->getArea(), "frame_template_buttons Resize after a resize");
+	}
+
+	void test_scrollpane_fit_column()
+	{
+		Fixture f;
+		if (!f.load("scrollpane.xml")) return;
+		gui::ScrollPane* pane = dynamic_cast<gui::ScrollPane*>(f.find("Pane"));
+		gui::WindowBase* list = f.find("Pane.List");
+		gui::ScrollBar* bar = dynamic_cast<gui::ScrollBar*>(f.find("Pane.scrollbar"));
+		if (!CHECK(pane && list && bar, "scrollpane_fit_column windows")) return;
+		sizeIs(list, 180, 300 + 10, "scrollpane_fit_column target fits ten rows and its padding");
+		pane->setTarget(list);
+		CHECK(bar->getDocumentSize() == 310.f, "scrollpane_fit_column the scroll bar knows the document");
+
+		// a row added later: the target grows, and tells the pane
+		gui::window_ptr extra = f.system.getWindowManager().createWindow("WindowBase", "I10");
+		extra->setSize(gui::Size(100, 30));
+		list->add(extra);
+		frame(f);
+		sizeIs(list, 180, 340, "scrollpane_fit_column target grew");
+		CHECK(bar->getDocumentSize() == 340.f, "scrollpane_fit_column the scroll bar followed");
+	}
 }
 
 int main(int argc, char** argv)
@@ -662,6 +814,16 @@ int main(int argc, char** argv)
 	test_reparent_before_flush();
 	test_destroy_during_apply();
 	test_no_work_when_clean();
+
+	// Task 5: natural sizes and frame window insets
+	test_label_fit();
+	test_label_text_change();
+	test_button_fit();
+	test_checkbox_fit();
+	test_editbox_keeps_size();
+	test_frame_insets();
+	test_frame_template_buttons();
+	test_scrollpane_fit_column();
 
 	if (g_failures)
 	{

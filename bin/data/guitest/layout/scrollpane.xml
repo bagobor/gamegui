@@ -1,0 +1,33 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a scroll pane whose target is a column fitted to its content. -->
+<root>
+	<Children>
+		<ScrollPane name="Pane" file="base\scrollpane.xml">
+			<Properties>
+				<Area>0 0 200 100</Area>
+			</Properties>
+			<Children>
+				<Panel name="List">
+					<Properties>
+						<Area>0 0 180 1</Area>
+						<Layout>column</Layout>
+						<Height>fit</Height>
+						<Padding>5</Padding>
+					</Properties>
+					<Children>
+						<WindowBase name="I0"><Properties><Area>0 0 100 30</Area></Properties></WindowBase>
+						<WindowBase name="I1"><Properties><Area>0 0 100 30</Area></Properties></WindowBase>
+						<WindowBase name="I2"><Properties><Area>0 0 100 30</Area></Properties></WindowBase>
+						<WindowBase name="I3"><Properties><Area>0 0 100 30</Area></Properties></WindowBase>
+						<WindowBase name="I4"><Properties><Area>0 0 100 30</Area></Properties></WindowBase>
+						<WindowBase name="I5"><Properties><Area>0 0 100 30</Area></Properties></WindowBase>
+						<WindowBase name="I6"><Properties><Area>0 0 100 30</Area></Properties></WindowBase>
+						<WindowBase name="I7"><Properties><Area>0 0 100 30</Area></Properties></WindowBase>
+						<WindowBase name="I8"><Properties><Area>0 0 100 30</Area></Properties></WindowBase>
+						<WindowBase name="I9"><Properties><Area>0 0 100 30</Area></Properties></WindowBase>
+					</Children>
+				</Panel>
+			</Children>
+		</ScrollPane>
+	</Children>
+</root>

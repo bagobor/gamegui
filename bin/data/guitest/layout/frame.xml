@@ -1,0 +1,25 @@
+<?xml version="1.0" ?>
+<!-- layout_test: a frame window's column starts below its caption; the
+     template's sticked Close and Resize buttons stay where they are. -->
+<root>
+	<Children>
+		<FrameWindow name="Framed" file="base\framewindow.xml">
+			<Properties>
+				<Area>0 0 300 200</Area>
+				<Layout>column</Layout>
+				<Padding>0</Padding>
+			</Properties>
+			<Children>
+				<WindowBase name="Child"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+			</Children>
+		</FrameWindow>
+		<FrameWindow name="Plain" file="base\framewindow.xml">
+			<Properties>
+				<Area>320 0 300 200</Area>
+			</Properties>
+			<Children>
+				<WindowBase name="Child"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+			</Children>
+		</FrameWindow>
+	</Children>
+</root>

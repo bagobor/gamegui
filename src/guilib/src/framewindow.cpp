@@ -109,13 +109,8 @@ namespace gui
 		return true;
 	}
 
-	void FrameWindow::render(const Rect& finalRect, const Rect& finalClip)
+	float FrameWindow::getCaptionHeight() const
 	{
-		Renderer& r = m_system.getRenderer();
-
-		// rendering caption
-		float left = 0;
-		float right = 0;
 		// the caption is as tall as its tallest piece: a skin may leave the
 		// end pieces out and draw the whole caption with the middle one
 		float height = 0;
@@ -125,6 +120,17 @@ namespace gui
 			height = (std::max)(height, m_captionRightImg->size().height);
 		if (m_captionBackImg)
 			height = (std::max)(height, m_captionBackImg->size().height);
+		return height;
+	}
+
+	void FrameWindow::render(const Rect& finalRect, const Rect& finalClip)
+	{
+		Renderer& r = m_system.getRenderer();
+
+		// rendering caption
+		float left = 0;
+		float right = 0;
+		const float height = getCaptionHeight();
 		
 		Size imgSize;
 
@@ -236,6 +242,8 @@ namespace gui
 				m_captionLeftImg = set[frame("Left")["Image"].value()];
 				m_captionRightImg = set[frame("Right")["Image"].value()];
 			}
+			// the caption's height is this window's layout inset
+			invalidateLayout();
 		}
 	}
 }

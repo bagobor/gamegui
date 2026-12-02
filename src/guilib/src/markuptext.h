@@ -116,6 +116,10 @@ namespace gui
 		virtual bool onLoad();
 		virtual void init(xml::node& node);
 		virtual bool onSized(bool update = true);
+
+		/// Keeps its size in a layout: its text does not decide it.
+		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
+
 		virtual void render(const Rect& finalRect, const Rect& finalClip);
 
 		virtual void clear();

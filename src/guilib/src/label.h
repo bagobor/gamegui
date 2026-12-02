@@ -39,7 +39,15 @@ namespace gui
 		virtual void render(const Rect& finalRect, const Rect& finalClip);
 		virtual void init(xml::node& node);
 
+		/// The text's extent: the widest line by the font, and the lines'
+		/// height. The current size when there is no font or no text.
+		virtual Size getPreferredSize();
+
 	protected:
+		/// Measures m_text with m_font, rounded up to whole pixels. False
+		/// when there is no font or no text.
+		bool measureText(Size& out);
+
 		FontPtr m_font;
 		std::string m_text;
 		/// m_text as the font draws it. Converted again only when m_text has

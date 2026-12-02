@@ -59,6 +59,37 @@ namespace gui
 		invalidateLayout();
 	}
 
+	bool Label::measureText(Size& out)
+	{
+		if (!m_font || m_text.empty())
+			return false;
+
+		const std::wstring& text = wideText();
+		float width = 0.f;
+		size_t lines = 0;
+		size_t start = 0;
+		for (;;)
+		{
+			const size_t end = text.find(L'\n', start);
+			const size_t stop = end == std::wstring::npos ? text.size() : end;
+			width = (std::max)(width, m_font->getTextExtent(text.substr(start, stop - start)));
+			++lines;
+			if (end == std::wstring::npos)
+				break;
+			start = end + 1;
+		}
+		out = Size(std::ceil(width), std::ceil(m_font->getLineSpacing() * (float)lines));
+		return true;
+	}
+
+	Size Label::getPreferredSize()
+	{
+		Size text;
+		if (!measureText(text))
+			return WindowBase::getPreferredSize();
+		return text;
+	}
+
 	const std::wstring& Label::wideText()
 	{
 		if (m_wtextSource != m_text)

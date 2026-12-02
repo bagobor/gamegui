@@ -29,7 +29,14 @@ namespace gui
 
 		virtual void init(xml::node& node);
 
+		/// The box, the space after it and the text; as tall as the taller
+		/// of the box and the text.
+		virtual Size getPreferredSize();
+
 	protected:
+		/// Space between the box and the text, as render() draws it.
+		static constexpr float TextSpacing = 4.f;
+
 		bool m_checked;
 		bool m_hovered;
 		bool m_pushed;

@@ -58,6 +58,11 @@ namespace gui
 
 		virtual void init(xml::node& node);
 
+		/// The caption bar's height: its tallest piece of imagery, 0 without.
+		float getCaptionHeight() const;
+		/// A layout in a frame window starts below the caption.
+		virtual Rect getLayoutInsets() const { return Rect(0.f, getCaptionHeight(), 0.f, 0.f); }
+
 	protected:
 		ImagesetPtr m_imgset;
 		FontPtr m_font;

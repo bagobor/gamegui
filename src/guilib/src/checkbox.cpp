@@ -122,10 +122,21 @@ namespace gui
 		}
 		
 		Rect desttext(finalRect);
-		desttext.m_left += offset + 4.f;
+		desttext.m_left += offset + TextSpacing;
 		Color result = m_hovered || m_focus ? Color(1.f, 0.7f, 0.7f) : m_backColor;
 
 		Label::render(desttext, finalClip);	
+	}
+
+	Size Checkbox::getPreferredSize()
+	{
+		Size text;
+		if (!measureText(text))
+			return WindowBase::getPreferredSize();
+		Size box;
+		if (m_imgUnchecked)
+			box = m_imgUnchecked->size();
+		return Size(std::ceil(box.width) + TextSpacing + text.width, (std::max)(std::ceil(box.height), text.height));
 	}
 
 	void Checkbox::init(xml::node& node)

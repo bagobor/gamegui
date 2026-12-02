@@ -165,6 +165,27 @@ void Button::render(const Rect& finalRect, const Rect& finalClip)
 	Label::render(finalRect, finalClip);	
 }
 
+Size Button::getPreferredSize()
+{
+	// room either side of the caption: at least the end pieces of the
+	// normal state's imagery, and never less than a fixed margin
+	const float margin = 12.f;
+	Size text;
+	if (!measureText(text))
+		return WindowBase::getPreferredSize();
+
+	float left = margin, right = margin;
+	StateMap::const_iterator normal = m_states.find(Normal);
+	if (normal != m_states.end())
+	{
+		if (normal->second.leftImg)
+			left = (std::max)(left, normal->second.leftImg->size().width);
+		if (normal->second.rightImg)
+			right = (std::max)(right, normal->second.rightImg->size().width);
+	}
+	return Size(text.width + left + right, getSize().height);
+}
+
 void Button::init(xml::node& node)
 {
 	Label::init(node);
