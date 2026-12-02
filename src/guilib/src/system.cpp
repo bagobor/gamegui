@@ -243,6 +243,7 @@ WindowBase* System::loadXml(WindowBase& parent, const std::string& filename)
 
 	assert(!p->getParent() && "This window must be parentless!");
 	parent.add(p);
+	updateLayouts();
 	return p.get();	
 }
 WindowBase*	System::loadXml(const std::string& filename)
@@ -251,6 +252,7 @@ WindowBase*	System::loadXml(const std::string& filename)
 	if(!p) return NULL;
 
 	assert(p.get() == &getRootWindow()  && "This window must have the root window as a parent!");
+	updateLayouts();
 	return p.get();
 }
 
@@ -839,6 +841,7 @@ void System::tick(float delta)
 
 void System::draw()
 {
+	updateLayouts();
 	m_render.clearRenderList();
 
 	m_render.beginBatching();
@@ -875,6 +878,9 @@ void System::updateLayouts()
 	if (m_flushingLayouts || m_dirtyLayouts.empty()) return;
 	m_flushingLayouts = true;
 
+	// Windows whose root is suspended; held so none is destroyed under
+	// the flush, queued again when it ends.
+	std::vector<window_ptr> deferred;
 	const int maxPasses = 8;
 	for (int pass = 0; pass < maxPasses && !m_dirtyLayouts.empty(); ++pass)
 	{
@@ -894,6 +900,15 @@ void System::updateLayouts()
 			for (WindowBase* root : candidates)
 			{
 				if (!root) continue;
+				// A suspended root waits for resumeLayout(): the window
+				// stays queued until then.
+				if (root->isLayoutSuspended())
+				{
+					window_ptr held = holdWindow(wnd);
+					if (held && std::find(deferred.begin(), deferred.end(), held) == deferred.end())
+						deferred.push_back(held);
+					continue;
+				}
 				bool known = false;
 				for (size_t r = 0; r < roots.size() && !known; ++r)
 					known = roots[r].get() == root;
@@ -915,6 +930,9 @@ void System::updateLayouts()
 
 	if (!m_dirtyLayouts.empty())
 		logEvent(log::warning, "Layouts kept changing for 8 passes; the rest are solved next frame");
+	for (size_t n = 0; n < deferred.size(); ++n)
+		if (std::find(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), deferred[n].get()) == m_dirtyLayouts.end())
+			m_dirtyLayouts.push_back(deferred[n].get());
 	m_flushingLayouts = false;
 }
 

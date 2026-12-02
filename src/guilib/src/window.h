@@ -52,7 +52,9 @@ namespace gui
 		virtual const char* getType() const { return self_t::GetType(); }
 
 		void suspendLayout() { m_suspended = true; onSuspendLayout(); }
-		void resumeLayout() { m_suspended = false; onResumeLayout(); }
+		void resumeLayout() { m_suspended = false; onResumeLayout(); invalidateLayout(); }
+		/// A suspended layout root is not solved; it stays queued until resumeLayout().
+		bool isLayoutSuspended() const { return m_suspended; }
 
 		// Layout: how this window places its children (direction, padding,
 		// gap, child alignment) and how its parent's layout sizes it (width,
@@ -251,6 +253,10 @@ namespace gui
 
 		void callAfterRenderCallback(const Rect& dest, const Rect& clip);
 
+		// a child added or removed changes this window's layout
+		void onChildAdd(node_ptr& node) override;
+		void onChildRemove(node_ptr& node) override;
+
 	private:
 		friend struct LayoutAccess;
 		/// Where a layout puts this window: sets the area, then onMoved()
@@ -259,6 +265,9 @@ namespace gui
 		void applyLayoutArea(const Rect& rc);
 		/// Reads the layout properties; true if there was any.
 		bool initLayout(xml::node& node);
+		/// Queues a solve when the size differs from the one the layout
+		/// last gave or solved at; called from onSized().
+		void checkLayoutSize();
 
 	protected:
 		bool			m_suspended;
@@ -292,6 +301,8 @@ namespace gui
 		bool			m_disableRise;
 
 		LayoutSpec		m_layout;
+		Size			m_layoutSolvedSize;		//!< as a container: the size of its last solve
+		Size			m_layoutAppliedSize;	//!< as a child: the size the layout last gave it
 
 		std::string		m_drawhandler;
 		System&			m_system;

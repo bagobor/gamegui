@@ -37,6 +37,8 @@ WindowBase::WindowBase(System& sys, const std::string& name) :
 	m_afterRenderCallback(nullptr),
 	m_suspended(false),
 	m_disableRise(false),
+	m_layoutSolvedSize(-1.f, -1.f),
+	m_layoutAppliedSize(-1.f, -1.f),
 	ScriptObject<WindowBase>(sys.getScriptSystem()),
 	TreeNode<WindowBase>(name)
 {
@@ -120,12 +122,16 @@ WindowBase::~WindowBase()
 
 void WindowBase::setLayoutSpec(const LayoutSpec& spec)
 {
+	// queued while still a container too: a window that stops being one
+	// is still a change the queue must see
+	invalidateLayout();
 	m_layout = spec;
 	invalidateLayout();
 }
 
 void WindowBase::setLayoutDirection(LayoutDirection d)
 {
+	invalidateLayout();
 	m_layout.direction = d;
 	invalidateLayout();
 }
@@ -207,6 +213,10 @@ void WindowBase::updateLayout()
 
 void WindowBase::applyLayoutArea(const Rect& rc)
 {
+	// recorded first: the notifications below must not queue this again
+	m_layoutAppliedSize = rc.getSize();
+	if (isLayoutContainer())
+		m_layoutSolvedSize = rc.getSize();
 	if (rc == m_area)
 		return;
 	const bool resized = rc.getSize() != m_area.getSize();
@@ -216,6 +226,30 @@ void WindowBase::applyLayoutArea(const Rect& rc)
 	onSized();
 	if (resized)
 		send(events::SizedEvent());
+}
+
+void WindowBase::checkLayoutSize()
+{
+	const Size size = m_area.getSize();
+	if (isLayoutContainer())
+	{
+		if (size != m_layoutSolvedSize)
+			invalidateLayout();
+	}
+	else if (!m_system.isApplyingLayout() && isLaidOutByParent() && size != m_layoutAppliedSize)
+	{
+		invalidateLayout();
+	}
+}
+
+void WindowBase::onChildAdd(node_ptr& node)
+{
+	invalidateLayout();
+}
+
+void WindowBase::onChildRemove(node_ptr& node)
+{
+	invalidateLayout();
 }
 
 void WindowBase::setArea(const Rect& rc) 
@@ -269,7 +303,10 @@ void WindowBase::setVisible(bool visible)
 	EventArgs a;
 	a.name = visible ? "On_Show" : "On_Hide";
 	callHandler(&a);
+	const bool changed = m_visible != visible;
 	m_visible = visible;
+	if (changed)
+		invalidateLayout();
 }
 
 void WindowBase::setInputFocus(bool query)
@@ -465,6 +502,8 @@ bool WindowBase::onLoad(void)
 
 bool WindowBase::onSized(bool update)
 {
+	checkLayoutSize();
+
 	if(update)
 	{
 		align();
@@ -653,7 +692,8 @@ void WindowBase::stopTick(void)
 void WindowBase::init(xml::node& node)
 {
 	xml::node setting = node("Visible");
-	if(!setting.empty())
+	const bool visibility = !setting.empty();
+	if(visibility)
 	{
 		m_visible = StringToBool(setting.first_child().value());
 	}
@@ -765,7 +805,7 @@ void WindowBase::init(xml::node& node)
 		setDisableRise(StringToBool(setting.first_child().value()));
 	}
 
-	if (initLayout(node))
+	if (initLayout(node) || visibility)
 		invalidateLayout();
 
 	onMoved();

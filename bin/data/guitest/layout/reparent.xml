@@ -1,0 +1,32 @@
+<?xml version="1.0" ?>
+<!-- layout_test: two rows; a child moves from one to the other between frames. -->
+<root>
+	<Children>
+		<Panel name="Row1">
+			<Properties>
+				<Area>0 0 300 100</Area>
+				<Layout>row</Layout>
+				<Padding>10</Padding>
+				<Gap>5</Gap>
+			</Properties>
+			<Children>
+				<WindowBase name="A"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+				<WindowBase name="B"><Properties><Area>0 0 1 20</Area><Width>grow</Width></Properties></WindowBase>
+				<WindowBase name="C"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+		<Panel name="Row2">
+			<Properties>
+				<Area>0 200 300 100</Area>
+				<Layout>row</Layout>
+				<Padding>10</Padding>
+				<Gap>5</Gap>
+			</Properties>
+			<Children>
+				<WindowBase name="D"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+				<WindowBase name="E"><Properties><Area>0 0 1 20</Area><Width>grow</Width></Properties></WindowBase>
+				<WindowBase name="F"><Properties><Area>0 0 50 20</Area></Properties></WindowBase>
+			</Children>
+		</Panel>
+	</Children>
+</root>

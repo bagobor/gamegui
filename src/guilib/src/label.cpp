@@ -35,6 +35,7 @@ namespace gui
 			m_area.setHeight(height);
 		}
 		invalidate();
+		invalidateLayout();
 	}
 
 	void Label::setSpacing(float spacing)
@@ -55,6 +56,7 @@ namespace gui
 			m_area.setHeight(height);
 		}
 		invalidate();
+		invalidateLayout();
 	}
 
 	const std::wstring& Label::wideText()
@@ -103,6 +105,7 @@ namespace gui
 		m_font = font;
 		m_font->setSpacing(m_spacing);
 		invalidate();
+		invalidateLayout();
 	}
 
 	const std::string&	Label::getFontName() const { 

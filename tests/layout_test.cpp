@@ -3,6 +3,7 @@
 // bin/data directory.
 
 #include "guilib.h"
+#include "src/eventtypes.h"
 #include "src/layout.h"
 #include "src/utils.h"
 #include "test_support.h"
@@ -354,6 +355,266 @@ namespace
 		areaIs(last, 0, 2998, 10, 2, "many_children last child");
 		CHECK(column->getSize() == gui::Size(10, 3000), "many_children column fits");
 	}
+
+	// ---------------------------------------------------------------------
+	// Automatic invalidation: no explicit updateLayouts() unless stated.
+
+	/// One frame on the null device; draw() flushes the layouts first.
+	void frame(Fixture& f)
+	{
+		f.system.draw();
+	}
+
+	/// Counts the SizedEvents a set of windows send.
+	struct SizedCounter : gui::events::listener
+	{
+		int count = 0;
+		void watch(gui::WindowBase* w)
+		{
+			if (w)
+				subscribe<gui::events::SizedEvent>([this](gui::events::SizedEvent) { ++count; }, w);
+		}
+	};
+
+	void checkRowBasic(Fixture& f, const char* name)
+	{
+		std::string n(name);
+		areaIs(f.find("Row.A"), 10, 10, 50, 20, (n + " A").c_str());
+		areaIs(f.find("Row.B"), 65, 10, 170, 20, (n + " B").c_str());
+		areaIs(f.find("Row.C"), 240, 10, 50, 20, (n + " C").c_str());
+	}
+
+	void test_solved_on_load()
+	{
+		Fixture f;
+		if (!f.load("row_basic.xml")) return;
+		checkRowBasic(f, "solved_on_load");
+		CHECK(f.system.pendingLayoutCount() == 0, "solved_on_load nothing left queued");
+	}
+
+	void test_resize_resolves()
+	{
+		Fixture f;
+		if (!f.load("row_basic.xml")) return;
+		f.find("Row")->setSize(gui::Size(400, 100));
+		frame(f);
+		areaIs(f.find("Row.B"), 65, 10, 270, 20, "resize_resolves B");
+		areaIs(f.find("Row.C"), 340, 10, 50, 20, "resize_resolves C");
+	}
+
+	void test_move_does_not_dirty()
+	{
+		Fixture f;
+		if (!f.load("row_basic.xml")) return;
+		CHECK(f.system.pendingLayoutCount() == 0, "move_does_not_dirty clean before");
+		f.find("Row")->setPosition(gui::point(25, 35));
+		CHECK(f.system.pendingLayoutCount() == 0, "move_does_not_dirty clean after setPosition");
+		f.find("Row")->setArea(gui::Rect(gui::point(5, 6), gui::Size(300, 100)));
+		CHECK(f.system.pendingLayoutCount() == 0, "move_does_not_dirty clean after setArea at the same size");
+	}
+
+	void test_hide_show()
+	{
+		Fixture f;
+		if (!f.load("row_basic.xml")) return;
+		gui::WindowBase* a = f.find("Row.A");
+		a->setVisible(false);
+		frame(f);
+		areaIs(f.find("Row.B"), 10, 10, 225, 20, "hide_show B at the padding edge");
+		a->setVisible(false);
+		CHECK(f.system.pendingLayoutCount() == 0, "hide_show hiding again queues nothing");
+		a->setVisible(true);
+		frame(f);
+		checkRowBasic(f, "hide_show shown again");
+	}
+
+	void test_add_remove_child()
+	{
+		Fixture f;
+		if (!f.load("row_basic.xml")) return;
+		gui::WindowBase* row = f.find("Row");
+		gui::window_ptr d = f.system.getWindowManager().createWindow("WindowBase", "D");
+		d->setSize(gui::Size(30, 20));
+		row->add(d);
+		frame(f);
+		areaIs(f.find("Row.B"), 65, 10, 135, 20, "add_remove_child B shrinks");
+		areaIs(f.find("Row.C"), 205, 10, 50, 20, "add_remove_child C");
+		areaIs(d.get(), 260, 10, 30, 20, "add_remove_child D after C");
+		row->remove(d);
+		frame(f);
+		checkRowBasic(f, "add_remove_child removed");
+	}
+
+	void test_child_resized_outside()
+	{
+		Fixture f;
+		if (!f.load("row_basic.xml")) return;
+		f.find("Row.C")->setSize(gui::Size(80, 20));
+		frame(f);
+		areaIs(f.find("Row.B"), 65, 10, 140, 20, "child_resized_outside B");
+		areaIs(f.find("Row.C"), 210, 10, 80, 20, "child_resized_outside C");
+	}
+
+	void test_setter_invalidates()
+	{
+		Fixture f;
+		if (!f.load("row_basic.xml")) return;
+		f.find("Row")->setLayoutGap(20);
+		frame(f);
+		areaIs(f.find("Row.B"), 80, 10, 140, 20, "setter_invalidates B");
+		areaIs(f.find("Row.C"), 240, 10, 50, 20, "setter_invalidates C");
+
+		// every other setter queues a solve too
+		gui::WindowBase* row = f.find("Row");
+		gui::WindowBase* b = f.find("Row.B");
+		gui::SizeRule fixed;
+		fixed.kind = gui::SizeRule::Fixed;
+		fixed.value = 30;
+		struct Step { const char* name; std::function<void()> change; };
+		const Step steps[] = {
+			{ "setLayoutPadding", [&] { row->setLayoutPadding(gui::Rect(1, 2, 3, 4)); } },
+			{ "setChildAlign", [&] { row->setChildAlign(gui::Right | gui::Bottom); } },
+			{ "setLayoutWidth", [&] { b->setLayoutWidth(fixed); } },
+			{ "setLayoutHeight", [&] { b->setLayoutHeight(fixed); } },
+			{ "setLayoutIgnore", [&] { b->setLayoutIgnore(true); } },
+			{ "setLayoutDirection", [&] { row->setLayoutDirection(gui::LayoutColumn); } },
+			{ "setLayoutSpec", [&] { row->setLayoutSpec(gui::LayoutSpec()); } },
+		};
+		for (const Step& step : steps)
+		{
+			step.change();
+			CHECK(f.system.pendingLayoutCount() > 0, (std::string("setter_invalidates ") + step.name).c_str());
+			frame(f);
+		}
+	}
+
+	void test_suspend_resume()
+	{
+		Fixture f;
+		if (!f.load("row_basic.xml")) return;
+		gui::WindowBase* row = f.find("Row");
+		row->suspendLayout();
+		row->setLayoutGap(20);
+		frame(f);
+		checkRowBasic(f, "suspend_resume unchanged while suspended");
+		CHECK(f.system.pendingLayoutCount() > 0, "suspend_resume stays queued");
+		row->resumeLayout();
+		frame(f);
+		areaIs(f.find("Row.B"), 80, 10, 140, 20, "suspend_resume updated");
+		CHECK(f.system.pendingLayoutCount() == 0, "suspend_resume queue empty");
+	}
+
+	void test_list_as_leaf()
+	{
+		Fixture f;
+		if (!f.load("list_leaf.xml")) return;
+		gui::ListBox* list = dynamic_cast<gui::ListBox*>(f.find("Column.List"));
+		gui::WindowBase* below = f.find("Column.Below");
+		if (!CHECK(list && below, "list_as_leaf windows")) return;
+		const float before = below->getArea().m_top;
+		CHECK(before == list->getSize().height + 4, "list_as_leaf sibling below the list");
+		for (int i = 0; i < 5; ++i)
+			list->addItem("item " + std::to_string(i));
+		frame(f);
+		const float after = below->getArea().m_top;
+		CHECK(after > before, "list_as_leaf sibling moved down");
+		CHECK(after == list->getArea().m_bottom + 4, "list_as_leaf sibling follows the list");
+
+		bool warned = false;
+		for (const std::string& w : f.log.warnings)
+			if (w.find("RowList") != std::string::npos && w.find("Layout") != std::string::npos)
+				warned = true;
+		CHECK(warned, "list_as_leaf Layout on a list logs a warning");
+		gui::WindowBase* rowList = f.find("RowList");
+		CHECK(rowList && !rowList->isLayoutContainer(), "list_as_leaf a list is not a container");
+	}
+
+	void test_reparent_before_flush()
+	{
+		Fixture f;
+		if (!f.load("reparent.xml")) return;
+		gui::WindowBase* row1 = f.find("Row1");
+		gui::WindowBase* row2 = f.find("Row2");
+		gui::window_ptr a = f.find("Row1.A")->ptr();
+		a->invalidateLayout();
+		row1->remove(a);
+		row2->add(a);
+		frame(f);
+		areaIs(f.find("Row1.B"), 10, 10, 225, 20, "reparent_before_flush old row B");
+		areaIs(f.find("Row1.C"), 240, 10, 50, 20, "reparent_before_flush old row C");
+		areaIs(f.find("Row2.E"), 65, 10, 115, 20, "reparent_before_flush new row E");
+		areaIs(a.get(), 240, 10, 50, 20, "reparent_before_flush moved child");
+
+		// A container made from code and never attached.
+		{
+			gui::window_ptr loose = f.system.getWindowManager().createWindow("WindowBase", "Loose");
+			gui::window_ptr child = f.system.getWindowManager().createWindow("WindowBase", "LooseChild");
+			loose->setSize(gui::Size(100, 20));
+			loose->setLayoutDirection(gui::LayoutRow);
+			loose->setLayoutPadding(gui::Rect(5, 5, 5, 5));
+			child->setSize(gui::Size(10, 10));
+			loose->add(child);
+			loose->updateLayout();
+			areaIs(child.get(), 5, 5, 10, 10, "reparent_before_flush unattached container");
+			child->setSize(gui::Size(12, 10));   // queued, then destroyed with its parent
+		}
+		CHECK(f.system.pendingLayoutCount() == 0, "reparent_before_flush destroyed windows leave the queue");
+		frame(f);
+	}
+
+	void test_destroy_during_apply()
+	{
+		Fixture f;
+		if (!f.load("row_basic.xml")) return;
+		gui::WindowBase* row = f.find("Row");
+		gui::window_ptr c = f.find("Row.C")->ptr();
+		gui::WindowBase* cRaw = c.get();
+		std::weak_ptr<gui::WindowBase> cWeak = c;
+		c.reset();
+
+		struct Remover : gui::events::listener
+		{
+			gui::WindowBase* row = nullptr;
+			gui::WindowBase* victim = nullptr;
+			int calls = 0;
+		} remover;
+		remover.row = row;
+		remover.victim = cRaw;
+		remover.subscribe<gui::events::SizedEvent>([&remover](gui::events::SizedEvent) {
+			++remover.calls;
+			if (remover.victim && remover.victim->getParent() == remover.row)
+				remover.row->remove(remover.victim->ptr());
+			remover.victim = nullptr;
+		}, f.find("Row.B"));
+
+		row->setSize(gui::Size(400, 100));
+		frame(f);
+		CHECK(remover.calls >= 1, "destroy_during_apply handler ran");
+		CHECK(cWeak.expired(), "destroy_during_apply removed child destroyed");
+		frame(f);
+		areaIs(f.find("Row.A"), 10, 10, 50, 20, "destroy_during_apply A");
+		areaIs(f.find("Row.B"), 65, 10, 325, 20, "destroy_during_apply B takes the space");
+	}
+
+	void test_no_work_when_clean()
+	{
+		Fixture f;
+		if (!f.load("nested.xml")) return;
+		SizedCounter counter;
+		counter.watch(f.find("Column"));
+		counter.watch(f.find("Column.Inner"));
+		counter.watch(f.find("Column.Inner.Leaf"));
+		frame(f);
+		CHECK(f.system.pendingLayoutCount() == 0, "no_work_when_clean nothing queued after a frame");
+		counter.count = 0;
+		frame(f);
+		CHECK(counter.count == 0, "no_work_when_clean no window resized by a clean frame");
+		f.find("Column")->setSize(gui::Size(320, 200));
+		counter.count = 0;
+		frame(f);
+		CHECK(counter.count == 1, "no_work_when_clean a resize resizes only what changed");
+		areaIs(f.find("Column.Inner"), 10, 10, 300, 28, "no_work_when_clean inner row followed");
+	}
 }
 
 int main(int argc, char** argv)
@@ -387,6 +648,20 @@ int main(int argc, char** argv)
 	test_zero_and_overflow();
 	test_two_systems();
 	test_many_children();
+
+	// Task 4: automatic invalidation, flushed by draw() and loadXml()
+	test_solved_on_load();
+	test_resize_resolves();
+	test_move_does_not_dirty();
+	test_hide_show();
+	test_add_remove_child();
+	test_child_resized_outside();
+	test_setter_invalidates();
+	test_suspend_resume();
+	test_list_as_leaf();
+	test_reparent_before_flush();
+	test_destroy_during_apply();
+	test_no_work_when_clean();
 
 	if (g_failures)
 	{

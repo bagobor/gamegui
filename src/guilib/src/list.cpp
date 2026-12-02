@@ -66,11 +66,13 @@ namespace gui
 	void BaseList::onChildAdd(window_ptr& node)
 	{
 		layoutItems();
+		Panel::onChildAdd(node);
 	}
 
 	void BaseList::onChildRemove(window_ptr& node)
 	{	
 		layoutItems();
+		Panel::onChildRemove(node);
 	}
 
 	bool BaseList::onResumeLayout(void)
@@ -287,12 +289,15 @@ namespace gui
 	{
 	}
 
+	// Categories place their items themselves; only the layout is told.
 	void CategorizedList::onChildAdd(window_ptr& node)
 	{
+		Panel::onChildAdd(node);
 	}
 
 	void CategorizedList::onChildRemove(window_ptr& node)
 	{
+		Panel::onChildRemove(node);
 	}
 
 	void CategorizedList::layoutItems()
