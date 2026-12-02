@@ -47,19 +47,21 @@ namespace
 		}
 
 		void renderImmediate(const gui::QuadInfo&, gui::Texture*, bool) override {}
-		void render(const gui::Batches& batches, const gui::Quads&, size_t num_batches, gui::Size) override
+		void render(const gui::Batches& batches, const gui::Quads& all, size_t num_batches, gui::Size) override
 		{
 			batchesDrawn = num_batches;
 			batchesHeld = batches.size();
 			quadsDrawn = 0;
 			for (size_t i = 0; i < num_batches && i < batches.size(); ++i)
 				quadsDrawn += batches[i].numQuads;
+			quads.assign(all.begin(), all.begin() + (quadsDrawn < all.size() ? quadsDrawn : all.size()));
 		}
 
 		// the last frame handed to render()
 		size_t batchesDrawn = 0;
 		size_t batchesHeld = 0;
 		size_t quadsDrawn = 0;
+		gui::Quads quads;
 	};
 
 	struct DiskFilesystem : gui::filesystem
@@ -526,6 +528,144 @@ static int checkManyBatches(gui::System& system, gui::Renderer& renderer, NullDe
 	return 0;
 }
 
+// A tiled image steps over the tiles its clip cannot show. What it draws must
+// be what drawing every tile one by one draws, as the renderer did before:
+// the same quads, in the same order.
+static int checkTiledClip(gui::Renderer& renderer, NullDevice& device)
+{
+	gui::Imageset set("tiles");
+	const size_t tex = set.AppendTexture(renderer.createTexture(256, 256, gui::Texture::PF_RGBA8888));
+
+	auto part = [tex](float left, float top, float right, float bottom, float x, float y)
+	{
+		gui::SubImage sub;
+		sub.m_ordinal = tex;
+		sub.m_src = gui::Rect(left, top, right, bottom);
+		sub.m_crop = gui::Rect(0.f, 0.f, 0.f, 0.f);
+		sub.m_offset = gui::point(x, y);
+		return sub;
+	};
+	std::vector<gui::Image> images;
+	{
+		// a plain tile, as a window's fill is
+		gui::Image::SubImages one { part(2.f, 2.f, 10.f, 10.f, 0.f, 0.f) };
+		images.push_back(gui::Image(&set, "fill", gui::Size(8.f, 8.f), one));
+		// a one-unit border piece
+		gui::Image::SubImages line { part(12.f, 2.f, 13.f, 10.f, 0.f, 0.f) };
+		images.push_back(gui::Image(&set, "edge", gui::Size(1.f, 8.f), line));
+		// two parts side by side
+		gui::Image::SubImages two { part(20.f, 2.f, 26.f, 14.f, 0.f, 0.f), part(30.f, 2.f, 40.f, 14.f, 6.f, 0.f) };
+		images.push_back(gui::Image(&set, "pair", gui::Size(16.f, 12.f), two));
+		// parts that reach outside the image's own size, on every side
+		gui::Image::SubImages wide { part(50.f, 2.f, 70.f, 22.f, -5.f, -7.f), part(80.f, 2.f, 90.f, 12.f, 9.f, 6.f) };
+		images.push_back(gui::Image(&set, "overhang", gui::Size(10.f, 10.f), wide));
+	}
+
+	const gui::ColorRect white(gui::Color(1.f, 1.f, 1.f, 1.f));
+	unsigned seed = 2024;
+	auto rnd = [&seed](int n) { seed = seed * 1664525u + 1013904223u; return (int)((seed >> 8) % (unsigned)n); };
+
+	size_t drawn = 0;
+	for (int i = 0; i < 3000; ++i)
+	{
+		const gui::Image& img = images[(size_t)rnd((int)images.size())];
+		const gui::ImageOps horz = rnd(4) ? gui::ImageOps::Tile : gui::ImageOps::Stretch;
+		const gui::ImageOps vert = rnd(4) ? gui::ImageOps::Tile : gui::ImageOps::Stretch;
+
+		// areas from nothing to far larger than the clip, on and off the pixel grid
+		const float x = 0.25f * (float)(rnd(4000) - 2000), y = 0.25f * (float)(rnd(4000) - 2000);
+		float w = 0.25f * (float)rnd(1600), h = 0.25f * (float)rnd(1600);
+		// a long list's background: far taller, or wider, than anything shows
+		if (rnd(6) == 0) { h = 9000.f + (float)rnd(30000); w = 0.25f * (float)rnd(160); }
+		else if (rnd(30) == 0) { w = 3000.f + (float)rnd(3000); h = 0.25f * (float)rnd(160); }
+		const gui::Rect dest(x, y, x + w, y + h);
+
+		gui::Rect clip(dest);
+		switch (rnd(6))
+		{
+		case 0: clip = gui::Rect(0.f, 0.f, 1024.f, 768.f); break;
+		case 1: clip = gui::Rect(x + w * 0.4f, y + h * 0.45f, x + w * 0.4f + 37.5f, y + h * 0.45f + 61.25f); break;
+		case 2: clip = gui::Rect(x - 20.f, y + h - 30.f, x + 25.f, y + h + 30.f); break;
+		case 3: clip = gui::Rect(x + w + 3.f, y, x + w + 60.f, y + h); break;
+		case 4: clip = gui::Rect(x + 0.5f * (float)rnd(200), y + 0.5f * (float)rnd(200), x + 0.5f * (float)rnd(900), y + 0.5f * (float)rnd(900)); break;
+		default: break;
+		}
+
+		renderer.beginBatching();
+		renderer.draw(img, dest, 1.f, clip, white, horz, vert);
+		renderer.endBatching();
+		renderer.doRender();
+		const gui::Quads tiled(device.quads);
+
+		// every tile, one by one
+		gui::Size tile = img.size();
+		unsigned columns = 1, rows = 1;
+		bool nothing = false;
+		if (horz == gui::ImageOps::Tile)
+		{
+			nothing = nothing || dest.getWidth() <= 0.f;
+			columns = (unsigned)((dest.getWidth() + (tile.width - 1)) / tile.width);
+		}
+		else
+			tile.width = dest.getWidth();
+		if (vert == gui::ImageOps::Tile)
+		{
+			nothing = nothing || dest.getHeight() <= 0.f;
+			rows = (unsigned)((dest.getHeight() + (tile.height - 1)) / tile.height);
+		}
+		else
+			tile.height = dest.getHeight();
+
+		renderer.beginBatching();
+		if (!nothing)
+		{
+			const gui::Rect clipper(clip.getIntersection(dest));
+			gui::Rect rc;
+			rc.m_top = dest.m_top;
+			rc.m_bottom = dest.m_top + tile.height;
+			for (unsigned row = 0; row < rows; ++row)
+			{
+				rc.m_left = dest.m_left;
+				rc.m_right = dest.m_left + tile.width;
+				for (unsigned col = 0; col < columns; ++col)
+				{
+					renderer.draw(img, rc, 1.f, clipper, white);
+					rc.m_left += tile.width;
+					rc.m_right += tile.width;
+				}
+				rc.m_top += tile.height;
+				rc.m_bottom += tile.height;
+			}
+		}
+		renderer.endBatching();
+		renderer.doRender();
+		const gui::Quads& each = device.quads;
+
+		bool same = tiled.size() == each.size();
+		for (size_t q = 0; same && q < each.size(); ++q)
+		{
+			same = memcmp(tiled[q].positions, each[q].positions, sizeof(each[q].positions)) == 0
+				&& tiled[q].texPosition == each[q].texPosition;
+		}
+		if (!same)
+		{
+			printf("FAIL: tiles: case %d (%s, %s x %s) draws %d quads, tile by tile %d, or not the same ones\n",
+				i, img.name().c_str(), horz == gui::ImageOps::Tile ? "tiled" : "stretched",
+				vert == gui::ImageOps::Tile ? "tiled" : "stretched", (int)tiled.size(), (int)each.size());
+			return 1;
+		}
+		drawn += each.size();
+	}
+
+	// the cases must have drawn something to compare
+	if (drawn < 10000)
+	{
+		printf("FAIL: tiles: only %d quads drawn over all cases\n", (int)drawn);
+		return 1;
+	}
+	return 0;
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2)
@@ -669,6 +809,7 @@ int main(int argc, char** argv)
 		failures += checkMemoryStats(system);
 		failures += checkSandbox(system);
 		failures += checkManyBatches(system, renderer, device, window);
+		failures += checkTiledClip(renderer, device);
 
 		// A full reset closes the script state and opens a new one (the
 		// sample does this to reload edited files); everything must bind again.

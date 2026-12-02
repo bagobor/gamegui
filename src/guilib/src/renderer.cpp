@@ -175,18 +175,72 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 	// perform final rendering (actually is now a caching of the images which will be drawn)
     Rect finalRect;
     Rect finalClipper(clip_rect.getIntersection(dest_rect));
+    // nothing drawn lies inside an empty clip
+    if (finalClipper.empty())
+        return;
+
+    // Tiled over an area far larger than its clip (the background of a long
+    // list), most tiles would be clipped away one at a time: step over the
+    // tiles that cannot reach the clip. 'pad' is how far a tile may draw
+    // outside its own rectangle: what its sub-images overhang, and a unit
+    // for rounding. A tile nearer to the clip than that is drawn, and
+    // clipped, as before.
+    const Size& fullSz = img.size();
+    bool cull = (horzTiles > 1 || vertTiles > 1) && imgSz.width > 0.f && imgSz.height > 0.f
+        && fullSz.width > 0.f && fullSz.height > 0.f;
+    float pad = 1.f;
+    if (cull)
+    {
+        const float sx = imgSz.width / fullSz.width;
+        const float sy = imgSz.height / fullSz.height;
+        const size_t images = img.count();
+        for (size_t i = 0; i < images; ++i)
+        {
+            const RenderImageInfo info = img.getRenderInfo(i);
+            if (!info.texture)
+                continue;
+            const Rect sub(info.offset + info.crop, info.pixel_rect.getSize());
+            const float reach[] = { 1.f - sub.m_left * sx, 1.f - sub.m_top * sy,
+                1.f + sub.m_right * sx - imgSz.width, 1.f + sub.m_bottom * sy - imgSz.height };
+            for (float r : reach)
+            {
+                if (!(r <= pad))
+                    pad = r;
+            }
+        }
+        // an image whose numbers make no sense: draw every tile
+        cull = pad < 1.0e6f;
+    }
+
     finalRect.m_top = ypos;
     finalRect.m_bottom = ypos + imgSz.height;
 
     for (unsigned int row = 0; row < vertTiles; ++row)
     {
+        if (cull)
+        {
+            // the rows run downwards: no later one reaches the clip either
+            if (finalRect.m_top - pad >= finalClipper.m_bottom)
+                break;
+            if (finalRect.m_bottom + pad <= finalClipper.m_top)
+            {
+                finalRect.m_top += imgSz.height;
+                finalRect.m_bottom += imgSz.height;
+                continue;
+            }
+        }
+
         finalRect.m_left = xpos;
         finalRect.m_right = xpos + imgSz.width;
 
         for (unsigned int col = 0; col < horzTiles; ++col)
         {
+            if (cull && finalRect.m_left - pad >= finalClipper.m_right)
+                break;
+
             // add image to the rendering cache for the target window.
-            draw(img, finalRect, z, finalClipper, colors/*,  quad_split_mode*/);
+            if (!cull || finalRect.m_right + pad > finalClipper.m_left)
+                draw(img, finalRect, z, finalClipper, colors/*,  quad_split_mode*/);
 
             finalRect.m_left += imgSz.width;
             finalRect.m_right += imgSz.width;
