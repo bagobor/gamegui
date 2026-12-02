@@ -120,8 +120,8 @@
 		middle, so it stretches into a pill of any length, and its ends shrink to
 		half the button's height. It stands at elevation level 1 and rises to
 		level 2 under the cursor, where it also gains a state layer; pressed, it
-		drops to the panel: no shadow, and its corners tighten to 8. There are no
-		end pieces. -->
+		drops to the panel: no shadow, and a darker state layer. It keeps its
+		shape in every state. There are no end pieces. -->
 		<Image id="ButtonMiddleNormal" width="28" height="28" bleed="2 1 2 3">
 			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="28" height="28" slice="24" shadow="0 0 0 0.3" shadowOffset="0 1" shadowSoftness="1.5" color="0.882 0.882 0.882 1" />
 		</Image>
@@ -130,8 +130,8 @@
 			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="28" height="28" slice="24" color="0.125 0.125 0.125 0.08" />
 		</Image>
 		<Image id="ButtonMiddlePushed" width="28" height="28">
-			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="0" width="28" height="28" slice="8.25" sliceTexels="9" color="0.882 0.882 0.882 1" />
-			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="0" width="28" height="28" slice="8.25" sliceTexels="9" color="0.125 0.125 0.125 0.10" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="28" height="28" slice="24" color="0.882 0.882 0.882 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="28" height="28" slice="24" color="0.125 0.125 0.125 0.10" />
 		</Image>
 
 		<!-- Edit box, key binder and combo box: an outlined text field. The outline is

@@ -336,7 +336,7 @@ itself (`<Button imageset="skin" ...>`, or `<imageset>skin</imageset>` for an im
 
 The material skin takes its colour roles, corner sizes, elevations and state layers from the Material 3
 design tokens (the Expressive update, as published in `androidx.compose.material3`): tonal pill
-buttons whose corners tighten to 8 when pressed, outlined text fields
+buttons that keep their shape when pressed (Expressive tightens their corners; this skin does not), outlined text fields
 with a primary outline 3 thick when focused, check boxes with a round state layer, a slider
 with an active and an inactive track, a line handle and a stop dot, a 4 unit progress line with a
 gap and a stop dot, a menu at elevation level 2 whose row under the cursor gets an 8% state layer,
