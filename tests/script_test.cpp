@@ -531,6 +531,9 @@ namespace
 				const Drawn down = drawImage(renderer, device, *pushed, dest, everything);
 				if (down.left < 99.9f || down.top < 99.9f || down.right > 210.1f || down.bottom > 124.1f)
 					fail("an image without a bleed drew outside its rect");
+				// and it keeps the pill's shape: the same 12 unit ends
+				if (!down.hasX(112.f) || !down.hasX(198.f) || !down.hasY(112.f))
+					fail("a pressed button changes shape");
 			}
 		}
 
