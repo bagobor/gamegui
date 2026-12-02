@@ -689,6 +689,127 @@
 				</ImageBox>
 			</Children>
 		</WindowBase>
+		<FrameWindow name="Layouts" file="guitest\testfr.xml" >
+			<!-- Every child is placed by the layout properties: resize the
+			     window by its grip and the rows follow. -->
+			<Properties>
+				<Area>790 552 224 212</Area>
+				<Title>Layouts</Title>
+				<Layout>column</Layout>
+				<!-- left top right bottom; the bottom keeps the footer clear of the grip -->
+				<Padding>8 8 8 14</Padding>
+				<Gap>6</Gap>
+			</Properties>
+			<Children>
+				<Label name="Heading" file="base\label.xml">
+					<Properties>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Rows, columns, fit and grow</Text>
+						<Width>grow</Width>
+						<Height>fit</Height>
+					</Properties>
+				</Label>
+				<WindowBase name="Buttons">
+					<Properties>
+						<Layout>row</Layout>
+						<Gap>4</Gap>
+						<Width>grow</Width>
+					</Properties>
+					<Children>
+						<Button name="One" file="base\button.xml">
+							<Properties><Text>One</Text><Width>fit</Width></Properties>
+						</Button>
+						<Button name="Two" file="base\button.xml">
+							<Properties><Text>Two</Text><Width>fit</Width></Properties>
+						</Button>
+						<WindowBase name="Spacer">
+							<Properties><Width>grow</Width></Properties>
+						</WindowBase>
+						<Button name="Right" file="base\button.xml">
+							<Properties><Text>Right</Text><Width>fit</Width></Properties>
+						</Button>
+					</Children>
+				</WindowBase>
+				<WindowBase name="Panels">
+					<Properties>
+						<Layout>row</Layout>
+						<Gap>4</Gap>
+						<Width>grow</Width>
+						<Height>36</Height>
+					</Properties>
+					<Children>
+						<Panel name="Quarter" file="base\panel.xml">
+							<Properties>
+								<Layout>row</Layout>
+								<ChildAlign>hcenter | vcenter</ChildAlign>
+								<Width>25%</Width>
+								<Height>grow</Height>
+							</Properties>
+							<Children>
+								<Label name="Text" file="base\label.xml">
+									<Properties><Text>25%</Text><Width>fit</Width><Height>fit</Height></Properties>
+								</Label>
+							</Children>
+						</Panel>
+						<Panel name="Grow" file="base\panel.xml">
+							<Properties>
+								<Layout>row</Layout>
+								<ChildAlign>hcenter | vcenter</ChildAlign>
+								<Width>grow</Width>
+								<Height>grow</Height>
+							</Properties>
+							<Children>
+								<Label name="Text" file="base\label.xml">
+									<Properties><Text>grow</Text><Width>fit</Width><Height>fit</Height></Properties>
+								</Label>
+							</Children>
+						</Panel>
+						<Panel name="Fixed" file="base\panel.xml">
+							<Properties>
+								<Layout>row</Layout>
+								<ChildAlign>hcenter | vcenter</ChildAlign>
+								<Width>fixed 60</Width>
+								<Height>grow</Height>
+							</Properties>
+							<Children>
+								<Label name="Text" file="base\label.xml">
+									<Properties><Text>60</Text><Width>fit</Width><Height>fit</Height></Properties>
+								</Label>
+							</Children>
+						</Panel>
+					</Children>
+				</WindowBase>
+				<Panel name="Centred" file="base\panel.xml">
+					<Properties>
+						<Layout>column</Layout>
+						<ChildAlign>hcenter | vcenter</ChildAlign>
+						<Width>grow</Width>
+						<Height>grow</Height>
+					</Properties>
+					<Children>
+						<Label name="Text" file="base\label.xml">
+							<Properties><Text>Centred</Text><Width>fit</Width><Height>fit</Height></Properties>
+						</Label>
+					</Children>
+				</Panel>
+				<WindowBase name="Footer">
+					<Properties>
+						<Layout>row</Layout>
+						<Gap>4</Gap>
+						<ChildAlign>right</ChildAlign>
+						<Width>grow</Width>
+					</Properties>
+					<Children>
+						<Button name="Cancel" file="base\button.xml">
+							<Properties><Text>Cancel</Text><Width>fit 64</Width></Properties>
+						</Button>
+						<Button name="Ok" file="base\button.xml">
+							<Properties><Text>OK</Text><Width>fit 64</Width></Properties>
+						</Button>
+					</Children>
+				</WindowBase>
+			</Children>
+		</FrameWindow>
 	</Children>
 	<Events>
 		<On_Load>Gallery.onLoad()</On_Load>

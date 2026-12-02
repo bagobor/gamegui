@@ -16,6 +16,7 @@ const EXAMPLES = [
 	{ id: "controls", title: "Slider, progress bars, check boxes" },
 	{ id: "list", title: "List box filled from script" },
 	{ id: "effects", title: "Text outline, glow and shadow" },
+	{ id: "layout", title: "Rows and columns placed by layout properties" },
 	{ id: "gallery", title: "Every control (the library's test gallery)", packed: "guitest/test" },
 ];
 // The layout the reader wrote, as it was when a link's layout or an example

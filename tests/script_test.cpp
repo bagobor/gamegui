@@ -521,6 +521,88 @@ namespace
 		return e;
 	}
 
+	// The children a layout places in `container`, each inside its padded,
+	// inset content box and clear of its siblings, all the way down.
+	void checkLaidOutChildren(gui::WindowBase& container, int& failures)
+	{
+		const gui::LayoutSpec& spec = container.getLayoutSpec();
+		const gui::Rect insets = container.getLayoutInsets();
+		const gui::Size size = container.getSize();
+		const gui::Rect box(spec.padding.m_left + insets.m_left, spec.padding.m_top + insets.m_top,
+			size.width - spec.padding.m_right - insets.m_right, size.height - spec.padding.m_bottom - insets.m_bottom);
+
+		std::vector<gui::WindowBase*> placed;
+		for (const gui::window_ptr& child : container.getChildren())
+			if (child && child->isLaidOutByParent())
+				placed.push_back(child.get());
+
+		for (size_t i = 0; i < placed.size(); ++i)
+		{
+			const gui::Rect a = placed[i]->getArea();
+			if (a.getWidth() <= 0.f || a.getHeight() <= 0.f)
+			{
+				printf("FAIL: layouts: %s.%s is empty\n", container.getName().c_str(), placed[i]->getName().c_str());
+				++failures;
+			}
+			if (a.m_left < box.m_left || a.m_top < box.m_top || a.m_right > box.m_right || a.m_bottom > box.m_bottom)
+			{
+				printf("FAIL: layouts: %s.%s (%g %g %g %g) is outside %s's content box (%g %g %g %g)\n",
+					container.getName().c_str(), placed[i]->getName().c_str(), a.m_left, a.m_top, a.m_right, a.m_bottom,
+					container.getName().c_str(), box.m_left, box.m_top, box.m_right, box.m_bottom);
+				++failures;
+			}
+			for (size_t j = i + 1; j < placed.size(); ++j)
+			{
+				const gui::Rect b = placed[j]->getArea();
+				if (a.m_left < b.m_right && b.m_left < a.m_right && a.m_top < b.m_bottom && b.m_top < a.m_bottom)
+				{
+					printf("FAIL: layouts: %s.%s overlaps %s\n", container.getName().c_str(),
+						placed[i]->getName().c_str(), placed[j]->getName().c_str());
+					++failures;
+				}
+			}
+			if (placed[i]->isLayoutContainer())
+				checkLaidOutChildren(*placed[i], failures);
+		}
+	}
+
+	// The gallery's Layouts window places every child by its layout
+	// properties, at the size it loads with and after a resize.
+	int checkLayoutsWindow(gui::System& system)
+	{
+		int failures = 0;
+		gui::WindowBase* layouts = system.find("Layouts");
+		if (!layouts || !layouts->isLayoutContainer())
+		{
+			printf("FAIL: layouts: the Layouts window is missing or not a layout container\n");
+			return 1;
+		}
+		const gui::Size loaded = layouts->getSize();
+		checkLaidOutChildren(*layouts, failures);
+
+		layouts->setSize(gui::Size(loaded.width + 100.f, loaded.height + 60.f));
+		layouts->updateLayout();
+		checkLaidOutChildren(*layouts, failures);
+		gui::WindowBase* right = system.find("Layouts.Buttons.Right");
+		gui::WindowBase* footer = system.find("Layouts.Footer");
+		gui::WindowBase* ok = system.find("Layouts.Footer.Ok");
+		if (!right || !footer || !ok)
+		{
+			printf("FAIL: layouts: Buttons.Right or Footer.Ok is missing\n");
+			++failures;
+		}
+		else if (right->getParent()->getArea().m_left + right->getArea().m_right
+			!= footer->getArea().m_left + ok->getArea().m_right)
+		{
+			printf("FAIL: layouts: the right-hand button and the footer's OK do not end at the same edge\n");
+			++failures;
+		}
+
+		layouts->setSize(loaded);
+		layouts->updateLayout();
+		return failures;
+	}
+
 	// What the controls of the sample layout do, where a picture would not
 	// show it.
 	int checkControls(gui::System& system, NullDevice& device)
@@ -1087,6 +1169,9 @@ int main(int argc, char** argv)
 			system.draw();
 			system.render();
 		}
+
+		// before the pointer below clicks the window's Close button
+		failures += checkLayoutsWindow(system);
 
 		for (int y = 8; y < 768; y += 12)
 		{

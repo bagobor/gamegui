@@ -1,0 +1,133 @@
+<?xml version="1.0" ?>
+<!-- A window whose children carry no Area: Layout, Gap, Padding, Width and
+     Height place them. Drag the grip in the corner and the rows follow;
+     layout.lua (the other tab) hides a panel and changes the gap. -->
+<root>
+	<Children>
+		<FrameWindow name="Layout" file="base\framewindow.xml">
+			<Properties>
+				<Area>40 40 360 280</Area>
+				<Title>Layouts</Title>
+				<Layout>column</Layout>
+				<!-- left top right bottom; the caption height is added to the top -->
+				<Padding>12 10 12 16</Padding>
+				<Gap>8</Gap>
+			</Properties>
+			<Children>
+				<Label name="Heading" file="base\label.xml">
+					<Properties>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Children placed by the layout</Text>
+						<Width>grow</Width>
+						<Height>fit</Height>
+					</Properties>
+				</Label>
+				<!-- fit buttons, and a grow spacer pushing the last one right -->
+				<WindowBase name="Tools">
+					<Properties>
+						<Layout>row</Layout>
+						<Gap>4</Gap>
+						<Width>grow</Width>
+					</Properties>
+					<Children>
+						<Button name="Hide" file="base\button.xml">
+							<Properties><Text>Hide grow</Text><Width>fit</Width></Properties>
+							<Events><On_Clicked>Demo.toggle()</On_Clicked></Events>
+						</Button>
+						<Button name="Gap" file="base\button.xml">
+							<Properties><Text>Wider gap</Text><Width>fit</Width></Properties>
+							<Events><On_Clicked>Demo.gap()</On_Clicked></Events>
+						</Button>
+						<WindowBase name="Spacer">
+							<Properties><Width>grow</Width></Properties>
+						</WindowBase>
+						<Button name="Help" file="base\button.xml">
+							<Properties><Text>?</Text><Width>fit 32</Width></Properties>
+						</Button>
+					</Children>
+				</WindowBase>
+				<!-- a quarter of the row, what is left, and a fixed 60 -->
+				<WindowBase name="Panels">
+					<Properties>
+						<Layout>row</Layout>
+						<Gap>4</Gap>
+						<Width>grow</Width>
+						<Height>40</Height>
+					</Properties>
+					<Children>
+						<Panel name="Quarter" file="base\panel.xml">
+							<Properties>
+								<Layout>row</Layout>
+								<ChildAlign>hcenter | vcenter</ChildAlign>
+								<Width>25%</Width>
+								<Height>grow</Height>
+							</Properties>
+							<Children>
+								<Label name="Text" file="base\label.xml">
+									<Properties><Text>25%</Text><Width>fit</Width><Height>fit</Height></Properties>
+								</Label>
+							</Children>
+						</Panel>
+						<Panel name="Grow" file="base\panel.xml">
+							<Properties>
+								<Layout>row</Layout>
+								<ChildAlign>hcenter | vcenter</ChildAlign>
+								<Width>grow</Width>
+								<Height>grow</Height>
+							</Properties>
+							<Children>
+								<Label name="Text" file="base\label.xml">
+									<Properties><Text>grow</Text><Width>fit</Width><Height>fit</Height></Properties>
+								</Label>
+							</Children>
+						</Panel>
+						<Panel name="Fixed" file="base\panel.xml">
+							<Properties>
+								<Layout>row</Layout>
+								<ChildAlign>hcenter | vcenter</ChildAlign>
+								<Width>fixed 60</Width>
+								<Height>grow</Height>
+							</Properties>
+							<Children>
+								<Label name="Text" file="base\label.xml">
+									<Properties><Text>60</Text><Width>fit</Width><Height>fit</Height></Properties>
+								</Label>
+							</Children>
+						</Panel>
+					</Children>
+				</WindowBase>
+				<!-- takes the height that is left, its label in the middle -->
+				<Panel name="Centred" file="base\panel.xml">
+					<Properties>
+						<Layout>column</Layout>
+						<ChildAlign>hcenter | vcenter</ChildAlign>
+						<Width>grow</Width>
+						<Height>grow</Height>
+					</Properties>
+					<Children>
+						<Label name="Text" file="base\label.xml">
+							<Properties><Text>ChildAlign hcenter | vcenter</Text><Width>fit</Width><Height>fit</Height></Properties>
+						</Label>
+					</Children>
+				</Panel>
+				<!-- buttons gathered on the right -->
+				<WindowBase name="Footer">
+					<Properties>
+						<Layout>row</Layout>
+						<Gap>4</Gap>
+						<ChildAlign>right</ChildAlign>
+						<Width>grow</Width>
+					</Properties>
+					<Children>
+						<Button name="Cancel" file="base\button.xml">
+							<Properties><Text>Cancel</Text><Width>fit 72</Width></Properties>
+						</Button>
+						<Button name="Ok" file="base\button.xml">
+							<Properties><Text>OK</Text><Width>fit 72</Width></Properties>
+						</Button>
+					</Children>
+				</WindowBase>
+			</Children>
+		</FrameWindow>
+	</Children>
+</root>

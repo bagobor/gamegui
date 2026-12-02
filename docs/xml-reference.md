@@ -44,8 +44,9 @@ menu (`gui.tooltip`, `gui.menu`).
 
 ## Common properties
 
-Every window accepts these properties; the types above add their own (`Text`, `Font`,
-`Formatting`, `Title`, imagery and so on — see the templates in `bin/data/base`).
+Every window accepts these properties, and the [layout properties](#layouts); the types above add
+their own (`Text`, `Font`, `Formatting`, `Title`, imagery and so on — see the templates in
+`bin/data/base`).
 
 | Property | Value | Meaning |
 | --- | --- | --- |
@@ -119,6 +120,138 @@ render:drawText(gui:getWindowManager():getFont("default"), "Hello",
 	Rect(pos.x - e, pos.y - e, pos.x + area.width + e, pos.y + area.height + e),
 	Font.LeftAligned, Color(1, 1, 1, 1), fx)
 ```
+
+## Layouts
+
+A window can place its children itself, in a row or a column, instead of each child carrying an
+`Area`. The children then size themselves to their text, take a share of the space that is left,
+or keep a fixed size, and the window places them again whenever it is resized, a child is shown or
+hidden, or a child's text changes. The solver is [Clay](https://github.com/nicbarker/clay).
+The Layouts window of the gallery (`bin/data/guitest/test.xml`) and the playground's "Rows and
+columns" example are worked examples.
+
+```xml
+<root>
+	<Children>
+		<FrameWindow name="Settings" file="base\framewindow.xml">
+			<Properties>
+				<Area>40 40 320 200</Area>
+				<Title>Settings</Title>
+				<Layout>column</Layout>
+				<Padding>12</Padding>
+				<Gap>8</Gap>
+			</Properties>
+			<Children>
+				<Label name="Heading" file="base\label.xml">
+					<Properties>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Audio</Text>
+						<Width>grow</Width>
+						<Height>fit</Height>
+					</Properties>
+				</Label>
+				<Panel name="Body" file="base\panel.xml">
+					<Properties>
+						<Width>grow</Width>
+						<Height>grow</Height>
+					</Properties>
+				</Panel>
+				<WindowBase name="Buttons">
+					<Properties>
+						<Layout>row</Layout>
+						<Gap>4</Gap>
+						<ChildAlign>right</ChildAlign>
+						<Width>grow</Width>
+					</Properties>
+					<Children>
+						<Button name="Ok" file="base\button.xml">
+							<Properties><Text>OK</Text><Width>fit 70</Width></Properties>
+						</Button>
+						<Button name="Cancel" file="base\button.xml">
+							<Properties><Text>Cancel</Text><Width>fit 70</Width></Properties>
+						</Button>
+					</Children>
+				</WindowBase>
+			</Children>
+		</FrameWindow>
+	</Children>
+</root>
+```
+
+The heading is as tall as its text and as wide as the window, the body takes the height that is
+left, and the two buttons sit at the bottom right, each wide enough for its caption and at least
+70. The column starts below the title bar: a frame window adds its caption height to the top
+padding.
+
+### Layout properties
+
+The first four are read by the window that places its children (the container); the last three by
+a child, about itself.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Layout` | `none`, `row` or `column` | How the window places its children. `none`, the default, leaves them where their `Area` puts them |
+| `Padding` | `n`, or `left top right bottom` | Space inside the window's edges, in GUI units |
+| `Gap` | `n` | Space between neighbouring children along the row or column |
+| `ChildAlign` | flags | Where the children sit when they take less room than there is: `left`, `hcenter` or `right`, and `top`, `vcenter` or `bottom`, written as for `Align`. Default `left | top` |
+| `Width`, `Height` | a size rule, see below | How the parent's layout sizes this window on that axis |
+| `LayoutIgnore` | bool | The parent's layout leaves this window alone; its `Area`, `Align` and `Stick` place it as before |
+
+A value that does not read is reported as a warning in the log, and the property keeps the value it
+had. Scripts read and set the same properties as `layout`, `padding`, `gap`, `childAlign`,
+`layoutWidth`, `layoutHeight` and `layoutIgnore` (see [Scripting](scripting.md#layout-properties)).
+
+### Size rules
+
+| `Width` / `Height` | Meaning |
+| --- | --- |
+| `auto` | The default. A window that is itself a layout container fits its content; any other window keeps the size its `Area`, `Size` or template gives it |
+| `120` or `fixed 120` | Exactly 120 |
+| `fit`, `fit min`, `fit min max` | The size of the content. For a container: its children, gaps and padding. For any other window, its natural size (below). `min` and `max` clamp it; 0 means no limit |
+| `grow`, `grow min`, `grow min max` | A share of the space the other children leave along the row or column, split evenly between the growing children. Across the row or column, `grow` fills the parent's inner size |
+| `25%` | That part of the parent's size less its padding and gaps, 0 to 100 |
+
+**Natural size.** A `Label` is as wide as its widest line and as tall as its lines; a `Button` is
+its caption's width plus room for its end caps (at least 12 each side), at its current height; a
+`Checkbox` is its box, a 4 unit space and its text. Every other window, including edit boxes, key
+binders, combo boxes, markup text, progress bars and image buttons, reports its current size, so
+`fit` on it keeps that size. A label with no font or no text also keeps its size.
+
+**What a layout places.** A container places each of its children that is visible, does not have
+`LayoutIgnore` set and has no `Stick` flags, in the order they were added. The others keep their
+`Area`, `Align` and `Stick` behaviour; that is what keeps a frame window's Close and Resize buttons
+where the template puts them. An `Area` on a placed child still loads: its size is the `auto`
+size, and the layout overwrites its position. `Align` on a placed child has no effect.
+
+**The outermost container** (one whose parent is not a layout container) keeps the size its
+`Area`, `Align` and `Stick` give it and places its children inside. With `fit` on an axis it
+resizes itself to its content on that axis instead, keeping its position. Containers inside it
+take part in the same solve.
+
+**Lists.** `BaseList`, `ListBox` and `CategorizedList` place their own items: `Layout` on them is
+ignored with a warning. Inside a layout they work as ordinary children, and when a list resizes
+itself to its items the layout around it follows.
+
+**When layouts are solved.** Once per frame before drawing, and at the end of loading a layout
+file. `On_Load` handlers run before that first solve, so a handler that needs the placed areas
+calls `updateLayout()` on the window first. A script that changes a layout property, or shows,
+hides or resizes a placed child, reads the old `area` until the next frame or `updateLayout()`.
+`suspendLayout()` holds a container's solve back until `resumeLayout()`, for example while adding
+many children.
+
+**Things that catch people out.**
+
+- `grow` across the row or column fills it: a `grow` child of a column is as wide as the column.
+  Give it `fit` or a fixed width to keep it narrower.
+- Children that do not fit are not shrunk below their fixed or natural size, and are not clipped:
+  they run past the container's edge.
+- A `25%` child inside a container that is `fit` on the same axis counts as nothing while the
+  container measures its content, and then overflows it. Give the container a size, or `grow`.
+- Clicking a frame window, or anything inside it, brings the frame window to the front of its
+  siblings, which also moves it to the end of the list a layout places them in. A frame window
+  placed by a layout jumps to the last place when clicked unless it has `DisableRise` set. Other
+  windows do not reorder themselves when clicked.
+- A fixed `Width` reads back from script as the bare number: `"fixed 120"` reads `"120"`.
 
 ## Events
 

@@ -732,7 +732,14 @@
     "IgnoreInputEvents",
     "TextOutline",
     "TextGlow",
-    "TextShadow"
+    "TextShadow",
+    "Layout",
+    "Padding",
+    "Gap",
+    "ChildAlign",
+    "Width",
+    "Height",
+    "LayoutIgnore"
   ],
   "commonEvents": [
     "On_Load",
@@ -953,6 +960,31 @@
       "false"
     ],
     "HasFrame": [
+      "true",
+      "false"
+    ],
+    "Layout": [
+      "row",
+      "column",
+      "none"
+    ],
+    "ChildAlign": [
+      "left",
+      "top",
+      "right",
+      "bottom",
+      "hcenter",
+      "vcenter"
+    ],
+    "Width": [
+      "fit",
+      "grow"
+    ],
+    "Height": [
+      "fit",
+      "grow"
+    ],
+    "LayoutIgnore": [
       "true",
       "false"
     ]
