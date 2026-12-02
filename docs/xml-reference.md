@@ -312,8 +312,8 @@ names.
 	<DefaultImageset file="material" />
 	<DefaultFont file="default.font" />
 	<Colors>
-		<Color name="text" value="0.114 0.106 0.125 1" />
-		<Color name="tooltipText" value="0.961 0.937 0.969 1" />
+		<Color name="text" value="0.110 0.110 0.110 1" />
+		<Color name="tooltipText" value="0.960 0.960 0.960 1" />
 	</Colors>
 </Scheme>
 ```
@@ -334,7 +334,7 @@ window's title (black without it, or the window's own `CaptionColor`); the conte
 itself (`<Button imageset="skin" ...>`, or `<imageset>skin</imageset>` for an image box; an empty
 `<imageset />` gives an image box the scheme's).
 
-The material skin takes its colours, corner sizes, elevations and state layers from the Material 3
+The material skin takes its colour roles, corner sizes, elevations and state layers from the Material 3
 design tokens (the Expressive update, as published in `androidx.compose.material3`): tonal pill
 buttons whose corners tighten to 8 when pressed, outlined text fields
 with a primary outline 3 thick when focused, check boxes with a round state layer, a slider
@@ -343,7 +343,9 @@ gap and a stop dot, a menu at elevation level 2 whose row under the cursor gets 
 and a dark tooltip without a shadow. The
 sizes are compact: the gallery lays its controls out at about 60% of Material's own heights.
 
-In two things the skin goes its own way. A frame window is not Material's dialog (corners of 28,
+In three things the skin goes its own way. Its colours are not Material's tinted ones: the surfaces
+are the plain greys of a desktop interface and the primary is a muted blue, laid out in Material's
+roles. A frame window is not Material's dialog (corners of 28,
 one colour): it has corners of 8 and a caption in the primary colour, with the title in
 `captionText`. And whatever is pressed stands above the panel it is on.
 Buttons, icon buttons (the close button, the arrows of a scroll bar and of a combo box), check

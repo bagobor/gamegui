@@ -14,8 +14,9 @@ handlers in markup, and small scripts glue them together.
 ![The control gallery of the guitest sample](docs/images/gallery.png)
 
 The default skin follows Material 3 (colour roles, corner sizes, elevation and state layers from
-its design tokens) and has no bitmaps: every image is distance field layers over ten shapes in one
-696 × 72 texture, coloured in the imageset, so it stays sharp at any size and pixel density.
+its design tokens) in plain greys with a muted blue primary, and has no bitmaps: every image is
+distance field layers over ten shapes in one 696 × 72 texture, coloured in the imageset, so it
+stays sharp at any size and pixel density.
 
 <table>
   <tr>

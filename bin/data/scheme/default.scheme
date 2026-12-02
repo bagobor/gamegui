@@ -10,10 +10,10 @@
 	     layer, not by a colour), "inverse on surface" on the dark tooltip.
 	     Windows and scripts ask for them by name (gui:schemeColor). -->
 	<Colors>
-		<Color name="text" value="0.114 0.106 0.125 1" />
+		<Color name="text" value="0.110 0.110 0.110 1" />
 		<Color name="captionText" value="1 1 1 1" />
-		<Color name="menuText" value="0.114 0.106 0.125 1" />
-		<Color name="menuSelectedText" value="0.114 0.106 0.125 1" />
-		<Color name="tooltipText" value="0.961 0.937 0.969 1" />
+		<Color name="menuText" value="0.110 0.110 0.110 1" />
+		<Color name="menuSelectedText" value="0.110 0.110 0.110 1" />
+		<Color name="tooltipText" value="0.960 0.960 0.960 1" />
 	</Colors>
 </Scheme>
