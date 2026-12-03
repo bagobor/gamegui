@@ -1,0 +1,314 @@
+// State transitions: the easing curves and their parser, StateTransition's
+// timing and how it turns back, then a button on the Material skin drawn on
+// the null device while it moves from Normal to Hovered. Argument: the
+// bin/data directory.
+
+#include "guilib.h"
+#include "src/button.h"
+#include "src/transition.h"
+#include "test_support.h"
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+using namespace test_support;
+
+namespace
+{
+	bool near(float a, float b, float eps = 1e-3f)
+	{
+		return std::fabs(a - b) <= eps;
+	}
+
+	void test_easing()
+	{
+		const gui::Easing lin = gui::Easing::linear();
+		CHECK(near(lin(0.25f), 0.25f) && near(lin(0.75f), 0.75f), "linear is the identity");
+
+		const gui::Easing std_ = gui::Easing::standard();
+		CHECK(std_(0.f) == 0.f && std_(1.f) == 1.f, "standard runs from 0 to 1");
+		CHECK(std_(-1.f) == 0.f && std_(2.f) == 1.f, "time outside [0, 1] is clamped");
+		CHECK(std_(0.5f) > 0.75f, "standard is fast to start");
+		bool rises = true;
+		float last = 0.f;
+		for (int i = 1; i <= 100; ++i)
+		{
+			const float v = std_(i / 100.f);
+			rises = rises && v >= last;
+			last = v;
+		}
+		CHECK(rises, "standard only rises");
+		bool inverts = true;
+		for (float p : { 0.1f, 0.3f, 0.5f, 0.8f })
+			inverts = inverts && near(std_.inverse(std_(p)), p);
+		CHECK(inverts, "inverse undoes the curve");
+
+		gui::Easing e;
+		CHECK(gui::Easing::parse("  Ease-In-Out ", e) && near(e.x1, 0.42f) && near(e.x2, 0.58f), "parses a name");
+		CHECK(gui::Easing::parse("cubic-bezier(0.1, 0.2, 0.3, 0.4)", e) && near(e.y2, 0.4f), "parses cubic-bezier()");
+		CHECK(gui::Easing::parse("0.3 -0.5 0.7 1.5", e) && near(e.y1, -0.5f) && near(e.y2, 1.5f), "parses four numbers");
+		const gui::Easing before = e;
+		CHECK(!gui::Easing::parse("", e), "rejects nothing");
+		CHECK(!gui::Easing::parse("bouncy", e), "rejects an unknown name");
+		CHECK(!gui::Easing::parse("1.5 0 0.5 1", e), "rejects x outside [0, 1]");
+		CHECK(!gui::Easing::parse("0.1 0.2 0.3", e), "rejects three numbers");
+		CHECK(!gui::Easing::parse("0.1 0.2 0.3 0.4 0.5", e), "rejects five numbers");
+		CHECK(!gui::Easing::parse("cubic-bezier(0.1, 0.2, 0.3, 0.4", e), "rejects an open bracket");
+		CHECK(e.x1 == before.x1 && e.y1 == before.y1 && e.x2 == before.x2 && e.y2 == before.y2, "a rejected easing leaves the old one");
+	}
+
+	enum { A, B, C };
+
+	void test_state_transition()
+	{
+		gui::StateTransition t;
+		CHECK(!t.change(A, B) && !t.isRunning() && t.to() == B && t.weight() == 1.f, "no duration switches at once");
+
+		t.setDuration(0.2f);
+		t.setEasing(gui::Easing::linear());
+		CHECK(!t.change(B, B), "no change, nothing to animate");
+		CHECK(t.change(B, A) && t.isRunning() && t.from() == B && t.to() == A && t.weight() == 0.f, "a change starts from the old state");
+		CHECK(t.advance(0.05f) && near(t.weight(), 0.25f), "a quarter of the time, a quarter of the way");
+		CHECK(t.advance(0.f) && near(t.weight(), 0.25f), "no time, no way");
+
+		// turned back at a quarter: three quarters of B show, and the time
+		// left is what was spent
+		CHECK(t.change(A, B) && t.from() == A && t.to() == B && near(t.weight(), 0.75f), "turning back keeps what is on screen");
+		CHECK(t.advance(0.04f) && near(t.weight(), 0.95f), "it goes on");
+		CHECK(!t.advance(0.01f) && !t.isRunning() && t.from() == B && t.weight() == 1.f, "and arrives after the time it had spent");
+
+		// sent elsewhere: it starts from the nearer state
+		t.change(B, A);
+		t.advance(0.15f);
+		CHECK(t.change(A, C) && t.from() == A && t.to() == C && t.weight() == 0.f, "redirected past halfway, from the state it was nearer");
+		t.advance(0.02f);
+		CHECK(t.change(C, B) && t.from() == A && t.to() == B, "redirected early, from the state it came from");
+
+		t.setDuration(0.f);
+		CHECK(!t.isRunning() && t.weight() == 1.f, "removing the duration finishes it");
+
+		// an eased reversal keeps what is on screen too
+		t.setDuration(0.2f);
+		t.setEasing(gui::Easing::standard());
+		t.change(A, B);
+		t.advance(0.03f);
+		const float w = t.weight();
+		t.change(B, A);
+		CHECK(near(t.weight(), 1.f - w, 2e-3f), "an eased reversal starts where it was");
+	}
+
+	// ---------------------------------------------------------------------
+	// A button drawn on the null device
+
+	std::string g_root;
+
+	struct Fixture
+	{
+		CollectingLog log;
+		NullDevice device;
+		gui::filesystem_ptr fs;
+		gui::Renderer renderer;
+		gui::System system;
+
+		Fixture()
+			: fs(std::make_shared<DiskFilesystem>(g_root))
+			, renderer(device, fs)
+			, system(renderer, "default", nullptr, log)
+		{
+		}
+
+		~Fixture()
+		{
+			if (!log.errors.empty())
+				CHECK(false, "no errors logged");
+		}
+
+		gui::Button* button(const char* name)
+		{
+			if (!system.find(name) && !CHECK(system.loadXml("guitest/transition/buttons.xml") != nullptr, "loads the buttons"))
+				return nullptr;
+			gui::Button* b = dynamic_cast<gui::Button*>(system.find(name));
+			CHECK(b != nullptr, "finds a button");
+			return b;
+		}
+
+		void frame(float dt)
+		{
+			system.tick(dt);
+			system.draw();
+			system.render();
+		}
+	};
+
+	float alpha(unsigned long argb)
+	{
+		return ((argb >> 24) & 0xff) / 255.f;
+	}
+
+	// the quads of the last frame in the colour of the Material state layer
+	// (#202020, "on surface"), and the largest alpha among them
+	size_t stateLayerQuads(const NullDevice& d, float& maxAlpha)
+	{
+		size_t n = 0;
+		maxAlpha = 0.f;
+		for (const gui::QuadInfo& q : d.drawn)
+		{
+			const unsigned long r = (q.topLeftCol >> 16) & 0xff;
+			const unsigned long g = (q.topLeftCol >> 8) & 0xff;
+			const unsigned long bl = q.topLeftCol & 0xff;
+			if (q.sdfEdge > 0.f && r >= 0x1f && r <= 0x20 && g == r && bl == r)
+			{
+				++n;
+				if (alpha(q.topLeftCol) > maxAlpha)
+					maxAlpha = alpha(q.topLeftCol);
+			}
+		}
+		return n;
+	}
+
+	void test_button()
+	{
+		Fixture f;
+		CHECK(near(f.system.getWindowManager().getTransitionDuration(), 0.15f), "the default scheme sets a transition");
+
+		gui::Button* b = f.button("Btn");
+		if (!b)
+			return;
+		CHECK(near(b->getTransition(), 0.15f), "a button takes the scheme's transition");
+		gui::Button* own = f.button("Own");
+		CHECK(own && near(own->getTransition(), 0.5f), "<States transition> overrides it");
+		CHECK(own && own->getTransitionEasing().x1 == 0.f && own->getTransitionEasing().y2 == 1.f && own->getTransitionEasing().x2 == 1.f, "<States easing> too");
+
+		f.frame(0.f);
+		float a = 0.f;
+		CHECK(stateLayerQuads(f.device, a) == 0, "at rest, no state layer");
+
+		b->onMouseEnter();
+		CHECK(b->getState() == gui::Button::Hovered && b->isTransitioning(), "hovering starts a transition");
+		f.frame(0.f);
+		CHECK(stateLayerQuads(f.device, a) == 0 || a < 0.005f, "at its start, still the normal look");
+
+		f.frame(0.05f);
+		const size_t layer = stateLayerQuads(f.device, a);
+		CHECK(layer > 0 && a > 0.005f && a < 0.08f, "part way, the state layer is fading in");
+		const float partWay = a;
+
+		f.frame(0.2f);
+		CHECK(!b->isTransitioning(), "it finishes");
+		stateLayerQuads(f.device, a);
+		CHECK(near(a, 0.08f, 0.01f) && a > partWay, "finished, the hovered look");
+
+		// turned back half way: it fades out from where it was
+		b->onMouseLeave();
+		f.frame(0.03f);
+		const float leaving = stateLayerQuads(f.device, a) ? a : 0.f;
+		b->onMouseEnter();
+		f.frame(0.f);
+		stateLayerQuads(f.device, a);
+		CHECK(near(a, leaving, 0.01f), "turning back does not jump");
+
+		// no transition: the state shows at once
+		b->setTransition(0.f);
+		CHECK(!b->isTransitioning(), "removing the transition finishes it");
+		b->onMouseLeave();
+		CHECK(!b->isTransitioning(), "without a transition nothing animates");
+		f.frame(0.f);
+		CHECK(stateLayerQuads(f.device, a) == 0, "and the normal look shows at once");
+
+		CHECK(!b->setTransitionEasing("wobbly") && b->setTransitionEasing("ease-out"), "easing from a script");
+	}
+
+	// A script's On_Tick and the button's own animation share the tick:
+	// one ending must not stop the other.
+	void test_ticks_shared()
+	{
+		Fixture f;
+		gui::Button* b = f.button("Btn");
+		if (!b)
+			return;
+		b->setText("");
+		b->addScriptEventHandler("On_Tick", "this.text = this.text .. 't'");
+
+		// an animation alone sends no On_Tick
+		b->onMouseEnter();
+		for (int i = 0; i < 3; ++i)
+			f.frame(0.02f);
+		CHECK(b->getText().empty(), "an animation does not send On_Tick");
+
+		b->startTick();
+		for (int i = 0; i < 20; ++i)
+			f.frame(0.02f);
+		CHECK(!b->isTransitioning(), "the animation ends");
+		const size_t ticks = b->getText().size();
+		CHECK(ticks == 20, "On_Tick runs each frame while started");
+		f.frame(0.02f);
+		CHECK(b->getText().size() == ticks + 1, "the animation ending leaves On_Tick running");
+
+		// stopping On_Tick in the middle of an animation leaves the animation
+		b->onMouseLeave();
+		b->stopTick();
+		f.frame(0.02f);
+		f.frame(0.02f);
+		CHECK(b->getText().size() == ticks + 1, "stopTick stops On_Tick");
+		CHECK(b->isTransitioning(), "but not the animation");
+		for (int i = 0; i < 10; ++i)
+			f.frame(0.02f);
+		CHECK(!b->isTransitioning(), "which still finishes");
+	}
+
+	// The classic scheme's bitmap skin cross-fades.
+	void test_bitmap_crossfade()
+	{
+		CollectingLog log;
+		NullDevice device;
+		gui::filesystem_ptr fs = std::make_shared<DiskFilesystem>(g_root);
+		gui::Renderer renderer(device, fs);
+		gui::System system(renderer, "classic", nullptr, log);
+
+		if (!CHECK(system.loadXml("guitest/transition/buttons.xml") != nullptr, "classic: loads the buttons"))
+			return;
+		gui::Button* b = dynamic_cast<gui::Button*>(system.find("Btn"));
+		if (!CHECK(b != nullptr, "classic: finds the button"))
+			return;
+		system.find("Own")->setVisible(false);
+		system.draw();
+		system.render();
+		const size_t rest = device.drawn.size();
+		CHECK(rest > 0, "a classic button draws");
+
+		b->onMouseEnter();
+		system.tick(0.06f);
+		system.draw();
+		system.render();
+		CHECK(device.drawn.size() == 2 * rest, "part way, both states draw");
+
+		system.tick(1.f);
+		system.draw();
+		system.render();
+		CHECK(device.drawn.size() == rest && !b->isTransitioning(), "then the hovered state alone");
+		CHECK(log.errors.empty(), "classic: no errors logged");
+	}
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2)
+	{
+		printf("usage: transition_test <bin/data directory>\n");
+		return 1;
+	}
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	g_root = argv[1];
+	if (g_root.empty() || g_root[g_root.size() - 1] != '/')
+		g_root += '/';
+
+	test_easing();
+	test_state_transition();
+	test_button();
+	test_ticks_shared();
+	test_bitmap_crossfade();
+
+	printf("%d checks, %d failures\n", g_checks, g_failures);
+	return g_failures ? 1 : 0;
+}

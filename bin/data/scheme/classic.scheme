@@ -4,4 +4,8 @@
 <Scheme Name="classic-ui">
 	<DefaultImageset file="skin" />
 	<DefaultFont file="default.font" />
+	<!-- How controls animate a change of state (a button under the cursor,
+	     pressed): seconds, and the curve, as Easing::parse reads it. A control
+	     can override both on its <States> node. -->
+	<Transitions duration="0.12" easing="standard" />
 </Scheme>

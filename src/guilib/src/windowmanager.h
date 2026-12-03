@@ -1,6 +1,7 @@
 #pragma once
 
 #include "imagesetmanager.h"
+#include "transition.h"
 
 namespace xml
 {
@@ -47,6 +48,12 @@ namespace gui
 		// file), such as "text": the fallback where it names none.
 		Color getSchemeColor(const std::string& name, const Color& fallback) const;
 
+		// How controls animate a change of state, unless they say otherwise
+		// (<Transitions duration="..." easing="..."> in the .scheme file):
+		// seconds, 0 for none, and the curve.
+		float getTransitionDuration() const { return m_transitionDuration; }
+		const Easing& getTransitionEasing() const { return m_transitionEasing; }
+
 		// Adds the loaded fonts and imagesets to the stats.
 		void collectMemoryStats(MemoryStats& stats) const;
 
@@ -78,6 +85,8 @@ namespace gui
 		ImagesetPtr m_defaultImageset;
 		FontPtr		m_defaultFont;
 		std::map<std::string, Color> m_schemeColors;
+		float m_transitionDuration = 0.f;
+		Easing m_transitionEasing = Easing::standard();
 		typedef std::list<std::string> TypesList;
 		TypesList m_registredTypes;
 

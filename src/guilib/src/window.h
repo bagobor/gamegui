@@ -246,6 +246,10 @@ namespace gui
 
 		void startTick(void);
 		void stopTick(void);
+		/// For the window's own animations: ticks onTick without starting or
+		/// stopping On_Tick, which is the scripts' (startTick).
+		void startAnimationTick(void);
+		void stopAnimationTick(void);
 		bool isUnsubscribePending() { if(m_unsubscribePending) {m_unsubscribePending = false; return true;} return false; }
 
 		bool hasTooltip(void) const { return m_tooltip; }
@@ -326,6 +330,10 @@ namespace gui
 		bool			m_acceptDrop;
 		bool			m_tooltip;
 		bool			m_unsubscribePending;
+		// who asked for ticks: a script (startTick) and the window's own
+		// animations; it stays subscribed while either still wants them
+		bool			m_scriptTick = false;
+		bool			m_animationTick = false;
 		bool			m_customDraw;
 		bool			m_invalidated;
 

@@ -736,6 +736,9 @@ bool WindowBase::onMoved(void)
 
 bool WindowBase::onTick(float delta)
 {
+	// a window ticked only for its own animations has no On_Tick to send
+	if (!m_scriptTick)
+		return false;
 	TickEventArgs a;
 	a.name = "On_Tick";
 	a.delta = delta;
@@ -761,12 +764,32 @@ bool WindowBase::onTooltipHide()
 
 void WindowBase::startTick(void)
 {
+	m_scriptTick = true;
 	m_unsubscribePending = false;
 	m_system.subscribeTick(this);
 }
 
 void WindowBase::stopTick(void)
 {
+	m_scriptTick = false;
+	if (m_animationTick)
+		return;
+	m_unsubscribePending = true;
+	m_system.setTickClear();
+}
+
+void WindowBase::startAnimationTick(void)
+{
+	m_animationTick = true;
+	m_unsubscribePending = false;
+	m_system.subscribeTick(this);
+}
+
+void WindowBase::stopAnimationTick(void)
+{
+	m_animationTick = false;
+	if (m_scriptTick)
+		return;
 	m_unsubscribePending = true;
 	m_system.setTickClear();
 }

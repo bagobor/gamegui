@@ -13,10 +13,78 @@
 namespace gui
 {
 
+namespace
+{
+	// the size of an end piece part way between two states
+	Size pieceSize(const Image* a, const Image* b, float w)
+	{
+		if (!a || !b)
+			return (a ? a : b)->size();
+		const Size& sa = a->size();
+		const Size& sb = b->size();
+		return Size(sa.width + (sb.width - sa.width) * w, sa.height + (sb.height - sa.height) * w);
+	}
+}
+
 Button::Button(System& sys, const std::string& name) :
 	Label(sys, name),
 	m_state(Normal)
 {
+	const WindowManager& wm = sys.getWindowManager();
+	m_transition.setDuration(wm.getTransitionDuration());
+	m_transition.setEasing(wm.getTransitionEasing());
+}
+
+void Button::setState(States st)
+{
+	const States old = m_state;
+	m_state = st;
+	if (m_transition.change(old, st))
+		startAnimationTick();
+	invalidate();
+}
+
+bool Button::onTick(float delta)
+{
+	const bool was = m_transition.isRunning();
+	if (!m_transition.advance(delta))
+		stopAnimationTick();
+	if (was)
+		invalidate();
+	return Label::onTick(delta);
+}
+
+void Button::setTransition(float seconds)
+{
+	m_transition.setDuration(seconds);
+	invalidate();
+}
+
+bool Button::setTransitionEasing(const std::string& easing)
+{
+	Easing e;
+	if (!Easing::parse(easing, e))
+		return false;
+	m_transition.setEasing(e);
+	return true;
+}
+
+const Button::StateImagery& Button::imagery(States st) const
+{
+	static const StateImagery none = { 0, 0, 0 };
+	StateMap::const_iterator it = m_states.find(st);
+	return it != m_states.end() ? it->second : none;
+}
+
+void Button::initTransition(xml::node& states)
+{
+	xml::attribute duration = states["transition"];
+	if (!duration.empty())
+		setTransition((float)atof(duration.value()));
+	xml::attribute easing = states["easing"];
+	if (!easing.empty() && !setTransitionEasing(easing.value()))
+		m_system.logEvent(log::warning, std::string("The button ") + getName() + " has an easing it cannot read: \""
+			+ easing.value() + "\". It keeps the scheme's.");
 }
 
 Button::~Button(void)
@@ -26,14 +94,14 @@ Button::~Button(void)
 bool Button::onMouseEnter(void)
 {
 	invalidate();
-	m_state = Hovered;
+	setState(Hovered);
 	return Label::onMouseEnter();
 }
 
 bool Button::onMouseLeave(void)
 {
 	invalidate();
-	m_state = Normal;
+	setState(Normal);
 	return Label::onMouseLeave();
 }
 
@@ -44,13 +112,13 @@ bool Button::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState s
 		if(state == EventArgs::Down)
 		{
 			m_system.queryCaptureInput(this);
-			m_state = Pushed;
+			setState(Pushed);
 			invalidate();
 		}
 		else if (m_state == Pushed)
 		{
 			m_system.queryCaptureInput(0);
-			m_state = Hovered;
+			setState(Hovered);
 			
 			//point pt = transformToWndCoord(m_system.getCursor().getPosition());
 			if(isCursorInside())
@@ -80,12 +148,12 @@ bool Button::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 		if(state == EventArgs::Down)
 		{
 			//m_system.queryCaptureInput(this);
-			m_state = Pushed;
+			setState(Pushed);
 		}
 		else
 		{
 			//m_system.queryCaptureInput(0);
-			m_state = Normal;
+			setState(Normal);
 			MouseEventArgs m;
 			m.name = "On_Clicked";
 			callHandler(&m);
@@ -101,18 +169,19 @@ bool Button::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 
 bool Button::onCaptureLost(void)
 {
-	m_state = Normal;
+	setState(Normal);
 	invalidate();
 	return true;
 }
 
 void Button::render(const Rect& finalRect, const Rect& finalClip)
 {
-	States st = m_state;
 	/*	if(m_pushed) st = Pushed;
 		else if(m_hovered || m_focus) st = Hovered;
 		else st = Normal;*/
-	StateImagery& state = m_states[st];
+	const StateImagery& a = imagery(shownFrom());
+	const StateImagery& b = imagery(m_state);
+	const float w = shownWeight();
 	float left = 0;
 	float right = 0;
 	Rect componentRect;
@@ -121,10 +190,10 @@ void Button::render(const Rect& finalRect, const Rect& finalClip)
 	Renderer& r = m_system.getRenderer();
 
 	// left image
-    if (state.leftImg)
+    if (a.leftImg || b.leftImg)
     {
         // calculate final destination area
-		imgSize = state.leftImg->size();
+		imgSize = pieceSize(a.leftImg, b.leftImg, w);
         componentRect.m_left = finalRect.m_left;
         componentRect.m_top  = finalRect.m_top;
 		componentRect.m_right = finalRect.m_left + imgSize.width;
@@ -134,12 +203,12 @@ void Button::render(const Rect& finalRect, const Rect& finalClip)
 		left  = imgSize.width;
 
         // draw this element.
-		r.draw(*state.leftImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		r.drawBlend(a.leftImg, b.leftImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
     }
 	// right image
-    if (state.rightImg)
+    if (a.rightImg || b.rightImg)
     {
-		imgSize = state.rightImg->size();
+		imgSize = pieceSize(a.rightImg, b.rightImg, w);
         componentRect.m_left = finalRect.m_right - imgSize.width;
         componentRect.m_top  = finalRect.m_top;
         componentRect.m_right = finalRect.m_right;
@@ -149,17 +218,17 @@ void Button::render(const Rect& finalRect, const Rect& finalClip)
 		right = imgSize.width;
 
         // draw this element.
-		r.draw(*state.rightImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		r.drawBlend(a.rightImg, b.rightImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
     }
 	// center image
-    if (state.backImg)
+    if (a.backImg || b.backImg)
     {
 		componentRect = finalRect;
 		componentRect.m_left += left;
 		componentRect.m_right -= right;
         
 		// draw this element.
-		r.draw(*state.backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+		r.drawBlend(a.backImg, b.backImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
     }
 
 	Label::render(finalRect, finalClip);	
@@ -192,6 +261,7 @@ void Button::init(xml::node& node)
 
 	xml::node frame = node("States");
 	if (frame.empty()) return;
+	initTransition(frame);
 
 	std::string setname = frame["imageset"].value();
 	m_imgset = m_system.getWindowManager().loadImageset(setname);			
@@ -232,21 +302,22 @@ ImageButton::~ImageButton(void)
 }
 
 
+const Image* ImageButton::stateImage(States st) const
+{
+	StateImages::const_iterator it = m_stateimg.find(st);
+	return it != m_stateimg.end() ? it->second : 0;
+}
+
 void ImageButton::render(const Rect& finalRect, const Rect& finalClip)
 {
-	States st = m_state;
 
 	//if(m_pushed) 
 	//	st = Pushed;
 	//else if(m_hovered || m_focus) 
 	//	st = Hovered;
 	
-	const Image* i = m_stateimg[st];
-	if(i)
-	{	
-		Renderer& r = m_system.getRenderer();
-		r.draw(*i, finalRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
-	}
+	Renderer& r = m_system.getRenderer();
+	r.drawBlend(stateImage(shownFrom()), stateImage(m_state), shownWeight(), finalRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 
 	Label::render(finalRect, finalClip);
 }
@@ -257,6 +328,7 @@ void ImageButton::init(xml::node& node)
 
 	xml::node frame = node("States");
 	if (frame.empty()) return;
+	initTransition(frame);
 
 	std::string setname = frame["imageset"].value();
 	m_imgset = m_system.getWindowManager().loadImageset(setname);
@@ -321,7 +393,7 @@ bool Thumb::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState st
 		if(state == EventArgs::Down && m_movable)
 		{
 			m_system.queryCaptureInput(this);
-			m_state = Pushed;
+			setState(Pushed);
 
 			point pt = transformToWndCoord(m_system.getCursor().getPosition());
 			m_offset = pt - m_area.getPosition();
@@ -332,7 +404,7 @@ bool Thumb::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState st
 			if(m_state == Pushed)
 				m_system.queryCaptureInput(0);
 
-			m_state = Hovered;
+			setState(Hovered);
 		}
 		invalidate();
 	}
@@ -447,11 +519,12 @@ ScrollThumb::~ScrollThumb(void)
 
 void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 {
-	States st = m_state;
 /*	if(m_pushed) st = Pushed;
 	else if(m_hovered || m_focus) st = Hovered;
 	else st = Normal;*/	
-	StateImagery& state = m_states[st];
+	const StateImagery& a = imagery(shownFrom());
+	const StateImagery& b = imagery(m_state);
+	const float w = shownWeight();
 	float left = 0;
 	float right = 0;
 	Rect componentRect;
@@ -462,10 +535,10 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 	if(m_horiz)
 	{
 		// left image
-		if (state.leftImg)
+		if (a.leftImg || b.leftImg)
 		{
 			// calculate final destination area
-			imgSize = state.leftImg->size();
+			imgSize = pieceSize(a.leftImg, b.leftImg, w);
 			componentRect.m_left = finalRect.m_left;
 			componentRect.m_top  = finalRect.m_top;
 			componentRect.setSize(imgSize);
@@ -473,12 +546,12 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 			left  = imgSize.width;
 
 			// draw this element.
-			r.draw(*state.leftImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			r.drawBlend(a.leftImg, b.leftImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		// right image
-		if (state.rightImg)
+		if (a.rightImg || b.rightImg)
 		{
-			imgSize = state.rightImg->size();
+			imgSize = pieceSize(a.rightImg, b.rightImg, w);
 			componentRect.m_left = finalRect.m_right - imgSize.width;
 			componentRect.m_top  = finalRect.m_top;
 			componentRect.setSize(imgSize);
@@ -487,26 +560,26 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 			right = imgSize.width;
 
 			// draw this element.
-			r.draw(*state.rightImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			r.drawBlend(a.rightImg, b.rightImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		// center image
-		if (state.backImg)
+		if (a.backImg || b.backImg)
 		{
 			componentRect = finalRect;
 			componentRect.m_left += left;
 			componentRect.m_right -= right;
 	        
 			// draw this element.
-			r.draw(*state.backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+			r.drawBlend(a.backImg, b.backImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 		}
 	}
 	else
 	{
 		// top image
-		if (state.leftImg)
+		if (a.leftImg || b.leftImg)
 		{
 			// calculate final destination area
-			imgSize = state.leftImg->size();
+			imgSize = pieceSize(a.leftImg, b.leftImg, w);
 			componentRect.m_left = finalRect.m_left;
 			componentRect.m_top  = finalRect.m_top;
 			componentRect.setSize(imgSize);
@@ -514,12 +587,12 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 			left  = imgSize.height;
 
 			// draw this element.
-			r.draw(*state.leftImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			r.drawBlend(a.leftImg, b.leftImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		// bottom image
-		if (state.rightImg)
+		if (a.rightImg || b.rightImg)
 		{
-			imgSize = state.rightImg->size();
+			imgSize = pieceSize(a.rightImg, b.rightImg, w);
 			componentRect.m_left = finalRect.m_left;
 			componentRect.m_top  = finalRect.m_bottom - imgSize.height;
 			componentRect.setSize(imgSize);
@@ -528,17 +601,17 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 			right = imgSize.height;
 
 			// draw this element.
-			r.draw(*state.rightImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			r.drawBlend(a.rightImg, b.rightImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		// center image
-		if (state.backImg)
+		if (a.backImg || b.backImg)
 		{
 			componentRect = finalRect;
 			componentRect.m_top += left;
 			componentRect.m_bottom -= right;
 	        
 			// draw this element.
-			r.draw(*state.backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Tile);
+			r.drawBlend(a.backImg, b.backImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Tile);
 		}
 	}
 }

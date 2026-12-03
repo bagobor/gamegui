@@ -1,0 +1,20 @@
+<?xml version="1.0" ?>
+<!-- transition_test: a button with the scheme's transition, and one whose
+     <States> node sets its own. -->
+<root>
+	<Children>
+		<Button name="Btn" file="base\button.xml">
+			<Properties>
+				<Area>10 10 100 28</Area>
+				<Text></Text>
+			</Properties>
+		</Button>
+		<Button name="Own" file="base\button.xml">
+			<Properties>
+				<Area>10 60 100 28</Area>
+				<Text></Text>
+				<States transition="0.5" easing="linear" />
+			</Properties>
+		</Button>
+	</Children>
+</root>
