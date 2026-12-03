@@ -311,6 +311,36 @@ namespace
 			f.frame(0.f);
 			CHECK(!root->isTransitioning(), "a plain window does not animate");
 		}
+
+		// a change made while the control is off screen is not replayed
+		// when it shows again: neither hidden itself, nor under a hidden parent
+		for (int parent = 0; parent < 2; ++parent)
+		{
+			Fixture h;
+			if (!CHECK(h.system.loadXml("guitest/transition/controls.xml") != nullptr, "loads the controls"))
+				return;
+			gui::Checkbox* chk = dynamic_cast<gui::Checkbox*>(h.system.find("Chk"));
+			if (!CHECK(chk != nullptr, "finds the checkbox"))
+				return;
+			gui::WindowBase* hidden = parent ? const_cast<gui::WindowBase*>(chk->getParent()) : chk;
+			h.frame(0.f);
+			chk->setChecked(true);
+			h.frame(1.f);
+			h.frame(0.f);
+			const std::vector<float> checkedLook = frameSignature(h.device);
+			chk->setChecked(false);
+			h.frame(1.f);
+			h.frame(0.f);
+
+			hidden->setVisible(false);
+			h.frame(0.f);
+			chk->setChecked(true);
+			h.frame(0.f);
+			hidden->setVisible(true);
+			h.frame(0.f);
+			CHECK(!chk->isTransitioning() && frameSignature(h.device) == checkedLook,
+				parent ? "shown again with its parent, the new look at once" : "shown again, the new look at once");
+		}
 	}
 
 	// A script's On_Tick and the button's own animation share the tick:

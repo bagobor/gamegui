@@ -844,6 +844,7 @@ void System::tick(float delta)
 
 void System::draw()
 {
+	++m_drawCount;
 	updateLayouts();
 	m_render.clearRenderList();
 

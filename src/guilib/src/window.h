@@ -370,6 +370,7 @@ namespace gui
 		bool			m_visualKnown = false;	// a visualState() was seen
 		bool			m_customDuration = false;	// set here, not by the scheme
 		bool			m_customEasing = false;
+		size_t			m_lastDrawn = 0;	// System::getDrawCount() when last drawn
 		bool			m_customDraw;
 		bool			m_invalidated;
 

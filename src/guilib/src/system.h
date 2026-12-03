@@ -149,6 +149,9 @@ namespace gui
 		void init();
 
 		void tick(float delta);
+		/// How many times draw() has run: a window not drawn in the last one
+		/// was off screen.
+		size_t getDrawCount() const { return m_drawCount; }
 		void subscribeTick(WindowBase* wnd);
 		void unsubscribeTick(WindowBase* wnd);
 		void setTickClear() { m_tickClear = true; }
@@ -286,6 +289,7 @@ namespace gui
 		std::vector<WindowBase*>	m_subscribeTickWnd;
 		bool						m_inTick;
 		bool						m_tickClear;
+		size_t						m_drawCount = 0;
 
 		std::vector<WindowBase*>	m_dirtyLayouts;
 		std::unordered_set<WindowBase*>	m_dirtyLayoutSet;	// what m_dirtyLayouts holds

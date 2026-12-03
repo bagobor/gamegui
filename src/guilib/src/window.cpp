@@ -1130,12 +1130,19 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 		m_bleedRegion = (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
 		m_system.getRenderer().setBleedClip(m_bleedRegion);
 
+		// A change of look since the last frame starts its transition. A
+		// window that was not drawn then (hidden, or its parent was) shows
+		// its look as it is now: a change made off screen is not replayed.
+		const size_t drawCount = m_system.getDrawCount();
+		if (m_lastDrawn + 1 != drawCount)
+			m_visualKnown = false;
+		m_lastDrawn = drawCount;
+		syncVisualState();
+
 		// Nothing of a window shows when its rectangle is clipped away, unless
 		// its text effects reach back into the clip from outside it. The
 		// children are still visited: they clip to this window, so each of
 		// them takes this same way out.
-		// a change of look since the last frame starts its transition
-		syncVisualState();
 		if (!cliprect.empty() || (textEffects() && !textEffectsClip(destrect).empty()))
 			render(destrect, cliprect); // render self first
 		m_invalidated = false;
