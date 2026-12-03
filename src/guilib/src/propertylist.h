@@ -11,9 +11,9 @@ namespace gui
 	class Editbox;
 	class Checkbox;
 
-	/// Shows the properties of another window, one row each: the name, then
-	/// a checkbox for a bool, a text box for anything else, or plain text for
-	/// a read-only property. Edits are applied when a checkbox is toggled, or
+	/// Shows the properties of another window, one row each in alphabetical
+	/// order: the name, then a checkbox for a bool, a text box for anything
+	/// else, or plain text for a read-only property. Edits are applied when a checkbox is toggled, or
 	/// when Return is pressed in a text box or it loses focus; text the
 	/// property cannot take is replaced by the current value again.
 	///
@@ -45,7 +45,7 @@ namespace gui
 		float getLabelWidth() const { return m_labelWidth; }
 		void setLabelWidth(float width);
 
-		/// Names of the rows, in order.
+		/// Names of the rows, in order: alphabetical, base classes' included.
 		std::vector<std::string> getPropertyNames() const;
 		/// The text a row shows; empty when there is no such row.
 		std::string getValue(const std::string& property) const;

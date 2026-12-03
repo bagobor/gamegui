@@ -173,6 +173,9 @@ lua Gallery.inspect("Layouts")
 frames 2
 lua local list = to_propertylist(gui:find("Inspector.Pane.Properties")) assert(list:getValue("Type") == "FrameWindow", "Type reads " .. list:getValue("Type"))
 lua local list = to_propertylist(gui:find("Inspector.Pane.Properties")) assert(list:getValue("Title") == "Layouts", "Title reads " .. list:getValue("Title"))
+# the rows are in alphabetical order; scroll to the end, where Movable, Pos and Title show
+lua to_scrollbar(gui:find("Inspector.Pane.scrollbar")).scroll = 1
+frames 2
 click Inspector.Pane.Properties._RowTitle._Value 160 10
 key BACK
 key BACK

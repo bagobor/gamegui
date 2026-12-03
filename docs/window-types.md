@@ -815,10 +815,10 @@ text box applies when Return is pressed or it loses focus. Text the property can
 logged as a warning and replaced by the value the window kept. There is no template for it: the
 rows are built from `base\label.xml`, `base\checkbox.xml` and `base\editbox.xml`.
 
-The properties are the XML properties of the window's type and the types it extends, under the
-same names and in the same text forms (`Pos` is `x y`, `Backcolor` is `r g b a`, `Width` is
-`fit`, `grow`, `120`, `50%` and so on). They are described once in `src/guilib/src/properties.cpp`
-with [cpp-props-nonintrusive](https://github.com/bagobor/cpp-props-nonintrusive), through the
+The properties are the XML properties of the window's type and the types it extends, in
+alphabetical order, under the same names and in the same text forms (`Pos` is `x y`, `Backcolor`
+is `r g b a`, `Width` is `fit`, `grow`, `120`, `50%` and so on). They are described once in
+`src/guilib/src/properties.cpp` with [cpp-props-nonintrusive](https://github.com/bagobor/cpp-props-nonintrusive), through the
 windows' existing getters and setters; a window of a type with none registered shows those of
 `WindowBase`.
 

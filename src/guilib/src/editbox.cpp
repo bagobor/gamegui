@@ -11,6 +11,8 @@
 
 #include "../xml/xml.h"
 
+#include <algorithm>
+
 namespace gui
 {
 	Editbox::Editbox(System& sys, const std::string& name) :
@@ -44,6 +46,9 @@ namespace gui
 		invalidate();
 		m_text = text;
 		m_wtext = UTF8ToUTF16(text);
+		// new text starts unscrolled: an offset kept from the old text (or
+		// from a narrower box) could leave the new one wholly out of view
+		m_editOffset = 0.f;
 		setCaretPos(m_wtext.length());
 	}
 
@@ -303,20 +308,19 @@ namespace gui
 			outtext.assign(outtext.length(), m_maskChar);
 		float cursor = m_font->getFormattedTextExtent(outtext.substr(0, offset), Rect(), m_format);
 		float width = m_area.getWidth() - 6.f;
-		float diff = cursor - width;
-		if(diff > 0.f)
+		// the caret right of the box: scroll the text left until it shows
+		if(cursor + m_editOffset > width)
+			m_editOffset = width - cursor;
+		// the caret left of the box: scroll right until it shows
+		if(cursor + m_editOffset < 0.f)
+			m_editOffset = -cursor;
+		// no empty space after scrolled text: a box that grew, or text that
+		// got shorter, scrolls back as far as the text allows
+		if(m_editOffset < 0.f)
 		{
-			// if we out of widget rect
-			// move text cursor to be visible
-			if(m_editOffset > -diff)
-			{
-				m_editOffset = -diff;
-			}
-		}
-		else
-		{
-			if(-m_editOffset > cursor)
-				m_editOffset = -cursor;
+			float total = m_font->getFormattedTextExtent(outtext, Rect(), m_format);
+			if(total + m_editOffset < width)
+				m_editOffset = (std::min)(0.f, width - total);
 		}
 		invalidate();
 	}

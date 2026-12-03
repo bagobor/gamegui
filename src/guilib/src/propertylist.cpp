@@ -9,6 +9,9 @@
 #include "properties.h"
 #include "utils.h"
 
+#include <algorithm>
+#include <cctype>
+
 namespace gui
 {
 	PropertyList::PropertyList(System& sys, const std::string& name) :
@@ -101,7 +104,14 @@ namespace gui
 		if (target)
 		{
 			props::object_ref obj = windowProperties(*target);
-			obj.type().for_each([this](const props::property& p) { addRow(p); });
+			// all of them, the base classes' too, in alphabetical order
+			std::vector<const props::property*> list;
+			obj.type().for_each([&list](const props::property& p) { list.push_back(&p); });
+			std::stable_sort(list.begin(), list.end(), [](const props::property* a, const props::property* b) {
+				return std::lexicographical_compare(a->name.begin(), a->name.end(), b->name.begin(), b->name.end(),
+					[](unsigned char x, unsigned char y) { return std::tolower(x) < std::tolower(y); });
+			});
+			for (const props::property* p : list) addRow(*p);
 		}
 		refresh();
 		m_system.updateLayouts();

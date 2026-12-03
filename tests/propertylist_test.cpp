@@ -126,7 +126,8 @@ namespace
 		list->setTarget(box);
 		const std::vector<std::string> names = list->getPropertyNames();
 		CHECK(list->getTarget() == box, "the target is kept");
-		CHECK(!names.empty() && names.front() == "Checked", "the class's own properties come first");
+		CHECK(!names.empty() && names.front() == "AcceptDrop" && std::is_sorted(names.begin(), names.end()),
+			"the rows are in alphabetical order, base classes' included");
 		CHECK(has(names, "Text") && has(names, "Font") && has(names, "Pos") && has(names, "Visible") && has(names, "Width"),
 			"the bases' properties follow");
 		CHECK(!has(names, "Progress") && !has(names, "Title"), "no other class's properties");
@@ -267,7 +268,7 @@ namespace
 			list.target = box
 			assert(list.target.name == "Box", "target")
 			local names = list:getPropertyNames()
-			assert(names[1] == "Checked", "names")
+			assert(names[1] == "AcceptDrop", "names")
 			assert(list:getValue("Type") == "Checkbox", "getValue")
 			assert(list:setValue("Pos", "3 4"), "setValue")
 			assert(not list:setValue("Pos", "x"), "setValue refuses")
