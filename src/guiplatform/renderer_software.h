@@ -74,8 +74,9 @@ namespace gui
 			/// stretched images) are filled without sampling their texture,
 			/// distance field tiles past or before the edge are filled or
 			/// skipped, pixels a later opaque rectangle covers are skipped,
-			/// and small distance field triangles (glyphs) met again replay
-			/// their coverage from a cache. The pixels are the same either
+			/// small distance field triangles (glyphs) met again replay
+			/// their coverage from a cache, and on AArch64 the per-pixel
+			/// loops take four pixels at a time. The pixels are the same either
 			/// way: turning it off (it is on by default) is for checking
 			/// that and timing the per-pixel path. Applies to quads rendered
 			/// after the call.

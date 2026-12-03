@@ -15,6 +15,15 @@
 #include <unordered_map>
 #include <vector>
 
+// NEON: the per-pixel loops blend four pixels at a time on little-endian
+// AArch64 with GCC or Clang.
+#if defined(__aarch64__) && defined(__ARM_NEON) && !defined(__ARM_BIG_ENDIAN) && defined(__GNUC__)
+#define GAMEGUI_SOFTWARE_NEON 1
+#include <arm_neon.h>
+#else
+#define GAMEGUI_SOFTWARE_NEON 0
+#endif
+
 namespace
 {
 	using gui::platform_common::QuadVertex;
@@ -93,11 +102,23 @@ namespace
 		return out;
 	}
 
+	// a * b + c. Where the NEON loops run it is fused, as they fuse it (and
+	// as Clang fuses it there anyway), so the scalar and vector loops round
+	// alike whatever the compiler's contraction setting.
+	inline float mulAdd(float a, float b, float c)
+	{
+#if GAMEGUI_SOFTWARE_NEON
+		return __builtin_fmaf(a, b, c);
+#else
+		return a * b + c;
+#endif
+	}
+
 	inline uint8_t toUnorm8(float x)
 	{
 		if (!(x > 0.f)) return 0;
 		if (x >= 1.f) return 255;
-		return (uint8_t)(x * 255.f + 0.5f);
+		return (uint8_t)mulAdd(x, 255.f, 0.5f);
 	}
 
 	// One channel of src * srcAlpha + dst * k, where k is 1 - srcAlpha or,
@@ -105,8 +126,62 @@ namespace
 	// blend through it, so they round the same way.
 	inline uint8_t blendChannel(float src, float srcAlpha, float dst, float k)
 	{
-		return toUnorm8(src * srcAlpha + dst * k);
+		return toUnorm8(mulAdd(src, srcAlpha, dst * k));
 	}
+
+#if GAMEGUI_SOFTWARE_NEON
+	// The same arithmetic on four pixels, operation for operation, so the
+	// bytes are the same as the scalar code's.
+	namespace simd
+	{
+		// i / 255, rounded as the kUnorm8 table is.
+		inline float32x4_t unorm(uint32x4_t bytes)
+		{
+			return vdivq_f32(vcvtq_f32_u32(bytes), vdupq_n_f32(255.f));
+		}
+
+		inline uint32x4_t toUnorm8(float32x4_t x)
+		{
+			// maxnm takes NaN to 0, as the scalar one does.
+			x = vminq_f32(vmaxnmq_f32(x, vdupq_n_f32(0.f)), vdupq_n_f32(1.f));
+			return vcvtq_u32_f32(vfmaq_f32(vdupq_n_f32(0.5f), x, vdupq_n_f32(255.f)));
+		}
+
+		inline uint32x4_t blendChannel(float32x4_t src, float32x4_t srcAlpha, uint32x4_t dst, float32x4_t k)
+		{
+			return toUnorm8(vfmaq_f32(vmulq_f32(unorm(dst), k), src, srcAlpha));
+		}
+
+		// Four pixels from their bytes, first byte lowest.
+		inline uint32x4_t pack(uint32x4_t c0, uint32x4_t c1, uint32x4_t c2, uint32x4_t c3)
+		{
+			return vorrq_u32(vorrq_u32(c0, vshlq_n_u32(c1, 8)), vorrq_u32(vshlq_n_u32(c2, 16), vshlq_n_u32(c3, 24)));
+		}
+
+		// Four target pixels blended with the colours s0, s1 and s2 of
+		// their first three bytes and alpha sa.
+		inline uint32x4_t blend(uint32x4_t pixels, float32x4_t s0, float32x4_t s1, float32x4_t s2,
+			float32x4_t sa, float32x4_t k)
+		{
+			const uint32x4_t byte = vdupq_n_u32(0xff);
+			return pack(blendChannel(s0, sa, vandq_u32(pixels, byte), k),
+				blendChannel(s1, sa, vandq_u32(vshrq_n_u32(pixels, 8), byte), k),
+				blendChannel(s2, sa, vandq_u32(vshrq_n_u32(pixels, 16), byte), k),
+				blendChannel(sa, sa, vshrq_n_u32(pixels, 24), k));
+		}
+
+		// The opaque bytes of colours s0, s1 and s2.
+		inline uint32x4_t opaque(float32x4_t s0, float32x4_t s1, float32x4_t s2)
+		{
+			return pack(toUnorm8(s0), toUnorm8(s1), toUnorm8(s2), vdupq_n_u32(255));
+		}
+
+		inline uint32x4_t load(const uint8_t* p) { return vreinterpretq_u32_u8(vld1q_u8(p)); }
+		inline void store(uint8_t* p, uint32x4_t v) { vst1q_u8(p, vreinterpretq_u8_u32(v)); }
+		inline bool none(uint32x4_t mask) { return vmaxvq_u32(mask) == 0; }
+		inline bool all(uint32x4_t mask) { return vminvq_u32(mask) != 0; }
+	}
+#endif
 
 	// The texels a bilinear sample can read along one axis for coordinates
 	// in [lo, hi] (0..1 across the texture), with a texel to spare either
@@ -437,6 +512,8 @@ namespace gui
 			// set, records as it draws.
 			CoverageMask* mask;
 			bool recordMask;
+			// Whether the per-pixel loop may take four pixels at a time.
+			bool vector;
 			bool additive;
 			// A distance field triangle covers where the texture's alpha is
 			// above sdfEdge, fading over sdfSoftness either side; 0 marks an
@@ -571,6 +648,7 @@ namespace gui
 					tex.alphaBlocks();
 				t.mask = nullptr;
 				t.recordMask = false;
+				t.vector = solidFills;
 				if (t.fieldTiles && t.flatColour && onTarget)
 					coverageFor(t);
 				queue.push_back(t);
@@ -737,7 +815,130 @@ namespace gui
 				int tw, th;
 				int ri, bi;		// where red and blue go in the target
 				float fieldLo, fieldInvRange;
+				bool vector;	// four pixels at a time where it can
 			};
+
+#if GAMEGUI_SOFTWARE_NEON
+			// pixelRun() for a flat-coloured triangle, four pixels at a time;
+			// returns how many of the n pixels it drew (all but n % 4).
+			template <bool Field, bool Additive>
+			static int64_t pixelRun4(const PixelSetup& s, uint8_t* dst, int64_t w0, int64_t w1,
+				int64_t dx0, int64_t dx1, int64_t n)
+			{
+				using namespace simd;
+				const int64_t count = n & ~(int64_t)3;
+				const Attributes& A = s.A;
+				const Attributes& B = s.B;
+				const Attributes& C = s.C;
+				const float64x2_t invArea = vdupq_n_f64(s.invArea);
+				// The edge functions of the four pixels, two to a vector.
+				int64x2_t e0lo = { w0, w0 + dx0 }, e0hi = { w0 + 2 * dx0, w0 + 3 * dx0 };
+				int64x2_t e1lo = { w1, w1 + dx1 }, e1hi = { w1 + 2 * dx1, w1 + 3 * dx1 };
+				const int64x2_t step0 = vdupq_n_s64(4 * dx0), step1 = vdupq_n_s64(4 * dx1);
+				const float32x4_t zero = vdupq_n_f32(0.f), one = vdupq_n_f32(1.f);
+				const float32x4_t Au = vdupq_n_f32(A.u), Bu = vdupq_n_f32(B.u), Cu = vdupq_n_f32(C.u);
+				const float32x4_t Av = vdupq_n_f32(A.v), Bv = vdupq_n_f32(B.v), Cv = vdupq_n_f32(C.v);
+				const float32x4_t ftw = vdupq_n_f32((float)s.tw), fth = vdupq_n_f32((float)s.th);
+				const int32x4_t tw = vdupq_n_s32(s.tw);
+				const int32x4_t lastX = vdupq_n_s32(s.tw - 1), lastY = vdupq_n_s32(s.th - 1), zeroI = vdupq_n_s32(0);
+				const float32x4_t ca = vdupq_n_f32(A.a);
+				const bool swap = s.ri != 0;	// red goes in the third byte
+				const float* const table = kUnorm8.value;
+				const uint8_t* const texels = s.texels;
+				// A field's colour, as pixelRun() works it out from white.
+				const float fr = A.r * table[255], fg = A.g * table[255], fb = A.b * table[255];
+				const float32x4_t field0 = vdupq_n_f32(swap ? fb : fr), field1 = vdupq_n_f32(fg), field2 = vdupq_n_f32(swap ? fr : fb);
+				const uint32x4_t fieldOpaque = opaque(field0, field1, field2);
+				const float32x4_t fieldLo = vdupq_n_f32(s.fieldLo), fieldInvRange = vdupq_n_f32(s.fieldInvRange);
+				const auto clampTo = [&](int32x4_t x, int32x4_t last) { return vmaxq_s32(vminq_s32(x, last), zeroI); };
+
+				for (int64_t i = 0; i < count; i += 4, dst += 16) {
+					const float32x4_t l0 = vcombine_f32(vcvt_f32_f64(vmulq_f64(vcvtq_f64_s64(e0lo), invArea)),
+						vcvt_f32_f64(vmulq_f64(vcvtq_f64_s64(e0hi), invArea)));
+					const float32x4_t l1 = vcombine_f32(vcvt_f32_f64(vmulq_f64(vcvtq_f64_s64(e1lo), invArea)),
+						vcvt_f32_f64(vmulq_f64(vcvtq_f64_s64(e1hi), invArea)));
+					e0lo = vaddq_s64(e0lo, step0); e0hi = vaddq_s64(e0hi, step0);
+					e1lo = vaddq_s64(e1lo, step1); e1hi = vaddq_s64(e1hi, step1);
+					const float32x4_t l2 = vsubq_f32(vsubq_f32(one, l0), l1);
+					const float32x4_t u = vfmaq_f32(vfmaq_f32(vmulq_f32(l1, Bu), l0, Au), l2, Cu);
+					const float32x4_t v = vfmaq_f32(vfmaq_f32(vmulq_f32(l1, Bv), l0, Av), l2, Cv);
+
+					uint32x4_t on;
+					float32x4_t ta, s0, s1, s2;
+					uint32x4_t full;	// the bytes of an opaque pixel
+					if constexpr (Field) {
+						const float32x4_t px = vfmaq_f32(vdupq_n_f32(-0.5f), u, ftw);
+						const float32x4_t py = vfmaq_f32(vdupq_n_f32(-0.5f), v, fth);
+						const float32x4_t fx = vsubq_f32(px, vrndmq_f32(px)), fy = vsubq_f32(py, vrndmq_f32(py));
+						const int32x4_t tx0 = vcvtmq_s32_f32(px), ty0 = vcvtmq_s32_f32(py);
+						const int32x4_t tx1 = clampTo(vaddq_s32(tx0, vdupq_n_s32(1)), lastX);
+						const int32x4_t ty1 = clampTo(vaddq_s32(ty0, vdupq_n_s32(1)), lastY);
+						const int32x4_t x0 = clampTo(tx0, lastX), y0 = clampTo(ty0, lastY);
+						int32_t i00[4], i10[4], i01[4], i11[4];
+						vst1q_s32(i00, vmlaq_s32(x0, y0, tw));
+						vst1q_s32(i10, vmlaq_s32(tx1, y0, tw));
+						vst1q_s32(i01, vmlaq_s32(x0, ty1, tw));
+						vst1q_s32(i11, vmlaq_s32(tx1, ty1, tw));
+						float g00[4], g10[4], g01[4], g11[4];
+						for (int l = 0; l < 4; ++l) {
+							g00[l] = table[texels[(size_t)i00[l] * 4 + 3]];
+							g10[l] = table[texels[(size_t)i10[l] * 4 + 3]];
+							g01[l] = table[texels[(size_t)i01[l] * 4 + 3]];
+							g11[l] = table[texels[(size_t)i11[l] * 4 + 3]];
+						}
+						const float32x4_t f00 = vld1q_f32(g00), f10 = vld1q_f32(g10);
+						const float32x4_t f01 = vld1q_f32(g01), f11 = vld1q_f32(g11);
+						const float32x4_t top = vfmaq_f32(f00, vsubq_f32(f10, f00), fx);
+						const float32x4_t bottom = vfmaq_f32(f01, vsubq_f32(f11, f01), fx);
+						const float32x4_t value = vfmaq_f32(top, vsubq_f32(bottom, top), fy);
+						float32x4_t c = vmulq_f32(vsubq_f32(value, fieldLo), fieldInvRange);
+						on = vcgtq_f32(c, zero);
+						if (none(on))
+							continue;
+						c = vminq_f32(c, one);
+						ta = vmulq_f32(vmulq_f32(c, c), vfmaq_f32(vdupq_n_f32(3.f), c, vdupq_n_f32(-2.f)));
+						s0 = field0; s1 = field1; s2 = field2;
+						full = fieldOpaque;
+					} else {
+						const int32x4_t tx = clampTo(vcvtmq_s32_f32(vmulq_f32(u, ftw)), lastX);
+						const int32x4_t ty = clampTo(vcvtmq_s32_f32(vmulq_f32(v, fth)), lastY);
+						int32_t index[4];
+						vst1q_s32(index, vmlaq_s32(tx, ty, tw));
+						uint32_t gathered[4];
+						for (int l = 0; l < 4; ++l)
+							std::memcpy(&gathered[l], texels + (size_t)index[l] * 4, 4);
+						const uint32x4_t texel = vld1q_u32(gathered);
+						const uint32x4_t alpha = vshrq_n_u32(texel, 24);
+						on = vtstq_u32(alpha, alpha);
+						if (none(on))
+							continue;
+						ta = unorm(alpha);
+						const uint32x4_t byte = vdupq_n_u32(0xff);
+						const float32x4_t sr = vmulq_f32(vdupq_n_f32(A.r), unorm(vandq_u32(texel, byte)));
+						const float32x4_t sg = vmulq_f32(vdupq_n_f32(A.g), unorm(vandq_u32(vshrq_n_u32(texel, 8), byte)));
+						const float32x4_t sb = vmulq_f32(vdupq_n_f32(A.b), unorm(vandq_u32(vshrq_n_u32(texel, 16), byte)));
+						s0 = swap ? sb : sr; s1 = sg; s2 = swap ? sr : sb;
+						full = Additive ? vdupq_n_u32(0) : opaque(s0, s1, s2);
+					}
+
+					const float32x4_t sa = vmulq_f32(ca, ta);
+					on = vandq_u32(on, vcgtq_f32(sa, zero));
+					if (none(on))
+						continue;
+					const uint32x4_t old = load(dst);
+					uint32x4_t out;
+					if constexpr (Additive) {
+						out = blend(old, s0, s1, s2, sa, one);
+					} else {
+						const uint32x4_t isOpaque = vcgeq_f32(sa, one);
+						out = all(isOpaque) ? full
+							: vbslq_u32(isOpaque, full, blend(old, s0, s1, s2, sa, vsubq_f32(one, sa)));
+					}
+					store(dst, vbslq_u32(on, out, old));
+				}
+				return count;
+			}
+#endif
 
 			// Samples and blends n pixels of a row, starting where the edge
 			// functions of a and b are w0 and w1. Each kind of triangle
@@ -760,21 +961,32 @@ namespace gui
 				const float* const unorm = kUnorm8.value;
 				static const uint8_t kWhite[4] = { 255, 255, 255, 255 };
 
-				for (int64_t i = 0; i < n; ++i, w0 += dx0, w1 += dx1, dst += 4)
+				int64_t i = 0;
+#if GAMEGUI_SOFTWARE_NEON
+				if constexpr (Flat && !Record) {
+					if (s.vector) {
+						i = pixelRun4<Field, Additive>(s, dst, w0, w1, dx0, dx1, n);
+						w0 += i * dx0;
+						w1 += i * dx1;
+						dst += i * 4;
+					}
+				}
+#endif
+				for (; i < n; ++i, w0 += dx0, w1 += dx1, dst += 4)
 				{
 					(void)record;
 					const float l0 = (float)((double)w0 * invArea);
 					const float l1 = (float)((double)w1 * invArea);
 					const float l2 = 1.f - l0 - l1;
 
-					const float u = l0 * A.u + l1 * B.u + l2 * C.u;
-					const float v = l0 * A.v + l1 * B.v + l2 * C.v;
+					const float u = mulAdd(l2, C.u, mulAdd(l0, A.u, l1 * B.u));
+					const float v = mulAdd(l2, C.v, mulAdd(l0, A.v, l1 * B.v));
 					const uint8_t* tp;
 					float ta;	// the texture's alpha, or the field's coverage
 					if constexpr (Field) {
 						// The field filtered bilinearly, as the GPU devices'
 						// shaders do by hand, then smoothstep around the edge.
-						const float px = u * ftw - 0.5f, py = v * fth - 0.5f;
+						const float px = mulAdd(u, ftw, -0.5f), py = mulAdd(v, fth, -0.5f);
 						const float flx = std::floor(px), fly = std::floor(py);
 						const float fx = px - flx, fy = py - fly;
 						int tx0 = (int)flx, ty0 = (int)fly;
@@ -787,14 +999,14 @@ namespace gui
 						const float f10 = unorm[texels[((size_t)ty0 * tw + tx1) * 4 + 3]];
 						const float f01 = unorm[texels[((size_t)ty1 * tw + tx0) * 4 + 3]];
 						const float f11 = unorm[texels[((size_t)ty1 * tw + tx1) * 4 + 3]];
-						const float top = f00 + (f10 - f00) * fx;
-						const float bottom = f01 + (f11 - f01) * fx;
-						const float value = top + (bottom - top) * fy;
+						const float top = mulAdd(f10 - f00, fx, f00);
+						const float bottom = mulAdd(f11 - f01, fx, f01);
+						const float value = mulAdd(bottom - top, fy, top);
 						float s = (value - fieldLo) * fieldInvRange;
 						if (!(s > 0.f))
 							continue;	// outside: leaves the pixel as it is
 						if (s > 1.f) s = 1.f;
-						ta = s * s * (3.f - 2.f * s);
+						ta = s * s * mulAdd(s, -2.f, 3.f);
 						tp = kWhite;
 						if constexpr (Record)
 							record[i] = ta;
@@ -870,7 +1082,39 @@ namespace gui
 				const float ca = s.A.a;
 				const float sr = s.A.r * unorm[255], sg = s.A.g * unorm[255], sb = s.A.b * unorm[255];
 				const uint8_t opaque[3] = { toUnorm8(sr), toUnorm8(sg), toUnorm8(sb) };
-				for (int64_t i = 0; i < n; ++i, dst += 4) {
+				int64_t i = 0;
+#if GAMEGUI_SOFTWARE_NEON
+				{
+					using namespace simd;
+					const float32x4_t zero = vdupq_n_f32(0.f), one = vdupq_n_f32(1.f), vca = vdupq_n_f32(ca);
+					const float32x4_t s0 = vdupq_n_f32(ri ? sb : sr), s1 = vdupq_n_f32(sg), s2 = vdupq_n_f32(ri ? sr : sb);
+					uint8_t bytes[4];
+					bytes[ri] = opaque[0]; bytes[1] = opaque[1]; bytes[bi] = opaque[2]; bytes[3] = 255;
+					uint32_t full;
+					std::memcpy(&full, bytes, 4);
+					const uint32x4_t fullPixels = vdupq_n_u32(full);
+					for (; i + 4 <= n; i += 4, dst += 16) {
+						const float32x4_t sa = vmulq_f32(vca, vld1q_f32(coverage + i));
+						const uint32x4_t on = vcgtq_f32(sa, zero);
+						if (none(on))
+							continue;
+						if constexpr (Additive) {
+							const uint32x4_t old = load(dst);
+							store(dst, vbslq_u32(on, blend(old, s0, s1, s2, sa, one), old));
+						} else {
+							const uint32x4_t isOpaque = vcgeq_f32(sa, one);
+							if (all(isOpaque)) {
+								store(dst, fullPixels);
+								continue;
+							}
+							const uint32x4_t old = load(dst);
+							const uint32x4_t out = vbslq_u32(isOpaque, fullPixels, blend(old, s0, s1, s2, sa, vsubq_f32(one, sa)));
+							store(dst, vbslq_u32(on, out, old));
+						}
+					}
+				}
+#endif
+				for (; i < n; ++i, dst += 4) {
 					const float sa = ca * coverage[i];
 					if (!(sa > 0.f))
 						continue;
@@ -970,13 +1214,30 @@ namespace gui
 				// as much as blending a thousand pixels.
 				uint8_t table[4][256];
 				const bool lookup = fills && solidA > 0.f && !solidOpaque && (y1 - y0 + 1) * (t.x1 - t.x0 + 1) >= 4096;
-				if (lookup)
+				if (lookup) {
+#if GAMEGUI_SOFTWARE_NEON
+					using namespace simd;
+					const float32x4_t colours[4] = { vdupq_n_f32(ri ? solidB : solidR), vdupq_n_f32(solidG),
+						vdupq_n_f32(ri ? solidR : solidB), vdupq_n_f32(solidA) };
+					const float32x4_t sa = vdupq_n_f32(solidA), k = vdupq_n_f32(solidK);
+					for (uint32_t d = 0; d < 256; d += 4) {
+						const uint32_t bytes[4] = { d, d + 1, d + 2, d + 3 };
+						const uint32x4_t dv = vld1q_u32(bytes);
+						for (int c = 0; c < 4; ++c) {
+							const uint16x4_t narrow = vmovn_u32(blendChannel(colours[c], sa, dv, k));
+							const uint32_t four = vget_lane_u32(vreinterpret_u32_u8(vmovn_u16(vcombine_u16(narrow, narrow))), 0);
+							std::memcpy(&table[c][d], &four, 4);
+						}
+					}
+#else
 					for (int d = 0; d < 256; ++d) {
 						table[ri][d] = blendChannel(solidR, solidA, unorm[d], solidK);
 						table[1][d] = blendChannel(solidG, solidA, unorm[d], solidK);
 						table[bi][d] = blendChannel(solidB, solidA, unorm[d], solidK);
 						table[3][d] = blendChannel(solidA, solidA, unorm[d], solidK);
 					}
+#endif
+				}
 				const auto fillSolid = [&](uint8_t* dst, int64_t n) {
 					if (!(solidA > 0.f))
 						return;	// leaves the pixels as they are
@@ -991,7 +1252,18 @@ namespace gui
 							dst[3] = table[3][dst[3]];
 						}
 					} else {
-						for (int64_t i = 0; i < n; ++i, dst += 4) {
+						int64_t i = 0;
+#if GAMEGUI_SOFTWARE_NEON
+						{
+							using namespace simd;
+							const float32x4_t s0 = vdupq_n_f32(ri ? solidB : solidR), s1 = vdupq_n_f32(solidG);
+							const float32x4_t s2 = vdupq_n_f32(ri ? solidR : solidB);
+							const float32x4_t sa = vdupq_n_f32(solidA), k = vdupq_n_f32(solidK);
+							for (; i + 4 <= n; i += 4, dst += 16)
+								store(dst, blend(load(dst), s0, s1, s2, sa, k));
+						}
+#endif
+						for (; i < n; ++i, dst += 4) {
 							dst[ri] = blendChannel(solidR, solidA, unorm[dst[ri]], solidK);
 							dst[1] = blendChannel(solidG, solidA, unorm[dst[1]], solidK);
 							dst[bi] = blendChannel(solidB, solidA, unorm[dst[bi]], solidK);
@@ -1025,6 +1297,7 @@ namespace gui
 				pixels.tw = tw; pixels.th = th;
 				pixels.ri = ri; pixels.bi = bi;
 				pixels.fieldLo = fieldLo; pixels.fieldInvRange = fieldInvRange;
+				pixels.vector = t.vector;
 				const PixelRunFn run = pixelRunFor(field, flat, additive);
 				CoverageMask* const mask = t.mask;
 				const PixelRunFn record = additive ? pixelRun<true, true, true, true> : pixelRun<true, true, false, true>;
