@@ -33,6 +33,8 @@ namespace gui
 
 		/// The window to show; null clears the list. The list keeps no
 		/// ownership: a target that is destroyed leaves it empty.
+		/// Setting it from a script an edit runs (an On_Hide handler, say) is
+		/// safe: the edit finishes on the rows it started on.
 		void setTarget(WindowBase* target);
 		WindowBase* getTarget() const;
 
@@ -65,24 +67,39 @@ namespace gui
 			Label* value = nullptr;   // read-only
 			Editbox* edit = nullptr;
 			Checkbox* check = nullptr;
+			/// The text the editor was last given: an edit that leaves it
+			/// as it was sets nothing.
+			std::string shown;
 		};
 
 		void rebuild();
 		void clearRows();
 		void addRow(const props::property& p);
 		void commit(size_t row);
+		/// Sets a row's property from text; false when it is not taken.
+		/// Rebuilding the list while the setter runs is safe.
+		bool apply(size_t row, const std::string& text);
 		void refreshRow(Row& r);
 		const Row* findRow(const std::string& property) const;
 		void watchTarget(bool watch);
 
 		void onTargetChanged(const events::SizedEvent&);
 		void onTargetMoved(const events::MovedEvent&);
+		void onTargetDestroyed(const events::DestroyedEvent&);
+		/// Lets go of the rows that were removed while an edit was running.
+		void releaseDetached();
 
 	protected:
 		std::weak_ptr<WindowBase> m_target;
 		// what the list subscribed to, kept to unsubscribe even once it is gone
 		WindowBase* m_watched = nullptr;
 		std::vector<Row> m_rows;
+		// rows removed while an edit is running: the editor that sent the
+		// edit is among them and returns into its own code afterwards
+		std::vector<window_ptr> m_detached;
+		int m_applying = 0;
+		// counts the rebuilds, so an edit can tell its row is gone
+		unsigned m_generation = 0;
 		float m_labelWidth = 110.f;
 		float m_rowHeight = 22.f;
 	};

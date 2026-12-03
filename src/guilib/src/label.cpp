@@ -30,6 +30,7 @@ namespace gui
 		if (!m_centred)
 		{
 			// the wide text is kept: drawing does not convert it again
+			Font::SpacingScope spacing(m_font.get(), m_spacing);
 			size_t count = m_font->getFormattedLineCount(wideText(), m_area, m_format);
 			float height = m_font->getLineSpacing() * (float)count;
 			m_area.setHeight(height);
@@ -40,9 +41,10 @@ namespace gui
 
 	void Label::setSpacing(float spacing)
 	{
+		// the label's own: the font is shared with other windows
 		m_spacing = spacing;
-		if(m_font)
-			m_font->setSpacing(m_spacing);invalidate();
+		invalidate();
+		invalidateLayout();
 	}
 
 	void Label::appendText(const std::string& text)
@@ -51,6 +53,7 @@ namespace gui
 		if (!m_centred)
 		{
 			// the wide text is kept: drawing does not convert it again
+			Font::SpacingScope spacing(m_font.get(), m_spacing);
 			size_t count = m_font->getFormattedLineCount(wideText(), m_area, m_format);
 			float height = m_font->getLineSpacing() * (float)count;
 			m_area.setHeight(height);
@@ -63,6 +66,7 @@ namespace gui
 	{
 		if (!m_font || m_text.empty())
 			return false;
+		Font::SpacingScope spacing(m_font.get(), m_spacing);
 
 		const std::wstring& text = wideText();
 		float width = 0.f;
@@ -118,6 +122,7 @@ namespace gui
 	void Label::render(const Rect& finalRect, const Rect& finalClip)
 	{
 		if(!m_font) return;
+		Font::SpacingScope spacing(m_font.get(), m_spacing);
 
 		// the font takes wide text: convert once, not in each call below
 		const std::wstring& text = wideText();
@@ -149,7 +154,6 @@ namespace gui
 		if (!font) return;
 
 		m_font = font;
-		m_font->setSpacing(m_spacing);
 		invalidate();
 		invalidateLayout();
 	}
@@ -157,8 +161,6 @@ namespace gui
 	void Label::setFont(FontPtr font)
 	{
 		m_font = font;
-		if (m_font)
-			m_font->setSpacing(m_spacing);
 		invalidate();
 		invalidateLayout();
 	}
@@ -191,8 +193,6 @@ namespace gui
 		if(!setting.empty())
 		{
 			m_spacing = (float)atof(setting.first_child().value());
-			if(m_font)
-				m_font->setSpacing(m_spacing);
 		}
 
 		setting = node("Centred");

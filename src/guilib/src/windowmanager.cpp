@@ -243,6 +243,9 @@ FontPtr WindowManager::loadFont(const std::string& name)
 	{
 		m_system.logEvent(log::system, std::string("The font ") + name + " successfully loaded.");
 		m_fontRegistry[name] = font;
+		// and by the name it gives itself, which Label::getFontName shows:
+		// loading that name again finds this font
+		m_fontRegistry.emplace(font->getName(), font);
 		return font;
 	}
 	m_system.logEvent(log::error, std::string("The font ") + name + " cannot be loaded.");

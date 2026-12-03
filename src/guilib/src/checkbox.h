@@ -30,12 +30,15 @@ namespace gui
 		virtual void init(xml::node& node);
 
 		/// The box, the space after it and the text; as tall as the taller
-		/// of the box and the text.
+		/// of the box and the text. The box keeps its image's shape at that
+		/// height, the way render() draws it.
 		virtual Size getPreferredSize();
 
 	protected:
 		/// checked (1), hovered (2), held down with the cursor on it (4)
 		int visualState() override;
+		/// Width of a box image drawn `height` tall, its shape kept.
+		static float BoxWidth(const Size& image, float height);
 		/// The box image for a visualState().
 		const Image* boxImage(int state) const;
 

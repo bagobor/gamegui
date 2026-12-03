@@ -1,7 +1,10 @@
 #include "stdafx.h"
 #include "properties.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 #include <mutex>
 #include <ostream>
@@ -62,11 +65,14 @@ namespace gui
 			return count >= least ? count : 0;
 		}
 
-		/// Short text for a number: "0.5", "12", "-3.25".
+		/// Short text for a number: "0.5", "12", "-3.25", with as many
+		/// digits as reading it back to the same float takes.
 		std::string shortNumber(float v)
 		{
 			char buff[32];
 			snprintf(buff, sizeof(buff), "%g", v);
+			if (std::strtof(buff, nullptr) != v)
+				snprintf(buff, sizeof(buff), "%.9g", v);
 			return buff;
 		}
 
@@ -107,9 +113,8 @@ namespace gui
 	}
 	std::istream& operator>>(std::istream& is, Rect& v)
 	{
-		float n[4];
-		if (parseNumbers(readAll(is), n, 4, 4)) v = Rect(n[0], n[1], n[2], n[3]);
-		else is.setstate(std::ios::failbit);
+		// the one Rect property is Padding: read as its XML is
+		if (!StringToPadding(readAll(is), v)) is.setstate(std::ios::failbit);
 		return is;
 	}
 
@@ -188,15 +193,15 @@ namespace gui
 				.reg("IgnoreInputEvents", &WindowBase::getIgnoreInputEvents, &WindowBase::setIgnoreInputEvents)
 				.reg("Layout", &WindowBase::getLayoutDirection, &WindowBase::setLayoutDirection, "help=none, row or column")
 				.reg("Gap", &WindowBase::getLayoutGap, &WindowBase::setLayoutGap, "min=0")
-				.reg("Padding", &WindowBase::getLayoutPadding, &WindowBase::setLayoutPadding, "help=left top right bottom")
+				.reg("Padding", &WindowBase::getLayoutPadding, &WindowBase::setLayoutPadding, "help=left top right bottom, or one for all")
 				.reg("Width", &WindowBase::getLayoutWidth, &WindowBase::setLayoutWidth, "help=fit, grow, <n>, <n>% or auto")
 				.reg("Height", &WindowBase::getLayoutHeight, &WindowBase::setLayoutHeight, "help=fit, grow, <n>, <n>% or auto")
 				.reg("LayoutIgnore", &WindowBase::getLayoutIgnore, &WindowBase::setLayoutIgnore)
-				.reg("Transition", &WindowBase::getTransition, &WindowBase::setTransition, "min=0;help=seconds");
+				.reg("Transition", &WindowBase::getTransition, &WindowBase::setTransition, "min=0;max=59.999;help=seconds, under 60");
 
 			registry::class_<Panel>("Panel").base<WindowBase>();
 			registry::class_<ImageBox>("ImageBox").base<WindowBase>()
-				.reg("Imageset", &ImageBox::getImageset, &ImageBox::setImageset)
+				.reg("imageset", &ImageBox::getImageset, &ImageBox::setImageset)
 				.reg("Image", &ImageBox::getImage, &ImageBox::setImage)
 				.reg("VertFormatting", &ImageBox::getVertFormat, &ImageBox::setVertFormat)
 				.reg("HorzFormatting", &ImageBox::getHorzFormat, &ImageBox::setHorzFormat);
@@ -276,5 +281,80 @@ namespace gui
 		std::string text;
 		p.try_get(owner, text);
 		return text;
+	}
+
+	namespace
+	{
+		/// The number an attribute such as "min=0;max=1" gives `key`.
+		bool attribute(const std::string& attribs, const char* key, double& out)
+		{
+			const std::string want = std::string(key) + "=";
+			size_t pos = 0;
+			while (pos < attribs.size())
+			{
+				size_t end = attribs.find(';', pos);
+				if (end == std::string::npos) end = attribs.size();
+				if (attribs.compare(pos, want.size(), want) == 0)
+				{
+					const std::string value = attribs.substr(pos + want.size(), end - pos - want.size());
+					char* stop = nullptr;
+					out = std::strtod(value.c_str(), &stop);
+					return stop != value.c_str() && !*stop;
+				}
+				pos = end + 1;
+			}
+			return false;
+		}
+
+		bool isNumberType(const std::type_info& t)
+		{
+			return t == typeid(float) || t == typeid(double) || t == typeid(int)
+				|| t == typeid(unsigned) || t == typeid(size_t) || t == typeid(long);
+		}
+
+		/// Whether two texts give the same value: the same words, letter
+		/// case aside, or the same numbers.
+		bool sameValue(const std::string& a, const std::string& b)
+		{
+			if (a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),
+				[](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); }))
+				return true;
+			float na[4], nb[4];
+			const size_t ca = parseNumbers(a, na, 1, 4);
+			if (!ca || ca != parseNumbers(b, nb, 1, 4)) return false;
+			for (size_t i = 0; i < ca; ++i)
+			{
+				if (std::fabs(na[i] - nb[i]) > 1e-6f * (std::max)(1.f, std::fabs(na[i]))) return false;
+			}
+			return true;
+		}
+	}
+
+	bool setPropertyText(const props::property& p, const props::object_ref& owner, const std::string& text)
+	{
+		if (p.is_read_only()) return false;
+		std::string value = text;
+		if (p.value_type == typeid(bool))
+		{
+			if (text == "true") value = "1";
+			else if (text == "false") value = "0";
+		}
+		if (isNumberType(p.value_type))
+		{
+			const char* start = value.c_str();
+			char* stop = nullptr;
+			const double v = std::strtod(start, &stop);
+			double limit = 0.0;
+			if (stop != start && !*stop)
+			{
+				if (attribute(p.atributes, "min", limit) && v < limit) return false;
+				if (attribute(p.atributes, "max", limit) && v > limit) return false;
+			}
+		}
+		const std::string before = propertyText(p, owner);
+		if (!p.set(owner, value)) return false;
+		// a setter that keeps the value it has refused the text
+		const std::string after = propertyText(p, owner);
+		return after != before || sameValue(value, before);
 	}
 }

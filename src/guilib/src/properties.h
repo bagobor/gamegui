@@ -30,7 +30,8 @@ namespace gui
 	/// "width height"
 	std::ostream& operator<<(std::ostream& os, const Size& v);
 	std::istream& operator>>(std::istream& is, Size& v);
-	/// "left top right bottom"
+	/// "left top right bottom"; reads one number for all four too, none
+	/// negative, as Padding (the one Rect property) does in XML
 	std::ostream& operator<<(std::ostream& os, const Rect& v);
 	std::istream& operator>>(std::istream& is, Rect& v);
 	/// "red green blue [alpha]", each 0..1
@@ -57,4 +58,10 @@ namespace gui
 	/// A property's value as text: floats short ("0.5", not "0.5000000"),
 	/// everything else in its text form.
 	std::string propertyText(const props::property& p, const props::object_ref& owner);
+
+	/// Sets a property from text, the way a PropertyList edit does. False
+	/// when the property is read-only, the text is not of its form, a number
+	/// is outside the property's "min"/"max" attributes, or the setter
+	/// refused it (the value stayed as it was).
+	bool setPropertyText(const props::property& p, const props::object_ref& owner, const std::string& text);
 }

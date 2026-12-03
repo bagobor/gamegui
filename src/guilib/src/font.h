@@ -145,6 +145,24 @@ namespace gui
 		void setSpacing(float spacing) { m_spacing = spacing; }
 		float getSpacing() const { return m_spacing; }
 
+		/// Sets the spacing for as long as it lives, then puts the old one
+		/// back: a font is shared, so a window's own spacing lasts only
+		/// while it measures or draws.
+		class SpacingScope
+		{
+		public:
+			SpacingScope(Font* font, float spacing) : m_font(font), m_old(font ? font->m_spacing : 1.f)
+			{
+				if (m_font) m_font->m_spacing = spacing;
+			}
+			~SpacingScope() { if (m_font) m_font->m_spacing = m_old; }
+			SpacingScope(const SpacingScope&) = delete;
+			SpacingScope& operator=(const SpacingScope&) = delete;
+		private:
+			Font* m_font;
+			float m_old;
+		};
+
 		float getLineSpacing (float y_scale = 1.0f) const { return m_height * y_scale * getSpacing(); }
 		float getFontHeight (float y_scale = 1.0f) const { return (m_ascender - m_descender) * y_scale; }
 		float getBaseline (float y_scale = 1.0f) const { return m_ascender * y_scale; }

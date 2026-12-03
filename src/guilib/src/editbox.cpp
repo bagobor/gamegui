@@ -59,8 +59,11 @@ namespace gui
 
 	void Editbox::setNumeric(bool status) 
 	{
+		if (status == m_numeric) return;
 		m_numeric = status;
-		setText("");
+		// only text a numeric box could not hold is cleared
+		if (m_numeric && !ValidateNumeric(m_wtext))
+			setText("");
 		invalidate();
 	}
 
@@ -145,7 +148,9 @@ namespace gui
 					handleBackspace();
 				break;
 			case EventArgs::K_RETURN:
-				send(events::TextAcceptedEvent());
+				// a read-only box has nothing the user could accept
+				if (!m_readOnly)
+					send(events::TextAcceptedEvent());
 				return Label::onKeyboardButton(key, state);
 			default:
 				return Label::onKeyboardButton(key, state);
@@ -159,7 +164,8 @@ namespace gui
 
 	bool Editbox::onFocusLost(WindowBase* newFocus)
 	{
-		send(events::TextAcceptedEvent());
+		if (!m_readOnly && newFocus != this)
+			send(events::TextAcceptedEvent());
 		return Label::onFocusLost(newFocus);
 	}
 
@@ -340,6 +346,7 @@ namespace gui
 
 	void Editbox::render(const Rect& finalRect, const Rect& finalClip)
 	{
+		Font::SpacingScope spacing(m_font.get(), m_spacing);
 		float left = 0;
 		float right = 0;
 		Rect componentRect;
@@ -622,6 +629,7 @@ namespace gui
 
 	void KeyBinder::render(const Rect& finalRect, const Rect& finalClip)
 	{
+		Font::SpacingScope spacing(m_font.get(), m_spacing);
 		float left = 0;
 		float right = 0;
 		Rect componentRect;

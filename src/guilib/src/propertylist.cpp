@@ -58,7 +58,9 @@ namespace gui
 		fixed.kind = SizeRule::Fixed;
 		fixed.value = width;
 		for (Row& r : m_rows)
-			r.name->setLayoutWidth(fixed);
+		{
+			if (r.name) r.name->setLayoutWidth(fixed);
+		}
 	}
 
 	void PropertyList::watchTarget(bool watch)
@@ -69,6 +71,7 @@ namespace gui
 			{
 				unsubscribe<events::SizedEvent>(m_watched);
 				unsubscribe<events::MovedEvent>(m_watched);
+				unsubscribe<events::DestroyedEvent>(m_watched);
 				m_watched = nullptr;
 			}
 			return;
@@ -78,11 +81,27 @@ namespace gui
 		{
 			subscribe<events::SizedEvent, PropertyList>(&PropertyList::onTargetChanged, m_watched);
 			subscribe<events::MovedEvent, PropertyList>(&PropertyList::onTargetMoved, m_watched);
+			subscribe<events::DestroyedEvent, PropertyList>(&PropertyList::onTargetDestroyed, m_watched);
 		}
 	}
 
 	void PropertyList::onTargetChanged(const events::SizedEvent&) { refresh(); }
 	void PropertyList::onTargetMoved(const events::MovedEvent&) { refresh(); }
+
+	void PropertyList::onTargetDestroyed(const events::DestroyedEvent&)
+	{
+		// the target's destructor sends this: its rows go now, not at the
+		// next refresh
+		watchTarget(false);
+		m_target.reset();
+		clearRows();
+		m_system.updateLayouts();
+	}
+
+	void PropertyList::releaseDetached()
+	{
+		if (m_applying == 0) m_detached.clear();
+	}
 
 	void PropertyList::clearRows()
 	{
@@ -92,13 +111,19 @@ namespace gui
 			// which would otherwise commit it
 			if (r.edit) unsubscribe<events::TextAcceptedEvent>(r.edit);
 			if (r.check) unsubscribe<events::StateChangedEvent>(r.check);
-			remove(r.row->ptr());
+			window_ptr row = r.row->ptr();
+			remove(row);
+			// an edit is running: the editor that sent it is one of these, and
+			// it is still inside its own code
+			if (m_applying > 0) m_detached.push_back(row);
 		}
 		m_rows.clear();
+		++m_generation;
 	}
 
 	void PropertyList::rebuild()
 	{
+		releaseDetached();
 		clearRows();
 		window_ptr target = m_target.lock();
 		if (target)
@@ -137,7 +162,7 @@ namespace gui
 		r.row->setLayoutWidth(grow);
 		r.row->setLayoutHeight(height);
 
-		r.name = static_cast<Label*>(m_system.loadXml(*r.row, "base\\label.xml"));
+		r.name = dynamic_cast<Label*>(m_system.loadXml(*r.row, "base\\label.xml"));
 		if (r.name)
 		{
 			r.name->setName("_Name");
@@ -152,13 +177,13 @@ namespace gui
 		const size_t index = m_rows.size();
 		if (p.is_read_only())
 		{
-			r.value = static_cast<Label*>(m_system.loadXml(*r.row, "base\\label.xml"));
+			r.value = dynamic_cast<Label*>(m_system.loadXml(*r.row, "base\\label.xml"));
 			if (r.value) r.value->setTextFormatting(LeftAligned);
 			editor = r.value;
 		}
 		else if (p.value_type == typeid(bool))
 		{
-			r.check = static_cast<Checkbox*>(m_system.loadXml(*r.row, "base\\checkbox.xml"));
+			r.check = dynamic_cast<Checkbox*>(m_system.loadXml(*r.row, "base\\checkbox.xml"));
 			if (r.check)
 			{
 				subscribe<events::StateChangedEvent>(
@@ -169,7 +194,7 @@ namespace gui
 		}
 		else
 		{
-			r.edit = static_cast<Editbox*>(m_system.loadXml(*r.row, "base\\editbox.xml"));
+			r.edit = dynamic_cast<Editbox*>(m_system.loadXml(*r.row, "base\\editbox.xml"));
 			if (r.edit)
 			{
 				subscribe<events::TextAcceptedEvent>(
@@ -193,6 +218,8 @@ namespace gui
 		if (!target) return;
 		const props::object_ref obj = windowProperties(*target);
 		const std::string text = propertyText(*r.prop, obj);
+		// before the editor is set: a checkbox reports the change at once
+		r.shown = text;
 		if (r.value)
 			r.value->setText(text);
 		else if (r.check)
@@ -217,26 +244,52 @@ namespace gui
 		}
 	}
 
+	bool PropertyList::apply(size_t index, const std::string& text)
+	{
+		window_ptr target = m_target.lock();
+		if (!target || index >= m_rows.size()) return false;
+		// the property description is static; the row may not outlive the setter
+		const props::property* prop = m_rows[index].prop;
+		++m_applying;
+		const bool ok = setPropertyText(*prop, windowProperties(*target), text);
+		--m_applying;
+		return ok;
+	}
+
 	void PropertyList::commit(size_t index)
 	{
+		// the rows parked by the previous edit: its editor has returned by now
+		releaseDetached();
 		if (index >= m_rows.size()) return;
-		window_ptr target = m_target.lock();
-		if (!target)
+		if (m_target.expired())
 		{
 			refresh();
 			return;
 		}
+		std::string text;
+		{
+			const Row& r = m_rows[index];
+			if (r.check) text = r.check->isChecked() ? "1" : "0";
+			else if (r.edit) text = r.edit->getText();
+			else return;
+			// focus left a box nobody typed in: nothing to set, but the value
+			// may have changed while it was focused
+			if (text == r.shown)
+			{
+				refreshRow(m_rows[index]);
+				return;
+			}
+		}
+		const unsigned generation = m_generation;
+		const bool ok = apply(index, text);
+		// the setter rebuilt the list (a script changed the target, say):
+		// the new rows already show the values
+		if (generation != m_generation || index >= m_rows.size()) return;
 		Row& r = m_rows[index];
-		const props::object_ref obj = windowProperties(*target);
-		bool ok = false;
-		if (r.check)
-			ok = r.prop->set(obj, std::string(r.check->isChecked() ? "1" : "0"));
-		else if (r.edit)
-			ok = r.prop->set(obj, r.edit->getText());
 		if (!ok)
 		{
-			m_system.logEvent(log::warning, "PropertyList: " + r.prop->name + " does not take the text \""
-				+ (r.edit ? r.edit->getText() : std::string()) + "\", the value is kept");
+			m_system.logEvent(log::warning, "PropertyList: " + r.prop->name + " does not take \"" + text
+				+ "\", the value is kept");
 		}
 		// the edited row too: it shows the value as the property keeps it
 		refreshRow(r);
@@ -255,6 +308,7 @@ namespace gui
 	std::vector<std::string> PropertyList::getPropertyNames() const
 	{
 		std::vector<std::string> names;
+		if (m_target.expired()) return names;
 		names.reserve(m_rows.size());
 		for (const Row& r : m_rows) names.push_back(r.prop->name);
 		return names;
@@ -262,6 +316,7 @@ namespace gui
 
 	std::string PropertyList::getValue(const std::string& property) const
 	{
+		if (m_target.expired()) return std::string();
 		const Row* r = findRow(property);
 		if (!r) return std::string();
 		if (r->value) return r->value->getText();
@@ -272,13 +327,15 @@ namespace gui
 
 	bool PropertyList::setValue(const std::string& property, const std::string& text)
 	{
+		releaseDetached();
 		const Row* r = findRow(property);
-		window_ptr target = m_target.lock();
-		if (!r || !target || r->prop->is_read_only()) return false;
-		const bool ok = r->prop->set(windowProperties(*target), text);
+		if (!r || r->prop->is_read_only()) return false;
+		const bool ok = apply(static_cast<size_t>(r - m_rows.data()), text);
+		// r may be gone: the setter can rebuild the list
 		refresh();
 		// a text box being typed in was skipped; this one shows the result
-		if (r->edit) refreshRow(const_cast<Row&>(*r));
+		const Row* again = findRow(property);
+		if (again && again->edit) refreshRow(const_cast<Row&>(*again));
 		return ok;
 	}
 

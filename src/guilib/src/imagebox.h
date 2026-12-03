@@ -19,22 +19,25 @@ namespace gui
 		static const char* GetType() { return "ImageBox"; }
 		virtual const char* getType() const { return self_t::GetType(); }
 
+		/// The image of the same name in the new set, or none; a set that
+		/// cannot be loaded leaves both as they are.
 		void setImageset(const std::string& set);
 		std::string getImageset() const;
 
 		void setImage(const std::string& image);
 		std::string getImage() const;
 
+		/// A name it does not know leaves the format as it is.
 		void setVertFormat(const std::string& format)
 		{
-			m_vformat = StringToImageOps(format);
+			StringToImageOps(format, m_vformat);
 			invalidate();
 		}
 		std::string getVertFormat() const { return ImageOpsToString(m_vformat); }
 
 		void setHorzFormat(const std::string& format)
 		{
-			m_hformat = StringToImageOps(format);
+			StringToImageOps(format, m_hformat);
 			invalidate();
 		}
 		std::string getHorzFormat() const { return ImageOpsToString(m_hformat); }

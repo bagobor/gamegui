@@ -6,6 +6,7 @@
 #include "guilib.h"
 #include "src/checkbox.h"
 #include "src/editbox.h"
+#include "src/imageops.h"
 #include "src/label.h"
 #include "src/properties.h"
 #include "src/propertylist.h"
@@ -94,7 +95,8 @@ namespace
 
 		gui::Rect r;
 		CHECK(read("1 2 3 4", r) && r.m_left == 1.f && r.m_bottom == 4.f && write(r) == "1 2 3 4", "Rect is left top right bottom");
-		CHECK(!read("1 2 3", r) && !read("1 2 3 nan", r), "Rect wants four finite numbers");
+		CHECK(!read("1 2 3", r) && !read("1 2 3 nan", r) && !read("-1", r), "Rect wants four finite numbers, or one");
+		CHECK(read("8", r) && r.m_left == 8.f && r.m_top == 8.f && r.m_right == 8.f && r.m_bottom == 8.f, "one number is all four, as in XML");
 
 		gui::Color c;
 		CHECK(read("1 0 0", c) && c.getRed() == 1.f && c.getAlpha() == 1.f, "Color reads three numbers, alpha 1");
@@ -246,13 +248,100 @@ namespace
 		CHECK(list->getValue("Type") == "PropertyList" && has(list->getPropertyNames(), "LabelWidth"), "a list shows its own properties");
 		CHECK(list->setValue("LabelWidth", "90") && list->getLabelWidth() == 90.f, "and edits them");
 
-		// a target that is destroyed empties the list
+		// a target that is destroyed empties the list at once
 		list->setTarget(custom.get());
 		fx.system.getRootWindow().remove(custom);
 		custom.reset();
 		CHECK(list->getTarget() == nullptr, "a destroyed target is gone");
-		list->refresh();
-		CHECK(list->getPropertyNames().empty(), "and refresh() clears the rows");
+		CHECK(list->getPropertyNames().empty() && list->getValue("Type").empty()
+			&& list->findChildWindow("_RowType") == nullptr, "and so are its rows");
+	}
+
+	void test_checked_edits()
+	{
+		Fixture fx;
+		fx.log.quiet = true;
+		gui::PropertyList* list = fx.list();
+		gui::Checkbox* box = fx.checkbox();
+		if (!CHECK(list && box, "checked: makes a list and a checkbox")) return;
+		list->setTarget(box);
+
+		// a range the property declares is enforced
+		CHECK(list->setValue("Transition", "0.25") && list->getValue("Transition") == "0.25", "Transition takes 0.25");
+		CHECK(!list->setValue("Transition", "70") && !list->setValue("Transition", "-1")
+			&& list->getValue("Transition") == "0.25", "but nothing outside 0..60");
+		// Padding takes one number for all four sides, as in XML
+		CHECK(list->setValue("Padding", "8") && list->getValue("Padding") == "8 8 8 8", "Padding takes one number");
+		// a float that %g would round keeps its value
+		CHECK(list->setValue("Pos", "1234567.5 0") && box->getPosition().x == 1234567.5f
+			&& list->getValue("Pos") == "1234567.5 0", "a long float is shown in full");
+
+		// a box nobody typed in sets nothing when it loses the focus
+		gui::Editbox* pos = editor(*list, "Pos");
+		if (!CHECK(pos != nullptr, "checked: finds the Pos box")) return;
+		box->setPosition(gui::point(1.f, 2.f));
+		fx.system.queryInputFocus(pos);
+		box->setPosition(gui::point(3.f, 4.f));
+		fx.system.queryInputFocus(nullptr);
+		CHECK(box->getPosition() == gui::point(3.f, 4.f) && pos->getText() == "3 4",
+			"an unchanged box does not move the window back");
+
+		// clicking inside the focused box keeps it open
+		fx.system.queryInputFocus(pos);
+		pos->setText("9 9");
+		fx.system.queryInputFocus(pos);
+		CHECK(box->getPosition() == gui::point(3.f, 4.f) && pos->getText() == "9 9", "focusing the focused box commits nothing");
+		fx.system.queryInputFocus(nullptr);
+		CHECK(box->getPosition() == gui::point(9.f, 9.f), "leaving it does");
+
+		// an edit whose handler changes the list's target: the rows go while
+		// the editor is still sending
+		box->addScriptEventHandler("On_Hide", "to_propertylist(gui:find(\"List\")):setTarget(nil)");
+		gui::Checkbox* visible = dynamic_cast<gui::Checkbox*>(list->findChildWindow("_RowVisible")->findChildWindow("_Value"));
+		if (!CHECK(visible != nullptr, "checked: finds the Visible box")) return;
+		visible->onKeyboardButton(gui::EventArgs::K_SPACE, gui::EventArgs::Up);
+		CHECK(!box->getVisible() && list->getTarget() == nullptr && list->getPropertyNames().empty(),
+			"a handler may clear the list during an edit");
+		list->setTarget(box);
+		CHECK(list->getValue("Visible") == "0", "and the list works afterwards");
+	}
+
+	void test_window_fixes()
+	{
+		Fixture fx;
+		// every image format reads and writes under its own name
+		const gui::ImageOps all[] = { gui::ImageOps::Stretch, gui::ImageOps::Tile, gui::ImageOps::None,
+			gui::ImageOps::Zoom, gui::ImageOps::Center };
+		bool round = true;
+		for (gui::ImageOps op : all)
+		{
+			gui::ImageOps back = gui::ImageOps::Tile;
+			round = round && gui::StringToImageOps(gui::ImageOpsToString(op), back) && back == op;
+		}
+		CHECK(round, "ImageOps round-trip");
+		gui::ImageOps kept = gui::ImageOps::Zoom;
+		CHECK(!gui::StringToImageOps("Sideways", kept) && kept == gui::ImageOps::Zoom, "an unknown format is refused");
+
+		// Numeric keeps text that is a number
+		gui::Editbox* edit = dynamic_cast<gui::Editbox*>(fx.system.loadXml(fx.system.getRootWindow(), "base\\editbox.xml"));
+		if (!CHECK(edit != nullptr, "window fixes: makes an editbox")) return;
+		edit->setText("12");
+		edit->setNumeric(true);
+		CHECK(edit->getText() == "12", "Numeric keeps a number");
+		edit->setNumeric(true);
+		edit->setNumeric(false);
+		edit->setText("ab");
+		edit->setNumeric(true);
+		CHECK(edit->getText().empty(), "and clears other text");
+
+		// Spacing is the label's own, not its shared font's
+		gui::Checkbox* a = fx.checkbox();
+		gui::Label* b = dynamic_cast<gui::Label*>(fx.system.loadXml(fx.system.getRootWindow(), "base\\label.xml"));
+		if (!CHECK(a && b, "window fixes: makes two labels")) return;
+		b->setText("Wide text");
+		const gui::Size before = b->getPreferredSize();
+		a->setSpacing(3.f);
+		CHECK(a->getSpacing() == 3.f && b->getPreferredSize() == before, "Spacing on one label leaves the others alone");
 	}
 
 	void test_script()
@@ -317,6 +406,8 @@ int main(int argc, char** argv)
 	test_rows();
 	test_edits();
 	test_targets();
+	test_checked_edits();
+	test_window_fixes();
 	test_script();
 	test_xml();
 
