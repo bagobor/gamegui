@@ -4,6 +4,7 @@
 #include "textformatting.h"
 #include "imagesetmanager.h"
 #include "texteffects.h"
+#include "textshaper.h"
 
 namespace gui
 {
@@ -54,32 +55,6 @@ namespace gui
 		const Image* getDistanceField() const { return m_field; }
 		const Rect& getDistanceFieldArea() const { return m_fieldArea; }
 		void setDistanceField(const Image* image, const Rect& area) { m_field = image; m_fieldArea = area; }
-#ifdef GUI_KERNING_ENABLED
-		// The pairs that start with this glyph. The font fills them in the
-		// first time the glyph is followed by another (Font::getKerning), so
-		// they can be added to a glyph the text code holds as const.
-		void	addKerning(utf32 charcode, float kernvalue) const
-		{
-			m_kerning[charcode] = kernvalue;
-		}
-
-		float	getKerning(utf32 charcode) const
-		{
-			KerningMap::const_iterator kern_it = m_kerning.find(charcode);
-			return kern_it == m_kerning.end() ? 0.0f : (*kern_it).second;
-		}
-
-		bool	isKerningLoaded() const { return m_kerningLoaded; }
-		void	setKerningLoaded() const { m_kerningLoaded = true; }
-#endif
-		size_t	kerningCount() const
-		{
-#ifdef GUI_KERNING_ENABLED
-			return m_kerning.size();
-#else
-			return 0;
-#endif
-		}
 	private:
 		const Image* m_image;
 		float m_advance;
@@ -88,11 +63,6 @@ namespace gui
 		Rect m_rect;
 		bool m_isLoaded;
 
-#ifdef GUI_KERNING_ENABLED
-		typedef std::map<utf32, float> KerningMap;
-		mutable KerningMap	m_kerning;
-		mutable bool		m_kerningLoaded = false;
-#endif
 		// size in pixels
 		float m_width, m_height;
 
@@ -111,11 +81,8 @@ namespace gui
 
 		virtual ~Font ();
 
-		bool isCodepointAvailable (utf32 cp) const
-		{ 
-			CodepointMapIndex::const_iterator it = m_cp_map_index.find(cp);
-			return (it != m_cp_map_index.end()) ? it->second != m_cp_map.end() : false;
-		}
+		/// Whether the font has a glyph for the character.
+		bool isCodepointAvailable (utf32 cp) const { return getCodepointGlyph(cp) != 0; }
 
 		/// Draws text; with effects, their layers go under all of its glyphs.
 		size_t drawText (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, 
@@ -202,114 +169,67 @@ namespace gui
 		/// no distance field, and draws no effects.
 		float getEffectReach() const;
 
-		// Estimated bytes this font holds: glyph and kerning tables here,
+		// Estimated bytes this font holds: the glyph table and laid out text here,
 		// plus whatever the implementation adds (glyph textures, font data).
 		virtual size_t memoryUsage() const;
 
 	protected:
-#ifdef GUI_KERNING_ENABLED
-		/// Kerning between a character (and its glyph) and the one after it,
-		/// in GUI units at scale 1. A glyph's pairs are looked up the first
-		/// time text puts something after it: a font has thousands of glyphs
-		/// and a GUI draws a few hundred of them.
-		float getKerning(utf32 codepoint, const FontGlyph& glyph, utf32 next)
-		{
-			if (!glyph.isKerningLoaded())
-			{
-				loadKerning(codepoint, glyph);
-				glyph.setKerningLoaded();
-			}
-			return glyph.getKerning(next);
-		}
-
-		/// Adds (FontGlyph::addKerning) every pair that starts with codepoint.
-		virtual void loadKerning(utf32 /*codepoint*/, const FontGlyph& /*glyph*/) {}
-#endif
-
 		Font (const std::string& name, const std::string& fontname, unsigned int size, Renderer& render);
 		Font& operator=(const Font&);
 
 		virtual void updateFont () = 0;
 
+		/// The font's glyph for a character, 0 when it has none.
+		virtual uint32_t getCodepointGlyph (utf32 /*codepoint*/) const { return 0; }
+
+		/// A paragraph (no line feed) laid out at scale 1, in GUI units: on
+		/// one line, or broken into lines no wider than wrap_width when that
+		/// is above 0.
+		ShapedTextPtr shapeParagraph (const wchar_t* text, size_t length, float wrap_width);
+		/// A line's width with the parts of glyphs that reach past their
+		/// advance, at scale 1
+		float getInkWidth (const ShapedText& shaped, size_t line);
+
+		// The same on a run of characters that lies inside a longer text,
+		// without a copy of it
+		float getTextExtent (const wchar_t* text, size_t length, float x_scale);
+		size_t getCharAtPixel (const wchar_t* text, size_t length, size_t start_char, float pixel, float x_scale);
+
 		// drawText without effects: lays the text out line by line
 		size_t drawLines (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, 
 						  TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale);
 
-		size_t drawWrappedText (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, 
-								TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
-
-		size_t getNextWord (const std::wstring& in_string, size_t start_idx, size_t max_length, std::wstring& out_string) const;
-
-		// The same on a run of characters that lies inside a longer text: the
-		// lines of a text and the lines wrapping makes are drawn and measured
-		// where they are, without a copy of each.
-		float getTextExtent (const wchar_t* text, size_t length, float x_scale);
-		size_t getCharAtPixel (const wchar_t* text, size_t length, size_t start_char, float pixel, float x_scale);
-		size_t drawWrappedText (const wchar_t* text, size_t length, const Rect& draw_area, float z, const Rect& clip_rect,
-								TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale);
-		void drawTextLine (const wchar_t* text, size_t length, const Rect& draw_area, const vec3& position, const Rect& clip_rect,
-							const ColorRect& colours, float x_scale, float y_scale);
-		// 'extent' is the line's width where the caller knows it, or null
-		void drawTextLineJustified (const wchar_t* text, size_t length, const float* extent, const Rect& draw_area, const vec3& position,
-							const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale);
-		// one line, in one of the formats that do not wrap; 'pen' is the left
-		// end of the area on the line's baseline
-		void drawLine (const wchar_t* text, size_t length, const float* extent, const Rect& draw_area, const vec3& pen,
-							const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale);
-
-		// The width getTextExtent gives for the characters added so far, so
-		// that a line is measured once while words are added to it.
-		struct LineExtent
-		{
-			float advance = 0.f;	// where the next character starts
-			float reach = 0.f;		// the right edge of the widest glyph so far
-			const FontGlyph* last = nullptr;
-			utf32 lastChar = 0;		// the character of last, for its kerning
-			// (std::max): windows.h may still define max as a macro here
-			float value() const { return (std::max)(advance, reach); }
-		};
-		void extendExtent (LineExtent& extent, const wchar_t* text, size_t length, float x_scale);
-
-		// Word wrap, a line per call: [begin, end) of the text and its width.
-		// Returns false after the last line.
-		struct WrapCursor
-		{
-			size_t begin = 0, end = 0;
-			float extent = 0.f;
-			bool last = false;
-
-			// where the search stands
-			size_t pos = 0, lineBegin = 0;
-			LineExtent line;
-			bool started = false;
-		};
-		bool nextWrappedLine (const wchar_t* text, size_t length, float wrap_width, float x_scale, WrapCursor& cursor);
-
-		void drawTextLine (const std::wstring& text, const Rect& draw_area, const vec3& position, const Rect& clip_rect, 
-							const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
-
-		void drawTextLineJustified (const std::wstring& text, const Rect& draw_area, const vec3& position,
-							const Rect& clip_rect, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f);
+		// Draws one laid out line with its left end at 'pen' on the baseline;
+		// 'per_space' widens every space and tab, for justified text.
+		void drawShapedLine (const ShapedText& shaped, size_t line, const Rect& cull_area, const vec3& pen,
+							 const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale, float per_space);
+		// draws one line of a paragraph in a format that does not wrap
+		void drawAligned (const ShapedText& shaped, size_t line, const Rect& draw_area, const vec3& pen,
+						  const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale);
 
 		// draw_area, grown by as far as the effect layer being drawn reaches
 		// past it: what has to meet the clip for a line to be drawn
 		Rect getCullArea (const Rect& draw_area, float x_scale, float y_scale) const;
 
-		float getWrappedTextExtent (const std::wstring& text, float wrapWidth, float x_scale = 1.0f);
-
 		// draws one glyph whose pen position is 'pen', or its effect layer
-		void drawGlyph (utf32 codepoint, const FontGlyph& glyph, const vec3& pen, const Rect& clip_rect,
+		void drawGlyph (uint32_t glyph_index, const FontGlyph& glyph, const vec3& pen, const Rect& clip_rect,
 						const ColorRect& colours, float x_scale, float y_scale);
 
-		const FontGlyph* getGlyphData (utf32 codepoint);
+		/// The glyph with this index in the font, its image made, or null.
+		const FontGlyph* getGlyphData (uint32_t glyph_index);
 		// getGlyphData, with the glyph's distance field made
-		const FontGlyph* getDistanceFieldGlyph (utf32 codepoint);
+		const FontGlyph* getDistanceFieldGlyph (uint32_t glyph_index);
 
-		void setMaxCodepoint (utf32 codepoint);
+		/// Makes the table for a font of glyph_count glyphs, none made yet.
+		void setGlyphCount (uint32_t glyph_count);
 
-		virtual void rasterize (utf32 start_codepoint, utf32 end_codepoint);
-		// makes the distance fields of these glyphs, at least
-		virtual void rasterizeDistanceField (utf32 start_codepoint, utf32 end_codepoint) {}
+		// makes the images of the glyphs [start, end), at least
+		virtual void rasterize (uint32_t /*start_glyph*/, uint32_t /*end_glyph*/) {}
+		// makes the distance fields of these glyphs, which have none
+		virtual void rasterizeDistanceFields (const std::vector<uint32_t>& /*glyphs*/) {}
+		// makes the fields of every glyph the text draws in one go, before
+		// its effect layers are drawn
+		void prepareDistanceFields (const std::wstring& text, const Rect& draw_area, TextFormatting fmt, float x_scale);
 
 		// Sets what drawText draws next: one effect layer, covering the
 		// field beyond 'distance' GUI units past the outline, blended over
@@ -317,15 +237,13 @@ namespace gui
 		void beginEffectLayer (const Color& colour, const point& offset, float distance, float softness, float scale);
 
 	protected:
-		typedef std::map<utf32, FontGlyph> CodepointMap;
-		/// Contains mappings from code points to Image objects
-		CodepointMap m_cp_map;
-		typedef std::unordered_map<utf32, CodepointMap::const_iterator> CodepointMapIndex;
-		CodepointMapIndex m_cp_map_index;
-		/// The glyphs of the code points below kFastGlyphs by direct index,
-		/// null where the font has none; filled by setMaxCodepoint.
-		enum { kFastGlyphs = 0x3000 };
-		std::vector<const FontGlyph*> m_fastGlyphs;
+		/// Every glyph of the font, by glyph index; the images are made a
+		/// page of glyphs at a time, the first time text uses one of them.
+		std::vector<FontGlyph> m_glyphs;
+		std::vector<bool> m_glyphPageLoaded;
+
+		/// shapes and lays out text with the font's own data
+		TextShaper m_shaper;
 
 		std::string m_name;
 		std::string m_fileName;
@@ -338,13 +256,6 @@ namespace gui
 		float m_height;
 
 		float m_spacing;
-
-		/// Maximal codepoint for font glyphs
-		utf32 m_maxCodepoint;
-
-		unsigned int *m_glyphPageLoaded;
-		/// pages whose distance fields have been made
-		std::vector<bool> m_fieldPageLoaded;
 
 		/// The distance field: a value of 128/255 lies on the outline, and
 		/// it changes by 128/255 over m_fieldSpread texels, which are device

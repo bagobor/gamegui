@@ -6,6 +6,7 @@
 #include "guilib.h"
 #include "src/events.h"
 #include "src/menu.h"
+#include "src/textshaper.h"
 #include "test_support.h"
 
 #include <algorithm>
@@ -230,6 +231,76 @@ namespace
 		return failures;
 	}
 
+	// Text is shaped with HarfBuzz and ordered with SheenBidi (Skribidi):
+	// pairs kern, marks sit on their letters, right-to-left text reads from
+	// the right.
+	int checkTextShaping(gui::System& system)
+	{
+		int failures = 0;
+		auto fail = [&](const char* what) { printf("FAIL: text shaping: %s\n", what); ++failures; };
+		gui::Font* font = system.getWindowManager().getFont("default");
+		if (!font)
+		{
+			fail("no default font");
+			return failures;
+		}
+		auto width = [&](const wchar_t* text) { return font->getTextExtent(std::wstring(text)); };
+
+		const float av = width(L"AV");
+		if (!(av > 0.f && av + 0.5f < width(L"A") + width(L"V")))
+			fail("A and V kern closer than apart");
+
+		// e and a combining acute accent take the room of the e alone
+		if (std::fabs(width(L"e\u0301") - width(L"e")) > 0.5f)
+			fail("a combining mark adds no width");
+
+		// Hebrew reads from the right: its last letter is drawn first
+		const std::wstring hebrew(L"\u05D0\u05D1\u05D2");
+		if (font->getCharAtPixel(hebrew, 1.f) != 2)
+			fail("the leftmost glyph of Hebrew text is its last letter");
+		if (font->getCharAtPixel(hebrew, width(hebrew.c_str()) - 1.f) != 0)
+			fail("the rightmost glyph of Hebrew text is its first letter");
+
+		// Arabic letters join: the word is narrower than its letters alone
+		const float joined = width(L"\u0644\u0645\u0644\u0645");
+		if (!(joined > 0.f && joined + 0.5f < 2.f * (width(L"\u0644") + width(L"\u0645"))))
+			fail("Arabic letters take their joined forms");
+
+		// a CR LF ends a line like a LF
+		if (std::fabs(width(L"ab\r\ncdef") - width(L"cdef")) > 0.01f)
+			fail("CR LF splits lines");
+
+		// wrapped lines leave out the space they broke at
+		const float word = std::ceil(width(L"word"));
+		if (std::fabs(font->getFormattedTextExtent(std::wstring(L"word word"), gui::Rect(0, 0, word + 2.f, 0), gui::WordWrapLeftAligned) - width(L"word")) > 0.01f)
+			fail("wrapping trims the space at a break");
+		if (font->getFormattedLineCount(std::wstring(L"word word"), gui::Rect(0, 0, word + 2.f, 0), gui::WordWrapLeftAligned) != 2)
+			fail("two words wrap to two lines");
+
+		// a line separator ends a line even where text does not wrap, and
+		// the line count says so, as drawText draws it
+		if (font->getFormattedLineCount(std::wstring(L"a\u2028b"), gui::Rect(0, 0, 100.f, 0), gui::LeftAligned) != 2)
+			fail("a line separator counts as a line break");
+
+		// A font Skribidi cannot read is laid out by the font's fallback: a
+		// glyph per character, wrapped at spaces.
+		gui::TextShaper shaper;
+		if (shaper.setFont("not a font", 10, 16.f))
+			fail("Skribidi reads a font that is not one");
+		shaper.setFallback([](uint32_t codepoint, float& advance) { advance = 10.f; return codepoint; });
+		gui::ShapedTextPtr one = shaper.shape(L"ab cd", 5, 0.f);
+		if (one->lines.size() != 1 || one->glyphs.size() != 5 || one->lines[0].advance != 50.f)
+			fail("the fallback lays text out on one line");
+		gui::ShapedTextPtr two = shaper.shape(L"ab cd", 5, 35.f);
+		if (two->lines.size() != 2 || two->lines[0].end != 2 || two->lines[1].begin != 3
+			|| two->lines[1].glyphCount != 2 || two->glyphs[2].x != 0.f || two->glyphs[2].offset != 3)
+			fail("the fallback wraps at the space");
+		gui::ShapedTextPtr word_split = shaper.shape(L"abcdef", 6, 25.f);
+		if (word_split->lines.size() != 3)
+			fail("the fallback breaks a word wider than the line");
+		return failures;
+	}
+
 	int checkMemoryStats(gui::System& system)
 	{
 		int failures = 0;
@@ -270,6 +341,9 @@ namespace
 			gui::TextEffects effects;
 			effects.outlineColor = gui::Color(0.f, 0.f, 0.f, 1.f);
 			const gui::Rect area(0.f, 0.f, 200.f, 40.f);
+			// measuring lays the text out and makes its glyphs: the font
+			// keeps both, so drawing it adds nothing but what effects need
+			small->getTextExtent(std::string("fields"));
 			const size_t before = small->memoryUsage();
 			small->drawText("fields", area, 1.f, area, gui::LeftAligned, gui::ColorRect(gui::Color(1.f, 1.f, 1.f, 1.f)), 1.f, 1.f);
 			if (small->memoryUsage() != before)
@@ -1274,6 +1348,7 @@ int main(int argc, char** argv)
 		}
 
 		failures += checkMemoryStats(system);
+		failures += checkTextShaping(system);
 		failures += checkFieldSkin(system, device);
 		failures += checkControls(system, device);
 		failures += checkSandbox(system);

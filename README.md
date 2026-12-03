@@ -75,8 +75,11 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
   `tools/make_distance_field.py` makes the fields from masks.
 - **Two skins:** `material` (the default, all distance fields) and `classic` (bitmaps), chosen by
   the [scheme](docs/xml-reference.md#skins); the base templates work with either.
-- **FreeType text** with kerning, rasterised at the display's pixel density, so it stays sharp on
-  HiDPI screens.
+- **Shaped text** through [Skribidi](https://github.com/memononen/Skribidi): HarfBuzz kerning,
+  ligatures, marks and Arabic and Indic forms, right-to-left and mixed-direction text through
+  SheenBidi, and Unicode line breaking (libunibreak, with BudouX for Japanese and Chinese).
+  FreeType rasterises the glyphs at the display's pixel density, so they stay sharp on HiDPI
+  screens.
 - **Text effects:** outline, glow and soft shadow from glyph distance fields, set per window in XML
   (`<TextOutline>`, `<TextGlow>`, `<TextShadow>`) or from script, and passed to `render:drawText`
   for text a script draws. The glyphs stay pixel sharp.
@@ -160,7 +163,7 @@ software device rasterises the whole HiDPI frame in about 2 ms on eight threads 
 ## Quick start
 
 You need CMake 3.24 or newer and a C++17 compiler. Every dependency (zlib, libpng, FreeType, glm,
-Luau, LuaBridge3, Clay and, for the sample, GLFW and efsw) is downloaded at configure time, at the
+Luau, LuaBridge3, Clay, Skribidi with HarfBuzz, SheenBidi, libunibreak and budouxc and, for the sample, GLFW and efsw) is downloaded at configure time, at the
 versions pinned in `CMakeLists.txt`.
 
 ```bash
@@ -191,7 +194,6 @@ To get a Visual Studio solution, pick the generator:
 | --- | --- | --- |
 | `GAMEGUI_BUILD_SAMPLE` | `ON` | Build the `guitest` sample application |
 | `GAMEGUI_BUILD_TESTS` | `ON` | Build the headless tests |
-| `GAMEGUI_ENABLE_KERNING` | `ON` | Use FreeType kerning tables |
 | `GAMEGUI_RENDERER_METAL` | `ON` on Apple platforms | Build the Metal render device (`guiplatform_metal`) |
 | `GAMEGUI_RENDERER_VULKAN` | `AUTO` | Build the Vulkan render device (`guiplatform_vulkan`): `ON`, `OFF`, or `AUTO` to build it when CMake finds the Vulkan headers and loader |
 | `GAMEGUI_RENDERER_SOFTWARE` | `ON` | Build the software render device (`guiplatform_software`) |
