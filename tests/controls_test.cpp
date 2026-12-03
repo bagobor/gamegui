@@ -1,5 +1,6 @@
 // Small control fixes: BaseList::clear detaches its items and drops a
-// ListBox's selection; a ScrollBar made without a template is vertical.
+// ListBox's selection; a ScrollBar made without a template is vertical;
+// System::loadXml(filename) turns down a file that is not a <root> layout.
 // Argument: the bin/data directory.
 
 #include "guilib.h"
@@ -82,6 +83,22 @@ namespace
 		ProbeScrollBar bar(fx.system, "Bar");
 		CHECK(!bar.horizontal(), "scroll bar: vertical until told otherwise");
 	}
+
+	void test_load_non_root()
+	{
+		Fixture fx;
+		fx.log.quiet = true;
+		const size_t children = fx.system.getRootWindow().getChildren().size();
+		gui::WindowBase* w = fx.system.loadXml("guitest/tooltip.xml");
+		CHECK(w == nullptr, "load non-root: a single-window file is turned down");
+		CHECK(fx.log.errors.size() == 1, "load non-root: and the reason is logged");
+		CHECK(fx.system.getRootWindow().getChildren().size() == children, "load non-root: nothing is added");
+		fx.log.errors.clear();
+
+		w = fx.system.loadXml(fx.system.getRootWindow(), "guitest/tooltip.xml");
+		CHECK(w != nullptr && w->getParent() == &fx.system.getRootWindow(),
+			"load non-root: loads into a parent");
+	}
 }
 
 int main(int argc, char** argv)
@@ -98,6 +115,7 @@ int main(int argc, char** argv)
 
 	test_list_clear();
 	test_scrollbar_default();
+	test_load_non_root();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

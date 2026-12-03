@@ -254,7 +254,14 @@ WindowBase*	System::loadXml(const std::string& filename)
 	window_ptr p = loadXml_(filename);
 	if(!p) return NULL;
 
-	assert(p.get() == &getRootWindow()  && "This window must have the root window as a parent!");
+	// only a <root> file loads into the root window; any other window would
+	// have no parent and be freed when p goes out of scope
+	if(p.get() != &getRootWindow())
+	{
+		logEvent(log::error, filename + " has a " + p->getType() + " at the top, not <root>: "
+			"load it with loadXml(parent, filename) (loadWindow in scripts)");
+		return NULL;
+	}
 	updateLayouts();
 	return p.get();
 }

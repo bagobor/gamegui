@@ -263,7 +263,7 @@ The global `gui` is the system (class `System`).
 | --- | --- |
 | `find(name)` | The window at a dotted path from the root, e.g. `"TestWindow.TestCheck"`, or `nil` |
 | `createWindow(parent, name, type)` | Creates a window of a [window type](window-types.md), with no template, and adds it to `parent`. `nil` if the type is unknown |
-| `loadXml(filename)` | Loads a `<root>` layout into the root window and returns the root window |
+| `loadXml(filename)` | Loads a `<root>` layout into the root window and returns the root window. A file with any other window at the top is not loaded: `nil`, with an error in the log (use `loadWindow`) |
 | `loadWindow(parent, filename)` | Loads a file whose root element is a single window and adds that window to `parent` |
 | `getRootWindow()`, `getCursor()` | The same as the `root` and `cursor` properties |
 | `getWindowManager()` | The [window manager](#fonts-and-images), for fonts and imagesets |
