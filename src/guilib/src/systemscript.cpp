@@ -21,9 +21,12 @@
 #include "list.h"
 #include "combobox.h"
 #include "markuptext.h"
+#include "propertylist.h"
 
 #include "utils.h"
 #include "scriptbinding.h"
+
+#include <LuaBridge/Vector.h>
 
 namespace gui
 {
@@ -534,6 +537,7 @@ void System::makeLuaBinding(void)
 		.addFunction("to_list", &window_caster<BaseList>::apply)
 		.addFunction("to_listbox", &window_caster<ListBox>::apply)
 		.addFunction("to_combobox", &window_caster<Combobox>::apply)
+		.addFunction("to_propertylist", &window_caster<PropertyList>::apply)
 		.addFunction("to_markup", &window_caster<MarkupBase>::apply)
 		.addFunction("to_tooltip", &window_caster<Tooltip>::apply)
 		.addFunction("to_dragcontainer", &window_caster<DragContainer>::apply)
@@ -660,6 +664,16 @@ void System::makeLuaBinding(void)
 		.deriveClass<ScrollPane, WindowBase>("ScrollPane")
 			.addFunction("setTarget", &ScrollPane::setTarget)
 		.endClass()
+		.deriveClass<PropertyList, WindowBase>("PropertyList")
+			.addFunction("setTarget", &PropertyList::setTarget)
+			.addFunction("getTarget", &PropertyList::getTarget)
+			.addProperty("target", &PropertyList::getTarget, &PropertyList::setTarget)
+			.addFunction("refresh", &PropertyList::refresh)
+			.addFunction("getPropertyNames", &PropertyList::getPropertyNames)
+			.addFunction("getValue", &PropertyList::getValue)
+			.addFunction("setValue", &PropertyList::setValue)
+			.addProperty("labelwidth", &PropertyList::getLabelWidth, &PropertyList::setLabelWidth)
+		.endClass()
 		.deriveClass<BaseList, WindowBase>("BaseList")
 			.addFunction("clear", &BaseList::clear)
 			.addProperty("columns", &BaseList::getColumns, &BaseList::setColumns)
@@ -779,6 +793,7 @@ void System::makeLuaBinding(void)
 	script::registerWindowType<Slider>();
 	script::registerWindowType<ScrollBar>();
 	script::registerWindowType<ScrollPane>();
+	script::registerWindowType<PropertyList>();
 	script::registerWindowType<BaseList>();
 	script::registerWindowType<ListBox>();
 	script::registerWindowType<CategorizedList>();

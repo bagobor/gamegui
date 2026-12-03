@@ -24,6 +24,8 @@
 #include "list.h"
 #include "combobox.h"
 #include "markuptext.h"
+#include "propertylist.h"
+#include "properties.h"
 #include "utils.h"
 
 
@@ -64,6 +66,8 @@ WindowManager::WindowManager(System& sys, const std::string& scheme) :
 	m_factory->registerCreator<Combobox>();
 	m_factory->registerCreator<MarkupBase>();
 	m_factory->registerCreator<MarkupText>();
+	m_factory->registerCreator<PropertyList>();
+	registerWindowProperties();
 	m_registredTypes = m_factory->getTypesList();	
 }
 

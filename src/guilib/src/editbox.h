@@ -36,6 +36,7 @@ namespace gui
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
 		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
 		virtual bool onChar(const wchar_t* text);
+		virtual bool onFocusLost(WindowBase* newFocus);
 		virtual bool onCaptureLost();
 		virtual bool onSized(bool update = true);
 

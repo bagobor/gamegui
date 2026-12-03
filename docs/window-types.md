@@ -32,6 +32,7 @@ together.
 | [`ProgressBar`](#progressbar) | `Progress` | `base\progressbar.xml` | `BaseWindow`, cast to `Progress` |
 | [`ImageBar`](#imagebar) | `Progress` | `base\imagebar.xml` | `BaseWindow`, cast to `Progress` |
 | [`ScrollPane`](#scrollpane) | `WindowBase` | `base\scrollpane.xml` | `ScrollPane` |
+| [`PropertyList`](#propertylist) | `WindowBase` | none | `PropertyList` |
 | [`BaseList`](#baselist) | `Panel` | none | `BaseList` |
 | [`ListBox`](#listbox) | `BaseList` | `base\listbox.xml` | `ListBox` |
 | [`CategorizedList`](#categorizedlist) | `BaseList` | `base\categorizedlist.xml` | `CategorizedList` |
@@ -801,6 +802,54 @@ with its children, and the pane's scroll range follows it.
 				<On_Load>this:setTarget(this:find("PaneText"))</On_Load>
 			</Events>
 		</ScrollPane>
+	</Children>
+</root>
+```
+
+## PropertyList
+
+A column of rows that shows the properties of another window and edits them: one row per
+property, with its name on the left and its value on the right. A bool gets a checkbox, a
+read-only property (`Type`) plain text, anything else a text box. A toggle applies at once; a
+text box applies when Return is pressed or it loses focus. Text the property cannot take is
+logged as a warning and replaced by the value the window kept. There is no template for it: the
+rows are built from `base\label.xml`, `base\checkbox.xml` and `base\editbox.xml`.
+
+The properties are the XML properties of the window's type and the types it extends, under the
+same names and in the same text forms (`Pos` is `x y`, `Backcolor` is `r g b a`, `Width` is
+`fit`, `grow`, `120`, `50%` and so on). They are described once in `src/guilib/src/properties.cpp`
+with [cpp-props-nonintrusive](https://github.com/bagobor/cpp-props-nonintrusive), through the
+windows' existing getters and setters; a window of a type with none registered shows those of
+`WindowBase`.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `LabelWidth` | number, 0 or more | Width of the name column. Initially 110 |
+
+What it shows is set from script with `setTarget`. It reads the values again after each edit and
+when the target moves or is resized; call `refresh` after changing the target some other way.
+A text box that is being typed in keeps its text. The list does not own its target: once the
+target is destroyed the list is empty. It is a [layout](xml-reference.md#layouts) column with
+`<Height>fit</Height>`, so it grows with its rows and is usually the target of a `ScrollPane`.
+
+```xml
+<root>
+	<Children>
+		<Label name="Subject" file="base\label.xml">
+			<Properties>
+				<Area>300 10 100 20</Area>
+				<Text>Inspect me</Text>
+			</Properties>
+		</Label>
+		<PropertyList name="Inspector">
+			<Properties>
+				<Area>0 0 260 1</Area>
+				<LabelWidth>70</LabelWidth>
+			</Properties>
+			<Events>
+				<On_Load>this:setTarget(gui:find("Subject"))</On_Load>
+			</Events>
+		</PropertyList>
 	</Children>
 </root>
 ```

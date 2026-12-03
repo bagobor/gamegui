@@ -162,7 +162,13 @@ FetchContent_Declare(clay
 	GIT_SHALLOW    TRUE
 	SOURCE_SUBDIR  cmake)
 
-FetchContent_MakeAvailable(luau luabridge3 clay)
+# cpp-props-nonintrusive (header only) describes window properties for the
+# PropertyList control without changing the window classes.
+FetchContent_Declare(props
+	GIT_REPOSITORY https://github.com/bagobor/cpp-props-nonintrusive.git
+	GIT_TAG        e36e7338137486b97c3477485be4bc2e7aa8c396)
+
+FetchContent_MakeAvailable(luau luabridge3 clay props)
 
 # Skribidi lays text out: HarfBuzz shapes it (kerning, ligatures, marks,
 # complex scripts), SheenBidi orders mixed left-to-right and right-to-left
@@ -256,7 +262,7 @@ set_source_files_properties(src/guilib/src/clay_shim.c PROPERTIES
 	SKIP_PRECOMPILE_HEADERS ON
 	COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
 set_target_properties(guilib PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
-target_link_libraries(guilib PUBLIC luabridge3 Luau.VM Luau.Compiler freetype)
+target_link_libraries(guilib PUBLIC luabridge3 Luau.VM Luau.Compiler freetype props::props)
 target_link_libraries(guilib PRIVATE gamegui_skribidi gamegui_harfbuzz)
 target_precompile_headers(guilib PRIVATE src/guilib/stdafx.h)
 if(MSVC)
@@ -416,6 +422,11 @@ if(GAMEGUI_BUILD_TESTS)
 	target_include_directories(layout_test PRIVATE src/guilib)
 	target_link_libraries(layout_test PRIVATE guilib)
 	add_test(NAME layout_test COMMAND layout_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+	add_executable(propertylist_test tests/propertylist_test.cpp)
+	target_include_directories(propertylist_test PRIVATE src/guilib)
+	target_link_libraries(propertylist_test PRIVATE guilib)
+	add_test(NAME propertylist_test COMMAND propertylist_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(transition_test tests/transition_test.cpp)
 	target_include_directories(transition_test PRIVATE src/guilib)

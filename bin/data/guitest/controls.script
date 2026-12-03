@@ -167,3 +167,34 @@ lua local b, x = Gallery.layoutsBefore, gui:find("Layouts.Footer.Ok").area.posit
 move 1000 750
 frames 2
 shot layouts.png
+
+# Property inspector: the properties of the Layouts window, edited by typing
+lua Gallery.inspect("Layouts")
+frames 2
+lua local list = to_propertylist(gui:find("Inspector.Pane.Properties")) assert(list:getValue("Type") == "FrameWindow", "Type reads " .. list:getValue("Type"))
+lua local list = to_propertylist(gui:find("Inspector.Pane.Properties")) assert(list:getValue("Title") == "Layouts", "Title reads " .. list:getValue("Title"))
+click Inspector.Pane.Properties._RowTitle._Value 160 10
+key BACK
+key BACK
+key BACK
+key BACK
+key BACK
+key BACK
+key BACK
+text Inspected
+key RETURN
+frames 2
+lua local t = to_framewindow(gui:find("Layouts")).caption assert(t == "Inspected", "Layouts title is " .. t)
+# a value the property refuses is put back
+click Inspector.Pane.Properties._RowPos._Value 160 10
+text x
+key RETURN
+frames 2
+lua local list = to_propertylist(gui:find("Inspector.Pane.Properties")) assert(list:getValue("Pos") == "10 10", "Pos reads " .. list:getValue("Pos"))
+# a check box applies at once
+click Inspector.Pane.Properties._RowMovable._Value 6 6
+frames 2
+lua assert(not to_framewindow(gui:find("Layouts")).movable, "Layouts still movable")
+move 1000 750
+frames 2
+shot inspector.png

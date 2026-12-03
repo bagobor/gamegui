@@ -38,7 +38,7 @@ script `name.lua` next to it, if there is one, before its handlers fire.
 
 `WindowBase` (draws nothing; groups children), `Label`, `ImageBox`, `Button`, `ImageButton`,
 `Checkbox`, `Editbox`, `KeyBinder`, `Combobox`, `Thumb`, `ScrollThumb`, `Slider`, `ScrollBar`,
-`ScrollPane`, `Progress`, `ProgressBar`, `ImageBar`, `Panel`, `FrameWindow`, `BaseList`, `ListBox`,
+`ScrollPane`, `PropertyList`, `Progress`, `ProgressBar`, `ImageBar`, `Panel`, `FrameWindow`, `BaseList`, `ListBox`,
 `CategorizedList`, `MarkupBase`, `MarkupText`. The system also owns a tooltip window and a context
 menu (`gui.tooltip`, `gui.menu`).
 

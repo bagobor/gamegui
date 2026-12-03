@@ -1,0 +1,60 @@
+#pragma once
+
+// Window properties described with cpp-props-nonintrusive: each window class
+// lists its properties once, under the names its XML uses, and a
+// PropertyList shows and edits them. The window classes themselves are not
+// changed; the properties go through their existing getters and setters.
+
+#include <iosfwd>
+#include <string>
+
+#include <props/props.h>
+
+#include "layout.h"
+#include "textformatting.h"
+
+namespace gui
+{
+	struct vec2;
+	typedef vec2 point;
+	class Size;
+	class Rect;
+	class Color;
+	class WindowBase;
+
+	// Text forms of the property value types, the same as in layout XML.
+	// Reading takes the whole of the text and fails on anything else.
+	/// "x y"
+	std::ostream& operator<<(std::ostream& os, const point& v);
+	std::istream& operator>>(std::istream& is, point& v);
+	/// "width height"
+	std::ostream& operator<<(std::ostream& os, const Size& v);
+	std::istream& operator>>(std::istream& is, Size& v);
+	/// "left top right bottom"
+	std::ostream& operator<<(std::ostream& os, const Rect& v);
+	std::istream& operator>>(std::istream& is, Rect& v);
+	/// "red green blue [alpha]", each 0..1
+	std::ostream& operator<<(std::ostream& os, const Color& v);
+	std::istream& operator>>(std::istream& is, Color& v);
+	/// "fit", "grow 10 200", "120", "50%", "auto"
+	std::ostream& operator<<(std::ostream& os, const SizeRule& v);
+	std::istream& operator>>(std::istream& is, SizeRule& v);
+	/// "none", "row", "column"
+	std::ostream& operator<<(std::ostream& os, LayoutDirection v);
+	std::istream& operator>>(std::istream& is, LayoutDirection& v);
+	/// "LeftAligned", "Centred", "WordWrapLeftAligned", ...
+	std::ostream& operator<<(std::ostream& os, TextFormatting v);
+	std::istream& operator>>(std::istream& is, TextFormatting& v);
+
+	/// Registers the properties of every built-in window class. Runs once;
+	/// later calls do nothing. The WindowManager calls it.
+	void registerWindowProperties();
+
+	/// The properties of `wnd`'s own class, or those of WindowBase when its
+	/// class has none registered.
+	props::object_ref windowProperties(WindowBase& wnd);
+
+	/// A property's value as text: floats short ("0.5", not "0.5000000"),
+	/// everything else in its text form.
+	std::string propertyText(const props::property& p, const props::object_ref& owner);
+}

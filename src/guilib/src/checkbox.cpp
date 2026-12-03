@@ -5,6 +5,7 @@
 #include "windowmanager.h"
 #include "renderer.h"
 #include "utils.h"
+#include "eventtypes.h"
 
 #include "../xml/xml.h"
 
@@ -65,6 +66,7 @@ namespace gui
 				EventArgs a;
 				a.name = "On_StateChanged";
 				callHandler(&a);
+				send(events::StateChangedEvent());
 			}
 		}
 		invalidate();
@@ -89,6 +91,7 @@ namespace gui
 				EventArgs a;
 				a.name = "On_StateChanged";
 				callHandler(&a);
+				send(events::StateChangedEvent());
 				invalidate();
 			}
 			return true;

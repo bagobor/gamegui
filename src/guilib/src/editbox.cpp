@@ -7,6 +7,7 @@
 #include "renderer.h"
 #include "font.h"
 #include "utils.h"
+#include "eventtypes.h"
 
 #include "../xml/xml.h"
 
@@ -138,6 +139,9 @@ namespace gui
 				if (!m_readOnly)
 					handleBackspace();
 				break;
+			case EventArgs::K_RETURN:
+				send(events::TextAcceptedEvent());
+				return Label::onKeyboardButton(key, state);
 			default:
 				return Label::onKeyboardButton(key, state);
 			};
@@ -146,6 +150,12 @@ namespace gui
 			clearSelection();
 		}
 		return Label::onKeyboardButton(key, state);
+	}
+
+	bool Editbox::onFocusLost(WindowBase* newFocus)
+	{
+		send(events::TextAcceptedEvent());
+		return Label::onFocusLost(newFocus);
 	}
 
 	bool Editbox::ValidateNumeric(const std::wstring& text) const

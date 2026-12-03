@@ -368,6 +368,7 @@ Every window is a `BaseWindow`. The other classes add members to it or to the cl
 | `FrameWindow` | `Panel` | `to_framewindow` | `FrameWindow` |
 | `Progress` | `StaticText` | `to_progress` | `Progress`, `ProgressBar`, `ImageBar` |
 | `ScrollPane` | `BaseWindow` | `to_scrollpane` | `ScrollPane` |
+| `PropertyList` | `BaseWindow` | `to_propertylist` | `PropertyList` |
 | `BaseList` | `BaseWindow` | `to_list` | `BaseList` |
 | `ListBox` | `BaseList` | `to_listbox` | `ListBox` |
 | `CategorizedList` | `BaseList` | `to_catlist` | `CategorizedList` |
@@ -526,6 +527,13 @@ fw.movable = not fw.movable
 | | `getScroll()`, `setScroll(number)`, `getStepSize()`, `setStepSize(number)`, `getDocumentSize()`, `setDocumentSize(number)` | methods | The properties as methods |
 | `ScrollBar` | | | No members of its own |
 | `ScrollPane` | `setTarget(window)` | method | The child window the pane scrolls |
+| `PropertyList` | `target` | read/write | The window whose properties the list shows, or `nil` |
+| | `labelwidth` | read/write | Width of the name column |
+| | `setTarget(window)`, `getTarget()` | methods | The target as methods |
+| | `refresh()` | method | Reads every value from the target again |
+| | `getPropertyNames()` | method | The row names, in order, as a table |
+| | `getValue(name)` | method | The text a row shows; empty when there is no such row |
+| | `setValue(name, text)` | method | Sets a property from text as an edit does; `false` when there is no such row, it is read-only, or the text is refused |
 
 ```lua
 function Gallery.onSlider()
