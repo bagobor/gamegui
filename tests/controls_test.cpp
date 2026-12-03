@@ -77,6 +77,18 @@ namespace
 		CHECK(edit.shown() == L"***", "password: one mask per character, a pair included");
 		CHECK(edit.shownAt(1) == 1 && edit.shownAt(3) == 2 && edit.shownAt(4) == 3,
 			"password: caret offsets skip the second unit of a pair");
+
+		// offsets from scripts are kept inside the text and off a pair
+		edit.setCaretPos(2);
+		edit.onChar(L"z");
+		CHECK(edit.getText() == "az\xF0\x9F\x98\x80" "b", "caret: an offset inside a pair snaps before it");
+		edit.setSelection(0, 100);
+		edit.onChar(L"x");
+		CHECK(edit.getText() == "x", "selection: an end past the text is clamped");
+		edit.setText("\xF0\x9F\x98\x80");
+		edit.setSelection(1, 2);
+		edit.onChar(L"y");
+		CHECK(edit.getText() == "y", "selection: half a pair selects all of it");
 	}
 
 	void test_list_clear()

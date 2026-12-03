@@ -30,6 +30,8 @@ namespace gui
 		void setPassword(bool passw) 
 		{
 			m_password = passw;
+			// the masks are not as wide as the text: scroll for them
+			setCaretPos(m_caretPos);
 			invalidate();
 		}
 		bool getPassword() const { return m_password; }

@@ -300,8 +300,10 @@ namespace gui
 
 	void Editbox::setSelection(size_t start, size_t end)
 	{
-		m_selectionStart = start;
-		m_selectionEnd = end;
+		// scripts can pass any offsets: keep them inside the text and off
+		// the middle of a surrogate pair
+		m_selectionStart = snapPos(m_editText, (std::min)(start, m_editText.length()));
+		m_selectionEnd = snapPos(m_editText, (std::min)(end, m_editText.length()));
 
 		if(m_selectionStart > m_selectionEnd)
 		{
@@ -399,8 +401,10 @@ namespace gui
 
 	void Editbox::setCaretPos(size_t offset)
 	{
-		// the caret moves even when the box cannot be measured yet (no
-		// width, no font): only the scrolling waits
+		// inside the text and off the middle of a pair (scripts can pass any
+		// offset); the caret moves even when the box cannot be measured yet
+		// (no width, no font): only the scrolling waits
+		offset = snapPos(m_editText, (std::min)(offset, m_editText.length()));
 		m_caretPos = offset;
 		if(m_area.getWidth() <= 0.f)
 			return;
