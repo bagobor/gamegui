@@ -25,6 +25,10 @@ namespace
 	// Rows per band: the unit of work a thread takes.
 	const int kBandRows = 32;
 
+	// Distance field triangles are judged in tiles of this many pixels.
+	const int64_t kTileRows = 4;
+	const int64_t kTileColumns = 16;
+
 	struct Point
 	{
 		int64_t x, y;	// pixels * kSubpixel
@@ -259,6 +263,7 @@ namespace gui
 
 			void assign(std::vector<uint8_t> rgba, unsigned int width, unsigned int height, PixelFormat format)
 			{
+				m_alphaLevels.clear();
 				m_pixels = std::move(rgba);
 				m_width = width;
 				m_height = height;
@@ -278,9 +283,67 @@ namespace gui
 				init(data, size, width, height, format);
 			}
 
+			// The smallest and largest alpha over the texels [x0, x1] x [y0, y1]
+			// or, when that would read too many blocks, over a few more
+			// texels around them. False before alphaBlocks().
+			bool alphaRange(int x0, int x1, int y0, int y1, uint8_t& lo, uint8_t& hi) const
+			{
+				for (const AlphaLevel& level : m_alphaLevels) {
+					const int bx0 = x0 >> level.shift, bx1 = x1 >> level.shift;
+					const int by0 = y0 >> level.shift, by1 = y1 >> level.shift;
+					if ((bx1 - bx0 + 1) * (by1 - by0 + 1) > 64)
+						continue;
+					uint8_t l = 255, h = 0;
+					for (int by = by0; by <= by1; ++by)
+						for (int bx = bx0; bx <= bx1; ++bx) {
+							const size_t i = (size_t)by * level.width + bx;
+							l = (std::min)(l, level.lo[i]);
+							h = (std::max)(h, level.hi[i]);
+						}
+					lo = l;
+					hi = h;
+					return true;
+				}
+				return false;
+			}
+
+			// Builds the blocks alphaRange() reads, once per texture contents.
+			// Called while queueing, never while the bands are drawn.
+			void alphaBlocks() const
+			{
+				if (!m_alphaLevels.empty() || m_pixels.empty())
+					return;
+				// Blocks of 4, 16 and 64 texels a side.
+				for (int shift = 2; shift <= 6; shift += 2) {
+					AlphaLevel level;
+					level.shift = shift;
+					level.width = (int)((m_width + (1u << shift) - 1) >> shift);
+					const int height = (int)((m_height + (1u << shift) - 1) >> shift);
+					level.lo.assign((size_t)level.width * height, 255);
+					level.hi.assign((size_t)level.width * height, 0);
+					for (unsigned int y = 0; y < m_height; ++y)
+						for (unsigned int x = 0; x < m_width; ++x) {
+							const uint8_t a = m_pixels[((size_t)y * m_width + x) * 4 + 3];
+							const size_t i = (size_t)(y >> shift) * level.width + (x >> shift);
+							level.lo[i] = (std::min)(level.lo[i], a);
+							level.hi[i] = (std::max)(level.hi[i], a);
+						}
+					m_alphaLevels.push_back(std::move(level));
+				}
+			}
+
 			std::vector<uint8_t> m_pixels;	// RGBA8, top row first
 			unsigned int m_width = 0;
 			unsigned int m_height = 0;
+
+		private:
+			struct AlphaLevel
+			{
+				int shift;		// blocks are 1 << shift texels a side
+				int width;		// blocks per row
+				std::vector<uint8_t> lo, hi;
+			};
+			mutable std::vector<AlphaLevel> m_alphaLevels;
 		};
 
 		// A triangle set up for drawing: fixed-point corners in clockwise
@@ -310,6 +373,10 @@ namespace gui
 			uint8_t texel[4];			// what a SolidTexels triangle samples
 			int texelBox[4];			// its uniform texels: x first, x last, y first, y last
 			float slackU, slackV;		// texelSlack() of its coordinates
+			// A distance field triangle that is not solid as a whole: draw()
+			// skips or fills the tiles of it where the field is past the
+			// soft edge, and samples the rest.
+			bool fieldTiles;
 			bool additive;
 			// A distance field triangle covers where the texture's alpha is
 			// above sdfEdge, fading over sdfSoftness either side; 0 marks an
@@ -319,11 +386,30 @@ namespace gui
 			const TextureSoftware* texture;
 		};
 
+		// Pixels, inclusive, x0..x1 by y0..y1.
+		struct PixelRect
+		{
+			int64_t x0, x1, y0, y1;
+		};
+
+		// An axis-aligned quad drawn as two opaque solid triangles: every
+		// pixel of rect gets its colour whatever was there, so the
+		// triangles queued before it (index below first) need not draw
+		// them.
+		struct Occluder
+		{
+			PixelRect rect;
+			uint32_t first;
+		};
+
 		struct RenderDeviceSoftware::Impl
 		{
 			Target target;
 			std::vector<QuadVertex> scratch;
 			std::vector<Triangle> queue;
+			std::vector<Occluder> occluders;
+			// What each band of rows draws: indices into queue and occluders.
+			std::vector<std::vector<uint32_t>> bandTriangles, bandOccluders;
 			unsigned int threads = 0;
 			bool solidFills = true;
 			std::unique_ptr<Workers> workers;
@@ -404,13 +490,18 @@ namespace gui
 						t.solid = Triangle::SolidTexels;
 					}
 				}
+				t.fieldTiles = solidFills && sdfEdge > 0.f && t.solid == Triangle::NotSolid;
+				if (t.fieldTiles)
+					tex.alphaBlocks();
 				queue.push_back(t);
 			}
 
 			// The field's ramp: coverage is smoothstep((value - lo) * invRange).
-			static void fieldRamp(const Triangle& t, float& lo, float& invRange)
+			static void fieldRamp(const Triangle& t, float& lo, float& invRange, float* width = nullptr)
 			{
 				const float soft = (std::max)(t.sdfSoftness, 1e-5f);
+				if (width)
+					*width = 2.f * soft;	// lo + width is where coverage reaches 1
 				lo = t.sdfEdge - soft;
 				invRange = 1.f / (2.f * soft);
 			}
@@ -473,8 +564,143 @@ namespace gui
 				return true;
 			}
 
-			// Draws the rows [rowBegin, rowEnd) of a triangle.
-			void draw(const Triangle& t, int64_t rowBegin, int64_t rowEnd) const
+			// What the per-pixel path needs of a triangle.
+			struct PixelSetup
+			{
+				Attributes A, B, C;
+				double invArea;
+				const uint8_t* texels;
+				int tw, th;
+				int ri, bi;		// where red and blue go in the target
+				float fieldLo, fieldInvRange;
+			};
+
+			// Samples and blends n pixels of a row, starting where the edge
+			// functions of a and b are w0 and w1. Each kind of triangle
+			// (distance field or texture, flat or interpolated colour, blend
+			// mode) gets its own copy, so the loop tests nothing that is the
+			// same for every pixel. The arithmetic is the same in every copy.
+			template <bool Field, bool Flat, bool Additive>
+			static void pixelRun(const PixelSetup& s, uint8_t* dst, int64_t w0, int64_t w1,
+				int64_t dx0, int64_t dx1, int64_t n)
+			{
+				// Locals, so that writing the target's bytes does not make
+				// the compiler read them again for every pixel.
+				const Attributes A = s.A, B = s.B, C = s.C;
+				const double invArea = s.invArea;
+				const uint8_t* const texels = s.texels;
+				const int tw = s.tw, th = s.th;
+				const float ftw = (float)tw, fth = (float)th;
+				const int ri = s.ri, bi = s.bi;
+				const float fieldLo = s.fieldLo, fieldInvRange = s.fieldInvRange;
+				const float* const unorm = kUnorm8.value;
+				static const uint8_t kWhite[4] = { 255, 255, 255, 255 };
+
+				for (int64_t i = 0; i < n; ++i, w0 += dx0, w1 += dx1, dst += 4)
+				{
+					const float l0 = (float)((double)w0 * invArea);
+					const float l1 = (float)((double)w1 * invArea);
+					const float l2 = 1.f - l0 - l1;
+
+					const float u = l0 * A.u + l1 * B.u + l2 * C.u;
+					const float v = l0 * A.v + l1 * B.v + l2 * C.v;
+					const uint8_t* tp;
+					float ta;	// the texture's alpha, or the field's coverage
+					if constexpr (Field) {
+						// The field filtered bilinearly, as the GPU devices'
+						// shaders do by hand, then smoothstep around the edge.
+						const float px = u * ftw - 0.5f, py = v * fth - 0.5f;
+						const float flx = std::floor(px), fly = std::floor(py);
+						const float fx = px - flx, fy = py - fly;
+						int tx0 = (int)flx, ty0 = (int)fly;
+						int tx1 = tx0 + 1, ty1 = ty0 + 1;
+						tx0 = tx0 < 0 ? 0 : (tx0 >= tw ? tw - 1 : tx0);
+						tx1 = tx1 < 0 ? 0 : (tx1 >= tw ? tw - 1 : tx1);
+						ty0 = ty0 < 0 ? 0 : (ty0 >= th ? th - 1 : ty0);
+						ty1 = ty1 < 0 ? 0 : (ty1 >= th ? th - 1 : ty1);
+						const float f00 = unorm[texels[((size_t)ty0 * tw + tx0) * 4 + 3]];
+						const float f10 = unorm[texels[((size_t)ty0 * tw + tx1) * 4 + 3]];
+						const float f01 = unorm[texels[((size_t)ty1 * tw + tx0) * 4 + 3]];
+						const float f11 = unorm[texels[((size_t)ty1 * tw + tx1) * 4 + 3]];
+						const float top = f00 + (f10 - f00) * fx;
+						const float bottom = f01 + (f11 - f01) * fx;
+						const float value = top + (bottom - top) * fy;
+						float s = (value - fieldLo) * fieldInvRange;
+						if (!(s > 0.f))
+							continue;	// outside: leaves the pixel as it is
+						if (s > 1.f) s = 1.f;
+						ta = s * s * (3.f - 2.f * s);
+						tp = kWhite;
+					} else {
+						int tx = (int)std::floor(u * ftw);
+						int ty = (int)std::floor(v * fth);
+						tx = tx < 0 ? 0 : (tx >= tw ? tw - 1 : tx);
+						ty = ty < 0 ? 0 : (ty >= th ? th - 1 : ty);
+						tp = texels + ((size_t)ty * tw + tx) * 4;
+						if (!tp[3])
+							continue;	// a clear texel leaves the pixel as it is
+						ta = unorm[tp[3]];
+					}
+
+					float cr, cg, cb, ca;
+					if constexpr (Flat) {
+						cr = A.r; cg = A.g; cb = A.b; ca = A.a;
+					} else {
+						cr = l0 * A.r + l1 * B.r + l2 * C.r;
+						cg = l0 * A.g + l1 * B.g + l2 * C.g;
+						cb = l0 * A.b + l1 * B.b + l2 * C.b;
+						ca = l0 * A.a + l1 * B.a + l2 * C.a;
+					}
+
+					const float sa = ca * ta;
+					if (!(sa > 0.f))
+						continue;	// leaves the pixel as it is in both blend modes
+					const float sr = cr * unorm[tp[0]];
+					const float sg = cg * unorm[tp[1]];
+					const float sb = cb * unorm[tp[2]];
+
+					if constexpr (!Additive) {
+						if (sa >= 1.f) {
+							// Opaque: dst * 0 adds nothing.
+							dst[ri] = toUnorm8(sr);
+							dst[1] = toUnorm8(sg);
+							dst[bi] = toUnorm8(sb);
+							dst[3] = 255;
+							continue;
+						}
+					}
+
+					// src * srcAlpha + dst * (1 - srcAlpha), or + dst * 1.
+					const float k = Additive ? 1.f : 1.f - sa;
+					dst[ri] = blendChannel(sr, sa, unorm[dst[ri]], k);
+					dst[1] = blendChannel(sg, sa, unorm[dst[1]], k);
+					dst[bi] = blendChannel(sb, sa, unorm[dst[bi]], k);
+					dst[3] = blendChannel(sa, sa, unorm[dst[3]], k);
+				}
+			}
+
+			using PixelRunFn = void (*)(const PixelSetup&, uint8_t*, int64_t, int64_t, int64_t, int64_t, int64_t);
+
+			static PixelRunFn pixelRunFor(bool field, bool flat, bool additive)
+			{
+				static const PixelRunFn runs[8] = {
+					pixelRun<false, false, false>, pixelRun<false, false, true>,
+					pixelRun<false, true, false>, pixelRun<false, true, true>,
+					pixelRun<true, false, false>, pixelRun<true, false, true>,
+					pixelRun<true, true, false>, pixelRun<true, true, true>,
+				};
+				return runs[(field ? 4 : 0) + (flat ? 2 : 0) + (additive ? 1 : 0)];
+			}
+
+			// The most hidden rectangles draw() takes for one triangle; any
+			// more are drawn over twice, as without them.
+			static const size_t kMaxHidden = 16;
+
+			// Draws the rows [rowBegin, rowEnd) of a triangle, leaving out
+			// the hidden pixels: rectangles inside its box that a later
+			// opaque quad covers.
+			void draw(const Triangle& t, int64_t rowBegin, int64_t rowEnd,
+				const PixelRect* hidden = nullptr, size_t hiddenCount = 0) const
 			{
 				const int64_t y0 = (std::max)(t.y0, rowBegin);
 				const int64_t y1 = (std::min)(t.y1, rowEnd - 1);
@@ -515,14 +741,17 @@ namespace gui
 				const bool flat = t.flatColour;
 				const float* unorm = kUnorm8.value;
 				const bool field = t.sdfEdge > 0.f;
-				float fieldLo, fieldInvRange;
-				fieldRamp(t, fieldLo, fieldInvRange);
+				float fieldLo, fieldInvRange, fieldWidth;
+				fieldRamp(t, fieldLo, fieldInvRange, &fieldWidth);
 				static const uint8_t kWhite[4] = { 255, 255, 255, 255 };
 
 				// A solid triangle's colour, worked out as the per-pixel path
 				// below works it out (a saturated field's coverage is 1), so
-				// its pixels get the same bytes.
+				// its pixels get the same bytes. Saturated tiles of a field
+				// triangle with one colour get it too.
 				const bool solid = t.solid != Triangle::NotSolid;
+				const bool tiles = t.fieldTiles;
+				const bool fills = solid || (tiles && flat);
 				const uint8_t* solidTexel = t.solid == Triangle::SolidTexels ? t.texel : kWhite;
 				const float solidA = A.a * (t.solid == Triangle::SolidTexels ? unorm[solidTexel[3]] : 1.f);
 				const float solidR = A.r * unorm[solidTexel[0]];
@@ -531,7 +760,7 @@ namespace gui
 				const bool solidOpaque = solidA >= 1.f && !additive;
 				const float solidK = additive ? 1.f : 1.f - solidA;
 				uint8_t solidColour[4] = {};
-				if (solid && solidOpaque) {
+				if (fills && solidOpaque) {
 					solidColour[ri] = toUnorm8(solidR);
 					solidColour[1] = toUnorm8(solidG);
 					solidColour[bi] = toUnorm8(solidB);
@@ -541,7 +770,7 @@ namespace gui
 				// large triangle looks it up; building the table costs about
 				// as much as blending a thousand pixels.
 				uint8_t table[4][256];
-				const bool lookup = solid && solidA > 0.f && !solidOpaque && (y1 - y0 + 1) * (t.x1 - t.x0 + 1) >= 4096;
+				const bool lookup = fills && solidA > 0.f && !solidOpaque && (y1 - y0 + 1) * (t.x1 - t.x0 + 1) >= 4096;
 				if (lookup)
 					for (int d = 0; d < 256; ++d) {
 						table[ri][d] = blendChannel(solidR, solidA, unorm[d], solidK);
@@ -590,6 +819,105 @@ namespace gui
 						&& betweenTexels(v[0], v[1], t.slackV, t.texelBox[2], t.texelBox[3], th);
 				};
 
+				PixelSetup pixels;
+				pixels.A = A; pixels.B = B; pixels.C = C;
+				pixels.invArea = invArea;
+				pixels.texels = texels;
+				pixels.tw = tw; pixels.th = th;
+				pixels.ri = ri; pixels.bi = bi;
+				pixels.fieldLo = fieldLo; pixels.fieldInvRange = fieldInvRange;
+				const PixelRunFn run = pixelRunFor(field, flat, additive);
+
+				// A field triangle's tiles of kTileRows x kTileColumns pixels,
+				// counted from its first row and column, are judged when a
+				// row first reaches them. The exact texture coordinates are
+				// affine, so over a tile they lie between those at its
+				// corners. The ones computed for its pixels stray from them
+				// by far less than the texel bilinearTexels() spares either
+				// side, so the texels any pixel's sample reads are among
+				// those it gives. Where all of them are before the soft edge,
+				// every pixel leaves the target as it is; where all are past
+				// it, coverage is exactly 1 and the pixels get the fill.
+				enum : uint8_t { TileUnknown, TileSkip, TileFill, TilePixels };
+				thread_local std::vector<uint8_t> tileKinds;
+				int64_t tileGroup = -1;
+				const int64_t e0 = row0, e1 = row1;	// at (t.x0, y0)
+				const float largestU = (std::max)({ std::fabs(A.u), std::fabs(B.u), std::fabs(C.u) });
+				const float largestV = (std::max)({ std::fabs(A.v), std::fabs(B.v), std::fabs(C.v) });
+				const auto classify = [&](int64_t group, int64_t column) -> uint8_t {
+					const int64_t ty0 = t.y0 + group * kTileRows, ty1 = (std::min)(ty0 + kTileRows - 1, t.y1);
+					const int64_t tx0 = column * kTileColumns, tx1 = (std::min)(tx0 + kTileColumns - 1, t.x1 - t.x0);
+					float uLo = 0.f, uHi = 0.f, vLo = 0.f, vHi = 0.f, largestL = 1.f;
+					for (int corner = 0; corner < 4; ++corner) {
+						const int64_t x = corner & 1 ? tx1 : tx0, y = corner & 2 ? ty1 : ty0;
+						const float l0 = (float)((double)(e0 + (y - y0) * dy0 + x * dx0) * invArea);
+						const float l1 = (float)((double)(e1 + (y - y0) * dy1 + x * dx1) * invArea);
+						const float l2 = 1.f - l0 - l1;
+						const float u = l0 * A.u + l1 * B.u + l2 * C.u;
+						const float v = l0 * A.v + l1 * B.v + l2 * C.v;
+						uLo = corner ? (std::min)(uLo, u) : u;
+						uHi = corner ? (std::max)(uHi, u) : u;
+						vLo = corner ? (std::min)(vLo, v) : v;
+						vHi = corner ? (std::max)(vHi, v) : v;
+						largestL = (std::max)({ largestL, std::fabs(l0), std::fabs(l1), std::fabs(l2) });
+					}
+					// Rounding moves a coordinate by about 2^-21 of the largest
+					// weight times the largest corner coordinate; keep that
+					// well under the spare texel. Also false for NaN.
+					if (!(texelSlack(largestL * largestU, 0.f, 0.f, tw) < 0.5f)
+						|| !(texelSlack(largestL * largestV, 0.f, 0.f, th) < 0.5f))
+						return TilePixels;
+					int bx0, bx1, by0, by1;
+					uint8_t alphaLo, alphaHi;
+					if (!bilinearTexels(uLo, uHi, tw, bx0, bx1) || !bilinearTexels(vLo, vHi, th, by0, by1)
+						|| !tex.alphaRange(bx0, bx1, by0, by1, alphaLo, alphaHi))
+						return TilePixels;
+					// A bilinear sample rounds to within about 2^-23 of the
+					// range of its texels; the margins are far wider.
+					if (unorm[alphaHi] <= fieldLo - 1e-5f)
+						return TileSkip;
+					if (flat && unorm[alphaLo] >= fieldLo + fieldWidth + 1e-5f
+						&& (unorm[alphaLo] - fieldLo) * fieldInvRange >= 1.0001f)
+						return TileFill;
+					return TilePixels;
+				};
+				if (tiles)
+					tileKinds.resize((size_t)((t.x1 - t.x0) / kTileColumns + 1));
+
+				// Draws the pixels [lo, hi] (from t.x0) of row y, whose edge
+				// functions at t.x0 are row0 and row1.
+				const auto span = [&](int64_t y, int64_t lo, int64_t hi) {
+					uint8_t* dst = target.pixels + (size_t)y * pitch + (size_t)(t.x0 + lo) * 4;
+					if (solid && (t.solid == Triangle::SolidField || uniformRow(lo, hi))) {
+						fillSolid(dst, hi - lo + 1);
+						return;
+					}
+
+					if (!tiles) {
+						run(pixels, dst, row0 + lo * dx0, row1 + lo * dx1, dx0, dx1, hi - lo + 1);
+						return;
+					}
+
+					const int64_t group = (y - t.y0) / kTileRows;
+					if (group != tileGroup) {
+						tileGroup = group;
+						std::fill(tileKinds.begin(), tileKinds.end(), (uint8_t)TileUnknown);
+					}
+					for (int64_t x = lo; x <= hi; ) {
+						const int64_t column = x / kTileColumns;
+						uint8_t& kind = tileKinds[(size_t)column];
+						if (kind == TileUnknown)
+							kind = classify(group, column);
+						const int64_t end = (std::min)(hi, (column + 1) * kTileColumns - 1);
+						uint8_t* at = dst + (x - lo) * 4;
+						if (kind == TileFill)
+							fillSolid(at, end - x + 1);
+						else if (kind == TilePixels)
+							run(pixels, at, row0 + x * dx0, row1 + x * dx1, dx0, dx1, end - x + 1);
+						x = end + 1;
+					}
+				};
+
 				for (int64_t y = y0; y <= y1; ++y, row0 += dy0, row1 += dy1, row2 += dy2)
 				{
 					// The pixels of this row inside all three edges.
@@ -599,123 +927,171 @@ namespace gui
 					clipSpan(row2 + bias2, dx2, lo, hi);
 					if (lo > hi)
 						continue;
-
-					uint8_t* dst = target.pixels + (size_t)y * pitch + (size_t)(t.x0 + lo) * 4;
-					if (solid && (t.solid == Triangle::SolidField || uniformRow(lo, hi))) {
-						fillSolid(dst, hi - lo + 1);
+					if (!hiddenCount) {
+						span(y, lo, hi);
 						continue;
 					}
 
-					int64_t w0 = row0 + lo * dx0, w1 = row1 + lo * dx1;
-					for (int64_t i = lo; i <= hi; ++i, w0 += dx0, w1 += dx1, dst += 4)
-					{
-						const float l0 = (float)((double)w0 * invArea);
-						const float l1 = (float)((double)w1 * invArea);
-						const float l2 = 1.f - l0 - l1;
-
-						const float u = l0 * A.u + l1 * B.u + l2 * C.u;
-						const float v = l0 * A.v + l1 * B.v + l2 * C.v;
-						const uint8_t* tp;
-						float ta;	// the texture's alpha, or the field's coverage
-						if (field) {
-							// The field filtered bilinearly, as the GPU devices'
-							// shaders do by hand, then smoothstep around the edge.
-							const float px = u * ftw - 0.5f, py = v * fth - 0.5f;
-							const float flx = std::floor(px), fly = std::floor(py);
-							const float fx = px - flx, fy = py - fly;
-							int tx0 = (int)flx, ty0 = (int)fly;
-							int tx1 = tx0 + 1, ty1 = ty0 + 1;
-							tx0 = tx0 < 0 ? 0 : (tx0 >= tw ? tw - 1 : tx0);
-							tx1 = tx1 < 0 ? 0 : (tx1 >= tw ? tw - 1 : tx1);
-							ty0 = ty0 < 0 ? 0 : (ty0 >= th ? th - 1 : ty0);
-							ty1 = ty1 < 0 ? 0 : (ty1 >= th ? th - 1 : ty1);
-							const float f00 = unorm[texels[((size_t)ty0 * tw + tx0) * 4 + 3]];
-							const float f10 = unorm[texels[((size_t)ty0 * tw + tx1) * 4 + 3]];
-							const float f01 = unorm[texels[((size_t)ty1 * tw + tx0) * 4 + 3]];
-							const float f11 = unorm[texels[((size_t)ty1 * tw + tx1) * 4 + 3]];
-							const float top = f00 + (f10 - f00) * fx;
-							const float bottom = f01 + (f11 - f01) * fx;
-							const float value = top + (bottom - top) * fy;
-							float s = (value - fieldLo) * fieldInvRange;
-							if (!(s > 0.f))
-								continue;	// outside: leaves the pixel as it is
-							if (s > 1.f) s = 1.f;
-							ta = s * s * (3.f - 2.f * s);
-							tp = kWhite;
-						} else {
-							int tx = (int)std::floor(u * ftw);
-							int ty = (int)std::floor(v * fth);
-							tx = tx < 0 ? 0 : (tx >= tw ? tw - 1 : tx);
-							ty = ty < 0 ? 0 : (ty >= th ? th - 1 : ty);
-							tp = texels + ((size_t)ty * tw + tx) * 4;
-							if (!tp[3])
-								continue;	// a clear texel leaves the pixel as it is
-							ta = unorm[tp[3]];
-						}
-
-						float cr, cg, cb, ca;
-						if (flat) {
-							cr = A.r; cg = A.g; cb = A.b; ca = A.a;
-						} else {
-							cr = l0 * A.r + l1 * B.r + l2 * C.r;
-							cg = l0 * A.g + l1 * B.g + l2 * C.g;
-							cb = l0 * A.b + l1 * B.b + l2 * C.b;
-							ca = l0 * A.a + l1 * B.a + l2 * C.a;
-						}
-
-						const float sa = ca * ta;
-						if (!(sa > 0.f))
-							continue;	// leaves the pixel as it is in both blend modes
-						const float sr = cr * unorm[tp[0]];
-						const float sg = cg * unorm[tp[1]];
-						const float sb = cb * unorm[tp[2]];
-
-						if (sa >= 1.f && !additive) {
-							// Opaque: dst * 0 adds nothing.
-							dst[ri] = toUnorm8(sr);
-							dst[1] = toUnorm8(sg);
-							dst[bi] = toUnorm8(sb);
-							dst[3] = 255;
+					// The row's hidden runs, sorted, and the pixels between them.
+					int64_t runs[kMaxHidden][2];
+					size_t n = 0;
+					for (size_t r = 0; r < hiddenCount; ++r) {
+						const PixelRect& h = hidden[r];
+						if (y < h.y0 || y > h.y1)
 							continue;
+						const int64_t a = h.x0 - t.x0, b = h.x1 - t.x0;
+						size_t at = n++;
+						for (; at > 0 && runs[at - 1][0] > a; --at) {
+							runs[at][0] = runs[at - 1][0];
+							runs[at][1] = runs[at - 1][1];
 						}
-
-						// src * srcAlpha + dst * (1 - srcAlpha), or + dst * 1.
-						const float k = additive ? 1.f : 1.f - sa;
-						dst[ri] = blendChannel(sr, sa, unorm[dst[ri]], k);
-						dst[1] = blendChannel(sg, sa, unorm[dst[1]], k);
-						dst[bi] = blendChannel(sb, sa, unorm[dst[bi]], k);
-						dst[3] = blendChannel(sa, sa, unorm[dst[3]], k);
+						runs[at][0] = a;
+						runs[at][1] = b;
 					}
+					int64_t from = lo;
+					for (size_t r = 0; r < n && from <= hi; ++r) {
+						if (runs[r][0] > from)
+							span(y, from, (std::min)(hi, runs[r][0] - 1));
+						from = (std::max)(from, runs[r][1] + 1);
+					}
+					if (from <= hi)
+						span(y, from, hi);
 				}
 			}
 
 			// Draws the queued triangles in order, band by band.
 			void flush()
 			{
-				if (queue.empty())
+				if (queue.empty()) {
+					occluders.clear();
 					return;
+				}
 				const int64_t height = (int64_t)target.height;
 				const int bands = (int)((height + kBandRows - 1) / kBandRows);
 				const unsigned int count = threadsToUse();
 
+				// Each band's triangles and occluders, in queue order.
+				if (bandTriangles.size() < (size_t)bands) {
+					bandTriangles.resize((size_t)bands);
+					bandOccluders.resize((size_t)bands);
+				}
+				for (int b = 0; b < bands; ++b) {
+					bandTriangles[(size_t)b].clear();
+					bandOccluders[(size_t)b].clear();
+				}
+				for (size_t i = 0; i < queue.size(); ++i)
+					for (int64_t b = queue[i].y0 / kBandRows; b <= queue[i].y1 / kBandRows; ++b)
+						bandTriangles[(size_t)b].push_back((uint32_t)i);
+				for (size_t i = 0; i < occluders.size(); ++i)
+					for (int64_t b = occluders[i].rect.y0 / kBandRows; b <= occluders[i].rect.y1 / kBandRows; ++b)
+						bandOccluders[(size_t)b].push_back((uint32_t)i);
+
+				const std::function<void(int)> band = [this, height](int index) {
+					const int64_t begin = (int64_t)index * kBandRows;
+					const int64_t end = (std::min)(begin + kBandRows, height);
+					const std::vector<uint32_t>& later = bandOccluders[(size_t)index];
+					size_t firstLater = 0;
+					for (uint32_t i : bandTriangles[(size_t)index]) {
+						const Triangle& t = queue[i];
+						// The occluders queued after it, clipped to the part of
+						// its box in this band.
+						while (firstLater < later.size() && occluders[later[firstLater]].first <= i)
+							++firstLater;
+						const PixelRect box = { t.x0, t.x1, (std::max)(t.y0, begin), (std::min)(t.y1, end - 1) };
+						PixelRect hidden[kMaxHidden];
+						size_t n = 0;
+						bool covered = false;
+						for (size_t k = firstLater; k < later.size(); ++k) {
+							const PixelRect& r = occluders[later[k]].rect;
+							const PixelRect h = { (std::max)(r.x0, box.x0), (std::min)(r.x1, box.x1),
+								(std::max)(r.y0, box.y0), (std::min)(r.y1, box.y1) };
+							if (h.x0 > h.x1 || h.y0 > h.y1)
+								continue;
+							if (h.x0 == box.x0 && h.x1 == box.x1 && h.y0 == box.y0 && h.y1 == box.y1) {
+								covered = true;
+								break;
+							}
+							if (n < kMaxHidden)
+								hidden[n++] = h;
+						}
+						if (!covered)
+							draw(t, begin, end, hidden, n);
+					}
+				};
+
 				if (count <= 1 || bands <= 1) {
 					if (count <= 1)
 						workers.reset();	// stop the threads a larger count started
-					for (const Triangle& t : queue)
-						draw(t, 0, height);
+					for (int b = 0; b < bands; ++b)
+						band(b);
 				} else {
 					if (!workers || workers->size() != count - 1)
 						workers.reset(new Workers(count - 1));
-					const std::function<void(int)> band = [this, height](int index) {
-						const int64_t begin = (int64_t)index * kBandRows;
-						const int64_t end = (std::min)(begin + kBandRows, height);
-						for (const Triangle& t : queue)
-							if (t.y1 >= begin && t.y0 < end)
-								draw(t, begin, end);
-					};
 					workers->run(bands, band);
 				}
 				queue.clear();
+				occluders.clear();
+			}
+
+			// Whether a triangle's every pixel gets one opaque colour,
+			// whatever was under it.
+			static bool opaqueFill(const Triangle& t)
+			{
+				if (t.additive || !(t.A.a >= 1.f))
+					return false;
+				if (t.solid == Triangle::SolidField)
+					return true;
+				// Texel triangles fill all their rows when the uniform texels
+				// are the whole texture, as clamping keeps every sample on it.
+				const TextureSoftware& tex = *t.texture;
+				return t.solid == Triangle::SolidTexels && t.texel[3] == 255
+					&& t.texelBox[0] == 0 && t.texelBox[1] == (int)tex.m_width - 1
+					&& t.texelBox[2] == 0 && t.texelBox[3] == (int)tex.m_height - 1;
+			}
+
+			// Records the quad whose triangles were just queued at first and
+			// first + 1 as an occluder, when they are opaque fills that make
+			// up an axis-aligned rectangle.
+			void addOccluder(const float (&pos)[4][2], size_t first)
+			{
+				if (!opaqueFill(queue[first]) || !opaqueFill(queue[first + 1]))
+					return;
+				// The corners as setup() snaps them.
+				Point p[4];
+				for (int i = 0; i < 4; ++i) {
+					p[i].x = (int64_t)std::llround((double)pos[i][0] * kSubpixel);
+					p[i].y = (int64_t)std::llround((double)pos[i][1] * kSubpixel);
+				}
+				const int64_t minX = (std::min)({ p[0].x, p[1].x, p[2].x, p[3].x });
+				const int64_t maxX = (std::max)({ p[0].x, p[1].x, p[2].x, p[3].x });
+				const int64_t minY = (std::min)({ p[0].y, p[1].y, p[2].y, p[3].y });
+				const int64_t maxY = (std::max)({ p[0].y, p[1].y, p[2].y, p[3].y });
+				// Every corner on the box's corners, and 1-2 (the triangles'
+				// shared edge) and 0-3 its diagonals.
+				for (int i = 0; i < 4; ++i)
+					if ((p[i].x != minX && p[i].x != maxX) || (p[i].y != minY && p[i].y != maxY))
+						return;
+				const auto opposite = [&](int i, int j) { return p[i].x != p[j].x && p[i].y != p[j].y; };
+				if (!opposite(1, 2) || !opposite(0, 3) || (p[0].x == p[1].x && p[0].y == p[1].y)
+					|| (p[0].x == p[2].x && p[0].y == p[2].y))
+					return;
+				// Pixel centres strictly inside the box: each is strictly
+				// inside one triangle or on their shared edge, which the fill
+				// rule gives to exactly one of them.
+				const int64_t half = kSubpixel / 2;
+				const auto floorDiv = [](int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+				PixelRect r;
+				r.x0 = floorDiv(minX - half, kSubpixel) + 1;
+				r.x1 = -floorDiv(-(maxX - half), kSubpixel) - 1;
+				r.y0 = floorDiv(minY - half, kSubpixel) + 1;
+				r.y1 = -floorDiv(-(maxY - half), kSubpixel) - 1;
+				r.x0 = (std::max<int64_t>)(r.x0, 0);
+				r.y0 = (std::max<int64_t>)(r.y0, 0);
+				r.x1 = (std::min<int64_t>)(r.x1, (int64_t)target.width - 1);
+				r.y1 = (std::min<int64_t>)(r.y1, (int64_t)target.height - 1);
+				if (r.x0 > r.x1 || r.y0 > r.y1)
+					return;
+				occluders.push_back({ r, (uint32_t)first });
 			}
 
 			void quads(const RenderDevice& owner, const QuadVertex* v, size_t count, const TextureSoftware& tex, bool additive)
@@ -738,10 +1114,13 @@ namespace gui
 					// The triangles 0-2-1 and 1-2-3, as the GPU devices index them.
 					const float t0[3][2] = { { pos[0][0], pos[0][1] }, { pos[2][0], pos[2][1] }, { pos[1][0], pos[1][1] } };
 					const Attributes a0[3] = { attr[0], attr[2], attr[1] };
+					const size_t first = queue.size();
 					setup(t0, a0, tex, additive, v[0].sdfEdge, v[0].sdfSoftness);
 					const float t1[3][2] = { { pos[1][0], pos[1][1] }, { pos[2][0], pos[2][1] }, { pos[3][0], pos[3][1] } };
 					const Attributes a1[3] = { attr[1], attr[2], attr[3] };
 					setup(t1, a1, tex, additive, v[0].sdfEdge, v[0].sdfSoftness);
+					if (solidFills && queue.size() == first + 2)
+						addOccluder(pos, first);
 				}
 			}
 		};
