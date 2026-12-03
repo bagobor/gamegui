@@ -321,12 +321,35 @@ namespace gui
 			point local = transformToWndCoord(pt);
 			local -= m_area.getPosition();
 			local.x -= m_editOffset;
-			std::wstring outtext(m_editText);
-			if(m_password)
-				outtext.assign(outtext.length(), m_maskChar);
-			ret = m_font->getCharAtPixel(outtext, local.x);
+			const size_t shown = m_font->getCharAtPixel(shownText(), local.x);
+			// back to an offset into the edited text: in a password box each
+			// mask stands for one character, which may be a pair
+			if (!m_password)
+				ret = shown;
+			else
+				for (size_t i = 0; i < shown && ret < m_editText.length(); ++i)
+					ret = nextPos(m_editText, ret);
 		}
 		return snapPos(m_editText, ret);
+	}
+
+	std::wstring Editbox::shownText() const
+	{
+		if (!m_password)
+			return m_editText;
+		return std::wstring(shownPos(m_editText.length()), m_maskChar);
+	}
+
+	size_t Editbox::shownPos(size_t pos) const
+	{
+		if (!m_password)
+			return pos;
+		pos = (std::min)(pos, m_editText.length());
+		size_t shown = 0;
+		for (size_t i = 0; i < pos; ++i)
+			if (!(i > 0 && isTrail(m_editText[i]) && isLead(m_editText[i - 1])))
+				++shown;
+		return shown;
 	}
 
 	void Editbox::clampCaret()
@@ -391,10 +414,8 @@ namespace gui
 			m_editOffset = 0.f;
 			return;
 		}
-		std::wstring outtext(m_editText);
-		if(m_password)
-			outtext.assign(outtext.length(), m_maskChar);
-		float cursor = m_font->getFormattedTextExtent(outtext.substr(0, offset), Rect(), m_format);
+		const std::wstring outtext = shownText();
+		float cursor = m_font->getFormattedTextExtent(outtext.substr(0, shownPos(offset)), Rect(), m_format);
 		float width = m_area.getWidth() - 6.f;
 		// the caret right of the box: scroll the text left until it shows
 		if(cursor + m_editOffset > width)
@@ -474,9 +495,7 @@ namespace gui
 		dest.m_top += 1.f;
 		dest.m_bottom -= 1.f;
 
-		std::wstring outtext(m_editText);
-		if(m_password)
-			outtext.assign(outtext.length(), m_maskChar);
+		const std::wstring outtext = shownText();
 		
 		Rect clip(finalClip);
 		
@@ -496,10 +515,10 @@ namespace gui
 			float stops = 0.f;
 			if(m_selectionStart > 0)
 			{
-				std::wstring tmp = outtext.substr(0, m_selectionStart);
+				std::wstring tmp = outtext.substr(0, shownPos(m_selectionStart));
 				starts = m_font->getFormattedTextExtent(tmp, Rect(), m_format);
 			}
-			std::wstring tmp1 = outtext.substr(0, m_selectionEnd);
+			std::wstring tmp1 = outtext.substr(0, shownPos(m_selectionEnd));
 			stops = m_font->getFormattedTextExtent(tmp1, Rect(), m_format);
 			
 			if(m_selectImg)
@@ -532,7 +551,7 @@ namespace gui
 			float x = 0.f;
 			if(m_caretPos)
 			{
-				std::wstring tmp = outtext.substr(0, m_caretPos);
+				std::wstring tmp = outtext.substr(0, shownPos(m_caretPos));
 				x = m_font->getFormattedTextExtent(tmp, Rect(), m_format);
 			}
 			imgSize = m_caretImg->size();

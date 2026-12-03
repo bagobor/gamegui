@@ -59,6 +59,26 @@ namespace
 		bool horizontal() const { return m_horiz; }
 	};
 
+	struct ProbeEdit : gui::Editbox
+	{
+		using gui::Editbox::Editbox;
+		std::wstring shown() const { return shownText(); }
+		size_t shownAt(size_t pos) const { return shownPos(pos); }
+	};
+
+	void test_password_mask()
+	{
+		Fixture fx;
+		ProbeEdit edit(fx.system, "Password");
+		edit.setMaxLength(100);
+		edit.setText("a\xF0\x9F\x98\x80" "b");
+		CHECK(edit.shown() == gui::UTF8ToUTF16("a\xF0\x9F\x98\x80" "b"), "password: a plain box shows its text");
+		edit.setPassword(true);
+		CHECK(edit.shown() == L"***", "password: one mask per character, a pair included");
+		CHECK(edit.shownAt(1) == 1 && edit.shownAt(3) == 2 && edit.shownAt(4) == 3,
+			"password: caret offsets skip the second unit of a pair");
+	}
+
 	void test_list_clear()
 	{
 		Fixture fx;
@@ -223,6 +243,7 @@ int main(int argc, char** argv)
 	test_load_non_root();
 	test_categorized_clear();
 	test_editbox_text();
+	test_password_mask();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
