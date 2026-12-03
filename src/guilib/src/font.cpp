@@ -6,9 +6,7 @@
 #include "utils.h"
 #include "memorystats.h"
 
-// amount of bits in a unsigned int
-#define BITS_PER_UINT   (sizeof (unsigned int) * 8)
-// must be a power of two
+// glyphs made at a time; must be a power of two
 #define GLYPHS_PER_PAGE 256
 #define MAX_FONT_SIZE 256
 
@@ -20,56 +18,26 @@ namespace gui
 		return floorf(v * pixel_scale + 0.5f) / pixel_scale;
 	}
 
-	// DefaultWhitespace and DefaultWrapDelimiters, asked per character
-	static inline bool isWhitespace(wchar_t c)
+	// Calls f(begin, end) for each paragraph of the text: the parts between
+	// line feeds, without the carriage return of a CR LF.
+	template <class F>
+	static void forEachParagraph(const std::wstring& text, F f)
 	{
-		return c == L' ' || c == L'\n' || c == L'\t' || c == L'\r';
-	}
-
-	static inline bool isWrapDelimiter(wchar_t c)
-	{
-		switch (c)
+		size_t start = 0;
+		for (;;)
 		{
-		case L',': case L'.': case L':': case L';': case L'!': case L'?': case L'-':
-		case L' ': case L'\n': case L'\t': case L'\r':
-			return true;
-		default:
-			return false;
+			size_t end = text.find(L'\n', start);
+			const bool last = end == std::wstring::npos;
+			if (last)
+				end = text.length();
+			size_t stop = end;
+			if (stop > start && text[stop - 1] == L'\r')
+				--stop;
+			f(text.data() + start, stop - start);
+			if (last)
+				break;
+			start = end + 1;
 		}
-	}
-
-	// The length of the word that starts at 'start': the delimiters before
-	// it, the word, and the punctuation that follows it. 'open' is set when
-	// the word runs to the end of the text with no delimiter after it; only
-	// such a word is ever cut short to fit a line.
-	static size_t wordLength(const wchar_t* text, size_t length, size_t start, bool& open)
-	{
-		open = false;
-		size_t word_start = start;
-		while (word_start < length && isWrapDelimiter(text[word_start]))
-			++word_start;
-
-		// only delimiters are left (text ending in a full stop): they are the
-		// last word. Returning nothing here would stall the callers' loops.
-		if (word_start >= length)
-			return length - std::min(start, length);
-
-		size_t word_end = word_start;
-		while (word_end < length && !isWrapDelimiter(text[word_end]))
-			++word_end;
-
-		if (word_end == length)
-		{
-			open = true;
-			return length - start;
-		}
-
-		// punctuation stays with the word it follows, so that a line never
-		// starts with a comma or a full stop
-		while (word_end < length && isWrapDelimiter(text[word_end]) && !isWhitespace(text[word_end]))
-			++word_end;
-
-		return word_end - start;
 	}
 
 	const argb_t Font::DefaultColour = 0xFFFFFFFF;
@@ -84,8 +52,6 @@ namespace gui
 		m_ascender (0),
 		m_descender (0),
 		m_height (0),   
-		m_maxCodepoint (0),
-		m_glyphPageLoaded (0),
 		m_render(render),
 		m_spacing(1.f)
 	{
@@ -95,84 +61,49 @@ namespace gui
 
 	Font::~Font(void)
 	{
-		delete [] m_glyphPageLoaded;
 	}
 
 	size_t Font::memoryUsage() const
 	{
-		typedef std::pair<const utf32, float> KerningEntry;
 		size_t bytes = sizeof(*this) + m_name.capacity() + m_fileName.capacity();
-		for (const auto& glyph : m_cp_map)
-		{
-			bytes += sizeof(glyph) + kTreeNodeOverhead;
-			bytes += glyph.second.kerningCount() * (sizeof(KerningEntry) + kTreeNodeOverhead);
-		}
-		bytes += m_cp_map_index.size() * (sizeof(CodepointMapIndex::value_type) + kHashNodeOverhead);
-		bytes += m_cp_map_index.bucket_count() * sizeof(void*);
-		bytes += m_fastGlyphs.capacity() * sizeof(const FontGlyph*);
+		bytes += m_glyphs.capacity() * sizeof(FontGlyph);
+		bytes += m_glyphPageLoaded.capacity() / 8;
+		bytes += m_shaper.memoryUsage();
 		return bytes;
 	}
 
-	void Font::setMaxCodepoint (utf32 codepoint)
+	void Font::setGlyphCount (uint32_t glyph_count)
 	{
-		m_maxCodepoint = codepoint;
-
-		delete [] m_glyphPageLoaded;
-
-		unsigned int npages = (codepoint + GLYPHS_PER_PAGE) / GLYPHS_PER_PAGE;
-		unsigned int size = (npages + BITS_PER_UINT - 1) / BITS_PER_UINT;
-		m_glyphPageLoaded = new unsigned int [size];
-		memset (m_glyphPageLoaded, 0, size * sizeof (unsigned int));
-
-		m_fieldPageLoaded.assign(npages, false);
-
-		// Text asks for a glyph per character per frame. The glyphs of the
-		// low code points (Latin, Greek, Cyrillic, punctuation, up to the CJK
-		// blocks) are found by index; the rest go through the hash index.
-		// m_cp_map is a std::map, so the glyphs stay where they are.
-		m_fastGlyphs.assign(std::min<size_t>((size_t)codepoint + 1, kFastGlyphs), nullptr);
-		for (CodepointMap::const_iterator it = m_cp_map.begin(); it != m_cp_map.end() && it->first < m_fastGlyphs.size(); ++it)
-			m_fastGlyphs[it->first] = &it->second;
+		m_glyphs.assign(glyph_count, FontGlyph());
+		const size_t pages = (glyph_count + GLYPHS_PER_PAGE - 1) / GLYPHS_PER_PAGE;
+		m_glyphPageLoaded.assign(pages, false);
 	}
 
-	const FontGlyph *Font::getGlyphData (utf32 codepoint)
+	const FontGlyph *Font::getGlyphData (uint32_t glyph_index)
 	{
-		if (codepoint > m_maxCodepoint)
-			return 0;
+		if (glyph_index >= m_glyphs.size())
+			return nullptr;
 
-		if (m_glyphPageLoaded)
+		// glyph images are made a page at a time, the first time text uses one
+		const size_t page = glyph_index / GLYPHS_PER_PAGE;
+		if (!m_glyphPageLoaded[page])
 		{
-			// Check if glyph page has been rasterized
-			unsigned int page = codepoint / GLYPHS_PER_PAGE;
-			unsigned int mask = 1 << (page & (BITS_PER_UINT - 1));
-			if (!(m_glyphPageLoaded [page / BITS_PER_UINT] & mask))
-			{
-				m_glyphPageLoaded [page / BITS_PER_UINT] |= mask;
-				rasterize (codepoint & ~(GLYPHS_PER_PAGE - 1),
-						   codepoint | (GLYPHS_PER_PAGE - 1));
-			}
+			m_glyphPageLoaded[page] = true;
+			const uint32_t start = glyph_index & ~(uint32_t)(GLYPHS_PER_PAGE - 1);
+			rasterize(start, std::min<uint32_t>(start + GLYPHS_PER_PAGE, (uint32_t)m_glyphs.size()));
 		}
-
-		if (codepoint < m_fastGlyphs.size())
-			return m_fastGlyphs[codepoint];
-
-		CodepointMapIndex::const_iterator pos = m_cp_map_index.find (codepoint);
-		return (pos != m_cp_map_index.end()) ? &pos->second->second : 0;
+		return &m_glyphs[glyph_index];
 	}
 
-	const FontGlyph* Font::getDistanceFieldGlyph(utf32 codepoint)
+	const FontGlyph* Font::getDistanceFieldGlyph(uint32_t glyph_index)
 	{
-		const FontGlyph* glyph = getGlyphData(codepoint);
+		const FontGlyph* glyph = getGlyphData(glyph_index);
 		if (!glyph || glyph->getDistanceField())
 			return glyph;
 
-		// fields are made a page at a time, the first time an effect needs one
-		const size_t page = codepoint / GLYPHS_PER_PAGE;
-		if (page < m_fieldPageLoaded.size() && !m_fieldPageLoaded[page])
-		{
-			m_fieldPageLoaded[page] = true;
-			rasterizeDistanceField(codepoint & ~(GLYPHS_PER_PAGE - 1), codepoint | (GLYPHS_PER_PAGE - 1));
-		}
+		// Fields are slow to make: only the glyphs effects draw get one. Text
+		// drawn with effects makes all of its glyphs' fields at once.
+		rasterizeDistanceFields(std::vector<uint32_t>(1, glyph_index));
 		return glyph;
 	}
 
@@ -205,40 +136,55 @@ namespace gui
 		m_layer.softness = w * per_texel;
 	}
 
-	void Font::extendExtent(LineExtent& extent, const wchar_t* text, size_t length, float x_scale)
+	ShapedTextPtr Font::shapeParagraph(const wchar_t* text, size_t length, float wrap_width)
 	{
-		for (size_t c = 0; c < length; ++c)
+		return m_shaper.shape(text, length, wrap_width);
+	}
+
+	float Font::getInkWidth(const ShapedText& shaped, size_t line)
+	{
+		float& ink = shaped.inkWidths[line];
+		if (ink >= 0.f)
+			return ink;
+
+		// Text is as wide as where its pen stops, or as the right edge of a
+		// glyph that reaches past that: an italic's overhang.
+		const ShapedLine& l = shaped.lines[line];
+		float width = l.advance;
+		for (uint32_t i = 0; i < l.glyphCount; ++i)
 		{
-	#ifdef GUI_KERNING_ENABLED
-			if (extent.last)
-				extent.advance += getKerning(extent.lastChar, *extent.last, text[c]) * x_scale;
-	#endif
-			const FontGlyph* glyph = getGlyphData(text[c]);
-			extent.last = glyph;
-			extent.lastChar = text[c];
-
-			if (glyph)
-			{
-				const float width = glyph->getRenderedAdvance(x_scale);
-
-				if (extent.advance + width > extent.reach)
-					extent.reach = extent.advance + width;
-
-				extent.advance += glyph->getAdvance(x_scale);
-			}
+			const ShapedGlyph& g = shaped.glyphs[l.firstGlyph + i];
+			if (const FontGlyph* glyph = getGlyphData(g.glyph))
+				if (glyph->getImage())
+					width = std::max(width, g.x + glyph->getRenderedAdvance(1.f));
 		}
+		ink = width;
+		return width;
 	}
 
 	float Font::getTextExtent(const wchar_t* text, size_t length, float x_scale)
 	{
-		LineExtent extent;
-		extendExtent(extent, text, length, x_scale);
-		return extent.value();
+		// the widest line, if the text has more than one
+		float widest = 0.f;
+		ShapedTextPtr shaped = shapeParagraph(text, length, 0.f);
+		for (size_t i = 0; i < shaped->lines.size(); ++i)
+			widest = std::max(widest, getInkWidth(*shaped, i));
+		return widest * x_scale;
 	}
 
 	float Font::getTextExtent(const std::wstring& text, float x_scale)
 	{
-		return getTextExtent(text.data(), text.length(), x_scale);
+		float widest = 0.f;
+		forEachParagraph(text, [&](const wchar_t* line, size_t length)
+		{
+			widest = std::max(widest, getTextExtent(line, length, x_scale));
+		});
+		return widest;
+	}
+
+	float Font::getTextExtent(const std::string& text, float x_scale) 
+	{ 
+		return getTextExtent(UTF8ToUTF16(text),x_scale); 
 	}
 
 	size_t Font::getCharAtPixel (const std::string& text, float pixel, float x_scale)
@@ -253,99 +199,26 @@ namespace gui
 
 	size_t Font::getCharAtPixel(const wchar_t* text, size_t char_count, size_t start_char, float pixel, float x_scale)
 	{
-		const FontGlyph* glyph;
-		float cur_extent = 0;
-
 		// handle simple cases
-		if ((pixel <= 0) || (char_count <= start_char))
+		if ((pixel <= 0) || (char_count <= start_char) || x_scale <= 0.f)
 			return start_char;
 
-		for (size_t c = start_char; c < char_count; ++c)
+		// The glyph under the pixel, from the left: in right-to-left text
+		// that is a character later in the text than the one after it.
+		ShapedTextPtr shaped = shapeParagraph(text + start_char, char_count - start_char, 0.f);
+		const float x = pixel / x_scale;
+		float line_start = 0.f;
+		for (const ShapedLine& line : shaped->lines)
 		{
-			glyph = getGlyphData(text[c]);
-
-			if (glyph)
+			for (uint32_t i = 0; i < line.glyphCount; ++i)
 			{
-				cur_extent += glyph->getAdvance(x_scale);
-	#ifdef GUI_KERNING_ENABLED
-				if (c < char_count - 1)
-					cur_extent += getKerning(text[c], *glyph, text[c+1]) * x_scale;
-	#endif
-				if (pixel < cur_extent)
-					return c;
+				const ShapedGlyph& g = shaped->glyphs[line.firstGlyph + i];
+				if (x < line_start + g.x + g.advance)
+					return start_char + g.offset;
 			}
+			line_start += line.advance;
 		}
-
 		return char_count;
-	}
-
-	bool Font::nextWrappedLine(const wchar_t* text, size_t length, float wrap_width, float x_scale, WrapCursor& w)
-	{
-		if (w.last)
-			return false;
-
-		bool open;
-		if (!w.started)
-		{
-			// the first word: it starts the line whatever its width
-			w.started = true;
-			size_t count = wordLength(text, length, 0, open);
-			if (open)
-				count = std::min(count, getCharAtPixel(text, length, 0, wrap_width, x_scale));
-			w.pos = count;
-			extendExtent(w.line, text, count, x_scale);
-		}
-
-		// while there are words left in the text...
-		for (;;)
-		{
-			size_t rest = w.pos;
-			while (rest < length && isWhitespace(text[rest]))
-				++rest;
-			if (rest >= length)
-				break;
-
-			const size_t word = w.pos;
-			size_t count = wordLength(text, length, word, open);
-			if (open)
-			{
-				// a last word too long for what is left of the line is cut there
-				const size_t fits = getCharAtPixel(text, length, word, wrap_width - w.line.value(), x_scale) - word;
-				count = std::min(count, std::max(fits, (size_t)1));
-			}
-			w.pos += count;
-
-			// if the new word would make the line too long
-			if ((w.line.value() + getTextExtent(text + word, count, x_scale)) > wrap_width)
-			{
-				w.begin = w.lineBegin;
-				w.end = word;
-				w.extent = w.line.value();
-
-				// the next line starts with this word, without its whitespace
-				size_t start = word;
-				while (start < w.pos && isWhitespace(text[start]))
-					++start;
-				w.lineBegin = start;
-				w.line = LineExtent();
-				extendExtent(w.line, text + start, w.pos - start, x_scale);
-				return true;
-			}
-
-			// add the word to the line
-			extendExtent(w.line, text + word, count, x_scale);
-		}
-
-		w.begin = w.lineBegin;
-		w.end = w.pos;
-		w.extent = w.line.value();
-		w.last = true;
-		return true;
-	}
-
-	float Font::getTextExtent(const std::string& text, float x_scale) 
-	{ 
-		return getTextExtent(UTF8ToUTF16(text),x_scale); 
 	}
 
 	size_t Font::getFormattedLineCount(const std::string& text, const Rect& format_area, TextFormatting fmt, float x_scale)
@@ -357,29 +230,14 @@ namespace gui
 	{
 		// handle simple non-wrapped cases.
 		if ((fmt == LeftAligned) || (fmt == Centred) || (fmt == RightAligned) || (fmt == Justified))
-		{
 			return std::count(text.begin(), text.end(), '\n') + 1;
-		}
 
-		// handle wraping cases
-		size_t lineStart = 0, lineEnd = 0;
-		const float wrap_width = format_area.getWidth();
+		const float wrap_width = x_scale > 0.f ? format_area.getWidth() / x_scale : 0.f;
 		size_t line_count = 0;
-
-		while (lineEnd < text.length())
+		forEachParagraph(text, [&](const wchar_t* line, size_t length)
 		{
-			if ((lineEnd = text.find_first_of('\n', lineStart)) == std::wstring::npos)
-			{
-				lineEnd = text.length();
-			}
-
-			WrapCursor line;
-			while (nextWrappedLine(text.data() + lineStart, lineEnd - lineStart, wrap_width, x_scale, line))
-				line_count++;
-
-			lineStart = lineEnd + 1;
-		}
-
+			line_count += shapeParagraph(line, length, std::max(wrap_width, 1e-3f))->lines.size();
+		});
 		return line_count;
 	}
 
@@ -413,6 +271,8 @@ namespace gui
 			~LayerEnd() { active = false; }
 		} layerEnd = { m_layer.active };
 
+		prepareDistanceFields(text, draw_area, fmt, x_scale);
+
 		// Each layer is drawn for the whole text before the next, and all of
 		// them before the glyphs, so that no layer covers a neighbouring glyph.
 		const float scale = 0.5f * (x_scale + y_scale);
@@ -440,6 +300,126 @@ namespace gui
 		}
 	}
 
+	size_t Font::drawLines(const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale)
+	{
+		bool wrap = false;
+		TextFormatting line_fmt = fmt;
+		switch (fmt)
+		{
+		case LeftAligned: case RightAligned: case Centred: case Justified:
+			break;
+		case WordWrapLeftAligned: wrap = true; line_fmt = LeftAligned; break;
+		case WordWrapRightAligned: wrap = true; line_fmt = RightAligned; break;
+		case WordWrapCentred: wrap = true; line_fmt = Centred; break;
+		case WordWrapJustified: wrap = true; line_fmt = Justified; break;
+		default:
+			throw std::runtime_error("Font::drawText - Unknown or unsupported TextFormatting value specified.");
+		}
+		if (x_scale <= 0.f)
+			return 1;
+
+		// Lines wrap at the area's width; text is laid out at scale 1.
+		// A width of 0 still wraps, a word (or a letter) to a line.
+		const float wrap_width = wrap ? std::max(draw_area.getWidth() / x_scale, 1e-3f) : 0.f;
+		size_t line_count = 0;
+		Rect area = draw_area;
+
+		forEachParagraph(text, [&](const wchar_t* paragraph, size_t length)
+		{
+			ShapedTextPtr shaped = shapeParagraph(paragraph, length, wrap_width);
+			for (size_t i = 0; i < shaped->lines.size(); ++i)
+			{
+				// the last line of justified text is left aligned
+				const bool last = i + 1 == shaped->lines.size();
+				const TextFormatting this_fmt = (wrap && last && line_fmt == Justified) ? LeftAligned : line_fmt;
+				const vec3 pen(area.m_left, area.m_top + getBaseline(y_scale), z);
+				if (shaped->lines[i].glyphCount)
+					drawAligned(*shaped, i, area, pen, clip_rect, this_fmt, colours, x_scale, y_scale);
+				area.m_top += getLineSpacing(y_scale);
+				++line_count;
+			}
+		});
+
+		// should not return 0
+		return std::max(line_count, (size_t)1);
+	}
+
+	void Font::drawAligned(const ShapedText& shaped, size_t line, const Rect& draw_area, const vec3& pen, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale)
+	{
+		const float width = getInkWidth(shaped, line) * x_scale;
+		switch (fmt)
+		{
+		case RightAligned:
+			drawShapedLine(shaped, line, draw_area, vec3(draw_area.m_right - width, pen.y, pen.z), clip_rect, colours, x_scale, y_scale, 0.f);
+			break;
+
+		case Centred:
+			drawShapedLine(shaped, line, draw_area, vec3(draw_area.m_left + (draw_area.getWidth() - width) / 2.0f, pen.y, pen.z), clip_rect, colours, x_scale, y_scale, 0.f);
+			break;
+
+		case Justified:
+			{
+				// The room the line leaves in the area is shared by its spaces
+				// and tabs; a line wider than the area is drawn as it is.
+				const ShapedLine& l = shaped.lines[line];
+				unsigned int spaces = 0;
+				for (uint32_t i = 0; i < l.glyphCount; ++i)
+					if (shaped.glyphs[l.firstGlyph + i].space)
+						++spaces;
+				const float room = std::max(draw_area.getWidth() - width, 0.f);
+				drawShapedLine(shaped, line, draw_area, pen, clip_rect, colours, x_scale, y_scale, spaces ? room / spaces : 0.f);
+			}
+			break;
+
+		default:
+			drawShapedLine(shaped, line, draw_area, pen, clip_rect, colours, x_scale, y_scale, 0.f);
+			break;
+		}
+	}
+
+	void Font::drawShapedLine(const ShapedText& shaped, size_t line, const Rect& cull_area, const vec3& pen, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale, float per_space)
+	{
+		if (getCullArea(cull_area, x_scale, y_scale).getIntersection(clip_rect).empty())
+			return;
+
+		const ShapedLine& l = shaped.lines[line];
+		float extra = 0.f;
+		for (uint32_t i = 0; i < l.glyphCount; ++i)
+		{
+			const ShapedGlyph& g = shaped.glyphs[l.firstGlyph + i];
+			// glyph 0 is the font's "missing" box: such characters draw nothing
+			if (g.glyph)
+				if (const FontGlyph* glyph = getGlyphData(g.glyph))
+					if (glyph->getImage())
+						drawGlyph(g.glyph, *glyph, vec3(pen.x + g.x * x_scale + extra, pen.y + g.y * y_scale, pen.z),
+							clip_rect, colours, x_scale, y_scale);
+			if (g.space)
+				extra += per_space;
+		}
+	}
+
+	void Font::prepareDistanceFields(const std::wstring& text, const Rect& draw_area, TextFormatting fmt, float x_scale)
+	{
+		const bool wrap = fmt == WordWrapLeftAligned || fmt == WordWrapRightAligned || fmt == WordWrapCentred || fmt == WordWrapJustified;
+		// laid out as drawLines lays it out, so the layout is found cached
+		const float wrap_width = wrap ? std::max(draw_area.getWidth() / x_scale, 1e-3f) : 0.f;
+		std::vector<uint32_t> missing;
+		forEachParagraph(text, [&](const wchar_t* paragraph, size_t length)
+		{
+			ShapedTextPtr shaped = shapeParagraph(paragraph, length, wrap_width);
+			for (const ShapedGlyph& g : shaped->glyphs)
+				if (g.glyph)
+					if (const FontGlyph* glyph = getGlyphData(g.glyph))
+						if (glyph->getImage() && !glyph->getDistanceField())
+							missing.push_back(g.glyph);
+		});
+		if (missing.empty())
+			return;
+		std::sort(missing.begin(), missing.end());
+		missing.erase(std::unique(missing.begin(), missing.end()), missing.end());
+		rasterizeDistanceFields(missing);
+	}
+
 	Rect Font::getCullArea(const Rect& draw_area, float x_scale, float y_scale) const
 	{
 		if (!m_layer.active || m_fieldPixelScale <= 0.f)
@@ -451,155 +431,7 @@ namespace gui
 		return Rect(draw_area.m_left - rx, draw_area.m_top - ry, draw_area.m_right + rx, draw_area.m_bottom + ry);
 	}
 
-	void Font::drawLine(const wchar_t* text, size_t length, const float* extent, const Rect& draw_area, const vec3& pen, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale)
-	{
-		switch(fmt)
-		{
-		case LeftAligned:
-			drawTextLine(text, length, draw_area, pen, clip_rect, colours, x_scale, y_scale);
-			break;
-
-		case RightAligned:
-			{
-				const float width = extent ? *extent : getTextExtent(text, length, x_scale);
-				drawTextLine(text, length, draw_area, vec3(draw_area.m_right - width, pen.y, pen.z), clip_rect, colours, x_scale, y_scale);
-			}
-			break;
-
-		case Centred:
-			{
-				const float width = extent ? *extent : getTextExtent(text, length, x_scale);
-				drawTextLine(text, length, draw_area, vec3((draw_area.m_left + ((draw_area.getWidth() - width) / 2.0f)), pen.y, pen.z), clip_rect, colours, x_scale, y_scale);
-			}
-			break;
-
-		case Justified:
-			drawTextLineJustified(text, length, extent, draw_area, pen, clip_rect, colours, x_scale, y_scale);
-			break;
-
-		default:
-			throw std::runtime_error("Font::drawText - Unknown or unsupported TextFormatting value specified.");
-		}
-	}
-
-	size_t Font::drawLines(const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale)
-	{
-		size_t thisCount;
-		size_t lineCount = 0;
-
-		float	y_base = draw_area.m_top + getBaseline(y_scale);
-
-		Rect tmpDrawArea = draw_area;
-
-		size_t lineStart = 0, lineEnd = 0;
-
-		while (lineEnd < text.length())
-		{
-			if ((lineEnd = text.find_first_of(L"\n", lineStart)) == std::wstring::npos)
-				lineEnd = text.length();
-
-			// the line is drawn where it lies in the text, not from a copy
-			const wchar_t* currLine = text.data() + lineStart;
-			const size_t currLength = lineEnd - lineStart;
-			lineStart = lineEnd + 1;	// +1 to skip \n char
-
-			switch(fmt)
-			{
-			case LeftAligned:
-			case RightAligned:
-			case Centred:
-			case Justified:
-				drawLine(currLine, currLength, nullptr, tmpDrawArea, vec3(tmpDrawArea.m_left, y_base, z), clip_rect, fmt, colours, x_scale, y_scale);
-				thisCount = 1;
-				y_base += getLineSpacing(y_scale);
-				break;
-
-			case WordWrapLeftAligned:
-				thisCount = drawWrappedText(currLine, currLength, tmpDrawArea, z, clip_rect, LeftAligned, colours, x_scale, y_scale);
-				tmpDrawArea.m_top += thisCount * getLineSpacing(y_scale);
-				break;
-
-			case WordWrapRightAligned:
-				thisCount = drawWrappedText(currLine, currLength, tmpDrawArea, z, clip_rect, RightAligned, colours, x_scale, y_scale);
-				tmpDrawArea.m_top += thisCount * getLineSpacing(y_scale);
-				break;
-
-			case WordWrapCentred:
-				thisCount = drawWrappedText(currLine, currLength, tmpDrawArea, z, clip_rect, Centred, colours, x_scale, y_scale);
-				tmpDrawArea.m_top += thisCount * getLineSpacing(y_scale);
-				break;
-
-			case WordWrapJustified:
-				// no change needed
-				thisCount = drawWrappedText(currLine, currLength, tmpDrawArea, z, clip_rect, Justified, colours, x_scale, y_scale);
-				tmpDrawArea.m_top += thisCount * getLineSpacing(y_scale);
-				break;
-
-			default:
-				throw std::runtime_error("Font::drawText - Unknown or unsupported TextFormatting value specified.");
-			}
-
-			lineCount += thisCount;
-
-		}
-
-		// should not return 0
-		return std::max(lineCount, (size_t)1);
-	}
-
-	size_t Font::getNextWord(const std::wstring& in_string, size_t start_idx, size_t max_length, std::wstring& out_string) const
-	{
-		bool open;
-		size_t count = wordLength(in_string.data(), in_string.length(), start_idx, open);
-		if (open && count > max_length)
-			count = max_length;
-
-		out_string.assign(in_string, std::min(start_idx, in_string.length()), count);
-
-		return out_string.length();
-	}
-
-	size_t Font::drawWrappedText(const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale)
-	{
-		return drawWrappedText(text.data(), text.length(), draw_area, z, clip_rect, fmt, colours, x_scale, y_scale);
-	}
-
-	size_t Font::drawWrappedText(const wchar_t* text, size_t length, const Rect& draw_area, float z, const Rect& clip_rect, TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale)
-	{
-		if(Rect(draw_area).getIntersection(clip_rect).empty())
-			return 0;
-
-		size_t	line_count = 0;
-		Rect	dest_area(draw_area);
-		const float	wrap_width = draw_area.getWidth();
-
-		// The lines are ranges of the text. A word is measured on its own,
-		// and once more as it joins a line, never the line again from its
-		// start; a line's width is known when it is drawn.
-		WrapCursor line;
-		while (nextWrappedLine(text, length, wrap_width, x_scale, line))
-		{
-			// Last line is left aligned
-			const TextFormatting line_fmt = (line.last && fmt == Justified) ? LeftAligned : fmt;
-
-			if (line.end > line.begin)
-			{
-				const vec3 pen(dest_area.m_left, dest_area.m_top + getBaseline(y_scale), z);
-				drawLine(text + line.begin, line.end - line.begin, &line.extent, dest_area, pen, clip_rect, line_fmt, colours, x_scale, y_scale);
-			}
-			++line_count;
-
-			// update y co-ordinate for next line
-			if (!line.last)
-				dest_area.m_top += getLineSpacing(y_scale);
-		}
-
-		return line_count;
-	}
-
-	//#define PixelAligned(x)	( ( (float)(int)(( x ) + (( x ) > 0.0f ? 0.5f : -0.5f)) ) )
-
-	void Font::drawGlyph(utf32 codepoint, const FontGlyph& glyph, const vec3& pen, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
+	void Font::drawGlyph(uint32_t glyph_index, const FontGlyph& glyph, const vec3& pen, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
 	{
 		const float pixel_scale = m_render.getPixelScale();
 		// glyph bitmaps map one to one onto device pixels: keep them on the pixel grid
@@ -614,7 +446,7 @@ namespace gui
 			return;
 		}
 
-		const FontGlyph* field = getDistanceFieldGlyph(codepoint);
+		const FontGlyph* field = getDistanceFieldGlyph(glyph_index);
 		if (!field || !field->getDistanceField())
 			return;
 
@@ -635,87 +467,6 @@ namespace gui
 			m_layer.edge, m_layer.softness);
 	}
 
-	void Font::drawTextLine(const std::wstring& text,  const Rect& draw_area, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
-	{
-		drawTextLine(text.data(), text.length(), draw_area, position, clip_rect, colours, x_scale, y_scale);
-	}
-
-	void Font::drawTextLine(const wchar_t* text, size_t length, const Rect& draw_area, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
-	{
-		if(getCullArea(draw_area, x_scale, y_scale).getIntersection(clip_rect).empty())
-			return;
-
-		vec3 cur_pos(position);
-
-		for (size_t c = 0; c < length; ++c)
-		{ 
-			if (const FontGlyph* glyph = getGlyphData(text[c]))
-			{
-				drawGlyph(text[c], *glyph, cur_pos, clip_rect, colours, x_scale, y_scale);
-
-				cur_pos.x += glyph->getAdvance(x_scale);
-	#ifdef GUI_KERNING_ENABLED
-				if (c < length - 1)
-					cur_pos.x += getKerning(text[c], *glyph, text[c+1]) * x_scale;
-	#endif
-			}
-		}
-	}
-
-	void Font::drawTextLineJustified (const std::wstring& text, const Rect& draw_area, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
-	{
-		drawTextLineJustified(text.data(), text.length(), nullptr, draw_area, position, clip_rect, colours, x_scale, y_scale);
-	}
-
-	void Font::drawTextLineJustified (const wchar_t* text, size_t char_count, const float* extent, const Rect& draw_area, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale, float y_scale)
-	{
-		if(getCullArea(draw_area, x_scale, y_scale).getIntersection(clip_rect).empty())
-			return;
-
-		{
-			vec3 cur_pos(position);
-
-			const FontGlyph* glyph;
-
-			// Calculate the length difference between the justified text and the same text, left aligned
-			// This space has to be shared between the space characters of the line.
-			// Justified, the line is as wide as the area, or as itself when it is wider.
-			const float width = extent ? *extent : getTextExtent(text, char_count, x_scale);
-			float lost_space = (char_count ? std::max(draw_area.getWidth(), width) : 0.f) - width;
-
-			// The number of spaces and tabs in the current line
-			unsigned int space_count = 0;
-			size_t c;
-			for (c = 0; c < char_count; ++c)
-				if ((text[c] == ' ') || (text[c] == '\t'))
-					++space_count;
-
-			// The width that must be added to each space character in order to transform the left aligned text in justified text
-			float shared_lost_space = 0.0;
-			if (space_count > 0)
-				shared_lost_space = lost_space / (float)space_count;
-
-			for (c = 0; c < char_count; ++c)
-			{
-				glyph = getGlyphData(text[c]);
-
-				if (glyph)
-				{
-					drawGlyph(text[c], *glyph, cur_pos, clip_rect, colours, x_scale, y_scale);
-
-					cur_pos.x += glyph->getAdvance(x_scale);
-	#ifdef GUI_KERNING_ENABLED
-					if (c < char_count - 1)
-						cur_pos.x += getKerning(text[c], *glyph, text[c+1]) * x_scale;
-	#endif
-					// That's where we adjust the size of each space character
-					if ((text[c] == ' ') || (text[c] == '\t'))
-						cur_pos.x += shared_lost_space;
-				}
-			}
-		}
-	}
-
 	float Font::getFormattedTextExtent (const std::string& text, const Rect& format_area, TextFormatting fmt, float x_scale)
 	{
 		return getFormattedTextExtent(UTF8ToUTF16(text), format_area, fmt, x_scale);
@@ -723,107 +474,31 @@ namespace gui
 
 	float Font::getFormattedTextExtent(const std::wstring& text, const Rect& format_area, TextFormatting fmt, float x_scale)
 	{
-		float lineWidth;
-		float widest = 0;
-
-		size_t lineStart = 0, lineEnd = 0;
-		std::wstring	currLine;
-
-		while (lineEnd < text.length())
+		bool wrap = false, justify = false;
+		switch(fmt)
 		{
-			if ((lineEnd = text.find_first_of(L"\n", lineStart)) == std::wstring::npos)
-			{
-				lineEnd = text.length();
-			}
-
-			currLine = text.substr(lineStart, lineEnd - lineStart);
-			lineStart = lineEnd + 1;	// +1 to skip \n char
-
-			switch(fmt)
-			{
-			case Centred:
-			case RightAligned:
-			case LeftAligned:
-				lineWidth = getTextExtent(currLine, x_scale);
-				break;
-
-			case Justified:
-				// usually we use the width of the rect but we have to ensure the current line is not wider than that
-				lineWidth = std::max(format_area.getWidth(), getTextExtent(currLine, x_scale));
-				break;
-
-			case WordWrapLeftAligned:
-			case WordWrapRightAligned:
-			case WordWrapCentred:
-				lineWidth = getWrappedTextExtent(currLine, format_area.getWidth(), x_scale);
-				break;
-
-			case WordWrapJustified:
-				// same as above
-				lineWidth = std::max(format_area.getWidth(), getWrappedTextExtent(currLine, format_area.getWidth(), x_scale));
-				break;
-
-			default:
-				throw std::runtime_error("Font::getFormattedTextExtent - Unknown or unsupported TextFormatting value specified.");
-			}
-
-			if (lineWidth > widest)
-			{
-				widest = lineWidth;
-			}
-
+		case Centred: case RightAligned: case LeftAligned: break;
+		case Justified: justify = true; break;
+		case WordWrapLeftAligned: case WordWrapRightAligned: case WordWrapCentred: wrap = true; break;
+		case WordWrapJustified: wrap = justify = true; break;
+		default:
+			throw std::runtime_error("Font::getFormattedTextExtent - Unknown or unsupported TextFormatting value specified.");
 		}
+		if (x_scale <= 0.f)
+			return 0.f;
 
-		return widest;
-	}
-
-	float Font::getWrappedTextExtent(const std::wstring& text, float wrapWidth, float x_scale)
-	{
-		std::wstring  whitespace = DefaultWhitespace;
-		std::wstring	thisWord;
-		size_t	currpos;
-		float	lineWidth, wordWidth;
-		float	widest = 0;
-
-		// get first word.
-		currpos = getNextWord (text, 0, UINT_MAX, thisWord);
-		lineWidth = getTextExtent (thisWord, x_scale);
-
-		// while there are words left in the string...
-		while (std::wstring::npos != text.find_first_not_of (whitespace, currpos))
+		const float wrap_width = wrap ? std::max(format_area.getWidth() / x_scale, 1e-3f) : 0.f;
+		float widest = 0.f;
+		forEachParagraph(text, [&](const wchar_t* paragraph, size_t length)
 		{
-			// get next word of the string...
-			currpos += getNextWord(text, currpos, UINT_MAX, thisWord);
-			wordWidth = getTextExtent (thisWord, x_scale);
-
-			// if the new word would make the string too long
-			if ((lineWidth + wordWidth) > wrapWidth)
-			{
-				if (lineWidth > widest)
-					widest = lineWidth;
-
-				// remove whitespace from next word - it will form start of next line
-				thisWord = thisWord.substr (thisWord.find_first_not_of (whitespace));
-				wordWidth = getTextExtent (thisWord, x_scale);
-
-				// reset for a new line.
-				lineWidth = 0;
-			}
-
-			// add the next word to the line
-			lineWidth += wordWidth;
-		}
-
-		if (lineWidth > widest)
-			widest = lineWidth;
-
+			ShapedTextPtr shaped = shapeParagraph(paragraph, length, wrap_width);
+			for (size_t i = 0; i < shaped->lines.size(); ++i)
+				widest = std::max(widest, getInkWidth(*shaped, i) * x_scale);
+		});
+		// justified text fills the area, unless it is wider
+		if (justify)
+			widest = std::max(widest, format_area.getWidth());
 		return widest;
-	}
-
-
-	void Font::rasterize (utf32 start_codepoint, utf32 end_codepoint)
-	{
-		// do nothing by default
 	}
 
 	TextFormatting StringToFormatType(const std::string& type)

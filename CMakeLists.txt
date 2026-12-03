@@ -14,7 +14,6 @@ project(gamegui LANGUAGES C CXX)
 
 option(GAMEGUI_BUILD_SAMPLE "Build the guitest sample application" ON)
 option(GAMEGUI_BUILD_TESTS "Build the headless script binding test" ON)
-option(GAMEGUI_ENABLE_KERNING "Use FreeType kerning tables" ON)
 # Extra render devices next to the OpenGL one. Metal builds on Apple
 # platforms. Vulkan builds wherever the Vulkan headers and loader are found
 # (the Vulkan SDK, or the distribution's packages); AUTO skips it otherwise.
@@ -165,6 +164,75 @@ FetchContent_Declare(clay
 
 FetchContent_MakeAvailable(luau luabridge3 clay)
 
+# Skribidi lays text out: HarfBuzz shapes it (kerning, ligatures, marks,
+# complex scripts), SheenBidi orders mixed left-to-right and right-to-left
+# runs, libunibreak and budouxc find where lines may break. Their own CMake
+# projects link the static MSVC runtime and turn warnings into errors, so
+# only their sources are fetched (SOURCE_SUBDIR names a folder without a
+# CMakeLists.txt) and built below as plain static libraries.
+FetchContent_Declare(skribidi
+	GIT_REPOSITORY https://github.com/memononen/Skribidi.git
+	GIT_TAG        dee63d6ba76aeddd49dea6d1b2508cf9aa391f46
+	SOURCE_SUBDIR  include)
+FetchContent_Declare(harfbuzz
+	GIT_REPOSITORY https://github.com/harfbuzz/harfbuzz.git
+	GIT_TAG        11.0.0
+	GIT_SHALLOW    TRUE
+	SOURCE_SUBDIR  docs)
+FetchContent_Declare(sheenbidi
+	GIT_REPOSITORY https://github.com/Tehreer/SheenBidi.git
+	GIT_TAG        83f77108a2873600283f6da4b326a2dca7a3a7a6
+	SOURCE_SUBDIR  Headers)
+FetchContent_Declare(libunibreak
+	URL            https://github.com/adah1972/libunibreak/archive/refs/tags/libunibreak_6_1.zip
+	URL_HASH       SHA256=aac9906dc27a0e28b660e2c8bef1d51a7283025595bb0a14119575a2ec5c057c
+	SOURCE_SUBDIR  doc)
+FetchContent_Declare(budouxc
+	GIT_REPOSITORY https://github.com/memononen/budouxc.git
+	GIT_TAG        a044d49afc654117fac7623fff15bec15943270c
+	SOURCE_SUBDIR  models)
+FetchContent_MakeAvailable(skribidi harfbuzz sheenbidi libunibreak budouxc)
+
+set(GAMEGUI_QUIET_C "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
+set(GAMEGUI_QUIET_CXX "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
+
+# HarfBuzz in one translation unit, with no optional backends.
+add_library(gamegui_harfbuzz STATIC "${harfbuzz_SOURCE_DIR}/src/harfbuzz.cc")
+target_include_directories(gamegui_harfbuzz SYSTEM PUBLIC "${harfbuzz_SOURCE_DIR}/src")
+target_compile_options(gamegui_harfbuzz PRIVATE ${GAMEGUI_QUIET_CXX}
+	$<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
+
+add_library(gamegui_sheenbidi STATIC "${sheenbidi_SOURCE_DIR}/Source/SheenBidi.c")
+target_compile_definitions(gamegui_sheenbidi PRIVATE SB_CONFIG_UNITY)
+target_include_directories(gamegui_sheenbidi
+	SYSTEM PUBLIC "${sheenbidi_SOURCE_DIR}/Headers"
+	PRIVATE "${sheenbidi_SOURCE_DIR}/Source")
+target_compile_options(gamegui_sheenbidi PRIVATE ${GAMEGUI_QUIET_C})
+
+file(GLOB GAMEGUI_UNIBREAK_SOURCES "${libunibreak_SOURCE_DIR}/src/*.c")
+list(FILTER GAMEGUI_UNIBREAK_SOURCES EXCLUDE REGEX "/tests\\.c$")
+add_library(gamegui_unibreak STATIC ${GAMEGUI_UNIBREAK_SOURCES})
+target_include_directories(gamegui_unibreak SYSTEM PUBLIC "${libunibreak_SOURCE_DIR}/src")
+target_compile_options(gamegui_unibreak PRIVATE ${GAMEGUI_QUIET_C})
+
+add_library(gamegui_budoux STATIC "${budouxc_SOURCE_DIR}/src/budoux.c")
+target_include_directories(gamegui_budoux SYSTEM PUBLIC "${budouxc_SOURCE_DIR}/include")
+target_compile_options(gamegui_budoux PRIVATE ${GAMEGUI_QUIET_C})
+
+file(GLOB GAMEGUI_SKRIBIDI_SOURCES "${skribidi_SOURCE_DIR}/src/*.c")
+# included by skb_layout.c, not built on its own
+list(FILTER GAMEGUI_SKRIBIDI_SOURCES EXCLUDE REGEX "/emoji_presentation_scanner\\.c$")
+add_library(gamegui_skribidi STATIC ${GAMEGUI_SKRIBIDI_SOURCES})
+target_include_directories(gamegui_skribidi
+	SYSTEM PUBLIC "${skribidi_SOURCE_DIR}/include"
+	PRIVATE "${skribidi_SOURCE_DIR}/src")
+set_target_properties(gamegui_skribidi PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
+target_compile_options(gamegui_skribidi PRIVATE ${GAMEGUI_QUIET_C})
+target_link_libraries(gamegui_skribidi PRIVATE gamegui_harfbuzz gamegui_sheenbidi gamegui_unibreak gamegui_budoux)
+if(NOT WIN32)
+	target_link_libraries(gamegui_skribidi PUBLIC m)
+endif()
+
 add_library(luabridge3 INTERFACE)
 target_include_directories(luabridge3 SYSTEM INTERFACE "${luabridge3_SOURCE_DIR}/Source")
 target_link_libraries(luabridge3 INTERFACE Luau.VM)
@@ -189,14 +257,14 @@ set_source_files_properties(src/guilib/src/clay_shim.c PROPERTIES
 	COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
 set_target_properties(guilib PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_link_libraries(guilib PUBLIC luabridge3 Luau.VM Luau.Compiler freetype)
+target_link_libraries(guilib PRIVATE gamegui_skribidi gamegui_harfbuzz)
 target_precompile_headers(guilib PRIVATE src/guilib/stdafx.h)
 if(MSVC)
 	# The binding file instantiates more templates than a default object file holds.
 	target_compile_options(guilib PRIVATE /bigobj)
 endif()
 target_compile_definitions(guilib PRIVATE
-	_CRT_SECURE_NO_WARNINGS _SCL_SECURE_NO_WARNINGS
-	$<$<BOOL:${GAMEGUI_ENABLE_KERNING}>:GUI_KERNING_ENABLED>)
+	_CRT_SECURE_NO_WARNINGS _SCL_SECURE_NO_WARNINGS)
 
 # Code every render device shares: PNG decoding, pixel format conversion and
 # the quad vertex layout.

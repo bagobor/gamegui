@@ -22,25 +22,22 @@ namespace gui
 		FreeTypeFont (const std::string& name, const std::string& filename, unsigned int size, Renderer& r);
 		virtual ~FreeTypeFont();
 
-		virtual void rasterize(utf32 start_codepoint, utf32 end_codepoint);
-		void rasterizeDistanceField(utf32 start_codepoint, utf32 end_codepoint) override;
+		void rasterize(uint32_t start_glyph, uint32_t end_glyph) override;
+		void rasterizeDistanceFields(const std::vector<uint32_t>& glyphs) override;
 
 		// adds the glyph atlas textures and the font file data
 		size_t memoryUsage() const override;
 
 	protected:
-		// packs glyph images, or their distance fields, into new atlases
-		void rasterizeGlyphs (utf32 start_codepoint, utf32 end_codepoint, bool field);
+		// packs the images, or the distance fields, of these glyphs that have
+		// none yet into new atlases
+		void rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool field);
 		// loads a glyph and renders its image or its distance field
-		bool renderGlyph (utf32 codepoint, bool field);
-		/// Copies the rendered glyph into an A8 buffer.
-		void drawGlyphToBuffer (uint8_t* buffer, unsigned int buf_width);
-		unsigned int getTextureSize (CodepointMap::const_iterator s, CodepointMap::const_iterator e, bool field);
+		bool renderGlyph (uint32_t glyph_index, bool field);
+
+		uint32_t getCodepointGlyph (utf32 codepoint) const override;
 
 		virtual void updateFont();
-#ifdef GUI_KERNING_ENABLED
-		void loadKerning(utf32 codepoint, const FontGlyph& glyph) override;
-#endif
 		void free();
 
 	protected:
