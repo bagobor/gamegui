@@ -59,7 +59,14 @@ namespace gui
 
 	void BaseList::clear()
 	{
-		m_children.clear();
+		// remove() detaches each child and tells onChildRemove, so a ListBox
+		// drops its selection; the list is laid out once, at the end
+		const bool suspended = m_suspended;
+		m_suspended = true;
+		while(!m_children.empty())
+			remove(m_children.back());
+		m_suspended = suspended;
+		layoutItems();
 		invalidate();
 	}
 

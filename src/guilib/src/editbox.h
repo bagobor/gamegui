@@ -79,7 +79,7 @@ namespace gui
 		bool	m_selecting;
 		size_t	m_maxLength;
 		float	m_editOffset;
-		std::wstring m_wtext;
+		std::wstring m_editText;	// the text being edited; Label::m_text is not kept in step
 		bool	m_readOnly;
 		wchar_t m_maskChar;
 		bool	m_password;

@@ -420,7 +420,7 @@ end. Template: `base\scrollbar.xml`, which is vertical and 17 units wide.
 
 | Property | Value | Meaning |
 | --- | --- | --- |
-| `Horizontal` | bool | Direction of the bar. The template sets `false` |
+| `Horizontal` | bool | Direction of the bar: `false` (the initial value, and what the template sets) runs along y |
 | `Step` | number | How far `scroll` (0–1) moves for one click on an end button or one notch of the wheel. The template sets `0.1` |
 | `Document` | number | Length of the scrolled content, in the same units as the bar's own length. The thumb covers the share of the track that the bar's length is of the document |
 

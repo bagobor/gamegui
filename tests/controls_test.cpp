@@ -1,0 +1,104 @@
+// Small control fixes: BaseList::clear detaches its items and drops a
+// ListBox's selection; a ScrollBar made without a template is vertical.
+// Argument: the bin/data directory.
+
+#include "guilib.h"
+#include "src/label.h"
+#include "src/list.h"
+#include "src/slider.h"
+#include "test_support.h"
+
+#include <cstdio>
+#include <memory>
+#include <string>
+
+using namespace test_support;
+
+namespace
+{
+	std::string g_root;
+
+	struct Fixture
+	{
+		CollectingLog log;
+		NullDevice device;
+		gui::filesystem_ptr fs;
+		gui::Renderer renderer;
+		gui::System system;
+
+		Fixture()
+			: fs(std::make_shared<DiskFilesystem>(g_root))
+			, renderer(device, fs)
+			, system(renderer, "default", nullptr, log)
+		{
+		}
+
+		~Fixture()
+		{
+			if (!log.errors.empty())
+				CHECK(false, "no errors logged");
+		}
+	};
+
+	// reaches the protected state the fixes are about
+	struct ProbeList : gui::ListBox
+	{
+		using gui::ListBox::ListBox;
+		void select(size_t i) { m_selectedItem = m_children[i]; }
+	};
+
+	struct ProbeScrollBar : gui::ScrollBar
+	{
+		using gui::ScrollBar::ScrollBar;
+		bool horizontal() const { return m_horiz; }
+	};
+
+	void test_list_clear()
+	{
+		Fixture fx;
+		ProbeList list(fx.system, "List");
+		auto first = std::make_shared<gui::Label>(fx.system, "First");
+		auto second = std::make_shared<gui::Label>(fx.system, "Second");
+		list.add(first);
+		list.add(second);
+		list.select(1);
+		CHECK(list.getSelectedItem() == second.get(), "list clear: an item is selected");
+
+		list.clear();
+		CHECK(list.getChildren().empty(), "list clear: no items left");
+		CHECK(list.getSelectedItem() == nullptr, "list clear: the selection is dropped");
+		CHECK(first->getParent() == nullptr && second->getParent() == nullptr,
+			"list clear: the items no longer name the list as parent");
+
+		// the list still works after a clear
+		list.add(first);
+		list.select(0);
+		CHECK(list.getSelectedItem() == first.get(), "list clear: items can be added again");
+	}
+
+	void test_scrollbar_default()
+	{
+		Fixture fx;
+		ProbeScrollBar bar(fx.system, "Bar");
+		CHECK(!bar.horizontal(), "scroll bar: vertical until told otherwise");
+	}
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2)
+	{
+		printf("usage: controls_test <bin/data directory>\n");
+		return 1;
+	}
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	g_root = argv[1];
+	if (g_root.empty() || g_root[g_root.size() - 1] != '/')
+		g_root += '/';
+
+	test_list_clear();
+	test_scrollbar_default();
+
+	printf("%d checks, %d failures\n", g_checks, g_failures);
+	return g_failures ? 1 : 0;
+}

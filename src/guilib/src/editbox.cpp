@@ -45,16 +45,16 @@ namespace gui
 	{
 		invalidate();
 		m_text = text;
-		m_wtext = UTF8ToUTF16(text);
+		m_editText = UTF8ToUTF16(text);
 		// new text starts unscrolled: an offset kept from the old text (or
 		// from a narrower box) could leave the new one wholly out of view
 		m_editOffset = 0.f;
-		setCaretPos(m_wtext.length());
+		setCaretPos(m_editText.length());
 	}
 
 	std::string Editbox::getText() const
 	{
-		return UTF16ToUTF8(m_wtext);
+		return UTF16ToUTF8(m_editText);
 	}
 
 	void Editbox::setNumeric(bool status) 
@@ -62,7 +62,7 @@ namespace gui
 		if (status == m_numeric) return;
 		m_numeric = status;
 		// only text a numeric box could not hold is cleared
-		if (m_numeric && !ValidateNumeric(m_wtext))
+		if (m_numeric && !ValidateNumeric(m_editText))
 			setText("");
 		invalidate();
 	}
@@ -137,7 +137,7 @@ namespace gui
 				setCaretPos(0);
 				break;
 			case EventArgs::K_END:
-				setCaretPos(m_wtext.length());
+				setCaretPos(m_editText.length());
 				break;
 			case EventArgs::K_DELETE:
 				if (!m_readOnly)
@@ -192,14 +192,14 @@ namespace gui
 		size_t len = m_selectionEnd - m_selectionStart;
 		if(len > 0)
 		{
-			m_wtext.erase(m_selectionStart, len);
+			m_editText.erase(m_selectionStart, len);
 			setCaretPos(m_selectionStart);
 		}
 		clearSelection();
-		size_t newLen = m_wtext.length() + 1;
+		size_t newLen = m_editText.length() + 1;
 		if (newLen <= m_maxLength)
 		{
-			m_wtext.insert(m_caretPos, text);
+			m_editText.insert(m_caretPos, text);
 			setCaretPos(m_caretPos+1);
 		}
 		invalidate();
@@ -244,7 +244,7 @@ namespace gui
 			point local = transformToWndCoord(pt);
 			local -= m_area.getPosition();
 			local.x -= m_editOffset;
-			std::wstring outtext(m_wtext);
+			std::wstring outtext(m_editText);
 			if(m_password)
 				outtext.assign(outtext.length(), m_maskChar);
 			ret = m_font->getCharAtPixel(outtext, local.x);
@@ -254,8 +254,8 @@ namespace gui
 
 	void Editbox::clampCaret()
 	{
-		if(m_caretPos > m_wtext.length())
-			setCaretPos(m_wtext.length());
+		if(m_caretPos > m_editText.length())
+			setCaretPos(m_editText.length());
 	}
 
 	void Editbox::handleDelete()
@@ -263,13 +263,13 @@ namespace gui
 		size_t len = m_selectionEnd - m_selectionStart;
 		if(len > 0)
 		{
-			m_wtext.erase(m_selectionStart, len);
+			m_editText.erase(m_selectionStart, len);
 			setCaretPos(m_selectionStart);
 		}
 		else
 		{
-			if(m_caretPos < m_wtext.length())
-				m_wtext.erase(m_caretPos, 1);
+			if(m_caretPos < m_editText.length())
+				m_editText.erase(m_caretPos, 1);
 		}
 		invalidate();
 		Label::onChar(L"");
@@ -279,7 +279,7 @@ namespace gui
 		size_t len = m_selectionEnd - m_selectionStart;
 		if(len > 0)
 		{
-			m_wtext.erase(m_selectionStart, len);
+			m_editText.erase(m_selectionStart, len);
 			setCaretPos(m_selectionStart);
 		}
 		else
@@ -287,7 +287,7 @@ namespace gui
 			if(m_caretPos > 0)
 			{
 				setCaretPos(m_caretPos-1);
-				m_wtext.erase(m_caretPos, 1);
+				m_editText.erase(m_caretPos, 1);
 			}
 		}
 		invalidate();
@@ -309,7 +309,7 @@ namespace gui
 			m_editOffset = 0.f;
 			return;
 		}
-		std::wstring outtext(m_wtext);
+		std::wstring outtext(m_editText);
 		if(m_password)
 			outtext.assign(outtext.length(), m_maskChar);
 		float cursor = m_font->getFormattedTextExtent(outtext.substr(0, offset), Rect(), m_format);
@@ -337,10 +337,10 @@ namespace gui
 		m_maxLength = l;
 		if (m_caretPos > m_maxLength)
 			m_caretPos = m_maxLength;
-		size_t curLength = m_wtext.length();
+		size_t curLength = m_editText.length();
 		ptrdiff_t diff = curLength - m_maxLength;
 		if (diff > 0)
-			m_wtext.erase(curLength - diff, diff);
+			m_editText.erase(curLength - diff, diff);
 		invalidate();
 	}
 
@@ -395,7 +395,7 @@ namespace gui
 		dest.m_top += 1.f;
 		dest.m_bottom -= 1.f;
 
-		std::wstring outtext(m_wtext);
+		std::wstring outtext(m_editText);
 		if(m_password)
 			outtext.assign(outtext.length(), m_maskChar);
 		
