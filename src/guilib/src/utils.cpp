@@ -26,7 +26,32 @@ namespace gui
 		out.clear();
 		// never more units than bytes: one allocation, not one per doubling
 		out.reserve(text.size());
-		utf8::utf8to16(text.begin(), text.end(), std::back_inserter(out));
+		try
+		{
+			utf8::utf8to16(text.begin(), text.end(), std::back_inserter(out));
+		}
+		catch (const utf8::exception&)
+		{
+			// a byte that is not UTF-8 (Latin-1 text, a cut string): show
+			// U+FFFD for it rather than throw out of setText
+			// (the vendored utf8::replace_invalid does not compile)
+			out.clear();
+			for (std::string::const_iterator it = text.begin(); it != text.end();)
+			{
+				std::string::const_iterator at = it;
+				uint32_t cp = 0xFFFD;
+				try { cp = utf8::next(at, text.end()); }
+				catch (const utf8::exception&) { at = it + 1; }
+				it = at;
+				if (cp > 0xFFFF)
+				{
+					out += (wchar_t)(0xD800 + ((cp - 0x10000) >> 10));
+					out += (wchar_t)(0xDC00 + ((cp - 0x10000) & 0x3FF));
+				}
+				else
+					out += (wchar_t)cp;
+			}
+		}
 	}
 
 	// translate from UTF-16 to UTF-8

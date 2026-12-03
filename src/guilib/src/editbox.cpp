@@ -295,13 +295,16 @@ namespace gui
 			invalidate();
 			return Label::onChar(text);
 		}
+		// where the selection was: removing it can join its neighbours into
+		// one character (two lone flag letters), and the caret would snap
+		// to the start of that
+		size_t at = (std::min)(snapPos(m_editText, m_caretPos), m_editText.length());
 		if(len > 0)
 		{
+			at = m_selectionStart;
 			m_editText.erase(m_selectionStart, len);
-			setCaretPos(m_selectionStart);
 		}
 		clearSelection();
-		const size_t at = (std::min)(snapPos(m_editText, m_caretPos), m_editText.length());
 		m_editText.insert(at, units);
 		// after what was typed, even when it joins the next character (a
 		// ZWJ between two emoji): setCaretPos alone would move to its start

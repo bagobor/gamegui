@@ -67,6 +67,8 @@ namespace
 		size_t shownAt(size_t pos) const { return shownPos(pos); }
 		float offset() const { return m_editOffset; }
 		float extent(const std::wstring& t) const { return m_font->getFormattedTextExtent(t, gui::Rect(), m_format); }
+		// x from the left of the text, for a box with no parent
+		size_t indexAt(float x) { return getTextIndexAtPoint(m_area.getPosition() + gui::point(x + m_editOffset, 1.f)); }
 	};
 
 	void test_password_mask()
@@ -189,6 +191,8 @@ namespace
 		edit->setText("123" + face + "56");
 		edit->setMaxLength(4);
 		CHECK(edit->getText() == "123", "editbox: setMaxLength cuts before a surrogate pair");
+		CHECK(gui::UTF8ToUTF16("a\xFF" "b") == L"a\xFFFD" L"b",
+			"utf: a byte that is not UTF-8 reads as U+FFFD, not thrown");
 		CHECK(gui::UTF16ToUTF8(std::wstring(L"a") + (wchar_t)0xD83D) == "a",
 			"utf: an unpaired surrogate is dropped, not thrown");
 		CHECK(gui::PointToString(gui::point(10.f, 20.f)) == "10 20"
@@ -309,11 +313,30 @@ namespace
 		edit.onChar(L"z");
 		CHECK(edit.getText() == man + "\xE2\x80\x8D" + woman + "z", "clusters: the caret stays after a typed joiner");
 
+		// typing over a selection puts the text where the selection was, even
+		// when removing it joins two lone flag letters into one flag
+		const std::string letterU = "\xF0\x9F\x87\xBA", letterA = "\xF0\x9F\x87\xA6";
+		edit.setText(letterU + "x" + letterA);
+		edit.setSelection(2, 3);
+		edit.onChar(L"z");
+		CHECK(edit.getText() == letterU + "z" + letterA, "clusters: typed text replaces the selection in place");
+
 		// MaxLength never keeps part of a cluster
 		edit.setMaxLength(5);
 		edit.setText("ab" + flag);
 		CHECK(edit.getText() == "ab", "clusters: setText cuts before a cluster");
 		edit.setMaxLength(100);
+
+		// a click never lands inside a cluster, however the font draws it
+		edit.setFont("Default");
+		edit.setText("a" + family + "b");
+		bool inside = false;
+		for (float x = 0.f; x < 150.f; x += 1.f)
+		{
+			const size_t at = edit.indexAt(x);
+			inside = inside || (at > 1 && at < 9);
+		}
+		CHECK(!inside, "clusters: a click never puts the caret inside a cluster");
 
 		// a password box shows one mask per cluster
 		edit.setText(family + accent + "c");
