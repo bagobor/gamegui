@@ -133,8 +133,14 @@ namespace gui
 		{
 			Size imgSize = Renderer::blendSize(from, to, w);
 			Rect dest(finalRect);
-			dest.setWidth(imgSize.width);
-			offset += imgSize.width;
+			// the box fills the height and keeps its image's shape, so a
+			// check box taller than its image draws a bigger box, not a
+			// stretched one
+			float boxWidth = imgSize.width;
+			if (imgSize.height > 0.f)
+				boxWidth = imgSize.width * finalRect.getHeight() / imgSize.height;
+			dest.setWidth(boxWidth);
+			offset += boxWidth;
 			r.drawBlend(from, to, w, dest, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		
