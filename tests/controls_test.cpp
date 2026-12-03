@@ -64,6 +64,8 @@ namespace
 		using gui::Editbox::Editbox;
 		std::wstring shown() const { return shownText(); }
 		size_t shownAt(size_t pos) const { return shownPos(pos); }
+		float offset() const { return m_editOffset; }
+		float extent(const std::wstring& t) const { return m_font->getFormattedTextExtent(t, gui::Rect(), m_format); }
 	};
 
 	void test_password_mask()
@@ -78,6 +80,16 @@ namespace
 		CHECK(edit.shownAt(1) == 1 && edit.shownAt(3) == 2 && edit.shownAt(4) == 3,
 			"password: caret offsets skip the second unit of a pair");
 
+		// a lone lead surrogate needs room for its trail
+		edit.setMaxLength(4);
+		edit.setPassword(false);
+		edit.setText("abc");
+		edit.onChar(L"\xD83D");
+		CHECK(edit.shown() == L"abc", "password: a lone lead with no room for its trail is refused");
+		edit.setMaxLength(100);
+		edit.setText("a\xF0\x9F\x98\x80" "b");
+		edit.setPassword(true);
+
 		// offsets from scripts are kept inside the text and off a pair
 		edit.setCaretPos(2);
 		edit.onChar(L"z");
@@ -89,6 +101,22 @@ namespace
 		edit.setSelection(1, 2);
 		edit.onChar(L"y");
 		CHECK(edit.getText() == "y", "selection: half a pair selects all of it");
+	}
+
+	void test_password_rescroll()
+	{
+		Fixture fx;
+		ProbeEdit edit(fx.system, "Scrolled");
+		edit.setFont("Default");
+		edit.setSize(gui::Size(60.f, 24.f));
+		edit.setMaxLength(100);
+		edit.setText("WWWWWWWWWWWWWWWWWWWW");
+		if (!CHECK(edit.offset() < 0.f, "password rescroll: a long text scrolls to its end")) return;
+		edit.setPassword(true);
+		const float width = 60.f - 6.f;
+		const float masks = edit.extent(edit.shown());
+		CHECK(masks + edit.offset() >= width - 0.5f || edit.offset() == 0.f,
+			"password rescroll: the masks leave no empty space at the right");
 	}
 
 	void test_list_clear()
@@ -256,6 +284,7 @@ int main(int argc, char** argv)
 	test_categorized_clear();
 	test_editbox_text();
 	test_password_mask();
+	test_password_rescroll();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

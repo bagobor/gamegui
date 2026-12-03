@@ -507,8 +507,8 @@ A single line of editable text with a caret and a selection. Template: `base\edi
 | Property | Value | Meaning |
 | --- | --- | --- |
 | `Text` | text | The text at start |
-| `MaxLength` | whole number | The longest text it accepts. The template sets `1024` |
-| `Password` | bool | Shows `*` in place of every character |
+| `MaxLength` | whole number | The longest text it accepts, in UTF-16 units: an emoji counts 2. The template sets `1024` |
+| `Password` | bool | Shows `*` in place of every character, an emoji included |
 | `Numeric` | bool | Accepts digits only (the gallery test types `a1b2` and gets `12`) |
 | `ReadOnly` | bool | Refuses typing |
 

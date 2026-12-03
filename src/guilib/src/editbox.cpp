@@ -264,8 +264,11 @@ namespace gui
 
 		// a character that does not fit leaves the text and the selection as
 		// they are: a pair can be longer than the selection it replaces
+		// a lone lead surrogate (a host that sends a pair one unit at a time)
+		// needs room for its trail too, or half a character would be left
 		const size_t len = m_selectionEnd - m_selectionStart;
-		if (units.empty() || m_editText.length() - len + units.length() > m_maxLength)
+		const size_t need = units.length() + (units.length() == 1 && isLead(units[0]) ? 1 : 0);
+		if (units.empty() || m_editText.length() - len + need > m_maxLength)
 		{
 			invalidate();
 			return Label::onChar(text);
