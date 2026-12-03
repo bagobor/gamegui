@@ -12,6 +12,7 @@
 #include <functional>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -263,6 +264,8 @@ namespace gui
 
 			void assign(std::vector<uint8_t> rgba, unsigned int width, unsigned int height, PixelFormat format)
 			{
+				static std::atomic<uint64_t> contents{ 0 };
+				m_contents = ++contents;
 				m_alphaLevels.clear();
 				m_pixels = std::move(rgba);
 				m_width = width;
@@ -335,6 +338,9 @@ namespace gui
 			std::vector<uint8_t> m_pixels;	// RGBA8, top row first
 			unsigned int m_width = 0;
 			unsigned int m_height = 0;
+			// Unique to these contents, across all textures: it changes
+			// whenever the pixels do.
+			uint64_t m_contents = 0;
 
 		private:
 			struct AlphaLevel
@@ -344,6 +350,56 @@ namespace gui
 				std::vector<uint8_t> lo, hi;
 			};
 			mutable std::vector<AlphaLevel> m_alphaLevels;
+		};
+
+		// The coverage of a small flat-coloured distance field triangle (a
+		// glyph, mostly), as the per-pixel path works it out: the value it
+		// multiplies the colour's alpha by, for each pixel of the triangle's
+		// box, 0 where it leaves the pixel as it is. Moving a triangle by
+		// whole pixels moves its fixed-point corners by whole multiples of
+		// kSubpixel and so leaves its edge functions, weights and coverage
+		// as they were; the colour does not enter into it. So a later
+		// triangle with the same shape, offset within the pixel, texture
+		// coordinates, field and texture contents replays these values and
+		// gets the bytes the per-pixel path would give it.
+		struct CoverageMask
+		{
+			enum State : uint8_t
+			{
+				Seen,		// met once: recorded when met again
+				Recording,	// being recorded by a triangle in this flush
+				Ready,
+			} state = Seen;
+			int width = 0, height = 0;
+			std::vector<float> coverage;		// width x height, rows first
+			std::vector<int32_t> first, last;	// each row's non-zero columns
+			uint64_t lastUsed = 0;				// the frame it was last met in
+		};
+
+		// What makes coverage the same: see CoverageMask.
+		struct CoverageKey
+		{
+			uint64_t contents;		// TextureSoftware::m_contents
+			int32_t corners[6];		// from the box's first pixel, fixed point
+			uint32_t uv[6];			// the corners' texture coordinates' bits
+			uint32_t edge, softness;
+			bool operator==(const CoverageKey& o) const { return std::memcmp(this, &o, sizeof(*this)) == 0; }
+		};
+		static_assert(sizeof(CoverageKey) == 64, "CoverageKey must have no padding");
+
+		struct CoverageKeyHash
+		{
+			size_t operator()(const CoverageKey& k) const
+			{
+				uint64_t words[8];
+				std::memcpy(words, &k, sizeof(words));
+				uint64_t h = 0x9e3779b97f4a7c15ull;
+				for (uint64_t w : words) {
+					h ^= w + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+					h *= 0xff51afd7ed558ccdull;
+				}
+				return (size_t)(h ^ (h >> 33));
+			}
 		};
 
 		// A triangle set up for drawing: fixed-point corners in clockwise
@@ -377,6 +433,10 @@ namespace gui
 			// skips or fills the tiles of it where the field is past the
 			// soft edge, and samples the rest.
 			bool fieldTiles;
+			// A cached coverage the triangle replays or, when recordMask is
+			// set, records as it draws.
+			CoverageMask* mask;
+			bool recordMask;
 			bool additive;
 			// A distance field triangle covers where the texture's alpha is
 			// above sdfEdge, fading over sdfSoftness either side; 0 marks an
@@ -413,6 +473,18 @@ namespace gui
 			unsigned int threads = 0;
 			bool solidFills = true;
 			std::unique_ptr<Workers> workers;
+			// Coverage cache: masks recorded by the flush under way, the
+			// frame count, and the bytes the masks take.
+			std::unordered_map<CoverageKey, std::unique_ptr<CoverageMask>, CoverageKeyHash> masks;
+			std::vector<CoverageMask*> recording;
+			uint64_t frame = 0;
+			size_t maskBytes = 0;
+			// Triangles with a larger box are not cached, and the cache
+			// stops recording at this size; masks not met for kMaskFrames
+			// frames are dropped.
+			static const int64_t kMaskPixels = 16384;
+			static const size_t kMaskBudget = 32u << 20;
+			static const uint64_t kMaskFrames = 120;
 
 			bool active() const { return target.pixels && target.width && target.height; }
 
@@ -465,6 +537,10 @@ namespace gui
 				t.y0 = (minY - half + kSubpixel - 1) / kSubpixel;
 				t.x1 = (maxX - half) / kSubpixel;
 				t.y1 = (maxY - half) / kSubpixel;
+				// Whether the box is all on the target, so that no clamping
+				// moved its first pixel.
+				const bool onTarget = minX - half >= 0 && minY - half >= 0
+					&& t.x1 < (int64_t)target.width && t.y1 < (int64_t)target.height;
 				if (minX - half < 0) t.x0 = 0;
 				if (minY - half < 0) t.y0 = 0;
 				t.x0 = (std::max<int64_t>)(t.x0, 0);
@@ -493,7 +569,95 @@ namespace gui
 				t.fieldTiles = solidFills && sdfEdge > 0.f && t.solid == Triangle::NotSolid;
 				if (t.fieldTiles)
 					tex.alphaBlocks();
+				t.mask = nullptr;
+				t.recordMask = false;
+				if (t.fieldTiles && t.flatColour && onTarget)
+					coverageFor(t);
 				queue.push_back(t);
+			}
+
+			// Finds the triangle's cached coverage, or has it recorded the
+			// second time its kind is met.
+			void coverageFor(Triangle& t)
+			{
+				const int64_t width = t.x1 - t.x0 + 1, height = t.y1 - t.y0 + 1;
+				if (width * height > kMaskPixels)
+					return;
+				CoverageKey key;
+				key.contents = t.texture->m_contents;
+				const Point* corners[3] = { &t.a, &t.b, &t.c };
+				const Attributes* attr[3] = { &t.A, &t.B, &t.C };
+				for (int i = 0; i < 3; ++i) {
+					key.corners[i * 2] = (int32_t)(corners[i]->x - t.x0 * kSubpixel);
+					key.corners[i * 2 + 1] = (int32_t)(corners[i]->y - t.y0 * kSubpixel);
+					std::memcpy(&key.uv[i * 2], &attr[i]->u, 4);
+					std::memcpy(&key.uv[i * 2 + 1], &attr[i]->v, 4);
+				}
+				std::memcpy(&key.edge, &t.sdfEdge, 4);
+				std::memcpy(&key.softness, &t.sdfSoftness, 4);
+
+				std::unique_ptr<CoverageMask>& slot = masks[key];
+				if (!slot) {
+					slot.reset(new CoverageMask);
+					slot->lastUsed = frame;
+					return;
+				}
+				CoverageMask& m = *slot;
+				m.lastUsed = frame;
+				if (m.state == CoverageMask::Ready) {
+					t.mask = &m;
+				} else if (m.state == CoverageMask::Seen) {
+					const size_t bytes = (size_t)(width * height) * sizeof(float) + (size_t)height * 2 * sizeof(int32_t);
+					if (maskBytes + bytes > kMaskBudget)
+						return;
+					maskBytes += bytes;
+					m.state = CoverageMask::Recording;
+					m.width = (int)width;
+					m.height = (int)height;
+					m.coverage.assign((size_t)(width * height), 0.f);
+					recording.push_back(&m);
+					t.mask = &m;
+					t.recordMask = true;
+				}
+				// A mask being recorded is not read until it is done.
+			}
+
+			// Marks the masks the flush recorded ready, with each row's
+			// non-zero columns.
+			void finishRecording()
+			{
+				for (CoverageMask* m : recording) {
+					m->first.assign((size_t)m->height, 0);
+					m->last.assign((size_t)m->height, -1);
+					for (int y = 0; y < m->height; ++y) {
+						const float* row = m->coverage.data() + (size_t)y * m->width;
+						int lo = 0, hi = m->width - 1;
+						while (lo <= hi && !(row[lo] > 0.f)) ++lo;
+						while (hi >= lo && !(row[hi] > 0.f)) --hi;
+						m->first[(size_t)y] = lo;
+						m->last[(size_t)y] = hi;
+					}
+					m->state = CoverageMask::Ready;
+				}
+				recording.clear();
+			}
+
+			// Drops the masks not met lately, once every few frames or when
+			// the cache is full. Nothing is queued, so no triangle holds one.
+			void endFrame()
+			{
+				++frame;
+				if (frame % 32 && maskBytes < kMaskBudget * 3 / 4)
+					return;
+				for (auto i = masks.begin(); i != masks.end(); ) {
+					const CoverageMask& m = *i->second;
+					if (m.lastUsed + kMaskFrames < frame || (maskBytes >= kMaskBudget * 3 / 4 && m.lastUsed + 1 < frame)) {
+						maskBytes -= m.coverage.size() * sizeof(float) + (m.coverage.empty() ? 0 : (size_t)m.height * 2 * sizeof(int32_t));
+						i = masks.erase(i);
+					} else {
+						++i;
+					}
+				}
 			}
 
 			// The field's ramp: coverage is smoothstep((value - lo) * invRange).
@@ -580,9 +744,9 @@ namespace gui
 			// (distance field or texture, flat or interpolated colour, blend
 			// mode) gets its own copy, so the loop tests nothing that is the
 			// same for every pixel. The arithmetic is the same in every copy.
-			template <bool Field, bool Flat, bool Additive>
+			template <bool Field, bool Flat, bool Additive, bool Record = false>
 			static void pixelRun(const PixelSetup& s, uint8_t* dst, int64_t w0, int64_t w1,
-				int64_t dx0, int64_t dx1, int64_t n)
+				int64_t dx0, int64_t dx1, int64_t n, float* record)
 			{
 				// Locals, so that writing the target's bytes does not make
 				// the compiler read them again for every pixel.
@@ -598,6 +762,7 @@ namespace gui
 
 				for (int64_t i = 0; i < n; ++i, w0 += dx0, w1 += dx1, dst += 4)
 				{
+					(void)record;
 					const float l0 = (float)((double)w0 * invArea);
 					const float l1 = (float)((double)w1 * invArea);
 					const float l2 = 1.f - l0 - l1;
@@ -631,6 +796,8 @@ namespace gui
 						if (s > 1.f) s = 1.f;
 						ta = s * s * (3.f - 2.f * s);
 						tp = kWhite;
+						if constexpr (Record)
+							record[i] = ta;
 					} else {
 						int tx = (int)std::floor(u * ftw);
 						int ty = (int)std::floor(v * fth);
@@ -679,7 +846,7 @@ namespace gui
 				}
 			}
 
-			using PixelRunFn = void (*)(const PixelSetup&, uint8_t*, int64_t, int64_t, int64_t, int64_t, int64_t);
+			using PixelRunFn = void (*)(const PixelSetup&, uint8_t*, int64_t, int64_t, int64_t, int64_t, int64_t, float*);
 
 			static PixelRunFn pixelRunFor(bool field, bool flat, bool additive)
 			{
@@ -690,6 +857,38 @@ namespace gui
 					pixelRun<true, true, false>, pixelRun<true, true, true>,
 				};
 				return runs[(field ? 4 : 0) + (flat ? 2 : 0) + (additive ? 1 : 0)];
+			}
+
+			// Blends n pixels of a flat-coloured distance field triangle
+			// with their recorded coverage: the per-pixel path's arithmetic
+			// from the coverage on.
+			template <bool Additive>
+			static void maskRun(const PixelSetup& s, uint8_t* dst, const float* coverage, int64_t n)
+			{
+				const float* const unorm = kUnorm8.value;
+				const int ri = s.ri, bi = s.bi;
+				const float ca = s.A.a;
+				const float sr = s.A.r * unorm[255], sg = s.A.g * unorm[255], sb = s.A.b * unorm[255];
+				const uint8_t opaque[3] = { toUnorm8(sr), toUnorm8(sg), toUnorm8(sb) };
+				for (int64_t i = 0; i < n; ++i, dst += 4) {
+					const float sa = ca * coverage[i];
+					if (!(sa > 0.f))
+						continue;
+					if constexpr (!Additive) {
+						if (sa >= 1.f) {
+							dst[ri] = opaque[0];
+							dst[1] = opaque[1];
+							dst[bi] = opaque[2];
+							dst[3] = 255;
+							continue;
+						}
+					}
+					const float k = Additive ? 1.f : 1.f - sa;
+					dst[ri] = blendChannel(sr, sa, unorm[dst[ri]], k);
+					dst[1] = blendChannel(sg, sa, unorm[dst[1]], k);
+					dst[bi] = blendChannel(sb, sa, unorm[dst[bi]], k);
+					dst[3] = blendChannel(sa, sa, unorm[dst[3]], k);
+				}
 			}
 
 			// The most hidden rectangles draw() takes for one triangle; any
@@ -827,6 +1026,9 @@ namespace gui
 				pixels.ri = ri; pixels.bi = bi;
 				pixels.fieldLo = fieldLo; pixels.fieldInvRange = fieldInvRange;
 				const PixelRunFn run = pixelRunFor(field, flat, additive);
+				CoverageMask* const mask = t.mask;
+				const PixelRunFn record = additive ? pixelRun<true, true, true, true> : pixelRun<true, true, false, true>;
+				const auto replay = additive ? maskRun<true> : maskRun<false>;
 
 				// A field triangle's tiles of kTileRows x kTileColumns pixels,
 				// counted from its first row and column, are judged when a
@@ -893,8 +1095,22 @@ namespace gui
 						return;
 					}
 
+					if (mask) {
+						const int64_t row = y - t.y0;
+						float* coverage = mask->coverage.data() + (size_t)row * mask->width;
+						if (t.recordMask) {
+							record(pixels, dst, row0 + lo * dx0, row1 + lo * dx1, dx0, dx1, hi - lo + 1, coverage + lo);
+							return;
+						}
+						const int64_t from = (std::max<int64_t>)(lo, mask->first[(size_t)row]);
+						const int64_t to = (std::min<int64_t>)(hi, mask->last[(size_t)row]);
+						if (from <= to)
+							replay(pixels, dst + (from - lo) * 4, coverage + from, to - from + 1);
+						return;
+					}
+
 					if (!tiles) {
-						run(pixels, dst, row0 + lo * dx0, row1 + lo * dx1, dx0, dx1, hi - lo + 1);
+						run(pixels, dst, row0 + lo * dx0, row1 + lo * dx1, dx0, dx1, hi - lo + 1, nullptr);
 						return;
 					}
 
@@ -913,7 +1129,7 @@ namespace gui
 						if (kind == TileFill)
 							fillSolid(at, end - x + 1);
 						else if (kind == TilePixels)
-							run(pixels, at, row0 + x * dx0, row1 + x * dx1, dx0, dx1, end - x + 1);
+							run(pixels, at, row0 + x * dx0, row1 + x * dx1, dx0, dx1, end - x + 1, nullptr);
 						x = end + 1;
 					}
 				};
@@ -993,6 +1209,11 @@ namespace gui
 					size_t firstLater = 0;
 					for (uint32_t i : bandTriangles[(size_t)index]) {
 						const Triangle& t = queue[i];
+						// A triangle recording its coverage draws all of it.
+						if (t.recordMask) {
+							draw(t, begin, end);
+							continue;
+						}
 						// The occluders queued after it, clipped to the part of
 						// its box in this band.
 						while (firstLater < later.size() && occluders[later[firstLater]].first <= i)
@@ -1029,6 +1250,7 @@ namespace gui
 						workers.reset(new Workers(count - 1));
 					workers->run(bands, band);
 				}
+				finishRecording();
 				queue.clear();
 				occluders.clear();
 			}
@@ -1144,6 +1366,7 @@ namespace gui
 		void RenderDeviceSoftware::endFrame()
 		{
 			m_impl->flush();
+			m_impl->endFrame();
 			m_impl->target = Target();
 		}
 

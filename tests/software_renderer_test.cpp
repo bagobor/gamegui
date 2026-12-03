@@ -551,6 +551,132 @@ namespace
 		CHECK(render(true, 8) == perPixel);
 	}
 
+	// Small flat-coloured field triangles (glyphs) record their coverage
+	// the second time they are met and replay it after. Every frame must
+	// get the per-pixel path's bytes: glyphs repeated, moved by whole
+	// pixels and by fractions, recoloured, partly hidden, additive, and
+	// drawn after their texture's contents change.
+	void testCoverageCacheMatchesPerPixel()
+	{
+		std::printf("cached glyph coverage matches the per-pixel path\n");
+		uint32_t seed = 4242;
+		const auto next = [&seed]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+
+		// Eight 16x16 "glyphs": rings of different radii with a ramp of
+		// 32 a texel, so their edges hold many coverage values.
+		const auto glyphs = [](float grow) {
+			std::vector<uint8_t> field(128 * 16 * 4, 255);
+			for (int y = 0; y < 16; ++y)
+				for (int x = 0; x < 128; ++x) {
+					const float dx = (float)(x % 16) - 7.5f, dy = (float)y - 7.5f;
+					const float d = std::fabs(std::sqrt(dx * dx + dy * dy) - 2.f - (float)(x / 16) * 0.6f) - grow;
+					const float a = 128.f - d * 32.f;
+					field[(size_t)(y * 128 + x) * 4 + 3] = (uint8_t)(a < 0.f ? 0.f : (a > 255.f ? 255.f : a));
+				}
+			return field;
+		};
+		const std::vector<uint8_t> first = glyphs(1.f), second = glyphs(1.6f);
+		const std::vector<uint8_t> white = { 255, 255, 255, 255 };
+
+		// Lines of text, some glyphs repeated. Quads are snapped to whole
+		// viewport units; the viewport is stretched 1.5x across and 1.25x
+		// down, so glyphs land on halves and quarters of pixels too.
+		struct Glyph { int index; float x, y, size; };
+		std::vector<Glyph> text;
+		for (int i = 0; i < 120; ++i)
+			text.push_back({ (int)(next() % 8), (float)(i % 15) * 10.f + (float)(next() % 3) + 2.f,
+				(float)(i / 15) * 19.f + (float)(next() % 4) + 2.f, i % 5 == 0 ? 17.f : 9.f });
+		// Glyphs cut off by the right and bottom edges, each with a twin
+		// at the same offset within the pixel fully inside.
+		for (int index = 0; index < 2; ++index) {
+			text.push_back({ index, 155.f, 30.f, 17.f });
+			text.push_back({ index, 101.f, 30.f, 17.f });
+			text.push_back({ index, 40.f, 150.f, 17.f });
+			text.push_back({ index, 40.f, 70.f, 17.f });
+		}
+
+		const unsigned w = 240, h = 200;
+		RenderDeviceSoftware cached(nullptr);
+		cached.setThreadCount(3);
+		gui::TexturePtr cachedField = cached.createTexture(first.data(), first.size(), 128, 16, gui::Texture::PF_RGBA8888);
+		gui::TexturePtr cachedWhite = cached.createTexture(white.data(), white.size(), 1, 1, gui::Texture::PF_RGBA8888);
+
+		// dx, dy move the text, in viewport units; colour picks its
+		// colours; cover adds opaque rectangles over it; additive draws it
+		// additively; update changes the field's contents first.
+		struct Frame { float dx, dy; uint32_t colour; bool cover, additive, update; };
+		const Frame frames[] = {
+			{ 0.f, 0.f, 1, false, false, false },	// met once
+			{ 0.f, 0.f, 1, false, false, false },	// recorded
+			{ 0.f, 0.f, 2, false, false, false },	// replayed, other colours
+			{ 2.f, -4.f, 3, true, false, false },	// moved by whole pixels (3, -5), partly hidden
+			{ 2.f, -4.f, 4, false, true, false },	// additive
+			{ 1.f, 1.f, 5, false, false, false },	// moved by fractions (1.5, 1.25): met once
+			{ 1.f, 1.f, 6, true, false, false },	// recorded, partly hidden
+			{ 1.f, 1.f, 7, false, false, false },	// replayed in full
+			{ 1.f, 1.f, 6, false, false, true },	// new texture contents
+			{ 1.f, 1.f, 6, false, false, false },
+			{ 1.f, 1.f, 8, false, false, false },
+		};
+		bool updated = false;
+		for (const Frame& f : frames) {
+			if (f.update && !updated) {
+				cachedField->update(second.data(), second.size(), 128, 16, gui::Texture::PF_RGBA8888);
+				updated = true;
+			}
+			gui::Quads quads;
+			uint32_t colourSeed = f.colour * 7919u;
+			for (const Glyph& g : text) {
+				colourSeed = colourSeed * 1664525u + 1013904223u;
+				const uint32_t alpha = (colourSeed >> 24) % 3 == 0 ? 0xFF : (colourSeed >> 16) & 0xFF;
+				gui::QuadInfo q = quad(g.x + f.dx, g.y + f.dy, g.x + f.dx + g.size, g.y + f.dy + g.size,
+					(alpha << 24) | (colourSeed & 0xFFFFFF));
+				q.texPosition = gui::Rect((float)g.index / 8.f, 0.f, (float)(g.index + 1) / 8.f, 1.f);
+				q.sdfEdge = 0.5f;
+				q.sdfSoftness = 0.08f;
+				quads.push_back(q);
+			}
+			const size_t glyphCount = quads.size();
+			if (f.cover)
+				for (int i = 0; i < 6; ++i) {
+					const float x = (float)(next() % 140), y = (float)(next() % 140);
+					quads.push_back(quad(x, y, x + 20.f, y + 15.f, 0xFF000000 | (next() & 0xFFFFFF)));
+				}
+			std::vector<uint8_t> background(w * h * 4);
+			for (uint8_t& b : background)
+				b = (uint8_t)next();
+
+			const auto render = [&](RenderDeviceSoftware& device, gui::Texture* field, gui::Texture* plain) {
+				Canvas c(w, h);
+				c.pixels = background;
+				c.target.pixels = c.pixels.data();
+				gui::RenderDevice::ViewPort vp = { 0, 0, 160, 160 };	// on 240x200
+				device.setViewport(vp);
+				gui::Batches batches(2);
+				batches[0].texture = field;
+				batches[0].startQuad = 0;
+				batches[0].numQuads = glyphCount;
+				batches[0].isAdditiveBlend = f.additive;
+				batches[1].texture = plain;
+				batches[1].startQuad = glyphCount;
+				batches[1].numQuads = quads.size() - glyphCount;
+				device.beginFrame(c.target);
+				device.render(batches, quads, batches[1].numQuads ? 2 : 1, gui::Size(1.f, 1.f));
+				device.endFrame();
+				return c.pixels;
+			};
+			RenderDeviceSoftware perPixel(nullptr);
+			perPixel.setThreadCount(1);
+			perPixel.setSolidFills(false);
+			const std::vector<uint8_t>& contents = updated ? second : first;
+			gui::TexturePtr field = perPixel.createTexture(contents.data(), contents.size(), 128, 16, gui::Texture::PF_RGBA8888);
+			gui::TexturePtr plain = perPixel.createTexture(white.data(), white.size(), 1, 1, gui::Texture::PF_RGBA8888);
+			const std::vector<uint8_t> expected = render(perPixel, field.get(), plain.get());
+			CHECK(expected != background);
+			CHECK(render(cached, cachedField.get(), cachedWhite.get()) == expected);
+		}
+	}
+
 	void testBgraOrderAndStride()
 	{
 		std::printf("BGRA targets with padded rows\n");
@@ -659,6 +785,7 @@ int main()
 	testUniformTexelsMatchPerPixel();
 	testFieldTilesMatchPerPixel();
 	testHiddenPixelsMatchPerPixel();
+	testCoverageCacheMatchesPerPixel();
 	testBgraOrderAndStride();
 	testViewportScalesToTarget();
 	testThreadsDrawTheSamePixels();
