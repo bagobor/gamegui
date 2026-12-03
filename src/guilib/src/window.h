@@ -125,7 +125,7 @@ namespace gui
 		void setVisible(bool visible);
 		bool getVisible() const { return m_visible; }
 
-		void setEnabled(bool enable) { m_enabled = enable; }
+		void setEnabled(bool enable) { if (m_enabled != enable) invalidate(); m_enabled = enable; }
 		bool getEnabled() const { return m_enabled; }
 
 		void setBackColor(Color cl)
@@ -186,7 +186,7 @@ namespace gui
 		void addChildWindow(WindowBase* wnd);
 
 		void setInputFocus(bool query);
-		void resetInputFocus() { m_focus = false; }
+		void resetInputFocus() { if (m_focus) invalidate(); m_focus = false; }
 		bool hasInputFocus() const { return m_focus; }
 		bool isTabStop() const { return m_tabstop; }
 
@@ -201,9 +201,33 @@ namespace gui
 		void setIgnoreInputEvents(bool ignore) { m_ignoreInputEvents = ignore;}
 		bool getIgnoreInputEvents() const { return m_ignoreInputEvents; }
 
+		/// Marks this window's look as changed: its next draw() calls render()
+		/// instead of drawing the quads the last one made again. Every change
+		/// to what render() reads must call it, except the window's rect, its
+		/// clip and its visual state (see draw()). Only this window: a child
+		/// draws from its own state.
 		virtual void invalidate();
 		virtual void render(const Rect& dest, const Rect& clip) {clip;dest;}
 
+		/// Whether draw() may reuse the quads render() made last time (see
+		/// System::setDrawCacheMode). On by default; the XML property
+		/// "CacheDraw" sets it. Turn it off for a window whose render() reads
+		/// state that does not call invalidate() when it changes: it then
+		/// renders every frame, still into its cache, so System::draw can
+		/// tell whether the frame changed.
+		void setCacheDraw(bool cache) { m_cacheDraw = cache; }
+		bool getCacheDraw() const { return m_cacheDraw; }
+		/// Forgets the cached quads of this window and every window in it,
+		/// giving their memory back.
+		void releaseDrawCaches();
+		/// Bytes the cached quads of this window and every window in it hold,
+		/// and how many windows hold any.
+		void collectDrawCacheBytes(std::size_t& bytes, std::size_t& windows) const;
+
+		/// Draws the window and every window in it: render(), or the quads
+		/// the last render() made when nothing they came from has changed
+		/// (see System::setDrawCacheMode), then the children, the On_Draw
+		/// handler and the after-render callback, which run every frame.
 		void draw(const point& offset, const Rect& clip);
 
 		// events
@@ -310,6 +334,9 @@ namespace gui
 		void onChildRemove(node_ptr& node) override;
 
 	private:
+		// render(), or the cached quads: see draw()
+		void drawSelf(const Rect& dest, const Rect& clip);
+
 		friend struct LayoutAccess;
 		/// What placeByLayout() changed, for notifyLaidOut().
 		enum { LayoutMoved = 1, LayoutResized = 2 };
@@ -373,6 +400,9 @@ namespace gui
 		size_t			m_lastDrawn = 0;	// System::getDrawCount() when last drawn
 		bool			m_customDraw;
 		bool			m_invalidated;
+		bool			m_cacheDraw = true;
+		// the quads the last render() made: see draw()
+		DrawCache		m_drawCache;
 
 		bool			m_disableRise;
 

@@ -5,6 +5,7 @@
 #include "input.h"
 #include "scripthost.h"
 #include "memorystats.h"
+#include "renderer.h"
 
 #include <unordered_set>
 
@@ -160,7 +161,47 @@ namespace gui
 		/// every non-owning pointer it still holds to that window.
 		void onWindowDestroyed(WindowBase* wnd);
 
-		void draw();
+		/// Batches the GUI for render(). Returns whether the frame may look
+		/// different from the last one: false when every window drew the
+		/// same quads from its cache, nothing else drew, no texture changed
+		/// and the cursor did not move. An application may then skip
+		/// render() and keep the last image (only where its device keeps
+		/// it: not on a swap chain that discards). Always true while the
+		/// draw cache is off.
+		bool draw();
+		/// What the last draw() returned.
+		bool lastDrawChanged() const { return m_lastDrawChanged; }
+
+		/// Window draw caches (WindowBase::draw): each window keeps the quads
+		/// its render() made and draws them again while nothing they came
+		/// from changed. Off: every window renders every frame. Verify:
+		/// every window renders every frame too, and a window whose fresh
+		/// quads differ from its cached ones logs an error (a change that
+		/// did not call invalidate()). The environment variable
+		/// GAMEGUI_DRAW_CACHE sets the mode at start: 0 or off, 1 or on,
+		/// verify. On by default.
+		enum DrawCacheMode { DrawCacheOff, DrawCacheOn, DrawCacheVerify };
+		void setDrawCacheMode(DrawCacheMode mode);
+		DrawCacheMode getDrawCacheMode() const { return m_drawCacheMode; }
+		/// Makes every window render again at the next draw(): for changes
+		/// the caches cannot see, such as an image changed in place.
+		void invalidateDrawCaches() { m_render.invalidateDrawCaches(); }
+
+		/// What the last draw() did with the windows that drew something.
+		struct DrawCacheStats
+		{
+			std::size_t rendered = 0;	// render() made their quads
+			std::size_t reused = 0;		// drawn from the cache
+			std::size_t mismatches = 0;	// verify mode: cached quads that were wrong
+		};
+		const DrawCacheStats& getDrawCacheStats() const { return m_drawCacheStats; }
+		/// Verify mode: wrong cached quads found since the system was made.
+		std::size_t getDrawCacheMismatchTotal() const { return m_drawCacheMismatchTotal; }
+
+		// for WindowBase::draw
+		void countDrawnWindow(bool reused) { if (reused) ++m_drawCacheStats.reused; else ++m_drawCacheStats.rendered; }
+		void reportDrawCacheMismatch(WindowBase& wnd, std::size_t cached, std::size_t fresh);
+		DrawCache& drawCacheScratch() { return m_drawCacheScratch; }
 
 		/// Queues a window whose layout needs solving (WindowBase::invalidateLayout).
 		void invalidateLayout(WindowBase* wnd);
@@ -290,6 +331,16 @@ namespace gui
 		bool						m_inTick;
 		bool						m_tickClear;
 		size_t						m_drawCount = 0;
+
+		DrawCacheMode				m_drawCacheMode = DrawCacheOn;
+		DrawCacheStats				m_drawCacheStats;
+		std::size_t					m_drawCacheMismatchTotal = 0;
+		DrawCache					m_drawCacheScratch;
+		bool						m_lastDrawChanged = true;
+		// the cursor as the last draw() saw it
+		bool						m_drawnCursorVisible = false;
+		point						m_drawnCursorPos;
+		const Image*				m_drawnCursorImage = nullptr;
 
 		std::vector<WindowBase*>	m_dirtyLayouts;
 		std::unordered_set<WindowBase*>	m_dirtyLayoutSet;	// what m_dirtyLayouts holds

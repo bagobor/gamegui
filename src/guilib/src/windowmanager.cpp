@@ -448,6 +448,8 @@ void WindowManager::loadWindowProperties(window_ptr wnd, xml::node& n)
 	xml::node properties = n("Properties");
 	if (properties.empty()) return;
 	wnd->init(properties);
+	// whatever the properties changed, the window renders afresh
+	wnd->invalidate();
 }
 void WindowManager::loadWindowEvents(window_ptr wnd, xml::node& n)
 {

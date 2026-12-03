@@ -160,6 +160,32 @@ on macOS, OpenGL runs on top of Metal and spends about four times the CPU in the
 software device rasterises the whole HiDPI frame in about 2 ms on eight threads (7 ms on one).
 `GAMEGUI_SOFTWARE_THREADS=1` makes the sample draw on one thread.
 
+### Draw caches
+
+Each window keeps the quads its last `render()` made and hands them to the renderer again while
+nothing they came from changed: its rect on screen and its clip, how far its skin bleeds, its
+change of look (transition), and the textures. A window that changes its own look calls
+`invalidate()`, which rebuilds it and its parent (a slider or list box draws from its children's
+rects); the controls do this in their setters. Positions are absolute, so moving a window rebuilds
+it and every window in it. `System::draw()` returns false for a frame whose quads, batches and
+cursor are the same as the last one's, so an application may skip `render()` and the present.
+Lua `On_Draw` handlers and after-render callbacks draw outside any cache, and a frame with them
+always counts as changed.
+
+- `System::setDrawCacheMode` or the environment variable `GAMEGUI_DRAW_CACHE` picks the mode:
+  `1` (the default), `0` to build every window every frame, or `verify`, which renders each
+  cached window anyway, compares, and logs an error naming any window that drew differently
+  without calling `invalidate()`.
+- `System::invalidateDrawCaches()` drops every cache; `CacheDraw` (XML) or `setCacheDraw(false)`
+  makes one window render every frame.
+- `System::getDrawCacheStats()` counts windows rendered and reused in the last frame, and
+  `getMemoryStats().drawCaches` the bytes the caches hold. A hidden window gives its caches back.
+
+With the cache on, the gallery's GUI update above takes about half the time (Metal 0.24 to
+0.13 ms, software 0.31 to 0.15 ms, medians of three 600-frame runs); the device still draws every
+quad of every frame. Reusing device buffers and redrawing only dirty rects is the next stage
+(issue #37).
+
 ## Quick start
 
 You need CMake 3.24 or newer and a C++17 compiler. Every dependency (zlib, libpng, FreeType, glm,

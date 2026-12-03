@@ -128,8 +128,9 @@ namespace
 		assert(mem.fonts.count > 0 and mem.fonts.bytes > 0, "font memory")
 		assert(mem.imagesets.count > 0 and mem.imagesets.bytes > 0, "imageset memory")
 		assert(mem.textures.count > 0 and mem.scriptBytes > 0)
+		assert(mem.drawCaches.count >= 0 and mem.drawCaches.bytes >= 0, "draw cache memory")
 		assert(mem.total == mem.textures.bytes + mem.cachedTextures.bytes + mem.fonts.bytes
-			+ mem.imagesets.bytes + mem.scriptBytes, "total")
+			+ mem.imagesets.bytes + mem.drawCaches.bytes + mem.scriptBytes, "total")
 
 		log:msg("script checks passed")
 	)lua";
@@ -313,9 +314,9 @@ namespace
 		int failures = 0;
 		auto fail = [&](const char* what) { printf("FAIL: memory stats: %s\n", what); ++failures; };
 		const gui::MemoryStats mem = system.getMemoryStats();
-		printf("[memory] textures %zu (%zu bytes), cached %zu, fonts %zu (%zu bytes), imagesets %zu (%zu bytes), script %zu bytes, total %zu\n",
+		printf("[memory] textures %zu (%zu bytes), cached %zu, fonts %zu (%zu bytes), imagesets %zu (%zu bytes), draw caches %zu (%zu bytes), script %zu bytes, total %zu\n",
 			mem.textures.count, mem.textures.bytes, mem.cachedTextures.count, mem.fonts.count, mem.fonts.bytes,
-			mem.imagesets.count, mem.imagesets.bytes, mem.scriptBytes, mem.total());
+			mem.imagesets.count, mem.imagesets.bytes, mem.drawCaches.count, mem.drawCaches.bytes, mem.scriptBytes, mem.total());
 
 		// NullDevice file textures are 256x256 RGBA
 		if (mem.textures.count == 0 || mem.textures.bytes != mem.textures.count * 256 * 256 * 4)
@@ -330,7 +331,7 @@ namespace
 			fail("imagesets");
 		if (mem.scriptBytes == 0)
 			fail("script heap");
-		if (mem.total() != mem.textures.bytes + mem.cachedTextures.bytes + mem.fonts.bytes + mem.imagesets.bytes + mem.scriptBytes)
+		if (mem.total() != mem.textures.bytes + mem.cachedTextures.bytes + mem.fonts.bytes + mem.imagesets.bytes + mem.drawCaches.bytes + mem.scriptBytes)
 			fail("total");
 
 		// fonts are counted once each, however many names they are registered under

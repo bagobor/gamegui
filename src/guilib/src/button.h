@@ -82,7 +82,7 @@ namespace gui
 		/// An image button keeps its size: it has no caption to fit.
 		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
 
-		void setStateImage(States state, const Image* image) { m_stateimg[state] = image; }
+		void setStateImage(States state, const Image* image) { m_stateimg[state] = image; invalidate(); }
 		const Image* getStateImage(States state) { return m_stateimg[state]; }
 
 	protected:

@@ -370,6 +370,7 @@ namespace gui
 
 	void MarkupBase::clear()
 	{
+		invalidate();
 		m_textlines.clear();
 		m_images.clear();
 		m_tooltips.clear();

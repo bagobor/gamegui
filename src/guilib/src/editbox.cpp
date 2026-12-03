@@ -307,6 +307,7 @@ namespace gui
 		if(offset == 0)
 		{
 			m_editOffset = 0.f;
+			invalidate();
 			return;
 		}
 		std::wstring outtext(m_wtext);

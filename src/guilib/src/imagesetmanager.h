@@ -4,6 +4,7 @@
 #include "size.h"
 #include "color.h"
 #include "texteffects.h"
+#include "texture.h"
 #include <memory>
 #include <unordered_map>
 
@@ -83,7 +84,9 @@ namespace gui
 		
 		const std::string& name() const;
 
-		void setAdditiveBlend(bool is_addivie) { m_isAdditiveBlend = is_addivie; }
+		// windows that draw the image are not known: every cached window
+		// draw is redone (see Texture::generation)
+		void setAdditiveBlend(bool is_addivie) { m_isAdditiveBlend = is_addivie; Texture::touchGeneration(); }
 		bool getAdditiveBlend()  const { return m_isAdditiveBlend; }
 
 		/// @brief - true if the image has distance field layers. Such an

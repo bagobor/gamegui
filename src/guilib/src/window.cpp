@@ -121,7 +121,6 @@ WindowBase::~WindowBase()
 {
 	send(events::DestroyedEvent());
 	m_system.onWindowDestroyed(this);
-	m_system.getRenderer().clearCache(this);
 }
 
 namespace
@@ -329,15 +328,19 @@ void WindowBase::checkLayoutSize()
 void WindowBase::onChildAdd(node_ptr& node)
 {
 	invalidateLayout();
+	invalidate();
 }
 
 void WindowBase::onChildRemove(node_ptr& node)
 {
 	invalidateLayout();
+	invalidate();
 }
 
 void WindowBase::setArea(const Rect& rc) 
 { 
+	if (rc != m_area)
+		invalidate();
 	m_area = rc;
 	onMoved();
 	onSized();
@@ -370,16 +373,31 @@ bool WindowBase::isCursorInside() const {
 
 void WindowBase::invalidate()	
 {
-	//m_system.getRenderer().clearCache(this);
+	m_invalidated = true;
+	// Some windows draw from a child's rect (a slider's thumb, a list's
+	// selected item): a child moved, sized, shown or hidden redraws its
+	// parent too. Only the parent: this window's own children draw from
+	// their own state, and their rect on screen is part of what they check.
+	if (m_parent)
+		m_parent->m_invalidated = true;
+}
 
-	m_invalidated = true;	
-	child_iter i = m_children.begin();
-	child_iter end = m_children.end();
-	while(i != end)
+void WindowBase::releaseDrawCaches()
+{
+	m_drawCache.release();
+	for (auto& child : m_children)
+		child->releaseDrawCaches();
+}
+
+void WindowBase::collectDrawCacheBytes(std::size_t& bytes, std::size_t& windows) const
+{
+	if (m_drawCache.quads.capacity())
 	{
-		(*i)->invalidate();
-		++i;
+		bytes += m_drawCache.bytes();
+		++windows;
 	}
+	for (auto& child : m_children)
+		child->collectDrawCacheBytes(bytes, windows);
 }
 
 void WindowBase::setVisible(bool visible) 
@@ -390,12 +408,21 @@ void WindowBase::setVisible(bool visible)
 	const bool changed = m_visible != visible;
 	m_visible = visible;
 	if (changed)
+	{
 		invalidateLayout();
+		invalidate();
+		// a hidden window keeps no quads
+		if (!visible)
+			releaseDrawCaches();
+	}
 }
 
 void WindowBase::setInputFocus(bool query)
 {
-	m_focus = query ? m_system.queryInputFocus(this) : true;
+	const bool focus = query ? m_system.queryInputFocus(this) : true;
+	if (focus != m_focus)
+		invalidate();
+	m_focus = focus;
 }
 
 bool WindowBase::hitTest(const point& pt)
@@ -989,6 +1016,12 @@ void WindowBase::init(xml::node& node)
 		setDisableRise(StringToBool(setting.first_child().value()));
 	}
 
+	setting = node("CacheDraw");
+	if (!setting.empty())
+	{
+		setCacheDraw(StringToBool(setting.first_child().value()));
+	}
+
 	if (initLayout(node) || visibility)
 		invalidateLayout();
 
@@ -1121,50 +1154,30 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	// window, or after the GUI, is not left with the last child's
 	const Rect outerBleedClip = m_system.getRenderer().getBleedClip();
 
-	//if (m_invalidated)
-	{
-		// skin images with a shadow may draw past the window, inside its
-		// parent, or further when the parent is only a layout grouping
-		m_bleedRegion = (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
-		m_system.getRenderer().setBleedClip(m_bleedRegion);
+	// skin images with a shadow may draw past the window, inside its
+	// parent, or further when the parent is only a layout grouping
+	m_bleedRegion = (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
+	Renderer& renderer = m_system.getRenderer();
+	renderer.setBleedClip(m_bleedRegion);
 
-		// A change of look since the last frame starts its transition. A
-		// window that was not drawn then (hidden, or its parent was) shows
-		// its look as it is now: a change made off screen is not replayed.
-		const size_t drawCount = m_system.getDrawCount();
-		if (m_lastDrawn + 1 != drawCount)
-			m_visualKnown = false;
-		m_lastDrawn = drawCount;
-		syncVisualState();
+	// A change of look since the last frame starts its transition. A
+	// window that was not drawn then (hidden, or its parent was) shows
+	// its look as it is now: a change made off screen is not replayed.
+	const size_t drawCount = m_system.getDrawCount();
+	if (m_lastDrawn + 1 != drawCount)
+		m_visualKnown = false;
+	m_lastDrawn = drawCount;
+	syncVisualState();
 
-		// Nothing of a window shows when its rectangle is clipped away, unless
-		// its text effects reach back into the clip from outside it. The
-		// children are still visited: they clip to this window, so each of
-		// them takes this same way out.
-		if (!cliprect.empty() || (textEffects() && !textEffectsClip(destrect).empty()))
-			render(destrect, cliprect); // render self first
-		m_invalidated = false;
-	}
-	//else 
-	//{
-	//	//if (!m_system.getRenderer().isExistInCache(this))
-	//	//{
-	//	//	m_system.getRenderer().startCaptureForCache(this);			
-	//	//	if(m_customDraw && !m_drawhandler.empty())
-	//	//	{
-	//	//		EventArgs a;
-	//	//		a.name = "On_Draw";
-	//	//		luabind::globals (m_system.getScriptSystem().LuaState())["eventArgs"] = &a;
-	//	//		ExecuteScript(a.name, m_drawhandler);
-	//	//		luabind::globals (m_system.getScriptSystem().LuaState())["eventArgs"] = 0;
-	//	//	}
-
-	//	//	render(destrect, cliprect); // render self first
-	//	//	m_system.getRenderer().endCaptureForCache(this);
-	//	//}
-	//	//else 
-	//		m_system.getRenderer().drawFromCache(this);
-	//}
+	// Nothing of a window shows when its rectangle is clipped away, unless
+	// its text effects reach back into the clip from outside it. The
+	// children are still visited: they clip to this window, so each of
+	// them takes this same way out.
+	if (!cliprect.empty() || (textEffects() && !textEffectsClip(destrect).empty()))
+		drawSelf(destrect, cliprect);
+	else
+		m_drawCache.clear();
+	m_invalidated = false;
 
 	auto pos = destrect.getPosition();
 	for (auto& child : m_children)
@@ -1187,6 +1200,68 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	callAfterRenderCallback(destrect,cliprect);
 
 	m_system.getRenderer().setBleedClip(outerBleedClip);
+}
+
+void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
+{
+	Renderer& renderer = m_system.getRenderer();
+	const System::DrawCacheMode mode = m_system.getDrawCacheMode();
+	if (mode == System::DrawCacheOff || !renderer.isQueueingEnabled())
+	{
+		m_system.countDrawnWindow(false);
+		render(destrect, cliprect);
+		return;
+	}
+
+	// The quads of the last render() are drawn again while nothing they
+	// were made from changed: the window's rect on screen and its clip
+	// (so moving a window redraws it and every window in it), how far
+	// its skins may bleed, the state of its change of look, the textures
+	// (Texture::generation), and nothing called invalidate().
+	DrawCache::Key key;
+	key.dest = destrect;
+	key.clip = m_parentClip;
+	key.bleed = m_bleedRegion;
+	key.from = shownFrom();
+	key.to = shownTo();
+	key.weight = shownWeight();
+	key.generation = renderer.drawCacheGeneration();
+
+	// a window with CacheDraw off renders every frame, still into its cache:
+	// comparing with the last frame's quads is what tells System::draw
+	// whether the frame changed
+	const bool hit = m_cacheDraw && m_drawCache.valid && !m_invalidated && key == m_drawCache.key;
+	if (hit && mode == System::DrawCacheVerify)
+	{
+		// renders anyway, into a copy, and reports any difference: a change
+		// that should have called invalidate() and did not
+		DrawCache& fresh = m_system.drawCacheScratch();
+		fresh.quads.assign(m_drawCache.quads.begin(), m_drawCache.quads.begin() + m_drawCache.count);
+		fresh.count = m_drawCache.count;
+		fresh.valid = true;
+		const Renderer::Capture outer = renderer.beginCapture(fresh);
+		render(destrect, cliprect);
+		if (renderer.endCapture(outer))
+		{
+			m_system.reportDrawCacheMismatch(*this, m_drawCache.count, fresh.count);
+			m_drawCache.quads.assign(fresh.quads.begin(), fresh.quads.begin() + fresh.count);
+			m_drawCache.count = fresh.count;
+		}
+		m_system.countDrawnWindow(true);
+	}
+	else if (hit)
+	{
+		m_system.countDrawnWindow(true);
+	}
+	else
+	{
+		m_system.countDrawnWindow(false);
+		const Renderer::Capture outer = renderer.beginCapture(m_drawCache);
+		render(destrect, cliprect);
+		renderer.endCapture(outer);
+		m_drawCache.key = key;
+	}
+	renderer.appendCached(m_drawCache);
 }
 
 point WindowBase::transformToWndCoord(const point& global) const

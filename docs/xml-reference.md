@@ -66,6 +66,7 @@ their own (`Text`, `Font`, `Formatting`, `Title`, imagery and so on — see the 
 | `DisableRise` | bool | Does not come to the front when clicked |
 | `Tooltip` | bool | Raises tooltip events when hovered |
 | `IgnoreInputEvents` | bool | Lets input pass through to the windows below |
+| `CacheDraw` | bool | Reuses the window's quads while nothing changes (default `true`); `false` renders it every frame, for a window whose look follows state it does not report (see [Draw caches](../README.md#draw-caches)) |
 | `TextOutline` | `r g b a`, attribute `width` | Outline around the window's text (default width 1) |
 | `TextGlow` | `r g b a`, attribute `size` | Glow around the text, fading out over `size` (default 4) |
 | `TextShadow` | `r g b a`, attributes `offset`, `softness` | Soft shadow under the text (defaults `2 2` and 1.5) |

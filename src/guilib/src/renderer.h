@@ -87,6 +87,46 @@ struct BatchInfo
 	RenderCallbackInfo callbackInfo;
 };
 
+// The quads one window's render() made, kept so that the next frame can draw
+// them again without calling render(): see WindowBase::draw. Each keeps the
+// texture and blend it was drawn with, so the batches it makes match a fresh
+// render() exactly.
+struct DrawCache
+{
+	struct Entry
+	{
+		QuadInfo quad;
+		Texture* texture;
+		bool additive;
+	};
+	std::vector<Entry> quads;
+	std::size_t count = 0;
+	// set by the window once it has captured, cleared when it may be stale
+	bool valid = false;
+
+	// what the quads were made for: they are drawn again only while this is
+	// all unchanged (see WindowBase::draw)
+	struct Key
+	{
+		Rect dest, clip, bleed;
+		int from = 0, to = 0;
+		float weight = 0.f;
+		unsigned generation = 0;
+		bool operator==(const Key& k) const
+		{
+			return dest == k.dest && clip == k.clip && bleed == k.bleed
+				&& from == k.from && to == k.to && weight == k.weight
+				&& generation == k.generation;
+		}
+	} key;
+
+	// forgets the quads; keeps the memory for the next capture
+	void clear() { count = 0; valid = false; }
+	// forgets the quads and gives the memory back
+	void release() { std::vector<Entry>().swap(quads); count = 0; valid = false; }
+	std::size_t bytes() const { return quads.capacity() * sizeof(Entry); }
+};
+
 typedef std::vector<QuadInfo> Quads;
 typedef std::vector<BatchInfo> Batches;
 typedef std::shared_ptr<Texture> TexturePtr;
@@ -167,16 +207,39 @@ public:
 	void	immediateDraw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors);
 	void	doRender();
 
-	virtual void startCaptureForCache(WindowBase* window);
-	virtual void endCaptureForCache(WindowBase* window);
-	void drawFromCache(WindowBase* window);
-	void clearCache(WindowBase* window = 0);
-	
+	// Window draw caches (WindowBase::draw). While a capture is on, the
+	// quads drawn go into 'cache' instead of the frame; endCapture() turns it
+	// off again, back to the capture it interrupted, if any, and returns
+	// whether the quads differ from what the cache held before. appendCached
+	// adds a cache's quads to the frame, or to the capture that is on, as
+	// drawing them afresh would.
+	struct Capture
+	{
+		DrawCache* cache = nullptr;
+		std::size_t oldCount = 0;
+		bool changed = false;
+	};
+	Capture	beginCapture(DrawCache& cache);
+	bool	endCapture(const Capture& previous);
+	void	appendCached(const DrawCache& cache);
+
+	// Whether the frame batched since beginBatching() may look different from
+	// the one before it: false only when every quad came from a window cache
+	// that did not change, in the same order as the last frame, no quad was
+	// drawn outside a window's render() (On_Draw handlers, callbacks), and no
+	// texture went away or changed meanwhile. See System::draw.
+	bool	frameChanged() const;
+
+	// Changes whenever a texture is destroyed or its pixels change through
+	// updateTexture(), or invalidateDrawCaches() is called: the window
+	// caches made before are drawn afresh.
+	unsigned drawCacheGeneration() const { return Texture::generation(); }
+	void	invalidateDrawCaches() { Texture::touchGeneration(); }
+
 	virtual	void	clearRenderList();	
 	
 	virtual void	beginBatching();
 	virtual void	endBatching();	
-	bool			isExistInCache(WindowBase* window) const;
 	
 	virtual void	setQueueingEnabled(bool queueing)  { m_isQueueing = queueing; }
 	bool			isQueueingEnabled(void) const { return m_isQueueing; }
@@ -201,7 +264,14 @@ public:
 	// twice the size of the window. Fonts rasterise their glyphs at this
 	// scale, so set it before the fonts are loaded.
 	float	getPixelScale(void) const { return m_pixelScale; }
-	void	setPixelScale(float scale) { m_pixelScale = scale > 0.f ? scale : 1.f; m_render_device.setPixelScale(m_pixelScale); }
+	void	setPixelScale(float scale)
+	{
+		const float s = scale > 0.f ? scale : 1.f;
+		if (s != m_pixelScale)
+			invalidateDrawCaches();
+		m_pixelScale = s;
+		m_render_device.setPixelScale(m_pixelScale);
+	}
 
 	void	setOriginalSize(const Size& sz) { m_originalsize = sz; }
 
@@ -231,6 +301,11 @@ protected:
 	}
 
 	void addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec2& p3, const Rect& tex_rect, float z, const RenderImageInfo& img, const ColorRect& colours);
+	// where every quad goes: drawn now when not queueing, into the capture
+	// that is on, or batched into the frame
+	void emitQuad(const QuadInfo& q, Texture* texture, bool additive);
+	// adds a quad to the frame's batches
+	void pushQuad(const QuadInfo& q, Texture* texture, bool additive);
 	void renderQuadDirect(const QuadInfo& q, Texture* texture, bool isAdditive = false) {
 		m_render_device.renderImmediate(q, texture, isAdditive);
 	}
@@ -267,22 +342,15 @@ protected:
 	const float	GuiZLayerStep;
 	float	m_current_z;
 
-	//LoggerCallback m_log_cb;
-	struct CachedQuad : public QuadInfo {
-		Texture* texture;
-		bool isAdditive;
-	};
-
-	typedef std::vector <CachedQuad> CachedQuadList;
-	struct QuadCacheRecord
-	{	
-		CachedQuadList m_vec;
-		std::size_t num;
-	};
-
-	typedef std::map <WindowBase*, QuadCacheRecord> QuadCacheMap;
-	QuadCacheMap m_mapQuadList;
-	QuadCacheRecord* m_currentCapturing;
+	// the capture that is on: see beginCapture
+	Capture m_capture;
+	// what frameChanged() reports, gathered while batching: the caches the
+	// frame appended, in order, against those of the frame before
+	std::vector<const DrawCache*> m_frameCaches;
+	std::size_t m_frameCacheIndex = 0;
+	bool m_frameChanged = true;
+	unsigned m_frameGeneration = 0;
+	Size m_frameViewport;
 
 	filesystem_ptr m_filesystem;
 	RenderDevice& m_render_device;

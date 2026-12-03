@@ -2,6 +2,8 @@
 
 #include "size.h"
 
+#include <atomic>
+
 namespace gui
 {
 	struct RenderDevice;
@@ -74,7 +76,13 @@ namespace gui
 			DF_UNKNOWN
 		};
 		
-		virtual ~Texture() = default;
+		virtual ~Texture() { touchGeneration(); }
+
+		// Counts the times a texture went away or changed (Renderer::
+		// updateTexture): a window's cached quads that point at one are only
+		// drawn again while it is unchanged. See WindowBase::draw.
+		static unsigned generation() { return counter().load(std::memory_order_relaxed); }
+		static void touchGeneration() { counter().fetch_add(1, std::memory_order_relaxed); }
 
 		const Size& getSize() const { return m_size; }
 		virtual float getWidth(void) const { return m_size.width; }
@@ -85,6 +93,9 @@ namespace gui
 
 		virtual void update(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format) = 0;
 		
+	private:
+		static std::atomic<unsigned>& counter() { static std::atomic<unsigned> c{0}; return c; }
+
 	protected:
 		Texture& operator=(const Texture&) = delete;
 		Texture(const Texture&) = delete;

@@ -21,9 +21,9 @@ namespace gui
 		virtual void init(xml::node& node);
 		virtual bool onLoad();
 
-		void setColumns(unsigned int col) { m_columns = col > 0 ? col : 1; }
+		void setColumns(unsigned int col) { m_columns = col > 0 ? col : 1; invalidate(); }
 		unsigned int getColumns() const { return m_columns; }
-		void setColumnWidth(float w) { m_colWidth = w; }
+		void setColumnWidth(float w) { m_colWidth = w; invalidate(); }
 		float getColumnWidth() const { return m_colWidth; }
 
 	protected:
