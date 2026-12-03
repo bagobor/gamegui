@@ -2,7 +2,8 @@
 // ListBox's selection; a ScrollBar made without a template is vertical;
 // System::loadXml(filename) turns down a file that is not a <root> layout;
 // CategorizedList::clear drops its categories; Editbox keeps MaxLength in
-// setText and appends to the text it shows.
+// setText and appends to the text it shows, and edits a surrogate pair
+// as one character.
 // Argument: the bin/data directory.
 
 #include "guilib.h"
@@ -159,6 +160,33 @@ namespace
 		CHECK(edit->getText() == "x" + face, "editbox: a typed character past U+FFFF is kept whole");
 		key(K::K_BACK);
 		CHECK(edit->getText() == "x", "editbox: and one Backspace removes it");
+
+		// a pair that would not fit leaves the selection it would replace
+		edit->setMaxLength(4);
+		edit->setText("abcd");
+		edit->setSelection(1, 2);
+		edit->onChar(typed);
+		CHECK(edit->getText() == "abcd", "editbox: a pair too long for the box keeps the selection");
+		edit->onChar(L"z");
+		CHECK(edit->getText() == "azcd", "editbox: and a letter still replaces it");
+
+		// setText drops a selection that would lie past the new text
+		edit->setText("hello");
+		edit->setSelection(3, 5);
+		edit->setText("a");
+		edit->onChar(L"b");
+		CHECK(edit->getText() == "ab", "editbox: setText drops the old selection");
+		edit->setMaxLength(100);
+
+		// a box with no width yet still moves its caret
+		edit->setSize(gui::Size(0.f, 24.f));
+		edit->setText("");
+		edit->onChar(L"a");
+		edit->onChar(L"b");
+		CHECK(edit->getText() == "ab", "editbox: typing into a box with no width keeps the order");
+		key(K::K_LEFT);
+		key(K::K_BACK);
+		CHECK(edit->getText() == "b", "editbox: and the caret keys work in it");
 	}
 
 	void test_load_non_root()

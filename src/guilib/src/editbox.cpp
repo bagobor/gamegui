@@ -114,6 +114,8 @@ namespace gui
 	void Editbox::setText(const std::string& text)
 	{
 		invalidate();
+		// the old selection may lie past the end of the new text
+		clearSelection();
 		m_editText = UTF8ToUTF16(text);
 		cutText(m_editText, m_maxLength);
 		m_text = UTF16ToUTF8(m_editText);
@@ -260,20 +262,23 @@ namespace gui
 				return true;
 		}
 
-		size_t len = m_selectionEnd - m_selectionStart;
+		// a character that does not fit leaves the text and the selection as
+		// they are: a pair can be longer than the selection it replaces
+		const size_t len = m_selectionEnd - m_selectionStart;
+		if (units.empty() || m_editText.length() - len + units.length() > m_maxLength)
+		{
+			invalidate();
+			return Label::onChar(text);
+		}
 		if(len > 0)
 		{
 			m_editText.erase(m_selectionStart, len);
 			setCaretPos(m_selectionStart);
 		}
 		clearSelection();
-		size_t newLen = m_editText.length() + units.length();
-		if (!units.empty() && newLen <= m_maxLength)
-		{
-			const size_t at = (std::min)(snapPos(m_editText, m_caretPos), m_editText.length());
-			m_editText.insert(at, units);
-			setCaretPos(at + units.length());
-		}
+		const size_t at = (std::min)(snapPos(m_editText, m_caretPos), m_editText.length());
+		m_editText.insert(at, units);
+		setCaretPos(at + units.length());
 		invalidate();
 		return Label::onChar(text);
 	}
@@ -371,6 +376,9 @@ namespace gui
 
 	void Editbox::setCaretPos(size_t offset)
 	{
+		// the caret moves even when the box cannot be measured yet (no
+		// width, no font): only the scrolling waits
+		m_caretPos = offset;
 		if(m_area.getWidth() <= 0.f)
 			return;
 
@@ -378,7 +386,6 @@ namespace gui
 		if(!m_font)
 			return;
 
-		m_caretPos = offset;
 		if(offset == 0)
 		{
 			m_editOffset = 0.f;
@@ -411,8 +418,8 @@ namespace gui
 		clearSelection();
 		m_maxLength = l;
 		cutText(m_editText, m_maxLength);
-		if (m_caretPos > m_editText.length())
-			m_caretPos = m_editText.length();
+		// through setCaretPos, so a shorter text scrolls back into view
+		setCaretPos((std::min)(m_caretPos, m_editText.length()));
 		invalidate();
 	}
 
