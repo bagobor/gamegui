@@ -63,7 +63,7 @@ Renderer::~Renderer(void)
 
 void Renderer::addCallback(AfterRenderCallbackFunc callback, WindowBase* window, const Rect& dest, const Rect& clip)
 {
-	// если сразу должны были рисовать, то сразу запускаем коллбак
+	// Not queueing: draw now, so run the callback right away
 	if (!m_isQueueing)
 	{
 		if (window && callback)
@@ -518,8 +518,7 @@ void Renderer::beginBatching()
 void Renderer::endBatching()
 { 
 	if (!m_num_batches) return;
-	// закончим последний батч
-	if (!m_num_batches) return;
+	// Close the last batch
 	m_batches[m_num_batches - 1].numQuads = m_num_quads - m_batches[m_num_batches - 1].startQuad;
 
 	if (!m_needToAddCallback)

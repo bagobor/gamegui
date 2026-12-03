@@ -37,8 +37,8 @@ type: Rect
     -setHeight(number)
     -setSize(Size)
     -getIntersection
-    -offset(Point) - сдвигает текущий прямоугольник
-    -isPointInRect(Point) : bool - проверяет попадает ли текущая точка во внутрь области
+    -offset(Point) - moves the rectangle by the given offset
+    -isPointInRect(Point) : bool - checks whether the point is inside the rectangle
     -scale
     -scale_u
 
@@ -87,7 +87,7 @@ type: Cursor
     - position - Point {x,y}
 
 
-type: LogHelper - доступен через глобальную переменную 'log'
+type: LogHelper - available through the global variable 'log'
 ----------------
 ###functions:
     - warn(string)
@@ -118,7 +118,7 @@ type: Image
       - Tile
 
 ###properties:
-    - AdditiveBlend : bool - режим блендинга modulate/additive
+    - AdditiveBlend : bool - blending mode: modulate/additive
 
 ###functions:
     - GetName()
@@ -143,7 +143,7 @@ type: BaseWindow derived from ScriptObjectBase
     - parent : BaseWindow
     - name : string
     - area : Rect
-    - type : string - тип контрола
+    - type : string - control type
     - visible : bool
     - enabled : bool
     - backcolor : color
@@ -195,7 +195,7 @@ type: BaseWindow derived from ScriptObjectBase
     -transformToRootCoord
 
 
-global cast functions: приведение BaseWindow к нужному типу контролов. если приведение не возможно - вернет nil
+global cast functions: cast a BaseWindow to a specific control type; returns nil if the cast is not possible
 -------------------
     - to_statictext
     - to_staticimage
@@ -218,7 +218,7 @@ global cast functions: приведение BaseWindow к нужному тип�
     - to_menu
     - to_catlist
 
-Конвертация цвета в число и на оборот:
+Color to number conversion and back:
     - color2hex
     - hex2color
 

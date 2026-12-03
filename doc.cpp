@@ -1,20 +1,20 @@
 XML files structure:	
 
 	<root> - system 'root' window
-		Create automaticly on system state
-	 	This winwdow is 'parent' for all other windows.
+		Created automatically with the system
+	 	This window is 'parent' for all other windows.
 
-	<base_window> - base window (widget) base class for all other widgets/windows. Have no any visual.
+	<base_window> - base window (widget) base class for all other widgets/windows. Has no visuals.
 		Parameters:
-			Visible - true/false/0/1 - determite window visibility (and all child windows) (type: Bool)
-			Align - flags lis with delemeters ", |"
+			Visible - true/false/0/1 - window visibility (and all child windows) (type: Bool)
+			Align - flags list with delimiters ", |"
 				[l|L]eft 	- 
 				[t|T]op  	-
 				[r|R]ight 	-
 				[b|B]ottom 	-
 				[h|H]center -
 				[v|V]center -
-			Stick - flags lis with delemeters ", |"
+			Stick - flags list with delimiters ", |"
 				[l|L]eft 	- 
 				[t|T]op  	-
 				[r|R]ight 	-
@@ -22,10 +22,10 @@ XML files structure:
 				[h|H]center -
 				[v|V]center -
 			StickRect - region x y w h
-			Area - windows size и position (x y w h) "%f %f %f %f" (type: Rect)
-				x,y - top-left angle position
-				w,h - widht and height
-			Backcolor - window backgourd color rgba "%f %f %f %f" (type: Color)
+			Area - window size and position (x y w h) "%f %f %f %f" (type: Rect)
+				x,y - top-left corner position
+				w,h - width and height
+			Backcolor - window background color rgba "%f %f %f %f" (type: Color)
 			Forecolor - window fore (base or content) rgba "%f %f %f %f" (type: Color)
 			TabStop - true/false/0/1  (type: Bool)
 			Draggable - true/false/0/1  (type: Bool)
@@ -33,7 +33,7 @@ XML files structure:
 			AlwaysOnTop
 			Tooltip -  true/false/0/1 is tooltip enabled (type: Bool)
 			Size - "%f %f" w h window size 
-			Pos - "%f %f" x y windows position
+			Pos - "%f %f" x y window position
 			IgnoreInputEvents - true/false/0/1  (type: Bool)
 
 		Events - Script Event Handlers, 
@@ -65,13 +65,13 @@ XML files structure:
 
 		Children - child widgets
 
-	<Label> - для отображения текста
+	<Label> - displays text
 		Parameters:
-			- Font 			- имя шрифта
-			- Spacing		- float (надо проверить работу возможно работает с ошибками)
+			- Font 			- font name
+			- Spacing		- float (needs checking, may not work correctly)
 			- Centred		- true/false/0/1 (ref: Bool)
-			- Text 			- отображаемый текст
-			- Formatting 	- параметры форматирования текста (ref: TextFormatting)
+			- Text 			- text to display
+			- Formatting 	- text formatting options (ref: TextFormatting)
 				- RightAligned
 				- Centred
 				- Justified
@@ -81,40 +81,40 @@ XML files structure:
 				- WordWrapJustified
 				- LeftAligned;
 
-	ImageBox - для отображения статичной картинки
+	ImageBox - displays a static image
 		Parameters:
-			- Imageset			- имя имаджсета
-			- Image 			- имя спрайта в имаджсете
-			- VertFormatting	- вертикальный режим отображения [T|t]ile или [S|s]tretch (ref: ImageOps)
-			- HorzFormatting	- горизонтальный режим отображения [T|t]ile или [S|s]tretch (ref: ImageOps)
+			- Imageset			- imageset name
+			- Image 			- sprite name in the imageset
+			- VertFormatting	- vertical display mode [T|t]ile or [S|s]tretch (ref: ImageOps)
+			- HorzFormatting	- horizontal display mode [T|t]ile or [S|s]tretch (ref: ImageOps)
 
-	Button - кнопка с текстом, умеет корретно растягиваться, является расширением Label. состоит из 3х спрайтов (лево, серединка, право) и текста.
+	Button - button with text; stretches correctly; extends Label. Made of 3 sprites (left, middle, right) and text.
 		Parameters:
 			- FrameImagery 
-				- атрибут Imageset - имя имаджсета из которого загружать спрайты кнопки.
-				<Hovered|Pushed|Normal> - состояние кнопки 
-					<Background|Left|Right Image="имя имаджа в имадж сете"/>
+				- Imageset attribute - imageset to load the button sprites from.
+				<Hovered|Pushed|Normal> - button state 
+					<Background|Left|Right Image="image name in the imageset"/>
 
-	<Panel> - панель с фоном и рамкой, умеет корретно изменять размер. имеет фон, рамку.
+	<Panel> - panel with a background and a frame; resizes correctly.
 		<Parameters>:
-			- <FrameImagery Imageset="имя имаджсета из которого загружать спрайты панели">
-				<Background|Top|TopLeft|TopRight|Left|Right|Bottom|BottomLeft|BottomRight Image="имя имаджа в имадж сете"/>
+			- <FrameImagery Imageset="imageset to load the panel sprites from">
+				<Background|Top|TopLeft|TopRight|Left|Right|Bottom|BottomLeft|BottomRight Image="image name in the imageset"/>
 
 
-	<FrameWindow> - окно, производное от Panel. уммет изменять размер. имеет фон, рамку и заголовок.
+	<FrameWindow> - window derived from Panel; resizable; has a background, a frame and a caption.
 		<Parameters>:
-			- Title 		- текст заголовка окна
-			- Formatting 	- параметры форматирования текста заголовка (ref: TextFormatting ref: Label )
-			- CaptionColor 	- цвет текста заголовка rgba "%f %f %f %f" (ref: Color)
-			- Movable		- можно ли перетаскивать окно мышкой true/false/0/1 (ref: Bool)
-			- ClampToScreen - ограничивает перемещение окна в пределах экрана true/false/0/1 (ref: Bool)
-			- <Caption Imageset="имя имаджсета из которого загружать спрайты заголовка"
-				- <Background|Left|Right Image="имя спрайта заголовка окна"
+			- Title 		- window caption text
+			- Formatting 	- caption text formatting options (ref: TextFormatting ref: Label )
+			- CaptionColor 	- caption text color, rgba "%f %f %f %f" (ref: Color)
+			- Movable		- whether the window can be dragged with the mouse: true/false/0/1 (ref: Bool)
+			- ClampToScreen - keeps the window inside the screen when moved: true/false/0/1 (ref: Bool)
+			- <Caption Imageset="imageset to load the caption sprites from"
+				- <Background|Left|Right Image="window caption sprite name"
 
-	<ImageButton - кнопка фиксированного размера с цельнами картнками состояний, является производной от просто Button 
+	<ImageButton - fixed-size button with a whole image per state; derived from Button 
 		<Parameters>:
-			- <StateImagery Imageset="имя имаджсета из которого загружать спрайты"
-				<Hovered|Pushed|Normal Image="имя спрайта состояния кнопки"
+			- <StateImagery Imageset="imageset to load the sprites from"
+				<Hovered|Pushed|Normal Image="button state sprite name"
 	
 	
 	

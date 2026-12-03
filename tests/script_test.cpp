@@ -25,6 +25,13 @@ namespace
 	const char* const s_checks = R"lua(
 		assert(this ~= nil, "'this' is not set")
 		assert(this.name == "TestWindow", "bound property on 'this'")
+
+		-- name is writable on every window class, Button included
+		local button = this:find("TestButton")
+		assert(button ~= nil, "find TestButton")
+		button.name = "RenamedButton"
+		assert(button.name == "RenamedButton", "Button name is writable")
+		button.name = "TestButton"
 		assert(gui ~= nil and render ~= nil and log ~= nil, "globals")
 
 		-- script-defined fields live on the window, next to the bound members
