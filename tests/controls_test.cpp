@@ -295,6 +295,20 @@ namespace
 		edit.onChar(L"z");
 		CHECK(edit.getText() == "azb", "clusters: part of a flag selects the whole flag");
 
+		// an empty selection inside a cluster stays empty
+		edit.setText(flag);
+		edit.setSelection(2, 2);
+		edit.onChar(L"z");
+		CHECK(edit.getText() == flag + "z", "clusters: an empty selection replaces nothing");
+
+		// a typed joiner that merges two emoji leaves the caret after it
+		const std::string man = "\xF0\x9F\x91\xA8", woman = "\xF0\x9F\x91\xA9";
+		edit.setText(man + woman);
+		key(K::K_LEFT);
+		edit.onChar(L"\x200D");
+		edit.onChar(L"z");
+		CHECK(edit.getText() == man + "\xE2\x80\x8D" + woman + "z", "clusters: the caret stays after a typed joiner");
+
 		// MaxLength never keeps part of a cluster
 		edit.setMaxLength(5);
 		edit.setText("ab" + flag);

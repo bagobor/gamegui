@@ -69,6 +69,15 @@ namespace gui
 			return pos;
 		}
 
+		/// pos moved to the end of the character it falls inside.
+		size_t ceilPos(const std::wstring& text, size_t pos)
+		{
+			if (pos >= text.length()) return text.length();
+			const std::vector<bool> bounds = clusterBounds(text);
+			while (!bounds[pos]) ++pos;
+			return pos;
+		}
+
 		/// Typed text as the UTF-16 units the box stores: a code point past
 		/// U+FFFF arrives as one unit where wchar_t is 32 bits wide.
 		std::wstring toUnits(const wchar_t* text)
@@ -276,7 +285,7 @@ namespace gui
 		}
 
 		// a character that does not fit leaves the text and the selection as
-		// they are: a pair can be longer than the selection it replaces
+		// they are: it can be longer than the selection it replaces
 		// a lone lead surrogate (a host that sends a pair one unit at a time)
 		// needs room for its trail too, or half a character would be left
 		const size_t len = m_selectionEnd - m_selectionStart;
@@ -294,7 +303,9 @@ namespace gui
 		clearSelection();
 		const size_t at = (std::min)(snapPos(m_editText, m_caretPos), m_editText.length());
 		m_editText.insert(at, units);
-		setCaretPos(at + units.length());
+		// after what was typed, even when it joins the next character (a
+		// ZWJ between two emoji): setCaretPos alone would move to its start
+		setCaretPos(ceilPos(m_editText, at + units.length()));
 		invalidate();
 		return Label::onChar(text);
 	}
@@ -323,9 +334,8 @@ namespace gui
 		if (start > end)
 			std::swap(start, end);
 		m_selectionStart = snapPos(m_editText, start);
-		m_selectionEnd = snapPos(m_editText, end);
-		if (m_selectionEnd < end)
-			m_selectionEnd = nextPos(m_editText, m_selectionEnd);
+		// an empty selection stays empty
+		m_selectionEnd = start == end ? m_selectionStart : ceilPos(m_editText, end);
 
 		invalidate();
 	}
@@ -344,8 +354,11 @@ namespace gui
 			if (!m_password)
 				ret = shown;
 			else
+			{
+				const std::vector<bool> bounds = clusterBounds(m_editText);
 				for (size_t i = 0; i < shown && ret < m_editText.length(); ++i)
-					ret = nextPos(m_editText, ret);
+					while (!bounds[++ret]) {}
+			}
 		}
 		return snapPos(m_editText, ret);
 	}
@@ -414,8 +427,8 @@ namespace gui
 
 	void Editbox::setCaretPos(size_t offset)
 	{
-		// inside the text and off the middle of a pair (scripts can pass any
-		// offset); the caret moves even when the box cannot be measured yet
+		// inside the text and off the middle of a character (scripts can
+		// pass any offset); the caret moves even when the box cannot be measured yet
 		// (no width, no font): only the scrolling waits
 		offset = snapPos(m_editText, (std::min)(offset, m_editText.length()));
 		m_caretPos = offset;
