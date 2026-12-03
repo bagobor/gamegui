@@ -158,6 +158,22 @@ void WindowManager::loadScheme(const std::string& scheme)
 				m_schemeColors[name] = StringToColor(color["value"].value());
 		}
 	}
+
+	// how controls animate a change of state
+	m_transitionDuration = 0.f;
+	m_transitionEasing = Easing::standard();
+	xml::node transitions = schemenode("Transitions");
+	if (!transitions.empty())
+	{
+		const std::string duration = transitions["duration"].value();
+		if (!duration.empty() && !StateTransition::parseDuration(duration.c_str(), m_transitionDuration))
+			m_system.logEvent(log::warning, "The scheme " + scheme + " has a transition time it cannot read: \"" + duration
+				+ "\". Controls switch at once.");
+		const std::string easing = transitions["easing"].value();
+		if (!easing.empty() && !Easing::parse(easing, m_transitionEasing))
+			m_system.logEvent(log::warning, "The scheme " + scheme + " has an easing it cannot read: \"" + easing
+				+ "\". Transitions use the standard curve.");
+	}
 }
 
 Color WindowManager::getSchemeColor(const std::string& name, const Color& fallback) const

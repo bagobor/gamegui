@@ -34,6 +34,11 @@ namespace gui
 		virtual Size getPreferredSize();
 
 	protected:
+		/// checked (1), hovered (2), held down with the cursor on it (4)
+		int visualState() override;
+		/// The box image for a visualState().
+		const Image* boxImage(int state) const;
+
 		/// Space between the box and the text, as render() draws it.
 		static constexpr float TextSpacing = 4.f;
 

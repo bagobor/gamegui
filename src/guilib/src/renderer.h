@@ -142,6 +142,16 @@ public:
 	// draws a distance field layer of an imageset image (SubImage::isField):
 	// its shadow, glow and outline, then the shape in the layer's colour
 	void	drawFieldLayer(const RenderImageInfo& info, const Size& img_size, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors);
+	// Draws an image part way through a change to another: 'weight' is how
+	// much of 'to' shows, 0 drawing 'from' alone and 1 'to' alone; either
+	// may be null, which fades the other in or out. Distance field images
+	// of one size blend layer by layer: matching layers take the colours,
+	// effects and boxes in between, a layer only one of them has fades.
+	// Other images cross-fade. See StateTransition.
+	void	drawBlend(const Image* from, const Image* to, float weight, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors, ImageOps horz, ImageOps vert);
+	// The size of an image part way through the same change: a missing
+	// image counts as size 0, so what is laid out after it moves smoothly.
+	static Size blendSize(const Image* from, const Image* to, float weight);
 	// draws img, a distance field, as QuadInfo::sdfEdge describes
 	void	drawDistanceField(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors, float edge, float softness);
 
@@ -149,6 +159,9 @@ public:
 	// draw past the rect it is given: WindowBase::draw sets this to the clip
 	// of the window's parent before the window renders.
 	void	setBleedClip(const Rect& clip) { m_bleedClip = clip; }
+	// widens clipper, the clip of an image drawn at dest_rect, by the
+	// image's bleed where the clip does not cut into the image itself
+	Rect	applyBleed(const Rect& bleed, const Rect& dest_rect, Rect clipper) const;
 	const Rect& getBleedClip() const { return m_bleedClip; }
 
 	void	immediateDraw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors);

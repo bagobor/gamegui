@@ -4,6 +4,10 @@
 <Scheme Name="default-ui">
 	<DefaultImageset file="material" />
 	<DefaultFont file="default.font" />	
+	<!-- How controls animate a change of state (a button under the cursor,
+	     pressed): seconds, and the curve, as Easing::parse reads it. A control
+	     can override both on its <States> node. -->
+	<Transitions duration="0.15" easing="standard" />
 	<!-- The colours of text on this skin: Material's "on surface" for windows,
 	     "on primary" for the title of a frame window (its caption is primary),
 	     the same on the menu row under the cursor (it is marked by a state

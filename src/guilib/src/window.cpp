@@ -4,6 +4,7 @@
 
 #include "utils.h"
 #include "system.h"
+#include "windowmanager.h"
 
 #include "eventtypes.h"
 
@@ -736,6 +737,17 @@ bool WindowBase::onMoved(void)
 
 bool WindowBase::onTick(float delta)
 {
+	if (m_animationTick)
+	{
+		const bool was = m_transition.isRunning();
+		if (!m_transition.advance(delta))
+			stopAnimationTick();
+		if (was)
+			invalidate();
+	}
+	// a window ticked only for its own animations has no On_Tick to send
+	if (!m_scriptTick)
+		return false;
 	TickEventArgs a;
 	a.name = "On_Tick";
 	a.delta = delta;
@@ -761,14 +773,103 @@ bool WindowBase::onTooltipHide()
 
 void WindowBase::startTick(void)
 {
+	m_scriptTick = true;
 	m_unsubscribePending = false;
 	m_system.subscribeTick(this);
 }
 
 void WindowBase::stopTick(void)
 {
+	m_scriptTick = false;
+	if (m_animationTick)
+		return;
 	m_unsubscribePending = true;
 	m_system.setTickClear();
+}
+
+void WindowBase::startAnimationTick(void)
+{
+	m_animationTick = true;
+	m_unsubscribePending = false;
+	m_system.subscribeTick(this);
+}
+
+void WindowBase::stopAnimationTick(void)
+{
+	m_animationTick = false;
+	if (m_scriptTick)
+		return;
+	m_unsubscribePending = true;
+	m_system.setTickClear();
+}
+
+void WindowBase::syncVisualState()
+{
+	const int state = visualState();
+	if (!m_visualKnown)
+	{
+		// the scheme's timing, unless the window has its own
+		const WindowManager& wm = m_system.getWindowManager();
+		if (!m_customDuration)
+			m_transition.setDuration(wm.getTransitionDuration());
+		if (!m_customEasing)
+			m_transition.setEasing(wm.getTransitionEasing());
+		// the first look a window shows is not a change
+		m_visualKnown = true;
+		m_transition.finish();
+		m_transition.change(state, state);
+		return;
+	}
+	if (state == m_transition.to())
+		return;
+	if (m_transition.change(m_transition.to(), state))
+		startAnimationTick();
+	invalidate();
+}
+
+void WindowBase::setTransition(float seconds)
+{
+	m_customDuration = true;
+	m_transition.setDuration(seconds);
+	invalidate();
+}
+
+float WindowBase::getTransition() const
+{
+	return m_customDuration || m_visualKnown ? m_transition.getDuration() : m_system.getWindowManager().getTransitionDuration();
+}
+
+bool WindowBase::setTransitionEasing(const std::string& easing)
+{
+	Easing e;
+	if (!Easing::parse(easing, e))
+		return false;
+	m_customEasing = true;
+	m_transition.setEasing(e);
+	return true;
+}
+
+const Easing& WindowBase::getTransitionEasing() const
+{
+	return m_customEasing || m_visualKnown ? m_transition.getEasing() : m_system.getWindowManager().getTransitionEasing();
+}
+
+void WindowBase::initTransition(xml::node& imagery)
+{
+	xml::attribute duration = imagery["transition"];
+	if (!duration.empty())
+	{
+		float seconds = 0.f;
+		if (StateTransition::parseDuration(duration.value(), seconds))
+			setTransition(seconds);
+		else
+			m_system.logEvent(log::warning, std::string("The window ") + getName() + " has a transition time it cannot read: \""
+				+ duration.value() + "\". It keeps the scheme's.");
+	}
+	xml::attribute easing = imagery["easing"];
+	if (!easing.empty() && !setTransitionEasing(easing.value()))
+		m_system.logEvent(log::warning, std::string("The window ") + getName() + " has an easing it cannot read: \""
+			+ easing.value() + "\". It keeps the scheme's.");
 }
 
 void WindowBase::init(xml::node& node)
@@ -1025,6 +1126,15 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 		// parent, or further when the parent is only a layout grouping
 		m_bleedRegion = (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
 		m_system.getRenderer().setBleedClip(m_bleedRegion);
+
+		// A change of look since the last frame starts its transition. A
+		// window that was not drawn then (hidden, or its parent was) shows
+		// its look as it is now: a change made off screen is not replayed.
+		const size_t drawCount = m_system.getDrawCount();
+		if (m_lastDrawn + 1 != drawCount)
+			m_visualKnown = false;
+		m_lastDrawn = drawCount;
+		syncVisualState();
 
 		// Nothing of a window shows when its rectangle is clipped away, unless
 		// its text effects reach back into the clip from outside it. The

@@ -11,6 +11,7 @@
 #include "align.h"
 #include "renderer.h"
 #include "layout.h"
+#include "transition.h"
 
 #include "scriptbridge.h"
 
@@ -246,6 +247,23 @@ namespace gui
 
 		void startTick(void);
 		void stopTick(void);
+		/// For the window's own animations: ticks onTick without starting or
+		/// stopping On_Tick, which is the scripts' (startTick).
+		void startAnimationTick(void);
+		void stopAnimationTick(void);
+
+		/// How long a change of the window's look takes to show, in seconds,
+		/// and its curve (see Easing::parse). The scheme's <Transitions>
+		/// sets the default; a control's imagery node ("transition" and
+		/// "easing" attributes) or these setters override it. 0 switches at
+		/// once. Only controls that report a visualState() animate.
+		void setTransition(float seconds);
+		float getTransition() const;
+		bool setTransitionEasing(const std::string& easing);
+		const Easing& getTransitionEasing() const;
+		/// True while a change of look is still showing.
+		bool isTransitioning() const { return m_transition.isRunning(); }
+
 		bool isUnsubscribePending() { if(m_unsubscribePending) {m_unsubscribePending = false; return true;} return false; }
 
 		bool hasTooltip(void) const { return m_tooltip; }
@@ -269,6 +287,23 @@ namespace gui
 		void stick();
 
 		void callAfterRenderCallback(const Rect& dest, const Rect& clip);
+
+		// Animated changes of look. A control numbers its looks, as it likes,
+		// in visualState(); the window notices each change before it draws
+		// and eases from the old look to the new one. render() draws
+		// shownFrom() under shownTo(), the latter shownWeight() opaque,
+		// usually with Renderer::drawBlend.
+		/// The control's look now. 0 for a window that has only one.
+		virtual int visualState() { return 0; }
+		/// Starts a transition when visualState() has changed. draw() calls
+		/// it; a control may call it on an event, so the change shows in
+		/// isTransitioning() before the next frame.
+		void syncVisualState();
+		int shownFrom() const { return m_transition.isRunning() ? m_transition.from() : m_transition.to(); }
+		int shownTo() const { return m_transition.to(); }
+		float shownWeight() const { return m_transition.weight(); }
+		/// Reads "transition" and "easing" from a control's imagery node.
+		void initTransition(xml::node& imagery);
 
 		// a child added or removed changes this window's layout
 		void onChildAdd(node_ptr& node) override;
@@ -326,6 +361,16 @@ namespace gui
 		bool			m_acceptDrop;
 		bool			m_tooltip;
 		bool			m_unsubscribePending;
+		// who asked for ticks: a script (startTick) and the window's own
+		// animations; it stays subscribed while either still wants them
+		bool			m_scriptTick = false;
+		bool			m_animationTick = false;
+		// the window's look moving from one visualState() to the next
+		StateTransition	m_transition;
+		bool			m_visualKnown = false;	// a visualState() was seen
+		bool			m_customDuration = false;	// set here, not by the scheme
+		bool			m_customEasing = false;
+		size_t			m_lastDrawn = 0;	// System::getDrawCount() when last drawn
 		bool			m_customDraw;
 		bool			m_invalidated;
 

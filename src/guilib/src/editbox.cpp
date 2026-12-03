@@ -364,7 +364,7 @@ namespace gui
 			componentRect.m_right -= right;
 	        
 			// draw this element.
-			r.draw(m_focus && m_focusImg ? *m_focusImg : *m_backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+			r.drawBlend(shownFrom() ? m_focusImg : m_backImg, shownTo() ? m_focusImg : m_backImg, shownWeight(), componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 		}
 
 		if(!m_font) return;
@@ -484,6 +484,7 @@ namespace gui
 		xml::node frame = node("FrameImagery");
 		if(!frame.empty())
 		{
+			initTransition(frame);
 			std::string setname = frame["imageset"].value();
 			m_imgset = m_system.getWindowManager().loadImageset(setname);
 			if(m_imgset)
@@ -645,7 +646,7 @@ namespace gui
 			componentRect.m_right -= right;
 	        
 			// draw this element.
-			r.draw((m_active || m_focus) && m_focusImg ? *m_focusImg : *m_backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+			r.drawBlend(shownFrom() ? m_focusImg : m_backImg, shownTo() ? m_focusImg : m_backImg, shownWeight(), componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 		}
 
 		if(m_font)
@@ -686,6 +687,7 @@ namespace gui
 		xml::node frame = node("FrameImagery");
 		if(!frame.empty())
 		{
+			initTransition(frame);
 			std::string setname = frame["imageset"].value();
 			m_imgset = m_system.getWindowManager().loadImageset(setname);
 			if(m_imgset)

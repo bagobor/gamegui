@@ -52,6 +52,10 @@ namespace gui
 
 	protected:
 		States getStateByString(const std::string& type);
+		/// Moves to st; the window animates the change (see visualState).
+		void setState(States st);
+		int visualState() override { return m_state; }
+		const StateImagery& imagery(int st) const;
 
 	protected:
 		typedef std::map<unsigned int, StateImagery> StateMap; 
@@ -82,6 +86,8 @@ namespace gui
 		const Image* getStateImage(States state) { return m_stateimg[state]; }
 
 	protected:
+		const Image* stateImage(int st) const;
+
 		typedef std::map<unsigned int, const Image*> StateImages; 
 		StateImages m_stateimg;
 	};

@@ -468,6 +468,29 @@ window's title (black without it, or the window's own `CaptionColor`); the conte
 1))`, the second argument being what it gets from a scheme that has no such colour, and C++ with
 `System::getSchemeColor`.
 
+### Transitions
+
+Controls ease from one look to the next (a button under the cursor, a box checked, an edit box
+given the focus) instead of switching at once. The scheme sets how long that takes and the curve:
+
+```xml
+<Transitions duration="0.15" easing="standard" />
+```
+
+`duration` is in seconds; 0, or no `<Transitions>`, switches at once. `easing` is a name
+(`linear`, `standard`, `ease`, `ease-in`, `ease-out`, `ease-in-out`), `cubic-bezier(x1, y1, x2,
+y2)` as in CSS, or the four numbers alone; `standard` is Material's curve, quick to start and slow
+to settle. A control overrides both with `transition` and `easing` attributes on its imagery
+node (`<States>`, `<StateImagery>` or `<FrameImagery>`), and a script with `setTransition` and
+`setTransitionEasing`. A value it cannot read is logged and the scheme's is kept.
+
+On the material skin the two looks blend layer by layer: the shadow rises or sinks, the state
+layer fades, the outline thickens. Bitmap images cross-fade. A change turned back part way
+retraces its way from what is on screen. The controls that animate are `Button`, `ImageButton`,
+`ScrollThumb` (and the buttons and thumbs inside scroll bars, combo boxes and frame windows),
+`Checkbox`, and the focus frame of `Editbox` and `KeyBinder`; see
+[Window types](window-types.md#windowbase) for adding it to a control of your own.
+
 | Scheme | Imageset | |
 | --- | --- | --- |
 | `default` | `material.imageset` | Material 3: every image is distance field layers over ten shapes (`material_field.png`, 696 × 72 texels), sharp at any size |

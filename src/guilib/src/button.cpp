@@ -19,6 +19,20 @@ Button::Button(System& sys, const std::string& name) :
 {
 }
 
+void Button::setState(States st)
+{
+	m_state = st;
+	syncVisualState();
+	invalidate();
+}
+
+const Button::StateImagery& Button::imagery(int st) const
+{
+	static const StateImagery none = { 0, 0, 0 };
+	StateMap::const_iterator it = m_states.find(st);
+	return it != m_states.end() ? it->second : none;
+}
+
 Button::~Button(void)
 {
 }
@@ -26,14 +40,14 @@ Button::~Button(void)
 bool Button::onMouseEnter(void)
 {
 	invalidate();
-	m_state = Hovered;
+	setState(Hovered);
 	return Label::onMouseEnter();
 }
 
 bool Button::onMouseLeave(void)
 {
 	invalidate();
-	m_state = Normal;
+	setState(Normal);
 	return Label::onMouseLeave();
 }
 
@@ -44,13 +58,13 @@ bool Button::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState s
 		if(state == EventArgs::Down)
 		{
 			m_system.queryCaptureInput(this);
-			m_state = Pushed;
+			setState(Pushed);
 			invalidate();
 		}
 		else if (m_state == Pushed)
 		{
 			m_system.queryCaptureInput(0);
-			m_state = Hovered;
+			setState(Hovered);
 			
 			//point pt = transformToWndCoord(m_system.getCursor().getPosition());
 			if(isCursorInside())
@@ -80,12 +94,12 @@ bool Button::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 		if(state == EventArgs::Down)
 		{
 			//m_system.queryCaptureInput(this);
-			m_state = Pushed;
+			setState(Pushed);
 		}
 		else
 		{
 			//m_system.queryCaptureInput(0);
-			m_state = Normal;
+			setState(Normal);
 			MouseEventArgs m;
 			m.name = "On_Clicked";
 			callHandler(&m);
@@ -101,18 +115,19 @@ bool Button::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 
 bool Button::onCaptureLost(void)
 {
-	m_state = Normal;
+	setState(Normal);
 	invalidate();
 	return true;
 }
 
 void Button::render(const Rect& finalRect, const Rect& finalClip)
 {
-	States st = m_state;
 	/*	if(m_pushed) st = Pushed;
 		else if(m_hovered || m_focus) st = Hovered;
 		else st = Normal;*/
-	StateImagery& state = m_states[st];
+	const StateImagery& a = imagery(shownFrom());
+	const StateImagery& b = imagery(shownTo());
+	const float w = shownWeight();
 	float left = 0;
 	float right = 0;
 	Rect componentRect;
@@ -121,10 +136,10 @@ void Button::render(const Rect& finalRect, const Rect& finalClip)
 	Renderer& r = m_system.getRenderer();
 
 	// left image
-    if (state.leftImg)
+    if (a.leftImg || b.leftImg)
     {
         // calculate final destination area
-		imgSize = state.leftImg->size();
+		imgSize = Renderer::blendSize(a.leftImg, b.leftImg, w);
         componentRect.m_left = finalRect.m_left;
         componentRect.m_top  = finalRect.m_top;
 		componentRect.m_right = finalRect.m_left + imgSize.width;
@@ -134,12 +149,12 @@ void Button::render(const Rect& finalRect, const Rect& finalClip)
 		left  = imgSize.width;
 
         // draw this element.
-		r.draw(*state.leftImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		r.drawBlend(a.leftImg, b.leftImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
     }
 	// right image
-    if (state.rightImg)
+    if (a.rightImg || b.rightImg)
     {
-		imgSize = state.rightImg->size();
+		imgSize = Renderer::blendSize(a.rightImg, b.rightImg, w);
         componentRect.m_left = finalRect.m_right - imgSize.width;
         componentRect.m_top  = finalRect.m_top;
         componentRect.m_right = finalRect.m_right;
@@ -149,17 +164,17 @@ void Button::render(const Rect& finalRect, const Rect& finalClip)
 		right = imgSize.width;
 
         // draw this element.
-		r.draw(*state.rightImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		r.drawBlend(a.rightImg, b.rightImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
     }
 	// center image
-    if (state.backImg)
+    if (a.backImg || b.backImg)
     {
 		componentRect = finalRect;
 		componentRect.m_left += left;
 		componentRect.m_right -= right;
         
 		// draw this element.
-		r.draw(*state.backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+		r.drawBlend(a.backImg, b.backImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
     }
 
 	Label::render(finalRect, finalClip);	
@@ -192,6 +207,7 @@ void Button::init(xml::node& node)
 
 	xml::node frame = node("States");
 	if (frame.empty()) return;
+	initTransition(frame);
 
 	std::string setname = frame["imageset"].value();
 	m_imgset = m_system.getWindowManager().loadImageset(setname);			
@@ -232,21 +248,22 @@ ImageButton::~ImageButton(void)
 }
 
 
+const Image* ImageButton::stateImage(int st) const
+{
+	StateImages::const_iterator it = m_stateimg.find(st);
+	return it != m_stateimg.end() ? it->second : 0;
+}
+
 void ImageButton::render(const Rect& finalRect, const Rect& finalClip)
 {
-	States st = m_state;
 
 	//if(m_pushed) 
 	//	st = Pushed;
 	//else if(m_hovered || m_focus) 
 	//	st = Hovered;
 	
-	const Image* i = m_stateimg[st];
-	if(i)
-	{	
-		Renderer& r = m_system.getRenderer();
-		r.draw(*i, finalRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
-	}
+	Renderer& r = m_system.getRenderer();
+	r.drawBlend(stateImage(shownFrom()), stateImage(shownTo()), shownWeight(), finalRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 
 	Label::render(finalRect, finalClip);
 }
@@ -257,6 +274,7 @@ void ImageButton::init(xml::node& node)
 
 	xml::node frame = node("States");
 	if (frame.empty()) return;
+	initTransition(frame);
 
 	std::string setname = frame["imageset"].value();
 	m_imgset = m_system.getWindowManager().loadImageset(setname);
@@ -321,7 +339,7 @@ bool Thumb::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState st
 		if(state == EventArgs::Down && m_movable)
 		{
 			m_system.queryCaptureInput(this);
-			m_state = Pushed;
+			setState(Pushed);
 
 			point pt = transformToWndCoord(m_system.getCursor().getPosition());
 			m_offset = pt - m_area.getPosition();
@@ -332,7 +350,7 @@ bool Thumb::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState st
 			if(m_state == Pushed)
 				m_system.queryCaptureInput(0);
 
-			m_state = Hovered;
+			setState(Hovered);
 		}
 		invalidate();
 	}
@@ -447,11 +465,12 @@ ScrollThumb::~ScrollThumb(void)
 
 void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 {
-	States st = m_state;
 /*	if(m_pushed) st = Pushed;
 	else if(m_hovered || m_focus) st = Hovered;
 	else st = Normal;*/	
-	StateImagery& state = m_states[st];
+	const StateImagery& a = imagery(shownFrom());
+	const StateImagery& b = imagery(shownTo());
+	const float w = shownWeight();
 	float left = 0;
 	float right = 0;
 	Rect componentRect;
@@ -462,10 +481,10 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 	if(m_horiz)
 	{
 		// left image
-		if (state.leftImg)
+		if (a.leftImg || b.leftImg)
 		{
 			// calculate final destination area
-			imgSize = state.leftImg->size();
+			imgSize = Renderer::blendSize(a.leftImg, b.leftImg, w);
 			componentRect.m_left = finalRect.m_left;
 			componentRect.m_top  = finalRect.m_top;
 			componentRect.setSize(imgSize);
@@ -473,12 +492,12 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 			left  = imgSize.width;
 
 			// draw this element.
-			r.draw(*state.leftImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			r.drawBlend(a.leftImg, b.leftImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		// right image
-		if (state.rightImg)
+		if (a.rightImg || b.rightImg)
 		{
-			imgSize = state.rightImg->size();
+			imgSize = Renderer::blendSize(a.rightImg, b.rightImg, w);
 			componentRect.m_left = finalRect.m_right - imgSize.width;
 			componentRect.m_top  = finalRect.m_top;
 			componentRect.setSize(imgSize);
@@ -487,26 +506,26 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 			right = imgSize.width;
 
 			// draw this element.
-			r.draw(*state.rightImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			r.drawBlend(a.rightImg, b.rightImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		// center image
-		if (state.backImg)
+		if (a.backImg || b.backImg)
 		{
 			componentRect = finalRect;
 			componentRect.m_left += left;
 			componentRect.m_right -= right;
 	        
 			// draw this element.
-			r.draw(*state.backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+			r.drawBlend(a.backImg, b.backImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 		}
 	}
 	else
 	{
 		// top image
-		if (state.leftImg)
+		if (a.leftImg || b.leftImg)
 		{
 			// calculate final destination area
-			imgSize = state.leftImg->size();
+			imgSize = Renderer::blendSize(a.leftImg, b.leftImg, w);
 			componentRect.m_left = finalRect.m_left;
 			componentRect.m_top  = finalRect.m_top;
 			componentRect.setSize(imgSize);
@@ -514,12 +533,12 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 			left  = imgSize.height;
 
 			// draw this element.
-			r.draw(*state.leftImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			r.drawBlend(a.leftImg, b.leftImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		// bottom image
-		if (state.rightImg)
+		if (a.rightImg || b.rightImg)
 		{
-			imgSize = state.rightImg->size();
+			imgSize = Renderer::blendSize(a.rightImg, b.rightImg, w);
 			componentRect.m_left = finalRect.m_left;
 			componentRect.m_top  = finalRect.m_bottom - imgSize.height;
 			componentRect.setSize(imgSize);
@@ -528,17 +547,17 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 			right = imgSize.height;
 
 			// draw this element.
-			r.draw(*state.rightImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			r.drawBlend(a.rightImg, b.rightImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		// center image
-		if (state.backImg)
+		if (a.backImg || b.backImg)
 		{
 			componentRect = finalRect;
 			componentRect.m_top += left;
 			componentRect.m_bottom -= right;
 	        
 			// draw this element.
-			r.draw(*state.backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Tile);
+			r.drawBlend(a.backImg, b.backImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Tile);
 		}
 	}
 }

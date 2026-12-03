@@ -188,19 +188,7 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
         return;
 
 	if (img.hasBleed())
-	{
-		// The image's shadow or glow may leave its rect, on the sides where
-		// the clip did not cut into the image itself.
-		const Rect& bleed = img.bleed();
-		if (bleed.m_left > 0.f && finalClipper.m_left <= dest_rect.m_left)
-			finalClipper.m_left = (std::max)(dest_rect.m_left - bleed.m_left, m_bleedClip.m_left);
-		if (bleed.m_top > 0.f && finalClipper.m_top <= dest_rect.m_top)
-			finalClipper.m_top = (std::max)(dest_rect.m_top - bleed.m_top, m_bleedClip.m_top);
-		if (bleed.m_right > 0.f && finalClipper.m_right >= dest_rect.m_right)
-			finalClipper.m_right = (std::min)(dest_rect.m_right + bleed.m_right, m_bleedClip.m_right);
-		if (bleed.m_bottom > 0.f && finalClipper.m_bottom >= dest_rect.m_bottom)
-			finalClipper.m_bottom = (std::min)(dest_rect.m_bottom + bleed.m_bottom, m_bleedClip.m_bottom);
-	}
+		finalClipper = applyBleed(img.bleed(), dest_rect, finalClipper);
 
     // Tiled over an area far larger than its clip (the background of a long
     // list), most tiles would be clipped away one at a time: step over the
@@ -285,6 +273,21 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
         finalRect.m_top += imgSz.height;
         finalRect.m_bottom += imgSz.height;
     }
+}
+
+Rect Renderer::applyBleed(const Rect& bleed, const Rect& dest_rect, Rect clipper) const
+{
+	// The image's shadow or glow may leave its rect, on the sides where
+	// the clip did not cut into the image itself.
+	if (bleed.m_left > 0.f && clipper.m_left <= dest_rect.m_left)
+		clipper.m_left = (std::max)(dest_rect.m_left - bleed.m_left, m_bleedClip.m_left);
+	if (bleed.m_top > 0.f && clipper.m_top <= dest_rect.m_top)
+		clipper.m_top = (std::max)(dest_rect.m_top - bleed.m_top, m_bleedClip.m_top);
+	if (bleed.m_right > 0.f && clipper.m_right >= dest_rect.m_right)
+		clipper.m_right = (std::min)(dest_rect.m_right + bleed.m_right, m_bleedClip.m_right);
+	if (bleed.m_bottom > 0.f && clipper.m_bottom >= dest_rect.m_bottom)
+		clipper.m_bottom = (std::min)(dest_rect.m_bottom + bleed.m_bottom, m_bleedClip.m_bottom);
+	return clipper;
 }
 
 void Renderer::drawLine(const Image& img, const vec2* p, size_t size, float z, const Rect& clip_rect, const Color& color, float width)

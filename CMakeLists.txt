@@ -417,6 +417,11 @@ if(GAMEGUI_BUILD_TESTS)
 	target_link_libraries(layout_test PRIVATE guilib)
 	add_test(NAME layout_test COMMAND layout_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
+	add_executable(transition_test tests/transition_test.cpp)
+	target_include_directories(transition_test PRIVATE src/guilib)
+	target_link_libraries(transition_test PRIVATE guilib)
+	add_test(NAME transition_test COMMAND transition_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
 	find_package(Threads REQUIRED)
 	add_executable(resource_manager_test tests/resource_manager_test.cpp)
 	target_include_directories(resource_manager_test PRIVATE src/guilib)
