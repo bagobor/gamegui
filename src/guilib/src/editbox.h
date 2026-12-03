@@ -67,8 +67,8 @@ namespace gui
 		void	handleDelete();
 		void	handleBackspace();
 
-		/// The text as drawn: in a password box one mask per character, so
-		/// a surrogate pair shows as one mask.
+		/// The text as drawn: in a password box one mask per character (a
+		/// grapheme cluster, such as an emoji sequence, is one).
 		std::wstring shownText() const;
 		/// A caret offset into m_editText as an offset into shownText().
 		size_t	shownPos(size_t pos) const;

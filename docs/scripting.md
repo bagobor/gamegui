@@ -479,9 +479,9 @@ bar:updateLayout()
 | | `isChecked()`, `setChecked(bool)` | methods | The same |
 | `Editbox` | `text` | read/write | The text of the box |
 | | `password`, `numeric` | read/write | The `Password` and `Numeric` properties of the layout |
-| | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted, in UTF-16 units (an emoji counts 2); `setText` cuts longer text |
-| | `setSelection(start, end)`, `clearSelection()` | methods | Selects by position in UTF-16 units; a position inside an emoji moves to its start and past the end to the end; clears the selection |
-| | `setCaretPos(position)` | method | Moves the caret, kept inside the text and off the middle of an emoji like `setSelection` |
+| | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted, in UTF-16 units (an emoji counts 2 or more); `setText` cuts longer text, never inside a character |
+| | `setSelection(start, end)`, `clearSelection()` | methods | Selects by position in UTF-16 units; a selection takes every character it touches whole (an emoji sequence, a flag, a letter with its accents) and stops at the end of the text; clears the selection |
+| | `setCaretPos(position)` | method | Moves the caret, kept inside the text; a position inside a character moves to its start |
 | | `getText()`, `setText(text)`, `getPassword()`, `setPassword(bool)`, `isNumeric()`, `setNumeric(bool)` | methods | The properties as methods |
 | `Combobox` | `AddItem(text)` | method | Adds a row to the drop-down list |
 | `Progress` | `progress` | read/write | The value |

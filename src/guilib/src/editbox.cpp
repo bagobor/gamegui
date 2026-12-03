@@ -12,23 +12,42 @@
 #include "../xml/xml.h"
 
 #include <algorithm>
+#include <vector>
+
+#include "graphemebreak.h"
 
 namespace gui
 {
 	namespace
 	{
 		bool isLead(wchar_t c) { return (unsigned)c >= 0xD800 && (unsigned)c <= 0xDBFF; }
-		bool isTrail(wchar_t c) { return (unsigned)c >= 0xDC00 && (unsigned)c <= 0xDFFF; }
 
-		/// The caret position one character before pos: a surrogate pair is
-		/// one character.
+		/// One flag per offset 0..length: true where a grapheme cluster
+		/// starts or the text ends (Unicode's extended grapheme clusters, so
+		/// a surrogate pair, a letter with its combining marks, a flag, an
+		/// emoji with its skin tone or a ZWJ sequence is one character).
+		std::vector<bool> clusterBounds(const std::wstring& text)
+		{
+			const size_t len = text.length();
+			std::vector<bool> bounds(len + 1, false);
+			bounds[0] = bounds[len] = true;
+			if (len < 2)
+				return bounds;
+			std::vector<utf16_t> units(text.begin(), text.end());
+			std::vector<char> brks(len);
+			set_graphemebreaks_utf16(units.data(), len, nullptr, brks.data());
+			// brks[i] is the break after unit i
+			for (size_t i = 0; i + 1 < len; ++i)
+				bounds[i + 1] = brks[i] == GRAPHEMEBREAK_BREAK;
+			return bounds;
+		}
+
+		/// The caret position one character (grapheme cluster) before pos.
 		size_t prevPos(const std::wstring& text, size_t pos)
 		{
-			if (pos == 0) return 0;
 			if (pos > text.length()) return text.length();
-			--pos;
-			if (pos > 0 && isTrail(text[pos]) && isLead(text[pos - 1]))
-				--pos;
+			const std::vector<bool> bounds = clusterBounds(text);
+			while (pos > 0 && !bounds[--pos]) {}
 			return pos;
 		}
 
@@ -36,17 +55,17 @@ namespace gui
 		size_t nextPos(const std::wstring& text, size_t pos)
 		{
 			if (pos >= text.length()) return text.length();
-			++pos;
-			if (pos < text.length() && isLead(text[pos - 1]) && isTrail(text[pos]))
-				++pos;
+			const std::vector<bool> bounds = clusterBounds(text);
+			while (!bounds[++pos]) {}
 			return pos;
 		}
 
-		/// pos moved off the middle of a surrogate pair.
+		/// pos moved to the start of the character it falls inside.
 		size_t snapPos(const std::wstring& text, size_t pos)
 		{
-			if (pos > 0 && pos < text.length() && isTrail(text[pos]) && isLead(text[pos - 1]))
-				--pos;
+			if (pos >= text.length()) return pos;
+			const std::vector<bool> bounds = clusterBounds(text);
+			while (!bounds[pos]) --pos;
 			return pos;
 		}
 
@@ -70,18 +89,12 @@ namespace gui
 		}
 
 		/// Shortens text to at most length units without splitting a
-		/// surrogate pair.
+		/// character.
 		void cutText(std::wstring& text, size_t length)
 		{
 			if (text.length() <= length)
 				return;
-			if (length > 0)
-			{
-				const unsigned last = (unsigned)text[length - 1];
-				if (last >= 0xD800 && last <= 0xDBFF)
-					--length;
-			}
-			text.resize(length);
+			text.resize(snapPos(text, length));
 		}
 	}
 
@@ -303,17 +316,16 @@ namespace gui
 
 	void Editbox::setSelection(size_t start, size_t end)
 	{
-		// scripts can pass any offsets: keep them inside the text and off
-		// the middle of a surrogate pair
-		m_selectionStart = snapPos(m_editText, (std::min)(start, m_editText.length()));
-		m_selectionEnd = snapPos(m_editText, (std::min)(end, m_editText.length()));
-
-		if(m_selectionStart > m_selectionEnd)
-		{
-			size_t tmp = m_selectionStart;
-			m_selectionStart = m_selectionEnd;
-			m_selectionEnd = tmp;
-		}
+		// scripts can pass any offsets: keep them inside the text, and
+		// select every character they touch, not part of one
+		start = (std::min)(start, m_editText.length());
+		end = (std::min)(end, m_editText.length());
+		if (start > end)
+			std::swap(start, end);
+		m_selectionStart = snapPos(m_editText, start);
+		m_selectionEnd = snapPos(m_editText, end);
+		if (m_selectionEnd < end)
+			m_selectionEnd = nextPos(m_editText, m_selectionEnd);
 
 		invalidate();
 	}
@@ -328,7 +340,7 @@ namespace gui
 			local.x -= m_editOffset;
 			const size_t shown = m_font->getCharAtPixel(shownText(), local.x);
 			// back to an offset into the edited text: in a password box each
-			// mask stands for one character, which may be a pair
+			// mask stands for one character, which may be several units
 			if (!m_password)
 				ret = shown;
 			else
@@ -350,11 +362,9 @@ namespace gui
 		if (!m_password)
 			return pos;
 		pos = (std::min)(pos, m_editText.length());
-		size_t shown = 0;
-		for (size_t i = 0; i < pos; ++i)
-			if (!(i > 0 && isTrail(m_editText[i]) && isLead(m_editText[i - 1])))
-				++shown;
-		return shown;
+		// one mask per character
+		const std::vector<bool> bounds = clusterBounds(m_editText);
+		return (size_t)std::count(bounds.begin() + 1, bounds.begin() + pos + 1, true);
 	}
 
 	void Editbox::clampCaret()

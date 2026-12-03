@@ -263,7 +263,7 @@ set_source_files_properties(src/guilib/src/clay_shim.c PROPERTIES
 	COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
 set_target_properties(guilib PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_link_libraries(guilib PUBLIC luabridge3 Luau.VM Luau.Compiler freetype props::props)
-target_link_libraries(guilib PRIVATE gamegui_skribidi gamegui_harfbuzz)
+target_link_libraries(guilib PRIVATE gamegui_skribidi gamegui_harfbuzz gamegui_unibreak)
 target_precompile_headers(guilib PRIVATE src/guilib/stdafx.h)
 if(MSVC)
 	# The binding file instantiates more templates than a default object file holds.

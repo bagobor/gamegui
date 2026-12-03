@@ -2,8 +2,9 @@
 // ListBox's selection; a ScrollBar made without a template is vertical;
 // System::loadXml(filename) turns down a file that is not a <root> layout;
 // CategorizedList::clear drops its categories; Editbox keeps MaxLength in
-// setText and appends to the text it shows, and edits a surrogate pair
-// as one character.
+// setText and appends to the text it shows, and edits a grapheme cluster
+// (a surrogate pair, an emoji sequence, a letter with its marks) as one
+// character.
 // Argument: the bin/data directory.
 
 #include "guilib.h"
@@ -253,6 +254,61 @@ namespace
 		CHECK(edit->getText() == "b", "editbox: and the caret keys work in it");
 	}
 
+	void test_editbox_clusters()
+	{
+		Fixture fx;
+		ProbeEdit edit(fx.system, "Clusters");
+		edit.setSize(gui::Size(200.f, 24.f));
+		edit.setMaxLength(100);
+		using K = gui::EventArgs;
+		auto key = [&](gui::EventArgs::Keys k) { edit.onKeyboardButton(k, K::Down); edit.onKeyboardButton(k, K::Up); };
+
+		// a grapheme cluster is one character, whatever its code points
+		const std::string family = "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7"; // man ZWJ woman ZWJ girl
+		const std::string flag = "\xF0\x9F\x87\xBA\xF0\x9F\x87\xA6";       // regional indicators U A
+		const std::string accent = "e\xCC\x81";                              // e + combining acute
+		const std::string thumb = "\xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD";      // thumbs up + skin tone
+		const std::string heart = "\xE2\x9D\xA4\xEF\xB8\x8F";                // heart + variation selector
+
+		const std::string clusters[] = { family, flag, accent, thumb, heart };
+		for (const std::string& c : clusters)
+		{
+			edit.setText("a" + c);
+			key(K::K_BACK);
+			CHECK(edit.getText() == "a", "clusters: one Backspace removes a whole cluster");
+			edit.setText(c + "b");
+			key(K::K_LEFT);
+			key(K::K_LEFT);
+			edit.onChar(L"z");
+			CHECK(edit.getText() == "z" + c + "b", "clusters: Left steps over a whole cluster");
+			key(K::K_DELETE);
+			CHECK(edit.getText() == "zb", "clusters: one Delete removes a whole cluster");
+			edit.setText("x" + c);
+			edit.setCaretPos(2);
+			edit.onChar(L"y");
+			CHECK(edit.getText() == "xy" + c, "clusters: an offset inside a cluster snaps before it");
+		}
+
+		// a selection that touches part of a cluster takes all of it
+		edit.setText("a" + flag + "b");
+		edit.setSelection(2, 3);
+		edit.onChar(L"z");
+		CHECK(edit.getText() == "azb", "clusters: part of a flag selects the whole flag");
+
+		// MaxLength never keeps part of a cluster
+		edit.setMaxLength(5);
+		edit.setText("ab" + flag);
+		CHECK(edit.getText() == "ab", "clusters: setText cuts before a cluster");
+		edit.setMaxLength(100);
+
+		// a password box shows one mask per cluster
+		edit.setText(family + accent + "c");
+		edit.setPassword(true);
+		CHECK(edit.shown() == L"***", "clusters: one mask per cluster");
+		CHECK(edit.shownAt(8) == 1 && edit.shownAt(10) == 2, "clusters: caret offsets count clusters");
+		edit.setPassword(false);
+	}
+
 	void test_load_non_root()
 	{
 		Fixture fx;
@@ -289,6 +345,7 @@ int main(int argc, char** argv)
 	test_editbox_text();
 	test_password_mask();
 	test_password_rescroll();
+	test_editbox_clusters();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
