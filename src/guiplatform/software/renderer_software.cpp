@@ -118,6 +118,45 @@ namespace
 		return true;
 	}
 
+	// The texels nearest sampling reads for coordinates in [lo, hi] (0..1
+	// across the texture), clamped to it. False for coordinates that are
+	// not finite.
+	inline bool nearestTexels(float lo, float hi, int size, int& first, int& last)
+	{
+		if (!std::isfinite(lo) || !std::isfinite(hi))
+			return false;
+		const float top = (float)(size - 1);
+		const float a = std::floor(lo * (float)size);
+		const float b = std::ceil(hi * (float)size) - 1.f;
+		first = a <= 0.f ? 0 : (a >= top ? size - 1 : (int)a);
+		last = b <= 0.f ? 0 : (b >= top ? size - 1 : (int)b);
+		if (last < first)
+			last = first;
+		return true;
+	}
+
+	// How far, in texels, the texel coordinate the device computes for a
+	// pixel (u * size) can be from the exact one. Rounding the barycentric
+	// weights to float and interpolating and scaling in float takes about
+	// ten roundings of 2^-24 relative, so the error stays under 2^-20 times
+	// the largest coordinate and the size. Two pixels' errors add up when
+	// one is judged by others, so the slack is 2^-17: four times that.
+	inline float texelSlack(float a, float b, float c, int size)
+	{
+		const float largest = (std::max)({ std::fabs(a), std::fabs(b), std::fabs(c) });
+		return largest * (float)size * 7.62939453125e-6f;	// 2^-17
+	}
+
+	// True when nearest samples at every coordinate between a and b (in
+	// texels, give or take slack) fall in the texels [first, last] of a
+	// texture size texels across. Clamping keeps samples past the
+	// texture's edges on its first and last texels.
+	inline bool betweenTexels(float a, float b, float slack, int first, int last, int size)
+	{
+		const float lo = (std::min)(a, b) - slack, hi = (std::max)(a, b) + slack;
+		return (first == 0 || lo >= (float)first) && (last == size - 1 || hi < (float)(last + 1));
+	}
+
 	// Worker threads that share out numbered tasks; the calling thread
 	// works too and returns when every task is done.
 	class Workers
@@ -253,12 +292,24 @@ namespace gui
 			int64_t x0, x1, y0, y1;		// pixels whose centre may be inside
 			double invArea;
 			bool flatColour;			// one colour at every corner
-			// A flat-coloured distance field triangle whose field is past the
-			// soft edge under all of it: every pixel it covers gets the same
-			// colour, so it is drawn without sampling the field. The centre
+			// Triangles whose pixels all get one colour are drawn without
+			// sampling. They are most of the device's fragments: the centre
 			// slices of Material shapes (window bodies, shadows, panel fills)
-			// are most of the software device's fragments.
-			bool solid;
+			// and the stretched middles of nine-slice images.
+			enum Solid : uint8_t
+			{
+				NotSolid,
+				// A flat-coloured distance field triangle whose field is past
+				// the soft edge under all of it.
+				SolidField,
+				// A flat-coloured textured triangle whose texels are all the
+				// same under its UV box. Rounding can carry a sample over the
+				// box's edge, so draw() checks it row by row.
+				SolidTexels,
+			} solid;
+			uint8_t texel[4];			// what a SolidTexels triangle samples
+			int texelBox[4];			// its uniform texels: x first, x last, y first, y last
+			float slackU, slackV;		// texelSlack() of its coordinates
 			bool additive;
 			// A distance field triangle covers where the texture's alpha is
 			// above sdfEdge, fading over sdfSoftness either side; 0 marks an
@@ -274,6 +325,7 @@ namespace gui
 			std::vector<QuadVertex> scratch;
 			std::vector<Triangle> queue;
 			unsigned int threads = 0;
+			bool solidFills = true;
 			std::unique_ptr<Workers> workers;
 
 			bool active() const { return target.pixels && target.width && target.height; }
@@ -343,7 +395,15 @@ namespace gui
 				t.sdfEdge = sdfEdge;
 				t.sdfSoftness = sdfSoftness;
 				t.texture = &tex;
-				t.solid = t.flatColour && sdfEdge > 0.f && saturated(t);
+				t.solid = Triangle::NotSolid;
+				if (solidFills && t.flatColour) {
+					if (sdfEdge > 0.f) {
+						if (saturated(t))
+							t.solid = Triangle::SolidField;
+					} else if (uniformTexels(t)) {
+						t.solid = Triangle::SolidTexels;
+					}
+				}
 				queue.push_back(t);
 			}
 
@@ -382,74 +442,35 @@ namespace gui
 				return true;
 			}
 
-			// The rows [y0, y1] of a solid triangle (see Triangle::solid): the
-			// same pixels and the same bytes as the generic loop, which would
-			// find full coverage at every pixel and blend the corner colour.
-			void drawSolid(const Triangle& t, int64_t y0, int64_t y1, int64_t row0, int64_t row1, int64_t row2,
-				int64_t bias0, int64_t bias1, int64_t bias2, int64_t dx0, int64_t dx1, int64_t dx2,
-				int64_t dy0, int64_t dy1, int64_t dy2) const
+			// True when the texels under a textured triangle's UV box are all
+			// the same; fills in the triangle's texel, box and slack.
+			static bool uniformTexels(Triangle& t)
 			{
-				const Attributes& A = t.A;
-				const float sa = A.a;
-				if (!(sa > 0.f))
-					return;	// leaves every pixel as it is
-				const int ri = target.order == BGRA ? 2 : 0;
-				const int bi = target.order == BGRA ? 0 : 2;
-				const size_t pitch = stride();
-				const float* unorm = kUnorm8.value;
-				const bool opaque = sa >= 1.f && !t.additive;
-				const float k = t.additive ? 1.f : 1.f - sa;
-
-				uint8_t colour[4] = {};
-				if (opaque) {
-					colour[ri] = toUnorm8(A.r);
-					colour[1] = toUnorm8(A.g);
-					colour[bi] = toUnorm8(A.b);
-					colour[3] = 255;
-				}
-				// A blended result depends only on the destination byte, so a
-				// large triangle looks it up; building the table costs about
-				// as much as blending a thousand pixels.
-				uint8_t table[4][256];
-				const bool lookup = !opaque && (y1 - y0 + 1) * (t.x1 - t.x0 + 1) >= 4096;
-				if (lookup)
-					for (int d = 0; d < 256; ++d) {
-						table[ri][d] = blendChannel(A.r, sa, unorm[d], k);
-						table[1][d] = blendChannel(A.g, sa, unorm[d], k);
-						table[bi][d] = blendChannel(A.b, sa, unorm[d], k);
-						table[3][d] = blendChannel(sa, sa, unorm[d], k);
+				const TextureSoftware& tex = *t.texture;
+				const int tw = (int)tex.m_width, th = (int)tex.m_height;
+				int x0, x1, y0, y1;
+				if (!nearestTexels((std::min)({ t.A.u, t.B.u, t.C.u }), (std::max)({ t.A.u, t.B.u, t.C.u }), tw, x0, x1)
+					|| !nearestTexels((std::min)({ t.A.v, t.B.v, t.C.v }), (std::max)({ t.A.v, t.B.v, t.C.v }), th, y0, y1))
+					return false;
+				// A minified texture would cost more to check than to draw.
+				if ((int64_t)(x1 - x0 + 1) * (y1 - y0 + 1) > (t.x1 - t.x0 + 1) * (t.y1 - t.y0 + 1))
+					return false;
+				const uint8_t* texels = tex.m_pixels.data();
+				uint32_t first;
+				std::memcpy(&first, texels + ((size_t)y0 * tw + x0) * 4, 4);
+				for (int y = y0; y <= y1; ++y)
+					for (int x = x0; x <= x1; ++x) {
+						uint32_t texel;
+						std::memcpy(&texel, texels + ((size_t)y * tw + x) * 4, 4);
+						if (texel != first)
+							return false;
 					}
-
-				for (int64_t y = y0; y <= y1; ++y, row0 += dy0, row1 += dy1, row2 += dy2)
-				{
-					int64_t lo = 0, hi = t.x1 - t.x0;
-					clipSpan(row0 + bias0, dx0, lo, hi);
-					clipSpan(row1 + bias1, dx1, lo, hi);
-					clipSpan(row2 + bias2, dx2, lo, hi);
-					if (lo > hi)
-						continue;
-
-					uint8_t* dst = target.pixels + (size_t)y * pitch + (size_t)(t.x0 + lo) * 4;
-					const int64_t n = hi - lo + 1;
-					if (opaque) {
-						for (int64_t i = 0; i < n; ++i, dst += 4)
-							std::memcpy(dst, colour, 4);
-					} else if (lookup) {
-						for (int64_t i = 0; i < n; ++i, dst += 4) {
-							dst[0] = table[0][dst[0]];
-							dst[1] = table[1][dst[1]];
-							dst[2] = table[2][dst[2]];
-							dst[3] = table[3][dst[3]];
-						}
-					} else {
-						for (int64_t i = 0; i < n; ++i, dst += 4) {
-							dst[ri] = blendChannel(A.r, sa, unorm[dst[ri]], k);
-							dst[1] = blendChannel(A.g, sa, unorm[dst[1]], k);
-							dst[bi] = blendChannel(A.b, sa, unorm[dst[bi]], k);
-							dst[3] = blendChannel(sa, sa, unorm[dst[3]], k);
-						}
-					}
-				}
+				std::memcpy(t.texel, &first, 4);
+				t.texelBox[0] = x0; t.texelBox[1] = x1;
+				t.texelBox[2] = y0; t.texelBox[3] = y1;
+				t.slackU = texelSlack(t.A.u, t.B.u, t.C.u, tw);
+				t.slackV = texelSlack(t.A.v, t.B.v, t.C.v, th);
+				return true;
 			}
 
 			// Draws the rows [rowBegin, rowEnd) of a triangle.
@@ -482,11 +503,6 @@ namespace gui
 				const int64_t dx1 = -(a.y - c.y) * kSubpixel, dy1 = (a.x - c.x) * kSubpixel;
 				const int64_t dx2 = -(b.y - a.y) * kSubpixel, dy2 = (b.x - a.x) * kSubpixel;
 
-				if (t.solid) {
-					drawSolid(t, y0, y1, row0, row1, row2, bias0, bias1, bias2, dx0, dx1, dx2, dy0, dy1, dy2);
-					return;
-				}
-
 				const double invArea = t.invArea;
 				const TextureSoftware& tex = *t.texture;
 				const uint8_t* texels = tex.m_pixels.data();
@@ -503,6 +519,77 @@ namespace gui
 				fieldRamp(t, fieldLo, fieldInvRange);
 				static const uint8_t kWhite[4] = { 255, 255, 255, 255 };
 
+				// A solid triangle's colour, worked out as the per-pixel path
+				// below works it out (a saturated field's coverage is 1), so
+				// its pixels get the same bytes.
+				const bool solid = t.solid != Triangle::NotSolid;
+				const uint8_t* solidTexel = t.solid == Triangle::SolidTexels ? t.texel : kWhite;
+				const float solidA = A.a * (t.solid == Triangle::SolidTexels ? unorm[solidTexel[3]] : 1.f);
+				const float solidR = A.r * unorm[solidTexel[0]];
+				const float solidG = A.g * unorm[solidTexel[1]];
+				const float solidB = A.b * unorm[solidTexel[2]];
+				const bool solidOpaque = solidA >= 1.f && !additive;
+				const float solidK = additive ? 1.f : 1.f - solidA;
+				uint8_t solidColour[4] = {};
+				if (solid && solidOpaque) {
+					solidColour[ri] = toUnorm8(solidR);
+					solidColour[1] = toUnorm8(solidG);
+					solidColour[bi] = toUnorm8(solidB);
+					solidColour[3] = 255;
+				}
+				// A blended result depends only on the destination byte, so a
+				// large triangle looks it up; building the table costs about
+				// as much as blending a thousand pixels.
+				uint8_t table[4][256];
+				const bool lookup = solid && solidA > 0.f && !solidOpaque && (y1 - y0 + 1) * (t.x1 - t.x0 + 1) >= 4096;
+				if (lookup)
+					for (int d = 0; d < 256; ++d) {
+						table[ri][d] = blendChannel(solidR, solidA, unorm[d], solidK);
+						table[1][d] = blendChannel(solidG, solidA, unorm[d], solidK);
+						table[bi][d] = blendChannel(solidB, solidA, unorm[d], solidK);
+						table[3][d] = blendChannel(solidA, solidA, unorm[d], solidK);
+					}
+				const auto fillSolid = [&](uint8_t* dst, int64_t n) {
+					if (!(solidA > 0.f))
+						return;	// leaves the pixels as they are
+					if (solidOpaque) {
+						for (int64_t i = 0; i < n; ++i, dst += 4)
+							std::memcpy(dst, solidColour, 4);
+					} else if (lookup) {
+						for (int64_t i = 0; i < n; ++i, dst += 4) {
+							dst[0] = table[0][dst[0]];
+							dst[1] = table[1][dst[1]];
+							dst[2] = table[2][dst[2]];
+							dst[3] = table[3][dst[3]];
+						}
+					} else {
+						for (int64_t i = 0; i < n; ++i, dst += 4) {
+							dst[ri] = blendChannel(solidR, solidA, unorm[dst[ri]], solidK);
+							dst[1] = blendChannel(solidG, solidA, unorm[dst[1]], solidK);
+							dst[bi] = blendChannel(solidB, solidA, unorm[dst[bi]], solidK);
+							dst[3] = blendChannel(solidA, solidA, unorm[dst[3]], solidK);
+						}
+					}
+				};
+				// Whether every pixel of the row [lo, hi] samples a SolidTexels
+				// triangle's uniform texels. The exact coordinates are affine
+				// along the row, so those of the pixels between its ends lie
+				// between the ends', and the computed ones stray by less than
+				// the slack.
+				const auto uniformRow = [&](int64_t lo, int64_t hi) {
+					float u[2], v[2];
+					const int64_t ends[2] = { lo, hi };
+					for (int e = 0; e < 2; ++e) {
+						const float l0 = (float)((double)(row0 + ends[e] * dx0) * invArea);
+						const float l1 = (float)((double)(row1 + ends[e] * dx1) * invArea);
+						const float l2 = 1.f - l0 - l1;
+						u[e] = (l0 * A.u + l1 * B.u + l2 * C.u) * ftw;
+						v[e] = (l0 * A.v + l1 * B.v + l2 * C.v) * fth;
+					}
+					return betweenTexels(u[0], u[1], t.slackU, t.texelBox[0], t.texelBox[1], tw)
+						&& betweenTexels(v[0], v[1], t.slackV, t.texelBox[2], t.texelBox[3], th);
+				};
+
 				for (int64_t y = y0; y <= y1; ++y, row0 += dy0, row1 += dy1, row2 += dy2)
 				{
 					// The pixels of this row inside all three edges.
@@ -513,8 +600,13 @@ namespace gui
 					if (lo > hi)
 						continue;
 
-					int64_t w0 = row0 + lo * dx0, w1 = row1 + lo * dx1;
 					uint8_t* dst = target.pixels + (size_t)y * pitch + (size_t)(t.x0 + lo) * 4;
+					if (solid && (t.solid == Triangle::SolidField || uniformRow(lo, hi))) {
+						fillSolid(dst, hi - lo + 1);
+						continue;
+					}
+
+					int64_t w0 = row0 + lo * dx0, w1 = row1 + lo * dx1;
 					for (int64_t i = lo; i <= hi; ++i, w0 += dx0, w1 += dx1, dst += 4)
 					{
 						const float l0 = (float)((double)w0 * invArea);
@@ -684,6 +776,16 @@ namespace gui
 		unsigned int RenderDeviceSoftware::threadCount() const
 		{
 			return m_impl->threadsToUse();
+		}
+
+		void RenderDeviceSoftware::setSolidFills(bool on)
+		{
+			m_impl->solidFills = on;
+		}
+
+		bool RenderDeviceSoftware::solidFills() const
+		{
+			return m_impl->solidFills;
 		}
 
 		const RenderDeviceSoftware::Target& RenderDeviceSoftware::currentTarget() const

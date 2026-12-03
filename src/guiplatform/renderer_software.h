@@ -69,6 +69,15 @@ namespace gui
 			void setThreadCount(unsigned int count);
 			unsigned int threadCount() const;
 
+			/// Triangles whose pixels all get one colour (the solid middles
+			/// of distance field shapes and of stretched images) are filled
+			/// without sampling their texture. The pixels are the same either
+			/// way: turning it off (it is on by default) is for checking
+			/// that and timing the per-pixel path. Applies to quads rendered
+			/// after the call.
+			void setSolidFills(bool on);
+			bool solidFills() const;
+
 			/// Fills a target with one colour (bytes in r, g, b, a order;
 			/// the target's own order is honoured).
 			static void clear(const Target& target, uint8_t r, uint8_t g, uint8_t b, uint8_t a);

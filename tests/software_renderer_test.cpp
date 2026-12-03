@@ -264,9 +264,10 @@ namespace
 		}
 
 		enum Kind { Plain, Field, HalfField };
-		const auto render = [&](Kind kind, unsigned threads) {
+		const auto render = [&](Kind kind, unsigned threads, bool solid = true) {
 			RenderDeviceSoftware device(nullptr);
 			device.setThreadCount(threads);
+			device.setSolidFills(solid);
 			auto white = whiteTexture(device);
 			auto field = device.createTexture(texels, sizeof(texels), 8, 2, gui::Texture::PF_RGBA8888);
 			gui::Quads drawn = quads;
@@ -299,9 +300,87 @@ namespace
 		CHECK(plain != background);
 		CHECK(render(Field, 1) == plain);
 		CHECK(render(Field, 8) == plain);
+		CHECK(render(Field, 1, false) == plain);
 		// Fields that reach their edge keep their soft border.
 		CHECK(render(HalfField, 1) != plain);
 		CHECK(render(HalfField, 1) == render(HalfField, 8));
+	}
+
+	// Quads that sample one block of identical texels draw a flat colour
+	// without sampling (the device's solid fast path); rows whose samples
+	// could round into a neighbouring block are sampled per pixel. Either
+	// way the bytes must be those of the per-pixel path.
+	void testUniformTexelsMatchPerPixel()
+	{
+		std::printf("uniform texel quads match the per-pixel path\n");
+		uint32_t seed = 4242;
+		const auto next = [&seed]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+
+		// 4x4 blocks of 4x4 texels: opaque, translucent and clear.
+		uint8_t texels[16 * 16 * 4];
+		uint8_t blocks[16][4];
+		for (int i = 0; i < 16; ++i) {
+			blocks[i][0] = (uint8_t)next(); blocks[i][1] = (uint8_t)next(); blocks[i][2] = (uint8_t)next();
+			blocks[i][3] = i % 3 == 0 ? 255 : (i % 5 == 0 ? 0 : (uint8_t)next());
+		}
+		for (int y = 0; y < 16; ++y)
+			for (int x = 0; x < 16; ++x)
+				for (int ch = 0; ch < 4; ++ch)
+					texels[(y * 16 + x) * 4 + ch] = blocks[(y / 4) * 4 + x / 4][ch];
+
+		// UVs on block edges (and past the texture, which clamps), corners
+		// on pixel centres, a subpixel either side of them, or anywhere.
+		gui::Quads quads;
+		const float offsets[4] = { 0.5f, 0.5f + 1.f / 256.f, 0.5f - 1.f / 256.f, 0.f };
+		for (int i = 0; i < 400; ++i) {
+			const auto pos = [&](unsigned range) {
+				const unsigned o = next() % 5;
+				return (float)(next() % range) + (o < 4 ? offsets[o] : (float)(next() % 256) / 256.f);
+			};
+			const float x = pos(200) - 20.f, y = pos(150) - 20.f;
+			const float w = (float)(next() % 140) + pos(2), h = (float)(next() % 110) + pos(2);
+			const uint32_t alpha = i % 3 == 0 ? 0xFF : next() & 0xFF;
+			gui::QuadInfo q = quad(x, y, x + w, y + h, (alpha << 24) | (next() & 0xFFFFFF));
+			const float u0 = (float)(next() % 5) / 4.f, v0 = (float)(next() % 5) / 4.f;
+			const float du = i % 4 == 0 ? (float)(next() % 3) / 4.f : 0.25f;
+			const float dv = i % 4 == 1 ? (float)(next() % 3) / 4.f : 0.25f;
+			q.texPosition = gui::Rect(u0, v0, u0 + du, v0 + dv);
+			if (i % 7 == 0)
+				q.positions[3].x += (float)(next() % 16) / 3.f;	// not a rectangle
+			quads.push_back(q);
+		}
+		std::vector<uint8_t> background(200 * 150 * 4);
+		for (uint8_t& b : background)
+			b = (uint8_t)next();
+
+		const auto render = [&](bool solid, unsigned threads) {
+			RenderDeviceSoftware device(nullptr);
+			device.setThreadCount(threads);
+			device.setSolidFills(solid);
+			CHECK(device.solidFills() == solid);
+			auto tex = device.createTexture(texels, sizeof(texels), 16, 16, gui::Texture::PF_RGBA8888);
+			Canvas c(200, 150);
+			c.pixels = background;
+			c.target.pixels = c.pixels.data();
+			gui::RenderDevice::ViewPort vp = { 0, 0, c.w, c.h };
+			device.setViewport(vp);
+			gui::Batches batches(2);
+			batches[0].texture = tex.get();
+			batches[0].numQuads = 300;
+			batches[1] = batches[0];
+			batches[1].startQuad = 300;
+			batches[1].numQuads = 100;
+			batches[1].isAdditiveBlend = true;
+			device.beginFrame(c.target);
+			device.render(batches, quads, 2, gui::Size(1.f, 1.f));
+			device.endFrame();
+			return c.pixels;
+		};
+
+		const std::vector<uint8_t> perPixel = render(false, 1);
+		CHECK(perPixel != background);
+		CHECK(render(true, 1) == perPixel);
+		CHECK(render(true, 8) == perPixel);
 	}
 
 	void testBgraOrderAndStride()
@@ -409,6 +488,7 @@ int main()
 	testNearestSampling();
 	testDistanceFieldQuads();
 	testSaturatedFieldsMatchPlainQuads();
+	testUniformTexelsMatchPerPixel();
 	testBgraOrderAndStride();
 	testViewportScalesToTarget();
 	testThreadsDrawTheSamePixels();
