@@ -126,6 +126,22 @@ void StateTransition::setDuration(float seconds)
 		finish();
 }
 
+bool StateTransition::parseDuration(const char* text, float& out)
+{
+	if (!text)
+		return false;
+	char* end = nullptr;
+	const float seconds = std::strtof(text, &end);
+	if (end == text)
+		return false;
+	while (*end == ' ' || *end == '\t')
+		++end;
+	if (*end || !(seconds >= 0.f && seconds < 60.f))
+		return false;
+	out = seconds;
+	return true;
+}
+
 bool StateTransition::change(int current, int to)
 {
 	if (m_duration <= 0.f)

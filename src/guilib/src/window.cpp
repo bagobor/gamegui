@@ -859,11 +859,8 @@ void WindowBase::initTransition(xml::node& imagery)
 	xml::attribute duration = imagery["transition"];
 	if (!duration.empty())
 	{
-		char* end = 0;
-		const float seconds = strtof(duration.value(), &end);
-		while (end && (*end == ' ' || *end == '\t'))
-			++end;
-		if (end != duration.value() && end && !*end && seconds >= 0.f && seconds < 60.f)
+		float seconds = 0.f;
+		if (StateTransition::parseDuration(duration.value(), seconds))
 			setTransition(seconds);
 		else
 			m_system.logEvent(log::warning, std::string("The window ") + getName() + " has a transition time it cannot read: \""

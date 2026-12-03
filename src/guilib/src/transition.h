@@ -47,6 +47,10 @@ namespace gui
 
 		/// Seconds; 0 switches at once.
 		void setDuration(float seconds);
+		/// Reads a duration as written in XML: a number of seconds in
+		/// [0, 60), nothing after it but spaces. False, and out untouched,
+		/// for anything else.
+		static bool parseDuration(const char* text, float& out);
 		float getDuration() const { return m_duration; }
 		void setEasing(const Easing& easing) { m_easing = easing; }
 		const Easing& getEasing() const { return m_easing; }

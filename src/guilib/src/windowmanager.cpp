@@ -165,8 +165,10 @@ void WindowManager::loadScheme(const std::string& scheme)
 	xml::node transitions = schemenode("Transitions");
 	if (!transitions.empty())
 	{
-		const float duration = (float)atof(transitions["duration"].value());
-		m_transitionDuration = duration > 0.f && duration < 60.f ? duration : 0.f;
+		const std::string duration = transitions["duration"].value();
+		if (!duration.empty() && !StateTransition::parseDuration(duration.c_str(), m_transitionDuration))
+			m_system.logEvent(log::warning, "The scheme " + scheme + " has a transition time it cannot read: \"" + duration
+				+ "\". Controls switch at once.");
 		const std::string easing = transitions["easing"].value();
 		if (!easing.empty() && !Easing::parse(easing, m_transitionEasing))
 			m_system.logEvent(log::warning, "The scheme " + scheme + " has an easing it cannot read: \"" + easing

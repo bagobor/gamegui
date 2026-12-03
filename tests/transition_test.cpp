@@ -59,6 +59,14 @@ namespace
 		CHECK(!gui::Easing::parse("0.1 0.2 0.3", e), "rejects three numbers");
 		CHECK(!gui::Easing::parse("0.1 0.2 0.3 0.4 0.5", e), "rejects five numbers");
 		CHECK(!gui::Easing::parse("cubic-bezier(0.1, 0.2, 0.3, 0.4", e), "rejects an open bracket");
+
+		float d = -1.f;
+		CHECK(gui::StateTransition::parseDuration("0.15 ", d) && near(d, 0.15f), "reads a duration");
+		CHECK(gui::StateTransition::parseDuration("0", d) && d == 0.f, "reads 0");
+		d = 7.f;
+		CHECK(!gui::StateTransition::parseDuration("0.15s", d) && !gui::StateTransition::parseDuration("150", d)
+			&& !gui::StateTransition::parseDuration("-1", d) && !gui::StateTransition::parseDuration("", d)
+			&& !gui::StateTransition::parseDuration("nan", d) && d == 7.f, "rejects units, minutes, negatives and nothing");
 		CHECK(e.x1 == before.x1 && e.y1 == before.y1 && e.x2 == before.x2 && e.y2 == before.y2, "a rejected easing leaves the old one");
 	}
 
