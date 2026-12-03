@@ -821,12 +821,12 @@
 			<Children>
 				<ScrollPane name="Pane" file="base\scrollpane.xml">
 					<Properties>
-						<Area>10 32 312 394</Area>
+						<Area>10 40 316 386</Area>
 					</Properties>
 					<Children>
 						<PropertyList name="Properties">
 							<Properties>
-								<Area>0 0 294 1</Area>
+								<Area>0 0 297 1</Area>
 								<LabelWidth>110</LabelWidth>
 							</Properties>
 						</PropertyList>
