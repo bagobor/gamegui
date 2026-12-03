@@ -97,28 +97,42 @@ namespace gui
 		return false;
 	}
 
+	int Checkbox::visualState()
+	{
+		// held down, with the cursor still on it: releasing here toggles the box
+		const bool pushed = m_pushed && isCursorInside();
+		return (m_checked ? 1 : 0) | (m_hovered ? 2 : 0) | (pushed ? 4 : 0);
+	}
+
+	const Image* Checkbox::boxImage(int state) const
+	{
+		const bool checked = (state & 1) != 0;
+		if (state & 4)
+		{
+			// a skin without pushed images shows the hovered ones
+			const Image* pushed = checked ? m_imgCheckedPushed : m_imgUncheckedPushed;
+			if (pushed)
+				return pushed;
+		}
+		const Image* states[] = { m_imgUnchecked, m_imgChecked, m_imgUncheckedHovered, m_imgCheckedHovered };
+		return states[(checked ? 1 : 0) + ((state & 6) ? 2 : 0)];
+	}
+
 	void Checkbox::render(const Rect& finalRect, const Rect& finalClip)
 	{
 		Renderer& r = m_system.getRenderer();
 
-		const Image* states[] = { m_imgUnchecked, m_imgChecked, m_imgUncheckedHovered, m_imgCheckedHovered };
-
-		const Image* state = states[(m_checked ? 1 : 0) + (m_hovered ? 2 : 0)];
-		// held down, with the cursor still on it: releasing here toggles the box
-		if (m_pushed && isCursorInside())
-		{
-			const Image* pushed = m_checked ? m_imgCheckedPushed : m_imgUncheckedPushed;
-			if (pushed)
-				state = pushed;
-		}
+		const Image* from = boxImage(shownFrom());
+		const Image* to = boxImage(shownTo());
+		const float w = shownWeight();
 		float offset = 0.f;
-		if(state)
+		if(from || to)
 		{
-			Size imgSize = state->size();
+			Size imgSize = Renderer::blendSize(from, to, w);
 			Rect dest(finalRect);
 			dest.setWidth(imgSize.width);
 			offset += imgSize.width;
-			r.draw(*state, dest, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			r.drawBlend(from, to, w, dest, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		
 		Rect desttext(finalRect);
@@ -152,6 +166,7 @@ namespace gui
 		xml::node state = node("StateImagery");
 		if(!state.empty())
 		{
+			initTransition(state);
 			std::string setname = state["imageset"].value();
 			m_imgset = m_system.getWindowManager().loadImageset(setname);			
 			if(m_imgset)
@@ -179,6 +194,7 @@ namespace gui
 	void Checkbox::setChecked(bool check)
 	{
 		m_checked = check;
+		syncVisualState();
 		invalidate();
 	}
 }

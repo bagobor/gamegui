@@ -28,7 +28,10 @@ namespace gui
 		/// Reads a name (linear, standard, ease, ease-in, ease-out,
 		/// ease-in-out), "cubic-bezier(x1, y1, x2, y2)" or the four numbers
 		/// alone. The x values must lie in [0, 1]. False, and out untouched,
-		/// for anything else.
+		/// for anything else. y values outside [0, 1] are accepted, but a
+		/// transition's weight is clamped to [0, 1], so a curve never
+		/// overshoots, and turning a transition back assumes a curve that
+		/// only rises: one that dips may jump when reversed.
 		static bool parse(const std::string& text, Easing& out);
 	};
 

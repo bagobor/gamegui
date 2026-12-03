@@ -1,16 +1,20 @@
 // State transitions: the easing curves and their parser, StateTransition's
 // timing and how it turns back, then a button on the Material skin drawn on
-// the null device while it moves from Normal to Hovered. Argument: the
-// bin/data directory.
+// the null device while it moves from Normal to Hovered, and every other
+// control that animates a change of look. Argument: the bin/data directory.
 
 #include "guilib.h"
 #include "src/button.h"
+#include "src/checkbox.h"
+#include "src/editbox.h"
 #include "src/transition.h"
 #include "test_support.h"
 
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <string>
+#include <vector>
 
 using namespace test_support;
 
@@ -219,6 +223,96 @@ namespace
 		CHECK(!b->setTransitionEasing("wobbly") && b->setTransitionEasing("ease-out"), "easing from a script");
 	}
 
+	// What a frame drew, quad by quad: where, in which colours, from which
+	// part of the texture.
+	std::vector<float> frameSignature(const NullDevice& d)
+	{
+		std::vector<float> s;
+		for (const gui::QuadInfo& q : d.drawn)
+		{
+			for (const auto& p : q.positions)
+			{
+				s.push_back(p.x);
+				s.push_back(p.y);
+			}
+			s.push_back((float)q.topLeftCol);
+			s.push_back((float)q.topRightCol);
+			s.push_back((float)q.bottomLeftCol);
+			s.push_back((float)q.bottomRightCol);
+			s.push_back(q.sdfEdge);
+			s.push_back(q.texPosition.m_left);
+			s.push_back(q.texPosition.m_top);
+		}
+		return s;
+	}
+
+	// One control through a change of look and back: 'change' moves it to
+	// the new look, 'undo' to the old one. 'sameStart': nothing but the
+	// animated look changes with it (an edit box's caret shows at once).
+	void checkControl(const char* name, const std::function<void(gui::WindowBase&)>& change, const std::function<void(gui::WindowBase&)>& undo, bool sameStart = true)
+	{
+		Fixture f;
+		if (!CHECK(f.system.loadXml("guitest/transition/controls.xml") != nullptr, "loads the controls"))
+			return;
+		gui::WindowBase* w = f.system.find(name);
+		if (!CHECK(w != nullptr, (std::string("finds ") + name).c_str()))
+			return;
+		const std::string n = std::string(name) + ": ";
+
+		f.frame(0.f);
+		const std::vector<float> rest = frameSignature(f.device);
+		CHECK(near(w->getTransition(), 0.15f), (n + "takes the scheme's transition").c_str());
+
+		change(*w);
+		f.frame(0.f);
+		CHECK(w->isTransitioning(), (n + "a change of look starts a transition").c_str());
+		if (sameStart)
+			CHECK(frameSignature(f.device) == rest, (n + "at its start, the old look").c_str());
+
+		f.frame(0.05f);
+		const std::vector<float> mid = frameSignature(f.device);
+		CHECK(w->isTransitioning() && mid != rest, (n + "part way, the look is changing").c_str());
+
+		f.frame(1.f);
+		f.frame(0.f);
+		const std::vector<float> end = frameSignature(f.device);
+		CHECK(!w->isTransitioning() && end != rest && end != mid, (n + "it finishes on the new look").c_str());
+
+		// without a transition both looks show at once
+		w->setTransition(0.f);
+		undo(*w);
+		f.frame(0.f);
+		CHECK(!w->isTransitioning() && frameSignature(f.device) == rest, (n + "without a transition, the old look at once").c_str());
+		change(*w);
+		f.frame(0.f);
+		CHECK(!w->isTransitioning() && frameSignature(f.device) == end, (n + "and the new one").c_str());
+	}
+
+	void test_controls()
+	{
+		auto hover = [](gui::WindowBase& w) { w.onMouseEnter(); };
+		auto leave = [](gui::WindowBase& w) { w.onMouseLeave(); };
+		checkControl("Chk", [](gui::WindowBase& w) { static_cast<gui::Checkbox&>(w).setChecked(true); },
+			[](gui::WindowBase& w) { static_cast<gui::Checkbox&>(w).setChecked(false); });
+		checkControl("Chk", hover, leave);
+		checkControl("Edit", [](gui::WindowBase& w) { w.setInputFocus(true); }, [](gui::WindowBase& w) { w.resetInputFocus(); }, false);
+		checkControl("Keys", [](gui::WindowBase& w) { w.setInputFocus(true); }, [](gui::WindowBase& w) { w.resetInputFocus(); });
+		checkControl("Img", hover, leave);
+		checkControl("Thumb", hover, leave);
+
+		// a window with one look never animates
+		Fixture f;
+		f.system.loadXml("guitest/transition/buttons.xml");
+		gui::WindowBase* root = f.system.find("Btn") ? const_cast<gui::WindowBase*>(f.system.find("Btn")->getParent()) : nullptr;
+		if (root)
+		{
+			f.frame(0.f);
+			root->onMouseEnter();
+			f.frame(0.f);
+			CHECK(!root->isTransitioning(), "a plain window does not animate");
+		}
+	}
+
 	// A script's On_Tick and the button's own animation share the tick:
 	// one ending must not stop the other.
 	void test_ticks_shared()
@@ -308,6 +402,7 @@ int main(int argc, char** argv)
 	test_button();
 	test_ticks_shared();
 	test_bitmap_crossfade();
+	test_controls();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

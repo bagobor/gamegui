@@ -1,0 +1,33 @@
+<?xml version="1.0" ?>
+<!-- transition_test: each control that animates a change of look. -->
+<root>
+	<Children>
+		<Checkbox name="Chk" file="base\checkbox.xml">
+			<Properties>
+				<Area>10 10 120 20</Area>
+				<Text></Text>
+			</Properties>
+		</Checkbox>
+		<Editbox name="Edit" file="base\editbox.xml">
+			<Properties>
+				<Area>10 40 120 28</Area>
+			</Properties>
+		</Editbox>
+		<KeyBinder name="Keys" file="base\keybinder.xml">
+			<Properties>
+				<Area>10 80 120 28</Area>
+				<Text></Text>
+			</Properties>
+		</KeyBinder>
+		<ImageButton name="Img" file="base\imagebutton.xml">
+			<Properties>
+				<Area>10 120 20 20</Area>
+			</Properties>
+		</ImageButton>
+		<ScrollThumb name="Thumb" file="base\scrollthumb.xml">
+			<Properties>
+				<Area>150 10 12 80</Area>
+			</Properties>
+		</ScrollThumb>
+	</Children>
+</root>

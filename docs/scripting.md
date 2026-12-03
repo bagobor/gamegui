@@ -428,6 +428,9 @@ Any other key is a field of your own: `this.counter = 1` stores a value on the w
 | `updateLayout()` | Solves the layout this window belongs to now, instead of at the next frame |
 | `addScriptEventHandler(event, script)` | Sets the handler of one event; see [Where scripts live](#where-scripts-live) |
 | `startTick()`, `stopTick()` | Starts and stops `On_Tick` for this window; see [Ticks](#ticks) |
+| `setTransition(seconds)`, `getTransition()` | How long the control takes to change its look; 0 switches at once. See [Transitions](xml-reference.md#transitions) |
+| `setTransitionEasing(text)` | The curve of those changes, as `easing` in the XML; false, and no change, for text it cannot read |
+| `isTransitioning()` | True while a change of look is still showing |
 | `subscribe(name, sender, callback)`, `unsubscribe(name, sender)`, `send(name)` | Named events; see [Named events](#named-events) |
 | `getName()`, `setName(name)`, `getType()`, `getArea()`, `setArea(rect)`, `getVisible()`, `setVisible(bool)`, `getEnabled()`, `setEnabled(bool)`, `getBackColor()`, `setBackColor(colour)`, `getForeColor()`, `setForeColor(colour)`, `getAlwaysOnTop()`, `setAlwaysOnTop(bool)`, `getUserData()`, `setUserData(number)` | The properties above as methods (`tag` is `getUserData` and `setUserData`) |
 | `scriptState()` | The window itself as a script value |
@@ -680,7 +683,9 @@ Constants are read as `Class.Name` and are plain numbers.
 ### Ticks
 
 After `startTick()` has been called on a window it gets `On_Tick` every time the application
-ticks the system, normally once per frame, until `stopTick()`. `delta` is the time step the
+ticks the system, normally once per frame, until `stopTick()`. A control's own animations
+(see [Transitions](xml-reference.md#transitions)) tick apart from it: they neither send
+`On_Tick` nor stop it. `delta` is the time step the
 application passes in; the sample application passes seconds.
 
 This layout is not part of the gallery. It follows the bindings above:

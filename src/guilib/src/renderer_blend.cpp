@@ -109,6 +109,13 @@ namespace
 	}
 }
 
+Size Renderer::blendSize(const Image* from, const Image* to, float weight)
+{
+	const Size a = from ? from->size() : Size(0.f, 0.f);
+	const Size b = to ? to->size() : Size(0.f, 0.f);
+	return Size(lerp(a.width, b.width, weight), lerp(a.height, b.height, weight));
+}
+
 void Renderer::drawBlend(const Image* from, const Image* to, float weight, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors, ImageOps horz, ImageOps vert)
 {
 	// NaN draws 'to'

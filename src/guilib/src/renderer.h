@@ -149,6 +149,9 @@ public:
 	// effects and boxes in between, a layer only one of them has fades.
 	// Other images cross-fade. See StateTransition.
 	void	drawBlend(const Image* from, const Image* to, float weight, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors, ImageOps horz, ImageOps vert);
+	// The size of an image part way through the same change: a missing
+	// image counts as size 0, so what is laid out after it moves smoothly.
+	static Size blendSize(const Image* from, const Image* to, float weight);
 	// draws img, a distance field, as QuadInfo::sdfEdge describes
 	void	drawDistanceField(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors, float edge, float softness);
 

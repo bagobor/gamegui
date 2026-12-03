@@ -1,7 +1,6 @@
 #pragma once
 
 #include "label.h"
-#include "transition.h"
 
 namespace gui
 {
@@ -51,30 +50,12 @@ namespace gui
 
 		States getState() const { return m_state; }
 
-		virtual bool onTick(float delta);
-
-		/// How long a change of state takes to show, in seconds, and its
-		/// curve (see Easing::parse). The scheme's <Transitions> sets the
-		/// default, the <States> node's "transition" and "easing" attributes
-		/// override it; 0 switches at once.
-		void setTransition(float seconds);
-		float getTransition() const { return m_transition.getDuration(); }
-		bool setTransitionEasing(const std::string& easing);
-		const Easing& getTransitionEasing() const { return m_transition.getEasing(); }
-		/// True while a change of state is still showing.
-		bool isTransitioning() const { return m_transition.isRunning(); }
-
 	protected:
 		States getStateByString(const std::string& type);
-		/// Moves to st, animating the change when a transition is set.
+		/// Moves to st; the window animates the change (see visualState).
 		void setState(States st);
-		/// The state the drawing comes from, and how much of m_state shows
-		/// over it (1 when no change is under way).
-		States shownFrom() const { return m_transition.isRunning() ? (States)m_transition.from() : m_state; }
-		float shownWeight() const { return m_transition.weight(); }
-		const StateImagery& imagery(States st) const;
-		/// Reads "transition" and "easing" from a <States> node.
-		void initTransition(xml::node& states);
+		int visualState() override { return m_state; }
+		const StateImagery& imagery(int st) const;
 
 	protected:
 		typedef std::map<unsigned int, StateImagery> StateMap; 
@@ -82,7 +63,6 @@ namespace gui
 		StateMap m_states;		
 		ImagesetPtr m_imgset;
 		States m_state;
-		StateTransition m_transition;
 	};
 
 	class  ImageButton : public Button
@@ -106,7 +86,7 @@ namespace gui
 		const Image* getStateImage(States state) { return m_stateimg[state]; }
 
 	protected:
-		const Image* stateImage(States st) const;
+		const Image* stateImage(int st) const;
 
 		typedef std::map<unsigned int, const Image*> StateImages; 
 		StateImages m_stateimg;

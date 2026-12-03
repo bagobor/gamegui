@@ -54,6 +54,9 @@ namespace gui
 		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
 
 	protected:
+		/// 1 while the box has the input focus and a frame to show it
+		int visualState() override { return m_focus && m_focusImg ? 1 : 0; }
+
 		size_t	getTextIndexAtPoint(const point& pt);	
 		void	clampCaret();
 		void	handleDelete();
@@ -107,6 +110,10 @@ namespace gui
 		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
 		
 	protected:
+		/// 1 while a key is awaited or the binder has the input focus,
+		/// when there is a frame to show it
+		int visualState() override { return (m_active || m_focus) && m_focusImg ? 1 : 0; }
+
 		ImagesetPtr		m_imgset;
 		const Image*	m_backImg;
 		const Image*	m_leftImg;

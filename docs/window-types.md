@@ -115,6 +115,37 @@ only.
 </root>
 ```
 
+### Animated changes of look
+
+A control whose look depends on its state eases between looks (see
+[Transitions](xml-reference.md#transitions)); `WindowBase` does the timing for any control that
+reports its look. A control of your own in C++ does two things:
+
+```cpp
+class Toggle : public gui::Label
+{
+protected:
+	// one number per look, as the control likes; the window notices each
+	// change before it draws and starts the transition
+	int visualState() override { return (m_on ? 1 : 0) | (m_hovered ? 2 : 0); }
+
+	void render(const gui::Rect& rc, const gui::Rect& clip) override
+	{
+		// shownFrom() under shownTo(), the latter shownWeight() opaque
+		m_system.getRenderer().drawBlend(image(shownFrom()), image(shownTo()), shownWeight(),
+			rc, 1.f, clip, m_backColor, gui::ImageOps::Stretch, gui::ImageOps::Stretch);
+		gui::Label::render(rc, clip);
+	}
+	const gui::Image* image(int look) const;
+	bool m_on = false, m_hovered = false;
+};
+```
+
+Calling `initTransition(node)` from `init()` reads the `transition` and `easing` attributes of an
+imagery node, and `syncVisualState()` from an event handler starts the change at once, so that
+`isTransitioning()` is true before the next frame; without it the change starts when the window
+next draws. `Renderer::blendSize` gives the size of a part, such as an end cap, part way through.
+
 ## Label
 
 One block of text in one font and one colour (`Forecolor`), aligned and optionally word-wrapped
