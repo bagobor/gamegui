@@ -3,8 +3,10 @@
 
 #include <guiplatform/renderer_software.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace
@@ -383,6 +385,380 @@ namespace
 		CHECK(render(true, 8) == perPixel);
 	}
 
+	// Renders quads in batches over a background, with the device's
+	// shortcuts on or off. Each batch is { texture, first quad, count,
+	// additive }. Frames after the first start again from the background.
+	struct TestBatch
+	{
+		int texture;
+		size_t first, count;
+		bool additive;
+	};
+
+	std::vector<uint8_t> renderBatches(const std::vector<std::vector<uint8_t>>& textures,
+		const std::vector<unsigned>& sizes, const gui::Quads& quads, const std::vector<TestBatch>& list,
+		const std::vector<uint8_t>& background, unsigned w, unsigned h, bool solid, unsigned threads,
+		RenderDeviceSoftware::PixelOrder order = RenderDeviceSoftware::RGBA, int frames = 1)
+	{
+		RenderDeviceSoftware device(nullptr);
+		device.setThreadCount(threads);
+		device.setSolidFills(solid);
+		std::vector<gui::TexturePtr> made;
+		for (size_t i = 0; i < textures.size(); ++i)
+			made.push_back(device.createTexture(textures[i].data(), textures[i].size(),
+				sizes[i * 2], sizes[i * 2 + 1], gui::Texture::PF_RGBA8888));
+		Canvas c(w, h);
+		c.pixels = background;
+		c.target.pixels = c.pixels.data();
+		c.target.order = order;
+		gui::RenderDevice::ViewPort vp = { 0, 0, c.w, c.h };
+		device.setViewport(vp);
+		gui::Batches batches(list.size());
+		for (size_t b = 0; b < list.size(); ++b) {
+			batches[b].texture = made[(size_t)list[b].texture].get();
+			batches[b].startQuad = list[b].first;
+			batches[b].numQuads = list[b].count;
+			batches[b].isAdditiveBlend = list[b].additive;
+		}
+		for (int frame = 0; frame < frames; ++frame) {
+			c.pixels = background;
+			device.beginFrame(c.target);
+			device.render(batches, quads, list.size(), gui::Size(1.f, 1.f));
+			device.endFrame();
+		}
+		return c.pixels;
+	}
+
+	// Distance field quads are judged in tiles: tiles before the soft edge
+	// are skipped and tiles past it filled. The bytes must be those of the
+	// per-pixel path, for fields magnified and minified, flat and blended
+	// colours, both blend modes and coordinates past the texture.
+	void testFieldTilesMatchPerPixel()
+	{
+		std::printf("distance field tiles match the per-pixel path\n");
+		uint32_t seed = 9090;
+		const auto next = [&seed]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+
+		// A 64x48 field: two discs, empty around them and full inside,
+		// with a ramp of 24 a texel across the left one's edge and 3 a
+		// texel across the right one's; below them, 8x8 blocks of flat
+		// values around 128, so whole tiles sit just either side of an edge.
+		const int fw = 64, fh = 48;
+		std::vector<uint8_t> field((size_t)(fw * fh * 4), 255);
+		for (int y = 0; y < fh; ++y)
+			for (int x = 0; x < fw; ++x) {
+				float a = (float)(112 + 2 * ((y - 32) / 8 * 8 + x / 8));
+				if (y < 32) {
+					const float cx = x < 32 ? 15.5f : 47.5f, dx = (float)x - cx, dy = (float)y - 15.5f;
+					a = 128.f + (10.f - std::sqrt(dx * dx + dy * dy)) * (x < 32 ? 24.f : 3.f);
+				}
+				field[(size_t)(y * fw + x) * 4 + 3] = (uint8_t)(a < 0.f ? 0.f : (a > 255.f ? 255.f : a));
+			}
+
+		gui::Quads quads;
+		for (int i = 0; i < 300; ++i) {
+			const float x = (float)(next() % 220) - 20.f + (float)(next() % 256) / 256.f;
+			const float y = (float)(next() % 170) - 20.f + (float)(next() % 256) / 256.f;
+			const float w = (float)(next() % 160) + 1.f, h = (float)(next() % 120) + 1.f;
+			const uint32_t alpha = i % 3 == 0 ? 0xFF : next() & 0xFF;
+			gui::QuadInfo q = quad(x, y, x + w, y + h, (alpha << 24) | (next() & 0xFFFFFF));
+			if (i % 4 == 1)
+				q.bottomRightCol = (alpha << 24) | (next() & 0xFFFFFF);	// blended colours
+			const float u0 = (float)(next() % 100) / 100.f - 0.1f, v0 = (float)(next() % 100) / 100.f - 0.1f;
+			q.texPosition = gui::Rect(u0, v0, u0 + (float)(next() % 60 + 1) / 100.f, v0 + (float)(next() % 60 + 1) / 100.f);
+			q.sdfEdge = (float)(i % 2 ? next() % 200 + 30 : next() % 40 + 108) / 255.f;
+			q.sdfSoftness = i % 9 == 0 ? 0.f : (float)(next() % (i % 2 ? 40 : 8) + 1) / 255.f;
+			if (i % 7 == 0)
+				q.positions[3].x += (float)(next() % 16) / 3.f;	// not a rectangle
+			quads.push_back(q);
+		}
+		const unsigned w = 240, h = 180;
+		std::vector<uint8_t> background(w * h * 4);
+		for (uint8_t& b : background)
+			b = (uint8_t)next();
+
+		const std::vector<TestBatch> list = { { 0, 0, 220, false }, { 0, 220, 80, true } };
+		const auto render = [&](bool solid, unsigned threads) {
+			return renderBatches({ field }, { (unsigned)fw, (unsigned)fh }, quads, list, background, w, h, solid, threads);
+		};
+		const std::vector<uint8_t> perPixel = render(false, 1);
+		CHECK(perPixel != background);
+		CHECK(render(true, 1) == perPixel);
+		CHECK(render(true, 8) == perPixel);
+	}
+
+	// The per-pixel loops take four pixels at a time where the CPU has
+	// vectors (NEON), with the scalar loop's arithmetic. The bytes must be
+	// the scalar loop's for textures and fields, opaque, translucent and
+	// additive colours, solid fills, cached glyph coverage (the third
+	// frame replays it) and both byte orders.
+	void testVectorLoopsMatchScalar()
+	{
+		std::printf("vector loops match the scalar loop\n");
+		uint32_t seed = 4242;
+		const auto next = [&seed]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+
+		// A 16x12 texture of random texels, a quarter of them clear; a
+		// 32x32 field of random values, magnified so that most pixels
+		// sample between texels near an edge; a uniform 4x4 texture.
+		std::vector<uint8_t> texture(16 * 12 * 4);
+		for (size_t i = 0; i < texture.size(); ++i)
+			texture[i] = (uint8_t)next();
+		for (size_t i = 3; i < texture.size(); i += 16)
+			texture[i] = 0;
+		std::vector<uint8_t> field(32 * 32 * 4, 255);
+		for (size_t i = 3; i < field.size(); i += 4)
+			field[i] = (uint8_t)next();
+		for (size_t i = 0; i < 32 * 4; i += 4)
+			field[(16 * 32) * 4 + i + 3] = 255;	// a saturated row
+		std::vector<uint8_t> uniform(4 * 4 * 4);
+		for (size_t i = 0; i < uniform.size(); i += 4) {
+			uniform[i] = 200; uniform[i + 1] = 90; uniform[i + 2] = 40; uniform[i + 3] = 170;
+		}
+
+		gui::Quads quads;
+		// Enough blended pixels that a rounding step done differently
+		// (an unfused multiply-add, a reciprocal for a division) shows.
+		for (int i = 0; i < 1440; ++i) {
+			const int texture = i / 40 % 3;
+			const float x = (float)(next() % 1000) - 20.f + (float)(next() % 256) / 256.f;
+			const float y = (float)(next() % 700) - 20.f + (float)(next() % 256) / 256.f;
+			// Uniform texels mostly under 64x64 pixels, so solid fills
+			// blend pixel by pixel, and some larger, which look the
+			// blend up; textures and fields up to 240x240.
+			const unsigned size = texture == 2 && i % 8 ? 60 : 240;
+			const float w = (float)(next() % size) + 1.5f, h = (float)(next() % size) + 1.5f;
+			const uint32_t alpha = i % 3 == 0 ? 0xFF : next() & 0xFF;
+			gui::QuadInfo q = quad(x, y, x + w, y + h, (alpha << 24) | (next() & 0xFFFFFF));
+			if (i % 10 == 9)
+				q.bottomRightCol = (alpha << 24) | (next() & 0xFFFFFF);	// blended colours
+			const float u0 = (float)(next() % 100) / 100.f - 0.1f, v0 = (float)(next() % 100) / 100.f - 0.1f;
+			q.texPosition = gui::Rect(u0, v0, u0 + (float)(next() % 80 + 1) / 100.f, v0 + (float)(next() % 80 + 1) / 100.f);
+			if (texture == 1) {
+				q.sdfEdge = (float)(next() % 160 + 40) / 255.f;
+				q.sdfSoftness = (float)(next() % 40 + 1) / 255.f;
+				q.texPosition = gui::Rect(u0, v0, u0 + (float)(next() % 20 + 1) / 100.f, v0 + (float)(next() % 20 + 1) / 100.f);
+				if (i % 5 == 0)	// the saturated row: a solid fill
+					q.texPosition = gui::Rect(0.2f, 16.25f / 32.f, 0.8f, 16.75f / 32.f);
+			}
+			if (i % 7 == 0)
+				q.positions[3].x += (float)(next() % 16) / 3.f;	// not a rectangle
+			quads.push_back(q);
+		}
+		const unsigned w = 1000, h = 700;
+		std::vector<uint8_t> background(w * h * 4);
+		for (uint8_t& b : background)
+			b = (uint8_t)next();
+
+		std::vector<TestBatch> list;
+		for (size_t first = 0; first < quads.size(); first += 20)
+			list.push_back({ (int)(first / 40 % 3), first, 20, first / 20 % 4 == 3 });
+		for (const auto order : { RenderDeviceSoftware::RGBA, RenderDeviceSoftware::BGRA }) {
+			const auto render = [&](bool solid) {
+				return renderBatches({ texture, field, uniform }, { 16, 12, 32, 32, 4, 4 }, quads, list,
+					background, w, h, solid, 1, order, 3);
+			};
+			const std::vector<uint8_t> scalar = render(false);
+			CHECK(scalar != background);
+			CHECK(render(true) == scalar);
+		}
+	}
+
+	// Opaque solid rectangles hide what was drawn before them in the same
+	// frame, and the device skips those pixels. The bytes must be those of
+	// drawing everything.
+	void testHiddenPixelsMatchPerPixel()
+	{
+		std::printf("pixels under later opaque rectangles match the per-pixel path\n");
+		uint32_t seed = 31337;
+		const auto next = [&seed]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+
+		// A field empty on its left quarter and full beyond (its right
+		// half is saturated), and a one-texel white texture.
+		std::vector<uint8_t> field(8 * 2 * 4, 255);
+		for (int i = 0; i < 16; ++i)
+			field[(size_t)i * 4 + 3] = (i % 8) < 2 ? 0 : 255;
+		const std::vector<uint8_t> white = { 255, 255, 255, 255 };
+
+		// Rectangles on whole pixels, pixel centres and in between,
+		// mirrored, off the canvas, slanted; opaque or not.
+		gui::Quads quads;
+		const float offsets[4] = { 0.f, 0.5f, 0.5f + 1.f / 256.f, 0.5f - 1.f / 256.f };
+		for (int i = 0; i < 400; ++i) {
+			const auto pos = [&](unsigned range) {
+				const unsigned o = next() % 5;
+				return (float)(next() % range) + (o < 4 ? offsets[o] : (float)(next() % 256) / 256.f);
+			};
+			float l = pos(220) - 20.f, t = pos(170) - 20.f;
+			float r = l + (float)(next() % 90) + pos(2), b = t + (float)(next() % 70) + pos(2);
+			if (i % 6 == 0) std::swap(l, r);
+			if (i % 10 == 0) std::swap(t, b);
+			const uint32_t alpha = i % 3 == 2 ? next() & 0xFF : 0xFF;
+			gui::QuadInfo q = quad(l, t, r, b, (alpha << 24) | (next() & 0xFFFFFF));
+			if (i % 11 == 0)
+				q.positions[3].y += 2.f;	// not a rectangle
+			if (i % 13 == 0)
+				q.bottomLeftCol = 0xFF000000 | (next() & 0xFFFFFF);	// two colours
+			const unsigned kind = next() % 3;
+			if (kind < 2) {	// the field: saturated, or with its edge
+				q.sdfEdge = 128.f / 255.f;
+				q.sdfSoftness = 8.f / 255.f;
+				q.texPosition = kind == 0 ? gui::Rect(0.75f, 0.f, 1.f, 1.f) : gui::Rect(0.f, 0.f, 1.f, 1.f);
+			}
+			quads.push_back(q);
+		}
+		const unsigned w = 240, h = 180;
+		std::vector<uint8_t> background(w * h * 4);
+		for (uint8_t& b : background)
+			b = (uint8_t)next();
+
+		// Field and white batches in turn, one of them additive.
+		std::vector<TestBatch> list;
+		for (size_t first = 0, b = 0; first < quads.size(); first += 50, ++b)
+			list.push_back({ (int)(b % 2), first, 50, b == 5 });
+		// The white batches' quads take the white texture's coordinates.
+		for (const TestBatch& b : list)
+			if (b.texture == 1)
+				for (size_t q = b.first; q < b.first + b.count; ++q) {
+					quads[q].sdfEdge = quads[q].sdfSoftness = 0.f;
+					quads[q].texPosition = gui::Rect(0.f, 0.f, 1.f, 1.f);
+				}
+		const auto render = [&](bool solid, unsigned threads) {
+			return renderBatches({ field, white }, { 8, 2, 1, 1 }, quads, list, background, w, h, solid, threads);
+		};
+		const std::vector<uint8_t> perPixel = render(false, 1);
+		CHECK(perPixel != background);
+		CHECK(render(true, 1) == perPixel);
+		CHECK(render(true, 3) == perPixel);
+		CHECK(render(true, 8) == perPixel);
+	}
+
+	// Small flat-coloured field triangles (glyphs) record their coverage
+	// the second time they are met and replay it after. Every frame must
+	// get the per-pixel path's bytes: glyphs repeated, moved by whole
+	// pixels and by fractions, recoloured, partly hidden, additive, and
+	// drawn after their texture's contents change.
+	void testCoverageCacheMatchesPerPixel()
+	{
+		std::printf("cached glyph coverage matches the per-pixel path\n");
+		uint32_t seed = 4242;
+		const auto next = [&seed]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+
+		// Eight 16x16 "glyphs": rings of different radii with a ramp of
+		// 32 a texel, so their edges hold many coverage values.
+		const auto glyphs = [](float grow) {
+			std::vector<uint8_t> field(128 * 16 * 4, 255);
+			for (int y = 0; y < 16; ++y)
+				for (int x = 0; x < 128; ++x) {
+					const float dx = (float)(x % 16) - 7.5f, dy = (float)y - 7.5f;
+					const float d = std::fabs(std::sqrt(dx * dx + dy * dy) - 2.f - (float)(x / 16) * 0.6f) - grow;
+					const float a = 128.f - d * 32.f;
+					field[(size_t)(y * 128 + x) * 4 + 3] = (uint8_t)(a < 0.f ? 0.f : (a > 255.f ? 255.f : a));
+				}
+			return field;
+		};
+		const std::vector<uint8_t> first = glyphs(1.f), second = glyphs(1.6f);
+		const std::vector<uint8_t> white = { 255, 255, 255, 255 };
+
+		// Lines of text, some glyphs repeated. Quads are snapped to whole
+		// viewport units; the viewport is stretched 1.5x across and 1.25x
+		// down, so glyphs land on halves and quarters of pixels too.
+		struct Glyph { int index; float x, y, size; };
+		std::vector<Glyph> text;
+		for (int i = 0; i < 120; ++i)
+			text.push_back({ (int)(next() % 8), (float)(i % 15) * 10.f + (float)(next() % 3) + 2.f,
+				(float)(i / 15) * 19.f + (float)(next() % 4) + 2.f, i % 5 == 0 ? 17.f : 9.f });
+		// Glyphs cut off by the right and bottom edges, each with a twin
+		// at the same offset within the pixel fully inside.
+		for (int index = 0; index < 2; ++index) {
+			text.push_back({ index, 155.f, 30.f, 17.f });
+			text.push_back({ index, 101.f, 30.f, 17.f });
+			text.push_back({ index, 40.f, 150.f, 17.f });
+			text.push_back({ index, 40.f, 70.f, 17.f });
+		}
+
+		const unsigned w = 240, h = 200;
+		RenderDeviceSoftware cached(nullptr);
+		cached.setThreadCount(3);
+		gui::TexturePtr cachedField = cached.createTexture(first.data(), first.size(), 128, 16, gui::Texture::PF_RGBA8888);
+		gui::TexturePtr cachedWhite = cached.createTexture(white.data(), white.size(), 1, 1, gui::Texture::PF_RGBA8888);
+
+		// dx, dy move the text, in viewport units; colour picks its
+		// colours; cover adds opaque rectangles over it; additive draws it
+		// additively; update changes the field's contents first.
+		struct Frame { float dx, dy; uint32_t colour; bool cover, additive, update; };
+		const Frame frames[] = {
+			{ 0.f, 0.f, 1, false, false, false },	// met once
+			{ 0.f, 0.f, 1, false, false, false },	// recorded
+			{ 0.f, 0.f, 2, false, false, false },	// replayed, other colours
+			{ 2.f, -4.f, 3, true, false, false },	// moved by whole pixels (3, -5), partly hidden
+			{ 2.f, -4.f, 4, false, true, false },	// additive
+			{ 1.f, 1.f, 5, false, false, false },	// moved by fractions (1.5, 1.25): met once
+			{ 1.f, 1.f, 6, true, false, false },	// recorded, partly hidden
+			{ 1.f, 1.f, 7, false, false, false },	// replayed in full
+			{ 1.f, 1.f, 6, false, false, true },	// new texture contents
+			{ 1.f, 1.f, 6, false, false, false },
+			{ 1.f, 1.f, 8, false, false, false },
+		};
+		bool updated = false;
+		for (const Frame& f : frames) {
+			if (f.update && !updated) {
+				cachedField->update(second.data(), second.size(), 128, 16, gui::Texture::PF_RGBA8888);
+				updated = true;
+			}
+			gui::Quads quads;
+			uint32_t colourSeed = f.colour * 7919u;
+			for (const Glyph& g : text) {
+				colourSeed = colourSeed * 1664525u + 1013904223u;
+				const uint32_t alpha = (colourSeed >> 24) % 3 == 0 ? 0xFF : (colourSeed >> 16) & 0xFF;
+				gui::QuadInfo q = quad(g.x + f.dx, g.y + f.dy, g.x + f.dx + g.size, g.y + f.dy + g.size,
+					(alpha << 24) | (colourSeed & 0xFFFFFF));
+				q.texPosition = gui::Rect((float)g.index / 8.f, 0.f, (float)(g.index + 1) / 8.f, 1.f);
+				q.sdfEdge = 0.5f;
+				q.sdfSoftness = 0.08f;
+				quads.push_back(q);
+			}
+			const size_t glyphCount = quads.size();
+			if (f.cover)
+				for (int i = 0; i < 6; ++i) {
+					const float x = (float)(next() % 140), y = (float)(next() % 140);
+					quads.push_back(quad(x, y, x + 20.f, y + 15.f, 0xFF000000 | (next() & 0xFFFFFF)));
+				}
+			std::vector<uint8_t> background(w * h * 4);
+			for (uint8_t& b : background)
+				b = (uint8_t)next();
+
+			const auto render = [&](RenderDeviceSoftware& device, gui::Texture* field, gui::Texture* plain) {
+				Canvas c(w, h);
+				c.pixels = background;
+				c.target.pixels = c.pixels.data();
+				gui::RenderDevice::ViewPort vp = { 0, 0, 160, 160 };	// on 240x200
+				device.setViewport(vp);
+				gui::Batches batches(2);
+				batches[0].texture = field;
+				batches[0].startQuad = 0;
+				batches[0].numQuads = glyphCount;
+				batches[0].isAdditiveBlend = f.additive;
+				batches[1].texture = plain;
+				batches[1].startQuad = glyphCount;
+				batches[1].numQuads = quads.size() - glyphCount;
+				device.beginFrame(c.target);
+				device.render(batches, quads, batches[1].numQuads ? 2 : 1, gui::Size(1.f, 1.f));
+				device.endFrame();
+				return c.pixels;
+			};
+			RenderDeviceSoftware perPixel(nullptr);
+			perPixel.setThreadCount(1);
+			perPixel.setSolidFills(false);
+			const std::vector<uint8_t>& contents = updated ? second : first;
+			gui::TexturePtr field = perPixel.createTexture(contents.data(), contents.size(), 128, 16, gui::Texture::PF_RGBA8888);
+			gui::TexturePtr plain = perPixel.createTexture(white.data(), white.size(), 1, 1, gui::Texture::PF_RGBA8888);
+			const std::vector<uint8_t> expected = render(perPixel, field.get(), plain.get());
+			CHECK(expected != background);
+			CHECK(render(cached, cachedField.get(), cachedWhite.get()) == expected);
+		}
+	}
+
 	void testBgraOrderAndStride()
 	{
 		std::printf("BGRA targets with padded rows\n");
@@ -489,6 +865,10 @@ int main()
 	testDistanceFieldQuads();
 	testSaturatedFieldsMatchPlainQuads();
 	testUniformTexelsMatchPerPixel();
+	testFieldTilesMatchPerPixel();
+	testHiddenPixelsMatchPerPixel();
+	testVectorLoopsMatchScalar();
+	testCoverageCacheMatchesPerPixel();
 	testBgraOrderAndStride();
 	testViewportScalesToTarget();
 	testThreadsDrawTheSamePixels();
