@@ -443,6 +443,10 @@ namespace gui
 					fs.used = 0;
 				}
 
+				// written over what the slot kept (an immediate draw before
+				// render(), say): it no longer holds the kept frame
+				if (fs.used < fs.keptEnd)
+					fs.kept.invalidate();
 				memcpy((uint8_t*)fs.vertices.mapped + fs.used, v, (size_t)bytes);
 				vkCmdBindVertexBuffers(cmd, 0, 1, &fs.vertices.buffer, &fs.used);
 				if (at)

@@ -63,19 +63,27 @@ namespace
 		gui::System system;
 		std::vector<uint8_t> pixels;
 		bool keep;
+		// target pixels per GUI unit (a HiDPI framebuffer at 2)
+		float density;
+		unsigned int width, height;
 		bool loaded = false;
 		// pixels render() painted, over all frames
 		size_t painted = 0;
 
-		Fixture(bool keepFrame, gui::System::DrawCacheMode mode)
+		Fixture(bool keepFrame, gui::System::DrawCacheMode mode, float pixelsPerUnit = 1.f, float pixelScale = 1.f)
 			: fs(std::make_shared<DiskFilesystem>(g_root))
 			, device(fs)
 			, renderer(device, fs)
 			, system(renderer, "default", nullptr, log)
-			, pixels((size_t)kWidth * kHeight * 4)
+			, pixels((size_t)(kWidth * pixelsPerUnit) * (size_t)(kHeight * pixelsPerUnit) * 4)
 			, keep(keepFrame)
+			, density(pixelsPerUnit)
+			, width((unsigned int)(kWidth * pixelsPerUnit))
+			, height((unsigned int)(kHeight * pixelsPerUnit))
 		{
 			log.quiet = true;
+			// the GUI stays 1024 x 768 units, as the device's viewport
+			renderer.setPixelScale(pixelScale);
 			device.setThreadCount(2);
 			device.setKeepFrame(keep, kBackground[0], kBackground[1], kBackground[2], kBackground[3]);
 			system.setDrawCacheMode(mode);
@@ -98,8 +106,8 @@ namespace
 		{
 			RenderDeviceSoftware::Target t;
 			t.pixels = pixels.data();
-			t.width = kWidth;
-			t.height = kHeight;
+			t.width = width;
+			t.height = height;
 			t.order = RenderDeviceSoftware::BGRA;
 			if (!keep)
 				RenderDeviceSoftware::clear(t, kBackground[0], kBackground[1], kBackground[2], kBackground[3]);
@@ -120,9 +128,13 @@ namespace
 	// match. Returns the frames that differed.
 	struct Pair
 	{
-		Fixture full{ false, gui::System::DrawCacheOff };
-		Fixture kept{ true, gui::System::DrawCacheOn };
+		Fixture full, kept;
 		size_t frames = 0, differ = 0;
+
+		Pair(float density, float pixelScale)
+			: full(false, gui::System::DrawCacheOff, density, pixelScale)
+			, kept(true, gui::System::DrawCacheOn, density, pixelScale)
+		{}
 
 		bool loaded() const { return full.loaded && kept.loaded; }
 
@@ -145,15 +157,17 @@ namespace
 						++bad;
 					}
 				if (differ < 5)
-					printf("frame %zu (%s): %zu pixels differ, first at %zu,%zu\n", frames, what, bad, first % kWidth, first / kWidth);
+					printf("frame %zu (%s): %zu pixels differ, first at %zu,%zu\n", frames, what, bad, first % full.width, first / full.width);
 				++differ;
 			}
 		}
 	};
 
-	void test_same_pixels()
+	// density: target pixels per GUI unit; pixelScale: the grid quads snap to
+	void test_same_pixels(float density, float pixelScale)
 	{
-		Pair p;
+		printf("[same pixels] target %gx GUI units, pixel scale %g\n", density, pixelScale);
+		Pair p(density, pixelScale);
 		if (!CHECK(p.loaded(), "loads the gallery twice"))
 			return;
 
@@ -184,6 +198,16 @@ namespace
 				w->setPosition(w->getPosition() + gui::point(13.f, 7.f));
 		});
 		p.frame("moved");
+		// moved by parts of a unit, up and left: snapping to the pixel grid
+		// moves edges up and left too, away from where they were
+		for (int i = 0; i < 40; ++i)
+		{
+			p.both([](Fixture& f) {
+				if (gui::WindowBase* w = f.find("TestWindow2"))
+					w->setPosition(w->getPosition() - gui::point(0.37f, 0.29f));
+			});
+			p.frame("drift");
+		}
 		p.both([](Fixture& f) {
 			if (gui::WindowBase* w = f.find("TestWindow3"))
 				w->setVisible(false);
@@ -243,11 +267,12 @@ namespace
 				++still;
 			most = std::max(most, area);
 		}
-		// one tile row high, a tile or two wide: 32 x 64 pixels at most
+		// one tile row high, a tile or two wide: 32 x 64 pixels at most;
+		// as many more as the target has pixels per unit
 		CHECK(blinks >= 5 && still >= 5, "the caret blinks every other frame");
-		CHECK(most > 0 && most <= 2 * 32 * 32, "a blink repaints only the tiles around the caret");
+		CHECK(most > 0 && most <= (size_t)(2 * 32 * 32 * density * density), "a blink repaints only the tiles around the caret");
 		printf("[caret] %zu blinks, at most %zu pixels each (%.2f%% of the frame)\n",
-			blinks, most, 100.0 * most / (kWidth * kHeight));
+			blinks, most, 100.0 * most / ((double)p.kept.width * p.kept.height));
 
 		CHECK(p.differ == 0, "the kept frame matches a full redraw, frame by frame");
 		CHECK(p.full.log.errors.empty() && p.kept.log.errors.empty(), "no errors");
@@ -363,7 +388,11 @@ int main(int argc, char** argv)
 	if (g_root.empty() || g_root[g_root.size() - 1] != '/')
 		g_root += '/';
 
-	test_same_pixels();
+	test_same_pixels(1.f, 1.f);
+	// more pixels than GUI units: snapping to whole units at 1.5 pixels
+	// each, and a HiDPI framebuffer snapping to its own pixels
+	test_same_pixels(1.5f, 1.f);
+	test_same_pixels(2.f, 2.f);
 	test_full_repaints();
 	test_batches();
 

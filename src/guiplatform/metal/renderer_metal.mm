@@ -303,6 +303,10 @@ namespace gui
 					offset = 0;
 				}
 
+				// written over what the slot kept (an immediate draw before
+				// render(), say): it no longer holds the kept frame
+				if (offset < fs.keptEnd)
+					fs.kept.invalidate();
 				memcpy((uint8_t*)fs.vertices.contents + offset, v, bytes);
 				fs.used = offset + bytes;
 				if (at)
