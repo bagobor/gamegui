@@ -117,8 +117,10 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 		if (timedLast)
 			m_times.frame.push_back(ms(lastStart, t0));
 		const bool timed = m_benchmark && frame >= m_benchWarmup;
-		if (m_benchmark && frame == m_benchWarmup && !timedLast)
+		if (m_benchmark && frame == m_benchWarmup && !timedLast) {
 			m_graphics->restartGpuTimes();	// warm-up frames
+			benchmarkStarted();
+		}
 
 		prev_time = time;
 		time = glfwGetTime();
@@ -129,15 +131,31 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 		m_fb_width = fb_w;
 		m_fb_height = fb_h;
 
+		// Nothing changed, at the same size: the window already shows it.
+		const bool early = updateBeforeFrame();
+		if (early) {
+			update();
+			if (frameUnchanged() && m_shots.empty() && fb_w == m_shown_fb_w && fb_h == m_shown_fb_h) {
+				++m_skipped;
+				timedLast = false;
+				// what may change next comes from input or the clock
+				glfwWaitEventsTimeout(1.0 / 120.0);
+				continue;
+			}
+		}
+
 		const clock::time_point t1 = clock::now();
 		if (!m_graphics->beginFrame(fb_w, fb_h)) {
 			timedLast = false;
 			glfwPollEvents();
 			continue;
 		}
+		m_shown_fb_w = fb_w;
+		m_shown_fb_h = fb_h;
 		const clock::time_point t2 = clock::now();
 
-		update();
+		if (!early)
+			update();
 		const clock::time_point t3 = clock::now();
 		render();
 		const clock::time_point t4 = clock::now();

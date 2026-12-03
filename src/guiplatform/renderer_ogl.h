@@ -63,6 +63,14 @@ namespace gui
 
 			//for Immediate Drawing of sprites
 			mesh_ptr m_small_mesh;
+
+			// One vertex buffer per draw of the last render(), and what they
+			// were filled from: drawn again as they are while the renderer's
+			// frame version (frameDamage) stays the same.
+			std::vector<mesh_ptr> m_drawMeshes;
+			unsigned m_keptVersion = 0;
+			float m_keptScaleX = 0.f, m_keptScaleY = 0.f, m_keptPixelScale = 0.f;
+			size_t m_keptDraws = 0;
 		};
 	}
 }

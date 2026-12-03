@@ -42,6 +42,7 @@ public:
 	bool exitScreenshotSaved() const { return m_exitShotSaved; }
 
 	Graphics& graphics() { return *m_graphics; }
+	const Graphics& graphics() const { return *m_graphics; }
 
 	/// Per-frame timings in milliseconds, one entry per frame timed.
 	struct FrameTimes
@@ -63,11 +64,22 @@ public:
 	}
 	const FrameTimes& frameTimes() const { return m_times; }
 
+	/// Frames run() skipped because they would have shown what the window
+	/// already shows (see frameUnchanged()).
+	size_t skippedFrames() const { return m_skipped; }
+
 protected:
 	virtual void render() {}
 	/// The frame loop ends after a frame for which this returns true.
 	virtual bool isFinished() { return false; }
 	virtual void update() {}
+	/// When true, run() calls update() before Graphics::beginFrame() rather
+	/// than after it, and skips the frame (no beginFrame, render() or
+	/// endFrame(), nothing presented) when frameUnchanged() then says so.
+	virtual bool updateBeforeFrame() const { return false; }
+	virtual bool frameUnchanged() const { return false; }
+	/// The benchmark's warm-up frames are over: counters start again.
+	virtual void benchmarkStarted() {}
 	/// A screenshot requestScreenshot() asked for was written, or not.
 	virtual void onScreenshot(const std::string& /*filename*/, bool /*ok*/) {}
 	/// When true, run() reads back the last frame and hands its RGBA pixels,
@@ -101,6 +113,8 @@ private:
 	bool m_exitShotSaved = false;
 	bool m_benchmark = false;
 	size_t m_benchWarmup = 0;
+	size_t m_skipped = 0;
+	int m_shown_fb_w = 0, m_shown_fb_h = 0;
 	FrameTimes m_times;
 	size_t m_width, m_height;
 	size_t m_fb_width, m_fb_height;

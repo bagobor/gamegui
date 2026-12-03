@@ -103,6 +103,17 @@ struct DrawCache
 	std::size_t count = 0;
 	// set by the window once it has captured, cleared when it may be stale
 	bool valid = false;
+	// where the quads are (empty with none): what a change of them damages
+	Rect bounds = Rect(0.f, 0.f, 0.f, 0.f);
+	// tells caches apart from frame to frame, even one made where a
+	// destroyed one was
+	const unsigned id = nextId();
+
+	DrawCache() = default;
+	DrawCache(const DrawCache&) = delete;
+	DrawCache& operator=(const DrawCache&) = delete;
+
+	static unsigned nextId() { static unsigned last = 0; return ++last; }
 
 	// what the quads were made for: they are drawn again only while this is
 	// all unchanged (see WindowBase::draw)
@@ -121,10 +132,39 @@ struct DrawCache
 	} key;
 
 	// forgets the quads; keeps the memory for the next capture
-	void clear() { count = 0; valid = false; }
+	void clear() { count = 0; valid = false; bounds = Rect(0.f, 0.f, 0.f, 0.f); }
 	// forgets the quads and gives the memory back
-	void release() { std::vector<Entry>().swap(quads); count = 0; valid = false; }
+	void release() { std::vector<Entry>().swap(quads); clear(); }
 	std::size_t bytes() const { return quads.capacity() * sizeof(Entry); }
+};
+
+// What may look different from the last frame the renderer handed the
+// device: Renderer::doRender sets it on the device (RenderDevice::
+// frameDamage) just before render(). A device may use it to draw less.
+struct FrameDamage
+{
+	// The same while the frame's quads and batches stay the same, so a
+	// device may keep what it made of them; 0 when not known.
+	unsigned version = 0;
+	// Anything anywhere may have changed; when false only what is inside
+	// rects (GUI units, the viewport's space), and nothing with none.
+	bool full = true;
+	std::vector<Rect> rects;
+
+	// past this many rects it counts as full
+	static const std::size_t kMaxRects = 256;
+
+	void add(const Rect& r)
+	{
+		if (full || r.getWidth() <= 0.f || r.getHeight() <= 0.f)
+			return;
+		if (rects.size() >= kMaxRects)
+			setFull();
+		else
+			rects.push_back(r);
+	}
+	void setFull() { full = true; rects.clear(); }
+	void reset() { full = false; rects.clear(); }
 };
 
 typedef std::vector<QuadInfo> Quads;
@@ -151,8 +191,29 @@ struct RenderDevice {
 	// device pixels per GUI unit: quads are aligned to this grid
 	void setPixelScale(float scale) { m_pixelScale = scale > 0.f ? scale : 1.f; }
 	float getPixelScale() const { return m_pixelScale; }
+
+	// What changed since the last render(): set by the renderer just before
+	// each render(). A device that uses it puts it back to "everything,
+	// version unknown" once render() has used it, so a render() that comes
+	// some other way draws everything.
+	void setFrameDamage(const FrameDamage& damage) { m_frameDamage = damage; }
+	const FrameDamage& frameDamage() const { return m_frameDamage; }
+
+	// render() calls that drew last frame's vertices again instead of
+	// filling and uploading them (a device that keeps them counts these)
+	unsigned vertexReuses() const { return m_vertexReuses; }
 protected:
+	// the frame version render() may use, and the damage put back
+	unsigned takeFrameVersion()
+	{
+		const unsigned v = m_frameDamage.version;
+		m_frameDamage = FrameDamage();
+		return v;
+	}
+
 	float m_pixelScale = 1.f;
+	FrameDamage m_frameDamage;
+	unsigned m_vertexReuses = 0;
 public:
 
 	const ViewPort& getViewport() const { return viewport; }
@@ -217,6 +278,9 @@ public:
 	{
 		DrawCache* cache = nullptr;
 		std::size_t oldCount = 0;
+		// where the quads that differ from the last capture were and are
+		Rect damage = Rect(0.f, 0.f, 0.f, 0.f);
+		bool damaged = false;
 		bool changed = false;
 	};
 	Capture	beginCapture(DrawCache& cache);
@@ -229,6 +293,24 @@ public:
 	// drawn outside a window's render() (On_Draw handlers, callbacks), and no
 	// texture went away or changed meanwhile. See System::draw.
 	bool	frameChanged() const;
+
+	// Where the frames batched since the last doRender() differ from the
+	// frame that doRender() handed the device: the old and new places of
+	// the windows whose quads changed, came, went or moved in the drawing
+	// order, and of every quad drawn outside a window's render(). Full on
+	// the first frame and after a texture, the viewport or an after-render
+	// callback. doRender() gives it to the device and starts it again.
+	const FrameDamage& pendingDamage() const { return m_damage; }
+	// what doRender() last handed the device
+	const FrameDamage& lastDamage() const { return m_lastDamage; }
+
+	// The frame's batches so far (after doRender(), the ones it drew): the
+	// first batchCount() of batches(). A new batch starts where the texture
+	// or the blend changes, after an after-render callback, and when one
+	// would outgrow the vertex buffer.
+	const Batches& batches() const { return m_batches; }
+	std::size_t batchCount() const { return m_num_batches; }
+	std::size_t quadCount() const { return m_num_quads; }
 
 	// Changes whenever a texture is destroyed or its pixels change through
 	// updateTexture(), or invalidateDrawCaches() is called: the window
@@ -346,7 +428,22 @@ protected:
 	Capture m_capture;
 	// what frameChanged() reports, gathered while batching: the caches the
 	// frame appended, in order, against those of the frame before
-	std::vector<const DrawCache*> m_frameCaches;
+	// the caches the last frame drew, in order, and where their quads were
+	struct FrameCache
+	{
+		unsigned id;
+		Rect bounds;
+	};
+	std::vector<FrameCache> m_frameCaches;
+	void	addLoose(const QuadInfo& quad);
+	void	endLooseRun();
+	FrameDamage m_damage;
+	FrameDamage m_lastDamage;
+	unsigned m_frameVersion = 1;
+	// where quads were drawn outside any cache, this frame and the last
+	std::vector<Rect> m_looseRects, m_lastLooseRects;
+	Rect m_looseRun = Rect(0.f, 0.f, 0.f, 0.f);
+	bool m_inLooseRun = false;
 	std::size_t m_frameCacheIndex = 0;
 	bool m_frameChanged = true;
 	unsigned m_frameGeneration = 0;

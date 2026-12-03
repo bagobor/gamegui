@@ -222,7 +222,8 @@ namespace gui
 			registry::class_<Editbox>("Editbox").base<Label>()
 				.reg("MaxLength", &Editbox::getMaxLength, &Editbox::setMaxLength)
 				.reg("Password", &Editbox::getPassword, &Editbox::setPassword)
-				.reg("Numeric", &Editbox::isNumeric, &Editbox::setNumeric);
+				.reg("Numeric", &Editbox::isNumeric, &Editbox::setNumeric)
+				.reg("CaretBlink", &Editbox::getCaretBlink, &Editbox::setCaretBlink);
 			registry::class_<Combobox>("Combobox").base<Editbox>();
 			registry::class_<KeyBinder>("KeyBinder").base<Label>();
 

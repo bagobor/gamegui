@@ -3,6 +3,7 @@
 
 #include "imagesetmanager.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <ft2build.h>
@@ -70,8 +71,10 @@ void Renderer::addCallback(AfterRenderCallbackFunc callback, WindowBase* window,
 		return;
 	}
 
-	// what a callback draws is not known: the frame counts as changed
+	// what a callback draws is not known: the frame counts as changed,
+	// everywhere
 	m_frameChanged = true;
+	m_damage.setFull();
 	m_needToAddCallback = true;
 	m_callbackInfo.afterRenderCallback = callback;
 	m_callbackInfo.window = window;
@@ -94,7 +97,11 @@ void Renderer::doRender() {
 		scale.height = viewport.height / m_originalsize.height;
 	}*/
 
+	m_damage.version = m_frameVersion;
+	m_render_device.setFrameDamage(m_damage);
+	m_lastDamage = m_damage;
 	m_render_device.render(m_batches, m_quads, m_num_batches, scale);
+	m_damage.reset();
 }
 
 void Renderer::immediateDraw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect,const ColorRect& colors)
@@ -399,6 +406,33 @@ void Renderer::drawDistanceField(const Image& img, const Rect& dest_rect, float 
 
 namespace
 {
+	Rect quadBounds(const QuadInfo& q)
+	{
+		Rect r(q.positions[0].x, q.positions[0].y, q.positions[0].x, q.positions[0].y);
+		for (int i = 1; i < 4; ++i)
+		{
+			r.m_left = (std::min)(r.m_left, q.positions[i].x);
+			r.m_top = (std::min)(r.m_top, q.positions[i].y);
+			r.m_right = (std::max)(r.m_right, q.positions[i].x);
+			r.m_bottom = (std::max)(r.m_bottom, q.positions[i].y);
+		}
+		return r;
+	}
+
+	void unite(Rect& r, const Rect& other, bool& any)
+	{
+		if (!any)
+		{
+			r = other;
+			any = true;
+			return;
+		}
+		r.m_left = (std::min)(r.m_left, other.m_left);
+		r.m_top = (std::min)(r.m_top, other.m_top);
+		r.m_right = (std::max)(r.m_right, other.m_right);
+		r.m_bottom = (std::max)(r.m_bottom, other.m_bottom);
+	}
+
 	// QuadInfo has padding: compared field by field, never with memcmp
 	bool sameQuad(const QuadInfo& a, const QuadInfo& b)
 	{
@@ -427,9 +461,22 @@ bool Renderer::endCapture(const Capture& previous)
 {
 	assert(m_capture.cache);
 	const bool changed = m_capture.changed || m_capture.cache->count != m_capture.oldCount;
-	m_capture.cache->valid = true;
+	DrawCache& cache = *m_capture.cache;
+	cache.valid = true;
 	if (changed)
+	{
 		m_frameChanged = true;
+		// quads that went: where they were
+		for (std::size_t i = cache.count; i < m_capture.oldCount; ++i)
+			unite(m_capture.damage, quadBounds(cache.quads[i].quad), m_capture.damaged);
+		if (m_capture.damaged)
+			m_damage.add(m_capture.damage);
+		Rect bounds(0.f, 0.f, 0.f, 0.f);
+		bool any = false;
+		for (std::size_t i = 0; i < cache.count; ++i)
+			unite(bounds, quadBounds(cache.quads[i].quad), any);
+		cache.bounds = bounds;
+	}
 	m_capture = previous;
 	return changed;
 }
@@ -440,17 +487,32 @@ void Renderer::appendCached(const DrawCache& cache)
 	{
 		// the frame is the last one again only while the same caches come
 		// in the same order
+		// in the same order: a window that came, went or moved in the
+		// order changes what is drawn over what, where it is and where
+		// every window drawn after it is
+		endLooseRun();
 		if (m_frameCacheIndex < m_frameCaches.size())
 		{
-			if (m_frameCaches[m_frameCacheIndex] != &cache)
+			FrameCache& last = m_frameCaches[m_frameCacheIndex];
+			if (last.id != cache.id)
 			{
-				m_frameCaches[m_frameCacheIndex] = &cache;
+				m_damage.add(last.bounds);
+				m_damage.add(cache.bounds);
+				last.id = cache.id;
 				m_frameChanged = true;
 			}
+			else if (!(last.bounds == cache.bounds))
+			{
+				// its quads were dropped and drawn again elsewhere
+				m_damage.add(last.bounds);
+				m_damage.add(cache.bounds);
+			}
+			last.bounds = cache.bounds;
 		}
 		else
 		{
-			m_frameCaches.push_back(&cache);
+			m_frameCaches.push_back(FrameCache{ cache.id, cache.bounds });
+			m_damage.add(cache.bounds);
 			m_frameChanged = true;
 		}
 		++m_frameCacheIndex;
@@ -471,6 +533,19 @@ bool Renderer::frameChanged() const
 	return m_frameChanged;
 }
 
+void Renderer::addLoose(const QuadInfo& quad)
+{
+	unite(m_looseRun, quadBounds(quad), m_inLooseRun);
+}
+
+void Renderer::endLooseRun()
+{
+	if (!m_inLooseRun)
+		return;
+	m_looseRects.push_back(m_looseRun);
+	m_inLooseRun = false;
+}
+
 void Renderer::clearRenderList(void)
 {
 	//m_quadlist.clear();
@@ -489,13 +564,16 @@ void Renderer::beginBatching()
 	{
 		m_frameGeneration = drawCacheGeneration();
 		m_frameChanged = true;
+		m_damage.setFull();
 	}
 	const Size viewport = getViewportSize();
 	if (viewport != m_frameViewport)
 	{
 		m_frameViewport = viewport;
 		m_frameChanged = true;
+		m_damage.setFull();
 	}
+	m_inLooseRun = false;
 }
 
 void Renderer::endBatching()
@@ -503,9 +581,24 @@ void Renderer::endBatching()
 	// fewer caches than the last frame had
 	if (m_frameCacheIndex != m_frameCaches.size())
 	{
+		for (std::size_t i = m_frameCacheIndex; i < m_frameCaches.size(); ++i)
+			m_damage.add(m_frameCaches[i].bounds);
 		m_frameCaches.resize(m_frameCacheIndex);
 		m_frameChanged = true;
 	}
+
+	// quads drawn outside the caches are never known to be the same: where
+	// they were and where they are now
+	endLooseRun();
+	for (const Rect& r : m_lastLooseRects)
+		m_damage.add(r);
+	for (const Rect& r : m_looseRects)
+		m_damage.add(r);
+	m_lastLooseRects.swap(m_looseRects);
+	m_looseRects.clear();
+
+	if (m_frameChanged && ++m_frameVersion == 0)
+		m_frameVersion = 1;
 
 	if (!m_num_batches) return;
 	// Close the last batch
@@ -632,34 +725,41 @@ void Renderer::emitQuad(const QuadInfo& quad, Texture* texture, bool additive)
 	// if not queering, render directly (as in, right now!)
 	if (!m_isQueueing)
 	{
+		// drawn outside the frame, where nothing keeps track of it
+		m_damage.setFull();
 		m_render_device.renderImmediate(quad, texture, additive);
 		return;
 	}
 
 	if (DrawCache* cache = m_capture.cache)
 	{
-		// overwrites the cache in place, noting whether anything differs
-		if (cache->count < cache->quads.size())
+		// overwrites the cache in place, noting what differs: where the
+		// quad was and where it is
+		const std::size_t i = cache->count++;
+		if (i < m_capture.oldCount)
 		{
-			DrawCache::Entry& e = cache->quads[cache->count];
-			if (!m_capture.changed
-				&& (e.texture != texture || e.additive != additive || !sameQuad(e.quad, quad)))
+			DrawCache::Entry& e = cache->quads[i];
+			if (e.texture != texture || e.additive != additive || !sameQuad(e.quad, quad))
+			{
 				m_capture.changed = true;
-			e.quad = quad;
-			e.texture = texture;
-			e.additive = additive;
+				unite(m_capture.damage, quadBounds(e.quad), m_capture.damaged);
+				unite(m_capture.damage, quadBounds(quad), m_capture.damaged);
+				e = DrawCache::Entry{ quad, texture, additive };
+			}
+			return;
 		}
+		m_capture.changed = true;
+		unite(m_capture.damage, quadBounds(quad), m_capture.damaged);
+		if (i < cache->quads.size())
+			cache->quads[i] = DrawCache::Entry{ quad, texture, additive };
 		else
-		{
 			cache->quads.push_back(DrawCache::Entry{ quad, texture, additive });
-			m_capture.changed = true;
-		}
-		++cache->count;
 		return;
 	}
 
 	// drawn outside any window's render(): an On_Draw handler, say
 	m_frameChanged = true;
+	addLoose(quad);
 	pushQuad(quad, texture, additive);
 }
 

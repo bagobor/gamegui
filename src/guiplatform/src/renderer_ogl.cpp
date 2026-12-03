@@ -397,7 +397,16 @@ namespace gui
 
 		void RenderDeviceGL::render(const Batches& _batches, const Quads& _quads, size_t num_batches, Size scale)
 		{
+			const unsigned version = takeFrameVersion();
 			if (!m_mesh || !m_shader) return;
+
+			// The same frame as last render(): its draws' vertex buffers
+			// already hold what they need.
+			platform_common::KeptVertices kept;
+			kept.keep(m_keptVersion, m_keptScaleX, m_keptScaleY, m_keptPixelScale);
+			const bool matched = kept.matches(version, scale.width, scale.height, m_pixelScale);
+			bool reuse = matched;
+			std::size_t draw = 0;
 
 			//setRenderStates();
 			Texture* cur_texture = nullptr;
@@ -452,20 +461,35 @@ namespace gui
 				{
 					const std::size_t numQ = remaining < (std::size_t)QUADS_BUFFER ? remaining : (std::size_t)QUADS_BUFFER;
 
-					QuadVertex* buff = (QuadVertex*)&(buffmem[0]);
-					for (std::size_t q = 0; q < numQ; ++q, ++quad)
+					if (draw >= m_drawMeshes.size())
 					{
-						fill_vertex(*quad, buff, scaleX, scaleY, m_pixelScale);
+						// empty: the draw's first fill gives it the size it needs
+						mesh_ptr m = mesh::create(va, vertex_buffer::create(0, nullptr, true), m_mesh->ib);
+						m->setShader(m_shader);
+						m_drawMeshes.push_back(m);
+					}
+					mesh& target = *m_drawMeshes[draw];
+
+					if (reuse && draw < m_keptDraws)
+						quad += numQ;
+					else
+					{
+						reuse = false;
+						QuadVertex* buff = (QuadVertex*)&(buffmem[0]);
+						for (std::size_t q = 0; q < numQ; ++q, ++quad)
+						{
+							fill_vertex(*quad, buff, scaleX, scaleY, m_pixelScale);
+						}
+						target.update_vb(sizeof(QuadVertex)* 4 * numQ, buffmem, true);
 					}
 
-					m_mesh->update_vb(sizeof(QuadVertex)* 4 * numQ, buffmem, true);
-
-					m_mesh->bind();
+					target.bind();
 
 					GL_CHECK(glDrawElements(GL_TRIANGLES, (GLsizei)(numQ * 6), GL_UNSIGNED_SHORT, 0));
 
-					m_mesh->unbind();
+					target.unbind();
 
+					++draw;
 					remaining -= numQ;
 				}
 
@@ -476,6 +500,19 @@ namespace gui
 			}
 			
 			m_shader->end();
+
+			if (reuse && draw == m_keptDraws)
+				++m_vertexReuses;
+			else
+			{
+				// Filled this frame; or, when the kept draws did not fit it
+				// after all, partly kept and partly filled: keep nothing.
+				m_keptVersion = matched ? 0 : version;
+				m_keptScaleX = scale.width;
+				m_keptScaleY = scale.height;
+				m_keptPixelScale = m_pixelScale;
+				m_keptDraws = draw;
+			}
 		}
 	}
 }

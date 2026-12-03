@@ -208,6 +208,14 @@ namespace gui
 			{
 				id<MTLBuffer> vertices;
 				size_t used = 0;
+				// The GUI vertices the last render() in this slot filled:
+				// where each draw's start, and where they end. Drawn again
+				// as they are while the frame version stays the same.
+				platform_common::KeptVertices kept;
+				std::vector<size_t> drawOffsets;
+				size_t keptEnd = 0;
+				// a new buffer was made: offsets recorded before it are gone
+				bool reallocated = false;
 			};
 			std::vector<FrameSlot> slots;
 			size_t slot = 0;
@@ -274,8 +282,9 @@ namespace gui
 				return true;
 			}
 
-			// Copies quads into this frame's vertex buffer and binds them.
-			bool pushVertices(const QuadVertex* v, size_t count)
+			// Copies quads into this frame's vertex buffer and binds them;
+			// at, when given, gets their offset.
+			bool pushVertices(const QuadVertex* v, size_t count, size_t* at = nullptr)
 			{
 				FrameSlot& fs = slots[slot];
 				const size_t bytes = count * sizeof(QuadVertex);
@@ -287,6 +296,8 @@ namespace gui
 					while (capacity < bytes)
 						capacity *= 2;
 					fs.vertices = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
+					fs.kept.invalidate();
+					fs.reallocated = true;
 					if (!fs.vertices)
 						return false;
 					offset = 0;
@@ -294,6 +305,8 @@ namespace gui
 
 				memcpy((uint8_t*)fs.vertices.contents + offset, v, bytes);
 				fs.used = offset + bytes;
+				if (at)
+					*at = offset;
 				[encoder setVertexBuffer:fs.vertices offset:offset atIndex:VERTEX_BUFFER_INDEX];
 				return true;
 			}
@@ -455,8 +468,24 @@ namespace gui
 		void RenderDeviceMetal::render(const Batches& batches, const Quads& quads, size_t num_batches, Size scale)
 		{
 			Impl& m = *m_impl;
+			const unsigned version = takeFrameVersion();
 			if (!m.encoder || !m.pipelineAlpha || !num_batches)
 				return;
+
+			// The same frame as when this slot last filled its vertices: draw
+			// them again. Only from the start of the slot's buffer, so a
+			// second render() in a frame fills its own.
+			Impl::FrameSlot& fs = m.slots[m.slot];
+			const bool first = fs.used == 0;
+			bool reuse = first && fs.vertices && fs.kept.matches(version, scale.width, scale.height, m_pixelScale);
+			// filling from the slot's start: what it fills may be kept
+			const bool recording = first && !reuse;
+			if (reuse)
+				fs.used = fs.keptEnd;
+			else if (recording)
+				fs.drawOffsets.clear();
+			fs.reallocated = false;
+			size_t draw = 0;
 
 			for (size_t b = 0; b < num_batches; ++b)
 			{
@@ -474,14 +503,28 @@ namespace gui
 						const size_t count = remaining < (size_t)platform_common::MAX_QUADS_PER_DRAW
 							? remaining : (size_t)platform_common::MAX_QUADS_PER_DRAW;
 
-						m.scratch.resize(count * platform_common::VERTICES_PER_QUAD);
-						QuadVertex* v = m.scratch.data();
-						for (size_t i = 0; i < count; ++i, ++quad)
-							platform_common::fillQuadVertices(*quad, v, scale.width, scale.height, m_pixelScale);
+						if (reuse && draw < fs.drawOffsets.size())
+						{
+							[m.encoder setVertexBuffer:fs.vertices offset:fs.drawOffsets[draw] atIndex:VERTEX_BUFFER_INDEX];
+							quad += count;
+						}
+						else
+						{
+							// not what was kept after all: fill from here on
+							reuse = false;
+							m.scratch.resize(count * platform_common::VERTICES_PER_QUAD);
+							QuadVertex* v = m.scratch.data();
+							for (size_t i = 0; i < count; ++i, ++quad)
+								platform_common::fillQuadVertices(*quad, v, scale.width, scale.height, m_pixelScale);
 
-						if (!m.pushVertices(m.scratch.data(), m.scratch.size()))
-							return;
+							size_t at = 0;
+							if (!m.pushVertices(m.scratch.data(), m.scratch.size(), &at))
+								return;
+							if (recording)
+								fs.drawOffsets.push_back(at);
+						}
 						m.draw(count);
+						++draw;
 						remaining -= count;
 					}
 				}
@@ -493,6 +536,16 @@ namespace gui
 					m.boundPipeline = nil;
 				}
 			}
+
+			if (reuse && draw == fs.drawOffsets.size())
+				++m_vertexReuses;
+			else if (recording && !fs.reallocated)
+			{
+				fs.kept.keep(version, scale.width, scale.height, m_pixelScale);
+				fs.keptEnd = fs.used;
+			}
+			else
+				fs.kept.invalidate();
 		}
 	}
 }

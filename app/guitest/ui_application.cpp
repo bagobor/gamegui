@@ -121,8 +121,51 @@ void ApplicationGUI::update()
 
 		// A replayed script counts frames, so the GUI clock follows them.
 		m_system->tick(m_replaying ? 1.f / 60.f : (float)frameDt());
-		m_system->draw();
+		++m_drawnFrames;
+		if (!m_system->draw())
+			++m_unchangedFrames;
 	}	
+}
+
+void ApplicationGUI::benchmarkStarted()
+{
+	m_drawnFrames = 0;
+	m_unchangedFrames = 0;
+	m_reuseStart = m_render_device ? m_render_device->vertexReuses() : 0;
+	graphics().restartRepaintCount();
+}
+
+bool ApplicationGUI::frameUnchanged() const
+{
+	return m_system && !m_system->lastDrawChanged() && !m_needReload && m_pendingShot.empty();
+}
+
+namespace
+{
+	gui::WindowBase* findAny(gui::WindowBase& w, const std::string& name)
+	{
+		if (w.getName() == name)
+			return &w;
+		for (const auto& child : w.getChildren())
+			if (gui::WindowBase* found = findAny(*child, name))
+				return found;
+		return nullptr;
+	}
+}
+
+void ApplicationGUI::applyStill()
+{
+	if (!m_still || !m_system)
+		return;
+	gui::WindowBase& root = m_system->getRootWindow();
+	m_system->getScriptSystem().ExecuteString("if Gallery then Gallery.showWindowNames = false end", "--still");
+	if (gui::WindowBase* fx = findAny(root, "FxScript"))
+		fx->setVisible(false);
+	if (gui::Editbox* edit = dynamic_cast<gui::Editbox*>(findAny(root, "TestSubEditWindow")))
+	{
+		edit->setCaretBlink(0.5f);
+		edit->setInputFocus(true);
+	}
 }
 
 void ApplicationGUI::render()
@@ -614,6 +657,7 @@ void ApplicationGUI::load(const std::string& xml)
 {
 	if(!m_system) return;
 	m_system->loadXml(xml);
+	applyStill();
 }
 
 const std::string& ApplicationGUI::getActionName(efsw::Action action)
