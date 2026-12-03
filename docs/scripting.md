@@ -263,7 +263,7 @@ The global `gui` is the system (class `System`).
 | --- | --- |
 | `find(name)` | The window at a dotted path from the root, e.g. `"TestWindow.TestCheck"`, or `nil` |
 | `createWindow(parent, name, type)` | Creates a window of a [window type](window-types.md), with no template, and adds it to `parent`. `nil` if the type is unknown |
-| `loadXml(filename)` | Loads a `<root>` layout into the root window and returns the root window |
+| `loadXml(filename)` | Loads a `<root>` layout into the root window and returns the root window. A file with any other window at the top is not loaded: `nil`, with an error in the log (use `loadWindow`) |
 | `loadWindow(parent, filename)` | Loads a file whose root element is a single window and adds that window to `parent` |
 | `getRootWindow()`, `getCursor()` | The same as the `root` and `cursor` properties |
 | `getWindowManager()` | The [window manager](#fonts-and-images), for fonts and imagesets |
@@ -477,11 +477,11 @@ bar:updateLayout()
 | `ImageButton` | `getStateImage(state)`, `setStateImage(state, image)` | methods | The `Image` drawn for a state |
 | `Checkbox` | `checked` | read/write | Whether the box is checked |
 | | `isChecked()`, `setChecked(bool)` | methods | The same |
-| `Editbox` | `text` | read/write | The text of the box |
+| `Editbox` | `text` | read/write | The text of the box, as UTF-8; bytes that are not UTF-8 read as U+FFFD (�) |
 | | `password`, `numeric` | read/write | The `Password` and `Numeric` properties of the layout |
-| | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted |
-| | `setSelection(start, end)`, `clearSelection()` | methods | Selects characters by position; clears the selection |
-| | `setCaretPos(position)` | method | Moves the caret |
+| | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted, in UTF-16 units (an emoji counts 2 or more); `setText` cuts longer text, never inside a character |
+| | `setSelection(start, end)`, `clearSelection()` | methods | Selects by position in UTF-16 units; a selection takes every character it touches whole (an emoji sequence, a flag, a letter with its accents) and stops at the end of the text; clears the selection |
+| | `setCaretPos(position)` | method | Moves the caret, kept inside the text; a position inside a character moves to its start |
 | | `caretBlink` | read/write | Seconds the caret shows and hides for while focused; 0 keeps it shown |
 | | `getText()`, `setText(text)`, `getPassword()`, `setPassword(bool)`, `isNumeric()`, `setNumeric(bool)` | methods | The properties as methods |
 | `Combobox` | `AddItem(text)` | method | Adds a row to the drop-down list |

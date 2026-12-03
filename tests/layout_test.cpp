@@ -12,6 +12,8 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <functional>
 #include <memory>
 #include <string>
@@ -273,6 +275,30 @@ namespace
 			collectAreas(*child, out);
 	}
 
+	/// Loads a sample the way the app does: a <root> file into the root
+	/// window, a file holding one window (a template) as a child of it.
+	gui::WindowBase* loadSample(gui::System& system, const std::string& file)
+	{
+		std::ifstream in(g_root + "/" + file);
+		std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		// the first element, after the <?xml ?> line and any comments
+		size_t at = 0;
+		while ((at = text.find('<', at)) != std::string::npos)
+		{
+			if (text.compare(at, 4, "<!--") == 0)
+				at = text.find("-->", at);
+			else if (text.compare(at, 2, "<?") == 0)
+				at = text.find("?>", at);
+			else
+				break;
+			if (at == std::string::npos) break;
+		}
+		const size_t end = at == std::string::npos ? at : text.find_first_of(" \t\r\n/>", at + 1);
+		if (at != std::string::npos && text.compare(at + 1, end - at - 1, "root") == 0)
+			return system.loadXml(file);
+		return system.loadXml(system.getRootWindow(), file);
+	}
+
 	void test_non_layout_tree_untouched()
 	{
 		Fixture f;
@@ -303,7 +329,7 @@ namespace
 			Fixture f;
 			f.log.quiet = true;
 			const std::string name = std::string("files_without_layout ") + file;
-			if (!CHECK(f.system.loadXml(file) != nullptr, (name + " loads").c_str())) continue;
+			if (!CHECK(loadSample(f.system, file) != nullptr, (name + " loads").c_str())) continue;
 			std::vector<std::pair<gui::WindowBase*, gui::Rect>> windows;
 			collectAreas(f.system.getRootWindow(), windows);
 			bool none = true;
@@ -345,7 +371,7 @@ namespace
 		{
 			Fixture f;
 			f.log.quiet = true;
-			const bool loaded = f.system.loadXml(file) != nullptr;
+			const bool loaded = loadSample(f.system, file) != nullptr;
 			f.system.draw();
 			f.system.draw();
 			std::string problems;

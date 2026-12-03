@@ -100,6 +100,20 @@ namespace gui
 			/// nothing to paint: the target holds the last frame as it was.
 			const std::vector<PixelRect>& dirtyRects() const;
 
+			/// The device's shortcuts: triangles whose pixels all get one
+			/// colour (the solid middles of distance field shapes and of
+			/// stretched images) are filled without sampling their texture,
+			/// distance field tiles past or before the edge are filled or
+			/// skipped, pixels a later opaque rectangle covers are skipped,
+			/// small distance field triangles (glyphs) met again replay
+			/// their coverage from a cache, and on AArch64 the per-pixel
+			/// loops take four pixels at a time. The pixels are the same either
+			/// way: turning it off (it is on by default) is for checking
+			/// that and timing the per-pixel path. Applies to quads rendered
+			/// after the call.
+			void setSolidFills(bool on);
+			bool solidFills() const;
+
 			/// Fills a target with one colour (bytes in r, g, b, a order;
 			/// the target's own order is honoured).
 			static void clear(const Target& target, uint8_t r, uint8_t g, uint8_t b, uint8_t a);

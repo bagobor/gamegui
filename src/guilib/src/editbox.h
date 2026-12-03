@@ -21,6 +21,8 @@ namespace gui
 
 		virtual void setText(const std::string& text);
 		virtual std::string getText() const;
+		/// Label's version would change m_text, which the box does not draw.
+		virtual void appendText(const std::string& text) { setText(getText() + text); }
 
 		void setMaxLength(size_t l);
 		size_t getMaxLength() const { return m_maxLength; };
@@ -28,6 +30,8 @@ namespace gui
 		void setPassword(bool passw) 
 		{
 			m_password = passw;
+			// the masks are not as wide as the text: scroll for them
+			setCaretPos(m_caretPos);
 			invalidate();
 		}
 		bool getPassword() const { return m_password; }
@@ -71,6 +75,12 @@ namespace gui
 		void	handleDelete();
 		void	handleBackspace();
 
+		/// The text as drawn: in a password box one mask per character (a
+		/// grapheme cluster, such as an emoji sequence, is one).
+		std::wstring shownText() const;
+		/// A caret offset into m_editText as an offset into shownText().
+		size_t	shownPos(size_t pos) const;
+
 	protected:
 		ImagesetPtr m_imgset;
 		const Image*	m_backImg;
@@ -87,7 +97,7 @@ namespace gui
 		bool	m_selecting;
 		size_t	m_maxLength;
 		float	m_editOffset;
-		std::wstring m_wtext;
+		std::wstring m_editText;	// the text being edited; Label::m_text is not kept in step
 		bool	m_readOnly;
 		wchar_t m_maskChar;
 		bool	m_password;

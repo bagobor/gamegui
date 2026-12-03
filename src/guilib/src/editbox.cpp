@@ -12,9 +12,101 @@
 #include "../xml/xml.h"
 
 #include <algorithm>
+#include <vector>
+
+#include "graphemebreak.h"
 
 namespace gui
 {
+	namespace
+	{
+		bool isLead(wchar_t c) { return (unsigned)c >= 0xD800 && (unsigned)c <= 0xDBFF; }
+
+		/// One flag per offset 0..length: true where a grapheme cluster
+		/// starts or the text ends (Unicode's extended grapheme clusters, so
+		/// a surrogate pair, a letter with its combining marks, a flag, an
+		/// emoji with its skin tone or a ZWJ sequence is one character).
+		std::vector<bool> clusterBounds(const std::wstring& text)
+		{
+			const size_t len = text.length();
+			std::vector<bool> bounds(len + 1, false);
+			bounds[0] = bounds[len] = true;
+			if (len < 2)
+				return bounds;
+			std::vector<utf16_t> units(text.begin(), text.end());
+			std::vector<char> brks(len);
+			set_graphemebreaks_utf16(units.data(), len, nullptr, brks.data());
+			// brks[i] is the break after unit i
+			for (size_t i = 0; i + 1 < len; ++i)
+				bounds[i + 1] = brks[i] == GRAPHEMEBREAK_BREAK;
+			return bounds;
+		}
+
+		/// The caret position one character (grapheme cluster) before pos.
+		size_t prevPos(const std::wstring& text, size_t pos)
+		{
+			if (pos > text.length()) return text.length();
+			const std::vector<bool> bounds = clusterBounds(text);
+			while (pos > 0 && !bounds[--pos]) {}
+			return pos;
+		}
+
+		/// The caret position one character after pos.
+		size_t nextPos(const std::wstring& text, size_t pos)
+		{
+			if (pos >= text.length()) return text.length();
+			const std::vector<bool> bounds = clusterBounds(text);
+			while (!bounds[++pos]) {}
+			return pos;
+		}
+
+		/// pos moved to the start of the character it falls inside.
+		size_t snapPos(const std::wstring& text, size_t pos)
+		{
+			if (pos >= text.length()) return pos;
+			const std::vector<bool> bounds = clusterBounds(text);
+			while (!bounds[pos]) --pos;
+			return pos;
+		}
+
+		/// pos moved to the end of the character it falls inside.
+		size_t ceilPos(const std::wstring& text, size_t pos)
+		{
+			if (pos >= text.length()) return text.length();
+			const std::vector<bool> bounds = clusterBounds(text);
+			while (!bounds[pos]) ++pos;
+			return pos;
+		}
+
+		/// Typed text as the UTF-16 units the box stores: a code point past
+		/// U+FFFF arrives as one unit where wchar_t is 32 bits wide.
+		std::wstring toUnits(const wchar_t* text)
+		{
+			std::wstring out;
+			for (; text && *text; ++text)
+			{
+				const unsigned c = (unsigned)*text;
+				if (c > 0xFFFF && c <= 0x10FFFF)
+				{
+					out += (wchar_t)(0xD800 + ((c - 0x10000) >> 10));
+					out += (wchar_t)(0xDC00 + ((c - 0x10000) & 0x3FF));
+				}
+				else if (c <= 0xFFFF)
+					out += (wchar_t)c;
+			}
+			return out;
+		}
+
+		/// Shortens text to at most length units without splitting a
+		/// character.
+		void cutText(std::wstring& text, size_t length)
+		{
+			if (text.length() <= length)
+				return;
+			text.resize(snapPos(text, length));
+		}
+	}
+
 	Editbox::Editbox(System& sys, const std::string& name) :
 		Label(sys, name),
 		m_backImg(0),
@@ -44,17 +136,20 @@ namespace gui
 	void Editbox::setText(const std::string& text)
 	{
 		invalidate();
-		m_text = text;
-		m_wtext = UTF8ToUTF16(text);
+		// the old selection may lie past the end of the new text
+		clearSelection();
+		m_editText = UTF8ToUTF16(text);
+		cutText(m_editText, m_maxLength);
+		m_text = UTF16ToUTF8(m_editText);
 		// new text starts unscrolled: an offset kept from the old text (or
 		// from a narrower box) could leave the new one wholly out of view
 		m_editOffset = 0.f;
-		setCaretPos(m_wtext.length());
+		setCaretPos(m_editText.length());
 	}
 
 	std::string Editbox::getText() const
 	{
-		return UTF16ToUTF8(m_wtext);
+		return UTF16ToUTF8(m_editText);
 	}
 
 	void Editbox::setNumeric(bool status) 
@@ -62,7 +157,7 @@ namespace gui
 		if (status == m_numeric) return;
 		m_numeric = status;
 		// only text a numeric box could not hold is cleared
-		if (m_numeric && !ValidateNumeric(m_wtext))
+		if (m_numeric && !ValidateNumeric(m_editText))
 			setText("");
 		invalidate();
 	}
@@ -127,17 +222,16 @@ namespace gui
 			switch(key)
 			{
 			case EventArgs::K_LEFT:
-				if(m_caretPos > 0)
-					setCaretPos(m_caretPos-1);
+				setCaretPos(prevPos(m_editText, m_caretPos));
 				break;
 			case EventArgs::K_RIGHT:
-				setCaretPos(m_caretPos+1);
+				setCaretPos(nextPos(m_editText, m_caretPos));
 				break;
 			case EventArgs::K_HOME:
 				setCaretPos(0);
 				break;
 			case EventArgs::K_END:
-				setCaretPos(m_wtext.length());
+				setCaretPos(m_editText.length());
 				break;
 			case EventArgs::K_DELETE:
 				if (!m_readOnly)
@@ -226,25 +320,38 @@ namespace gui
 		if (m_readOnly)
 			return true;
 
+		const std::wstring units = toUnits(text);
 		if(m_numeric)
 		{
-			if(!ValidateNumeric(std::wstring(text)))
+			if(!ValidateNumeric(units))
 				return true;
 		}
 
-		size_t len = m_selectionEnd - m_selectionStart;
+		// a character that does not fit leaves the text and the selection as
+		// they are: it can be longer than the selection it replaces
+		// a lone lead surrogate (a host that sends a pair one unit at a time)
+		// needs room for its trail too, or half a character would be left
+		const size_t len = m_selectionEnd - m_selectionStart;
+		const size_t need = units.length() + (units.length() == 1 && isLead(units[0]) ? 1 : 0);
+		if (units.empty() || m_editText.length() - len + need > m_maxLength)
+		{
+			invalidate();
+			return Label::onChar(text);
+		}
+		// where the selection was: removing it can join its neighbours into
+		// one character (two lone flag letters), and the caret would snap
+		// to the start of that
+		size_t at = (std::min)(snapPos(m_editText, m_caretPos), m_editText.length());
 		if(len > 0)
 		{
-			m_wtext.erase(m_selectionStart, len);
-			setCaretPos(m_selectionStart);
+			at = m_selectionStart;
+			m_editText.erase(m_selectionStart, len);
 		}
 		clearSelection();
-		size_t newLen = m_wtext.length() + 1;
-		if (newLen <= m_maxLength)
-		{
-			m_wtext.insert(m_caretPos, text);
-			setCaretPos(m_caretPos+1);
-		}
+		m_editText.insert(at, units);
+		// after what was typed, even when it joins the next character (a
+		// ZWJ between two emoji): setCaretPos alone would move to its start
+		setCaretPos(ceilPos(m_editText, at + units.length()));
 		invalidate();
 		return Label::onChar(text);
 	}
@@ -266,15 +373,15 @@ namespace gui
 
 	void Editbox::setSelection(size_t start, size_t end)
 	{
-		m_selectionStart = start;
-		m_selectionEnd = end;
-
-		if(m_selectionStart > m_selectionEnd)
-		{
-			size_t tmp = m_selectionStart;
-			m_selectionStart = m_selectionEnd;
-			m_selectionEnd = tmp;
-		}
+		// scripts can pass any offsets: keep them inside the text, and
+		// select every character they touch, not part of one
+		start = (std::min)(start, m_editText.length());
+		end = (std::min)(end, m_editText.length());
+		if (start > end)
+			std::swap(start, end);
+		m_selectionStart = snapPos(m_editText, start);
+		// an empty selection stays empty
+		m_selectionEnd = start == end ? m_selectionStart : ceilPos(m_editText, end);
 
 		invalidate();
 	}
@@ -287,18 +394,42 @@ namespace gui
 			point local = transformToWndCoord(pt);
 			local -= m_area.getPosition();
 			local.x -= m_editOffset;
-			std::wstring outtext(m_wtext);
-			if(m_password)
-				outtext.assign(outtext.length(), m_maskChar);
-			ret = m_font->getCharAtPixel(outtext, local.x);
+			const size_t shown = m_font->getCharAtPixel(shownText(), local.x);
+			// back to an offset into the edited text: in a password box each
+			// mask stands for one character, which may be several units
+			if (!m_password)
+				ret = shown;
+			else
+			{
+				const std::vector<bool> bounds = clusterBounds(m_editText);
+				for (size_t i = 0; i < shown && ret < m_editText.length(); ++i)
+					while (!bounds[++ret]) {}
+			}
 		}
-		return ret;
+		return snapPos(m_editText, ret);
+	}
+
+	std::wstring Editbox::shownText() const
+	{
+		if (!m_password)
+			return m_editText;
+		return std::wstring(shownPos(m_editText.length()), m_maskChar);
+	}
+
+	size_t Editbox::shownPos(size_t pos) const
+	{
+		if (!m_password)
+			return pos;
+		pos = (std::min)(pos, m_editText.length());
+		// one mask per character
+		const std::vector<bool> bounds = clusterBounds(m_editText);
+		return (size_t)std::count(bounds.begin() + 1, bounds.begin() + pos + 1, true);
 	}
 
 	void Editbox::clampCaret()
 	{
-		if(m_caretPos > m_wtext.length())
-			setCaretPos(m_wtext.length());
+		if(m_caretPos > m_editText.length())
+			setCaretPos(m_editText.length());
 	}
 
 	void Editbox::handleDelete()
@@ -306,13 +437,14 @@ namespace gui
 		size_t len = m_selectionEnd - m_selectionStart;
 		if(len > 0)
 		{
-			m_wtext.erase(m_selectionStart, len);
+			m_editText.erase(m_selectionStart, len);
 			setCaretPos(m_selectionStart);
 		}
 		else
 		{
-			if(m_caretPos < m_wtext.length())
-				m_wtext.erase(m_caretPos, 1);
+			const size_t at = snapPos(m_editText, m_caretPos);
+			if(at < m_editText.length())
+				m_editText.erase(at, nextPos(m_editText, at) - at);
 		}
 		invalidate();
 		Label::onChar(L"");
@@ -322,15 +454,17 @@ namespace gui
 		size_t len = m_selectionEnd - m_selectionStart;
 		if(len > 0)
 		{
-			m_wtext.erase(m_selectionStart, len);
+			m_editText.erase(m_selectionStart, len);
 			setCaretPos(m_selectionStart);
 		}
 		else
 		{
-			if(m_caretPos > 0)
+			const size_t end = (std::min)(snapPos(m_editText, m_caretPos), m_editText.length());
+			if(end > 0)
 			{
-				setCaretPos(m_caretPos-1);
-				m_wtext.erase(m_caretPos, 1);
+				const size_t start = prevPos(m_editText, end);
+				m_editText.erase(start, end - start);
+				setCaretPos(start);
 			}
 		}
 		invalidate();
@@ -347,6 +481,11 @@ namespace gui
 			m_caretShown = true;
 			m_caretTime = 0.f;
 		}
+		// inside the text and off the middle of a character (scripts can
+		// pass any offset); the caret moves even when the box cannot be measured yet
+		// (no width, no font): only the scrolling waits
+		offset = snapPos(m_editText, (std::min)(offset, m_editText.length()));
+		m_caretPos = offset;
 		if(m_area.getWidth() <= 0.f)
 			return;
 
@@ -354,17 +493,14 @@ namespace gui
 		if(!m_font)
 			return;
 
-		m_caretPos = offset;
 		if(offset == 0)
 		{
 			m_editOffset = 0.f;
 			invalidate();
 			return;
 		}
-		std::wstring outtext(m_wtext);
-		if(m_password)
-			outtext.assign(outtext.length(), m_maskChar);
-		float cursor = m_font->getFormattedTextExtent(outtext.substr(0, offset), Rect(), m_format);
+		const std::wstring outtext = shownText();
+		float cursor = m_font->getFormattedTextExtent(outtext.substr(0, shownPos(offset)), Rect(), m_format);
 		float width = m_area.getWidth() - 6.f;
 		// the caret right of the box: scroll the text left until it shows
 		if(cursor + m_editOffset > width)
@@ -387,12 +523,9 @@ namespace gui
 	{
 		clearSelection();
 		m_maxLength = l;
-		if (m_caretPos > m_maxLength)
-			m_caretPos = m_maxLength;
-		size_t curLength = m_wtext.length();
-		ptrdiff_t diff = curLength - m_maxLength;
-		if (diff > 0)
-			m_wtext.erase(curLength - diff, diff);
+		cutText(m_editText, m_maxLength);
+		// through setCaretPos, so a shorter text scrolls back into view
+		setCaretPos((std::min)(m_caretPos, m_editText.length()));
 		invalidate();
 	}
 
@@ -447,9 +580,7 @@ namespace gui
 		dest.m_top += 1.f;
 		dest.m_bottom -= 1.f;
 
-		std::wstring outtext(m_wtext);
-		if(m_password)
-			outtext.assign(outtext.length(), m_maskChar);
+		const std::wstring outtext = shownText();
 		
 		Rect clip(finalClip);
 		
@@ -469,10 +600,10 @@ namespace gui
 			float stops = 0.f;
 			if(m_selectionStart > 0)
 			{
-				std::wstring tmp = outtext.substr(0, m_selectionStart);
+				std::wstring tmp = outtext.substr(0, shownPos(m_selectionStart));
 				starts = m_font->getFormattedTextExtent(tmp, Rect(), m_format);
 			}
-			std::wstring tmp1 = outtext.substr(0, m_selectionEnd);
+			std::wstring tmp1 = outtext.substr(0, shownPos(m_selectionEnd));
 			stops = m_font->getFormattedTextExtent(tmp1, Rect(), m_format);
 			
 			if(m_selectImg)
@@ -505,7 +636,7 @@ namespace gui
 			float x = 0.f;
 			if(m_caretPos)
 			{
-				std::wstring tmp = outtext.substr(0, m_caretPos);
+				std::wstring tmp = outtext.substr(0, shownPos(m_caretPos));
 				x = m_font->getFormattedTextExtent(tmp, Rect(), m_format);
 			}
 			imgSize = m_caretImg->size();

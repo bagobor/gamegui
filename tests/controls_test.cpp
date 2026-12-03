@@ -1,0 +1,395 @@
+// Small control fixes: BaseList::clear detaches its items and drops a
+// ListBox's selection; a ScrollBar made without a template is vertical;
+// System::loadXml(filename) turns down a file that is not a <root> layout;
+// CategorizedList::clear drops its categories; Editbox keeps MaxLength in
+// setText and appends to the text it shows, and edits a grapheme cluster
+// (a surrogate pair, an emoji sequence, a letter with its marks) as one
+// character.
+// Argument: the bin/data directory.
+
+#include "guilib.h"
+#include "src/editbox.h"
+#include "src/label.h"
+#include "src/list.h"
+#include "src/slider.h"
+#include "src/utils.h"
+#include "test_support.h"
+
+#include <cstdio>
+#include <memory>
+#include <string>
+
+using namespace test_support;
+
+namespace
+{
+	std::string g_root;
+
+	struct Fixture
+	{
+		CollectingLog log;
+		NullDevice device;
+		gui::filesystem_ptr fs;
+		gui::Renderer renderer;
+		gui::System system;
+
+		Fixture()
+			: fs(std::make_shared<DiskFilesystem>(g_root))
+			, renderer(device, fs)
+			, system(renderer, "default", nullptr, log)
+		{
+		}
+
+		~Fixture()
+		{
+			if (!log.errors.empty())
+				CHECK(false, "no errors logged");
+		}
+	};
+
+	// reaches the protected state the fixes are about
+	struct ProbeList : gui::ListBox
+	{
+		using gui::ListBox::ListBox;
+		void select(size_t i) { m_selectedItem = m_children[i]; }
+	};
+
+	struct ProbeScrollBar : gui::ScrollBar
+	{
+		using gui::ScrollBar::ScrollBar;
+		bool horizontal() const { return m_horiz; }
+	};
+
+	struct ProbeEdit : gui::Editbox
+	{
+		using gui::Editbox::Editbox;
+		std::wstring shown() const { return shownText(); }
+		size_t shownAt(size_t pos) const { return shownPos(pos); }
+		float offset() const { return m_editOffset; }
+		float extent(const std::wstring& t) const { return m_font->getFormattedTextExtent(t, gui::Rect(), m_format); }
+		// x from the left of the text, for a box with no parent
+		size_t indexAt(float x) { return getTextIndexAtPoint(m_area.getPosition() + gui::point(x + m_editOffset, 1.f)); }
+	};
+
+	void test_password_mask()
+	{
+		Fixture fx;
+		ProbeEdit edit(fx.system, "Password");
+		edit.setMaxLength(100);
+		edit.setText("a\xF0\x9F\x98\x80" "b");
+		CHECK(edit.shown() == gui::UTF8ToUTF16("a\xF0\x9F\x98\x80" "b"), "password: a plain box shows its text");
+		edit.setPassword(true);
+		CHECK(edit.shown() == L"***", "password: one mask per character, a pair included");
+		CHECK(edit.shownAt(1) == 1 && edit.shownAt(3) == 2 && edit.shownAt(4) == 3,
+			"password: caret offsets skip the second unit of a pair");
+
+		// a lone lead surrogate needs room for its trail
+		edit.setMaxLength(4);
+		edit.setPassword(false);
+		edit.setText("abc");
+		edit.onChar(L"\xD83D");
+		CHECK(edit.shown() == L"abc", "password: a lone lead with no room for its trail is refused");
+		edit.setMaxLength(100);
+		edit.setText("a\xF0\x9F\x98\x80" "b");
+		edit.setPassword(true);
+
+		// offsets from scripts are kept inside the text and off a pair
+		edit.setCaretPos(2);
+		edit.onChar(L"z");
+		CHECK(edit.getText() == "az\xF0\x9F\x98\x80" "b", "caret: an offset inside a pair snaps before it");
+		edit.setSelection(0, 100);
+		edit.onChar(L"x");
+		CHECK(edit.getText() == "x", "selection: an end past the text is clamped");
+		edit.setText("\xF0\x9F\x98\x80");
+		edit.setSelection(1, 2);
+		edit.onChar(L"y");
+		CHECK(edit.getText() == "y", "selection: half a pair selects all of it");
+	}
+
+	void test_password_rescroll()
+	{
+		Fixture fx;
+		ProbeEdit edit(fx.system, "Scrolled");
+		edit.setFont("Default");
+		edit.setSize(gui::Size(60.f, 24.f));
+		edit.setMaxLength(100);
+		edit.setText("WWWWWWWWWWWWWWWWWWWW");
+		if (!CHECK(edit.offset() < 0.f, "password rescroll: a long text scrolls to its end")) return;
+		edit.setPassword(true);
+		const float width = 60.f - 6.f;
+		const float masks = edit.extent(edit.shown());
+		CHECK(masks + edit.offset() >= width - 0.5f || edit.offset() == 0.f,
+			"password rescroll: the masks leave no empty space at the right");
+	}
+
+	void test_list_clear()
+	{
+		Fixture fx;
+		ProbeList list(fx.system, "List");
+		auto first = std::make_shared<gui::Label>(fx.system, "First");
+		auto second = std::make_shared<gui::Label>(fx.system, "Second");
+		list.add(first);
+		list.add(second);
+		list.select(1);
+		CHECK(list.getSelectedItem() == second.get(), "list clear: an item is selected");
+
+		list.clear();
+		CHECK(list.getChildren().empty(), "list clear: no items left");
+		CHECK(list.getSelectedItem() == nullptr, "list clear: the selection is dropped");
+		CHECK(first->getParent() == nullptr && second->getParent() == nullptr,
+			"list clear: the items no longer name the list as parent");
+
+		// the list still works after a clear
+		list.add(first);
+		list.select(0);
+		CHECK(list.getSelectedItem() == first.get(), "list clear: items can be added again");
+	}
+
+	void test_scrollbar_default()
+	{
+		Fixture fx;
+		ProbeScrollBar bar(fx.system, "Bar");
+		CHECK(!bar.horizontal(), "scroll bar: vertical until told otherwise");
+	}
+
+	void test_categorized_clear()
+	{
+		Fixture fx;
+		gui::WindowBase* w = fx.system.createWindow(&fx.system.getRootWindow(), "Cats", "CategorizedList");
+		gui::CategorizedList* list = dynamic_cast<gui::CategorizedList*>(w);
+		if (!CHECK(list != nullptr, "categorized clear: makes a list")) return;
+		auto item = std::make_shared<gui::Label>(fx.system, "Item");
+		list->getCategoryByIndex(list->addCategory("A"))->add(item.get());
+		CHECK(list->getChildren().size() == 1 && list->getCategoryCount() == 1, "categorized clear: has an item");
+		list->clear();
+		CHECK(list->getChildren().empty(), "categorized clear: no items left");
+		CHECK(list->getCategoryCount() == 0, "categorized clear: no categories left");
+		CHECK(item->getParent() == nullptr, "categorized clear: the item is detached");
+	}
+
+	void test_editbox_text()
+	{
+		Fixture fx;
+		gui::Editbox* edit = dynamic_cast<gui::Editbox*>(
+			fx.system.loadXml(fx.system.getRootWindow(), "base\\editbox.xml"));
+		if (!CHECK(edit != nullptr, "editbox: makes an editbox")) return;
+		edit->setMaxLength(4);
+		edit->setText("123456");
+		CHECK(edit->getText() == "1234", "editbox: setText keeps MaxLength");
+		edit->setMaxLength(10);
+		edit->appendText("ab");
+		CHECK(edit->getText() == "1234ab", "editbox: appendText adds to the edited text");
+		edit->appendText("cdefgh");
+		CHECK(edit->getText() == "1234abcdef", "editbox: appendText keeps MaxLength");
+
+		// U+1F600 is two UTF-16 units: a cut never splits it
+		const std::string face = "\xF0\x9F\x98\x80";
+		edit->setMaxLength(5);
+		edit->setText("1234" + face);
+		CHECK(edit->getText() == "1234", "editbox: setText cuts before a surrogate pair");
+		edit->setMaxLength(10);
+		edit->setText("123" + face + "56");
+		edit->setMaxLength(4);
+		CHECK(edit->getText() == "123", "editbox: setMaxLength cuts before a surrogate pair");
+		CHECK(gui::UTF8ToUTF16("a\xFF" "b") == L"a\xFFFD" L"b",
+			"utf: a byte that is not UTF-8 reads as U+FFFD, not thrown");
+		CHECK(gui::UTF8ToUTF16("\xFF" + face) == gui::UTF8ToUTF16("\xEF\xBF\xBD" + face),
+			"utf: an emoji after a bad byte is kept");
+		CHECK(gui::UTF8ToUTF16("a\xE2\x82") == L"a\xFFFD",
+			"utf: a cut sequence reads as one U+FFFD");
+		CHECK(gui::UTF8ToUTF16("\xED\xA0\x80x") == L"\xFFFD\xFFFD\xFFFDx",
+			"utf: an encoded surrogate reads as one U+FFFD per byte");
+		CHECK(gui::UTF16ToUTF8(std::wstring(L"a") + (wchar_t)0xD83D) == "a",
+			"utf: an unpaired surrogate is dropped, not thrown");
+		CHECK(gui::PointToString(gui::point(10.f, 20.f)) == "10 20"
+			&& gui::SizeToString(gui::Size(30.f, 40.f)) == "30 40"
+			&& gui::RectToString(gui::Rect(1.f, 2.f, 4.f, 6.f)) == "1 2 3 4",
+			"utils: points, sizes and rects print as whole numbers");
+
+		// a surrogate pair is one character to the caret, Backspace and Delete
+		using K = gui::EventArgs;
+		auto key = [&](gui::EventArgs::Keys k) { edit->onKeyboardButton(k, K::Down); edit->onKeyboardButton(k, K::Up); };
+		edit->setSize(gui::Size(200.f, 24.f));
+		edit->setMaxLength(100);
+		// (checked by what is left after the next edit: a half pair would read
+		// as nothing, so the text alone could not tell)
+		edit->setText("a" + face);           // caret at the end
+		key(K::K_BACK);
+		key(K::K_BACK);
+		CHECK(edit->getText().empty(), "editbox: two Backspaces remove a pair and a letter");
+		edit->setText(face + "b");
+		key(K::K_LEFT);                      // before b
+		key(K::K_LEFT);                      // before the face, not inside it
+		edit->onChar(L"z");
+		CHECK(edit->getText() == "z" + face + "b", "editbox: Left steps over a whole pair");
+		key(K::K_DELETE);
+		key(K::K_DELETE);
+		CHECK(edit->getText() == "z", "editbox: Delete removes a whole pair");
+
+		// typed past U+FFFF, the way System::handleChar passes it on
+		edit->setText("x");
+		const unsigned code = 0x1F600;
+		const wchar_t typed[3] = { (wchar_t)(sizeof(wchar_t) == 2 ? 0xD83D : code),
+			(wchar_t)(sizeof(wchar_t) == 2 ? 0xDE00 : 0), 0 };
+		edit->onChar(typed);
+		CHECK(edit->getText() == "x" + face, "editbox: a typed character past U+FFFF is kept whole");
+		key(K::K_BACK);
+		CHECK(edit->getText() == "x", "editbox: and one Backspace removes it");
+
+		// a pair that would not fit leaves the selection it would replace
+		edit->setMaxLength(4);
+		edit->setText("abcd");
+		edit->setSelection(1, 2);
+		edit->onChar(typed);
+		CHECK(edit->getText() == "abcd", "editbox: a pair too long for the box keeps the selection");
+		edit->onChar(L"z");
+		CHECK(edit->getText() == "azcd", "editbox: and a letter still replaces it");
+
+		// setText drops a selection that would lie past the new text
+		edit->setText("hello");
+		edit->setSelection(3, 5);
+		edit->setText("a");
+		edit->onChar(L"b");
+		CHECK(edit->getText() == "ab", "editbox: setText drops the old selection");
+		edit->setMaxLength(100);
+
+		// a box with no width yet still moves its caret
+		edit->setSize(gui::Size(0.f, 24.f));
+		edit->setText("");
+		edit->onChar(L"a");
+		edit->onChar(L"b");
+		CHECK(edit->getText() == "ab", "editbox: typing into a box with no width keeps the order");
+		key(K::K_LEFT);
+		key(K::K_BACK);
+		CHECK(edit->getText() == "b", "editbox: and the caret keys work in it");
+	}
+
+	void test_editbox_clusters()
+	{
+		Fixture fx;
+		ProbeEdit edit(fx.system, "Clusters");
+		edit.setSize(gui::Size(200.f, 24.f));
+		edit.setMaxLength(100);
+		using K = gui::EventArgs;
+		auto key = [&](gui::EventArgs::Keys k) { edit.onKeyboardButton(k, K::Down); edit.onKeyboardButton(k, K::Up); };
+
+		// a grapheme cluster is one character, whatever its code points
+		const std::string family = "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7"; // man ZWJ woman ZWJ girl
+		const std::string flag = "\xF0\x9F\x87\xBA\xF0\x9F\x87\xA6";       // regional indicators U A
+		const std::string accent = "e\xCC\x81";                              // e + combining acute
+		const std::string thumb = "\xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD";      // thumbs up + skin tone
+		const std::string heart = "\xE2\x9D\xA4\xEF\xB8\x8F";                // heart + variation selector
+
+		const std::string clusters[] = { family, flag, accent, thumb, heart };
+		for (const std::string& c : clusters)
+		{
+			edit.setText("a" + c);
+			key(K::K_BACK);
+			CHECK(edit.getText() == "a", "clusters: one Backspace removes a whole cluster");
+			edit.setText(c + "b");
+			key(K::K_LEFT);
+			key(K::K_LEFT);
+			edit.onChar(L"z");
+			CHECK(edit.getText() == "z" + c + "b", "clusters: Left steps over a whole cluster");
+			key(K::K_DELETE);
+			CHECK(edit.getText() == "zb", "clusters: one Delete removes a whole cluster");
+			edit.setText("x" + c);
+			edit.setCaretPos(2);
+			edit.onChar(L"y");
+			CHECK(edit.getText() == "xy" + c, "clusters: an offset inside a cluster snaps before it");
+		}
+
+		// a selection that touches part of a cluster takes all of it
+		edit.setText("a" + flag + "b");
+		edit.setSelection(2, 3);
+		edit.onChar(L"z");
+		CHECK(edit.getText() == "azb", "clusters: part of a flag selects the whole flag");
+
+		// an empty selection inside a cluster stays empty
+		edit.setText(flag);
+		edit.setSelection(2, 2);
+		edit.onChar(L"z");
+		CHECK(edit.getText() == flag + "z", "clusters: an empty selection replaces nothing");
+
+		// a typed joiner that merges two emoji leaves the caret after it
+		const std::string man = "\xF0\x9F\x91\xA8", woman = "\xF0\x9F\x91\xA9";
+		edit.setText(man + woman);
+		key(K::K_LEFT);
+		edit.onChar(L"\x200D");
+		edit.onChar(L"z");
+		CHECK(edit.getText() == man + "\xE2\x80\x8D" + woman + "z", "clusters: the caret stays after a typed joiner");
+
+		// typing over a selection puts the text where the selection was, even
+		// when removing it joins two lone flag letters into one flag
+		const std::string letterU = "\xF0\x9F\x87\xBA", letterA = "\xF0\x9F\x87\xA6";
+		edit.setText(letterU + "x" + letterA);
+		edit.setSelection(2, 3);
+		edit.onChar(L"z");
+		CHECK(edit.getText() == letterU + "z" + letterA, "clusters: typed text replaces the selection in place");
+
+		// MaxLength never keeps part of a cluster
+		edit.setMaxLength(5);
+		edit.setText("ab" + flag);
+		CHECK(edit.getText() == "ab", "clusters: setText cuts before a cluster");
+		edit.setMaxLength(100);
+
+		// a click never lands inside a cluster, however the font draws it
+		edit.setFont("Default");
+		edit.setText("a" + family + "b");
+		bool inside = false;
+		for (float x = 0.f; x < 150.f; x += 1.f)
+		{
+			const size_t at = edit.indexAt(x);
+			inside = inside || (at > 1 && at < 9);
+		}
+		CHECK(!inside, "clusters: a click never puts the caret inside a cluster");
+
+		// a password box shows one mask per cluster
+		edit.setText(family + accent + "c");
+		edit.setPassword(true);
+		CHECK(edit.shown() == L"***", "clusters: one mask per cluster");
+		CHECK(edit.shownAt(8) == 1 && edit.shownAt(10) == 2, "clusters: caret offsets count clusters");
+		edit.setPassword(false);
+	}
+
+	void test_load_non_root()
+	{
+		Fixture fx;
+		fx.log.quiet = true;
+		const size_t children = fx.system.getRootWindow().getChildren().size();
+		gui::WindowBase* w = fx.system.loadXml("guitest/tooltip.xml");
+		CHECK(w == nullptr, "load non-root: a single-window file is turned down");
+		CHECK(fx.log.errors.size() == 1, "load non-root: and the reason is logged");
+		CHECK(fx.system.getRootWindow().getChildren().size() == children, "load non-root: nothing is added");
+		fx.log.errors.clear();
+
+		w = fx.system.loadXml(fx.system.getRootWindow(), "guitest/tooltip.xml");
+		CHECK(w != nullptr && w->getParent() == &fx.system.getRootWindow(),
+			"load non-root: loads into a parent");
+	}
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2)
+	{
+		printf("usage: controls_test <bin/data directory>\n");
+		return 1;
+	}
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	g_root = argv[1];
+	if (g_root.empty() || g_root[g_root.size() - 1] != '/')
+		g_root += '/';
+
+	test_list_clear();
+	test_scrollbar_default();
+	test_load_non_root();
+	test_categorized_clear();
+	test_editbox_text();
+	test_password_mask();
+	test_password_rescroll();
+	test_editbox_clusters();
+
+	printf("%d checks, %d failures\n", g_checks, g_failures);
+	return g_failures ? 1 : 0;
+}

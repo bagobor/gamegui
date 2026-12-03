@@ -84,6 +84,9 @@ namespace
 			// GAMEGUI_SOFTWARE_THREADS=1 rasterises on the main thread only.
 			if (const char* threads = getenv("GAMEGUI_SOFTWARE_THREADS"))
 				device->setThreadCount((unsigned)atoi(threads));
+			// GAMEGUI_SOFTWARE_SOLID=0 samples every pixel (the same pixels, slower).
+			if (const char* solid = getenv("GAMEGUI_SOFTWARE_SOLID"))
+				device->setSolidFills(atoi(solid) != 0);
 			const char* keep = getenv("GAMEGUI_SOFTWARE_KEEP");
 			m_keep = !keep || atoi(keep) != 0;
 			// The other APIs clear to (0.32, 0.33, 0.35) in floats.

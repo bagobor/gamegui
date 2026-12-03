@@ -263,7 +263,7 @@ set_source_files_properties(src/guilib/src/clay_shim.c PROPERTIES
 	COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
 set_target_properties(guilib PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_link_libraries(guilib PUBLIC luabridge3 Luau.VM Luau.Compiler freetype props::props)
-target_link_libraries(guilib PRIVATE gamegui_skribidi gamegui_harfbuzz)
+target_link_libraries(guilib PRIVATE gamegui_skribidi gamegui_harfbuzz gamegui_unibreak)
 target_precompile_headers(guilib PRIVATE src/guilib/stdafx.h)
 if(MSVC)
 	# The binding file instantiates more templates than a default object file holds.
@@ -350,6 +350,11 @@ if(GAMEGUI_RENDERER_SOFTWARE)
 	target_include_directories(guiplatform_software PUBLIC src)
 	target_link_libraries(guiplatform_software PUBLIC guilib guiplatform_common)
 	target_compile_definitions(guiplatform_software PRIVATE _CRT_SECURE_NO_WARNINGS)
+	# The per-pixel loops fuse multiply-adds by hand where the NEON ones
+	# do; GCC fusing others on its own would round the two apart.
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+		target_compile_options(guiplatform_software PRIVATE -ffp-contract=off)
+	endif()
 endif()
 
 if(GAMEGUI_BUILD_SAMPLE)
@@ -427,6 +432,11 @@ if(GAMEGUI_BUILD_TESTS)
 	target_include_directories(propertylist_test PRIVATE src/guilib)
 	target_link_libraries(propertylist_test PRIVATE guilib)
 	add_test(NAME propertylist_test COMMAND propertylist_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+	add_executable(controls_test tests/controls_test.cpp)
+	target_include_directories(controls_test PRIVATE src/guilib)
+	target_link_libraries(controls_test PRIVATE guilib)
+	add_test(NAME controls_test COMMAND controls_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(transition_test tests/transition_test.cpp)
 	target_include_directories(transition_test PRIVATE src/guilib)

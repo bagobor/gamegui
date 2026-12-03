@@ -166,7 +166,8 @@ namespace gui
 		m_decBtn(0),
 		m_backImg(0),
 		m_leftImg(0),
-		m_rightImg(0)
+		m_rightImg(0),
+		m_horiz(false)	// vertical, as the base template
 	{
 	}
 
