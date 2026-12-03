@@ -477,7 +477,7 @@ bar:updateLayout()
 | `ImageButton` | `getStateImage(state)`, `setStateImage(state, image)` | methods | The `Image` drawn for a state |
 | `Checkbox` | `checked` | read/write | Whether the box is checked |
 | | `isChecked()`, `setChecked(bool)` | methods | The same |
-| `Editbox` | `text` | read/write | The text of the box |
+| `Editbox` | `text` | read/write | The text of the box, as UTF-8; bytes that are not UTF-8 read as U+FFFD (�) |
 | | `password`, `numeric` | read/write | The `Password` and `Numeric` properties of the layout |
 | | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted, in UTF-16 units (an emoji counts 2 or more); `setText` cuts longer text, never inside a character |
 | | `setSelection(start, end)`, `clearSelection()` | methods | Selects by position in UTF-16 units; a selection takes every character it touches whole (an emoji sequence, a flag, a letter with its accents) and stops at the end of the text; clears the selection |

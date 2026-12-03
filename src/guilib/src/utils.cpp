@@ -43,13 +43,22 @@ namespace gui
 				try { cp = utf8::next(at, text.end()); }
 				catch (const utf8::exception&)
 				{
-					// one U+FFFD for a cut sequence: skip the continuation
-					// bytes its lead byte promised
+					// one U+FFFD for each maximal part of a sequence (Unicode's
+					// rule): skip the continuation bytes its lead allows, the
+					// second one in the lead's own range, so an overlong form
+					// or an encoded surrogate reads as one U+FFFD per byte
 					const unsigned char lead = (unsigned char)*it;
 					size_t more = lead >= 0xF0 && lead <= 0xF4 ? 3 : lead >= 0xE0 && lead <= 0xEF ? 2 : lead >= 0xC2 && lead <= 0xDF ? 1 : 0;
+					const unsigned char lo = lead == 0xE0 ? 0xA0 : lead == 0xF0 ? 0x90 : 0x80;
+					const unsigned char hi = lead == 0xED ? 0x9F : lead == 0xF4 ? 0x8F : 0xBF;
 					at = it + 1;
-					while (more-- > 0 && at != text.end() && ((unsigned char)*at & 0xC0) == 0x80)
+					for (bool second = true; more > 0 && at != text.end(); --more, second = false)
+					{
+						const unsigned char c = (unsigned char)*at;
+						if (second ? (c < lo || c > hi) : (c & 0xC0) != 0x80)
+							break;
 						++at;
+					}
 				}
 				it = at;
 				if (cp > 0xFFFF)
