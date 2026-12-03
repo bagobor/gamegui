@@ -44,8 +44,10 @@ namespace gui
 	void Editbox::setText(const std::string& text)
 	{
 		invalidate();
-		m_text = text;
 		m_editText = UTF8ToUTF16(text);
+		if(m_editText.length() > m_maxLength)
+			m_editText.resize(m_maxLength);
+		m_text = UTF16ToUTF8(m_editText);
 		// new text starts unscrolled: an offset kept from the old text (or
 		// from a narrower box) could leave the new one wholly out of view
 		m_editOffset = 0.f;

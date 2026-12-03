@@ -21,6 +21,8 @@ namespace gui
 
 		virtual void setText(const std::string& text);
 		virtual std::string getText() const;
+		/// Label's version would change m_text, which the box does not draw.
+		virtual void appendText(const std::string& text) { setText(getText() + text); }
 
 		void setMaxLength(size_t l);
 		size_t getMaxLength() const { return m_maxLength; };

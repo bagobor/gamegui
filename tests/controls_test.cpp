@@ -1,9 +1,12 @@
 // Small control fixes: BaseList::clear detaches its items and drops a
 // ListBox's selection; a ScrollBar made without a template is vertical;
-// System::loadXml(filename) turns down a file that is not a <root> layout.
+// System::loadXml(filename) turns down a file that is not a <root> layout;
+// CategorizedList::clear drops its categories; Editbox keeps MaxLength in
+// setText and appends to the text it shows.
 // Argument: the bin/data directory.
 
 #include "guilib.h"
+#include "src/editbox.h"
 #include "src/label.h"
 #include "src/list.h"
 #include "src/slider.h"
@@ -84,6 +87,37 @@ namespace
 		CHECK(!bar.horizontal(), "scroll bar: vertical until told otherwise");
 	}
 
+	void test_categorized_clear()
+	{
+		Fixture fx;
+		gui::WindowBase* w = fx.system.createWindow(&fx.system.getRootWindow(), "Cats", "CategorizedList");
+		gui::CategorizedList* list = dynamic_cast<gui::CategorizedList*>(w);
+		if (!CHECK(list != nullptr, "categorized clear: makes a list")) return;
+		auto item = std::make_shared<gui::Label>(fx.system, "Item");
+		list->getCategoryByIndex(list->addCategory("A"))->add(item.get());
+		CHECK(list->getChildren().size() == 1 && list->getCategoryCount() == 1, "categorized clear: has an item");
+		list->clear();
+		CHECK(list->getChildren().empty(), "categorized clear: no items left");
+		CHECK(list->getCategoryCount() == 0, "categorized clear: no categories left");
+		CHECK(item->getParent() == nullptr, "categorized clear: the item is detached");
+	}
+
+	void test_editbox_text()
+	{
+		Fixture fx;
+		gui::Editbox* edit = dynamic_cast<gui::Editbox*>(
+			fx.system.loadXml(fx.system.getRootWindow(), "base\\editbox.xml"));
+		if (!CHECK(edit != nullptr, "editbox: makes an editbox")) return;
+		edit->setMaxLength(4);
+		edit->setText("123456");
+		CHECK(edit->getText() == "1234", "editbox: setText keeps MaxLength");
+		edit->setMaxLength(10);
+		edit->appendText("ab");
+		CHECK(edit->getText() == "1234ab", "editbox: appendText adds to the edited text");
+		edit->appendText("cdefgh");
+		CHECK(edit->getText() == "1234abcdef", "editbox: appendText keeps MaxLength");
+	}
+
 	void test_load_non_root()
 	{
 		Fixture fx;
@@ -116,6 +150,8 @@ int main(int argc, char** argv)
 	test_list_clear();
 	test_scrollbar_default();
 	test_load_non_root();
+	test_categorized_clear();
+	test_editbox_text();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

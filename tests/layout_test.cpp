@@ -281,7 +281,20 @@ namespace
 	{
 		std::ifstream in(g_root + "/" + file);
 		std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-		if (text.find("<root") != std::string::npos)
+		// the first element, after the <?xml ?> line and any comments
+		size_t at = 0;
+		while ((at = text.find('<', at)) != std::string::npos)
+		{
+			if (text.compare(at, 4, "<!--") == 0)
+				at = text.find("-->", at);
+			else if (text.compare(at, 2, "<?") == 0)
+				at = text.find("?>", at);
+			else
+				break;
+			if (at == std::string::npos) break;
+		}
+		const size_t end = at == std::string::npos ? at : text.find_first_of(" \t\r\n/>", at + 1);
+		if (at != std::string::npos && text.compare(at + 1, end - at - 1, "root") == 0)
 			return system.loadXml(file);
 		return system.loadXml(system.getRootWindow(), file);
 	}

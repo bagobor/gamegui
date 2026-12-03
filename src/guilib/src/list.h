@@ -125,7 +125,8 @@ namespace gui
 		Category* getCategoryByIndex(unsigned int idx);		
 		unsigned int getCategoryCount() const;
 		void removeCategory(unsigned int idx);
-		virtual void Clear();
+		virtual void clear();
+		virtual void Clear();	// the same as clear()
 		FontPtr getFont() const { return m_font; }
 
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
