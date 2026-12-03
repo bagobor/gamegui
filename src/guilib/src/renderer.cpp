@@ -519,7 +519,6 @@ void Renderer::endBatching()
 { 
 	if (!m_num_batches) return;
 	// Close the last batch
-	if (!m_num_batches) return;
 	m_batches[m_num_batches - 1].numQuads = m_num_quads - m_batches[m_num_batches - 1].startQuad;
 
 	if (!m_needToAddCallback)
