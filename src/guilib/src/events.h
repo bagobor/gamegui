@@ -46,7 +46,7 @@ namespace gui
 				return instance;
 			}
 
-			//подписать listener на получение событий в функтор func от отправителя sender (если равен 0 - то от всех)
+			// Subscribe listener to receive events in functor func from sender (0 means from all senders)
 			void subscribe(details::base_listener *listener, std::function<void(Event)> func, void *sender) {
 				subscription s = { listener, sender, func};
 				

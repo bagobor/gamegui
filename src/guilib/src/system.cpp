@@ -336,7 +336,7 @@ bool System::handleMouseMove(int x, int y)
 	{
 		if(m_dragging && m_dragWindow != 0)
 		{
-			// молча снимаем capture поскольку в данной ситуации оно лишнее
+			// Quietly drop the capture: it is not needed while dragging
 			if(m_captureWindow) m_captureWindow = 0; 
 
 			if(!m_dragfired)
@@ -362,7 +362,7 @@ bool System::handleMouseMove(int x, int y)
 		}
 		if((mouseWnd != m_containsMouse) && !m_captureWindow)
 		{
-			// кем является новое окно по отношению к текущему
+			// How the new window relates to the current one
 			//bool isChild = mouseWnd ? mouseWnd->isChildrenOf(m_containsMouse) : false;
 			//bool isParent = m_containsMouse ? m_containsMouse->isChildrenOf(mouseWnd) : false;
 
