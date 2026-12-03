@@ -420,7 +420,7 @@ end. Template: `base\scrollbar.xml`, which is vertical and 17 units wide.
 
 | Property | Value | Meaning |
 | --- | --- | --- |
-| `Horizontal` | bool | Direction of the bar. The template sets `false` |
+| `Horizontal` | bool | Direction of the bar: `false` (the initial value, and what the template sets) runs along y |
 | `Step` | number | How far `scroll` (0–1) moves for one click on an end button or one notch of the wheel. The template sets `0.1` |
 | `Document` | number | Length of the scrolled content, in the same units as the bar's own length. The thumb covers the share of the track that the bar's length is of the document |
 
@@ -507,8 +507,8 @@ A single line of editable text with a caret and a selection. Template: `base\edi
 | Property | Value | Meaning |
 | --- | --- | --- |
 | `Text` | text | The text at start |
-| `MaxLength` | whole number | The longest text it accepts. The template sets `1024` |
-| `Password` | bool | Shows `*` in place of every character |
+| `MaxLength` | whole number | The longest text it accepts, in UTF-16 units: an emoji counts 2 or more. The template sets `1024` |
+| `Password` | bool | Shows `*` in place of every character: an emoji sequence or a letter with its accents is one |
 | `Numeric` | bool | Accepts digits only (the gallery test types `a1b2` and gets `12`) |
 | `ReadOnly` | bool | Refuses typing |
 

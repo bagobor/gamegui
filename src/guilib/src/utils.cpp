@@ -26,15 +26,83 @@ namespace gui
 		out.clear();
 		// never more units than bytes: one allocation, not one per doubling
 		out.reserve(text.size());
-		utf8::utf8to16(text.begin(), text.end(), std::back_inserter(out));
+		try
+		{
+			utf8::utf8to16(text.begin(), text.end(), std::back_inserter(out));
+		}
+		catch (const utf8::exception&)
+		{
+			// a byte that is not UTF-8 (Latin-1 text, a cut string): show
+			// U+FFFD for it rather than throw out of setText
+			// (the vendored utf8::replace_invalid does not compile)
+			out.clear();
+			for (std::string::const_iterator it = text.begin(); it != text.end();)
+			{
+				std::string::const_iterator at = it;
+				uint32_t cp = 0xFFFD;
+				try { cp = utf8::next(at, text.end()); }
+				catch (const utf8::exception&)
+				{
+					// one U+FFFD for each maximal part of a sequence (Unicode's
+					// rule): skip the continuation bytes its lead allows, the
+					// second one in the lead's own range, so an overlong form
+					// or an encoded surrogate reads as one U+FFFD per byte
+					const unsigned char lead = (unsigned char)*it;
+					size_t more = lead >= 0xF0 && lead <= 0xF4 ? 3 : lead >= 0xE0 && lead <= 0xEF ? 2 : lead >= 0xC2 && lead <= 0xDF ? 1 : 0;
+					const unsigned char lo = lead == 0xE0 ? 0xA0 : lead == 0xF0 ? 0x90 : 0x80;
+					const unsigned char hi = lead == 0xED ? 0x9F : lead == 0xF4 ? 0x8F : 0xBF;
+					at = it + 1;
+					for (bool second = true; more > 0 && at != text.end(); --more, second = false)
+					{
+						const unsigned char c = (unsigned char)*at;
+						if (second ? (c < lo || c > hi) : (c & 0xC0) != 0x80)
+							break;
+						++at;
+					}
+				}
+				it = at;
+				if (cp > 0xFFFF)
+				{
+					out += (wchar_t)(0xD800 + ((cp - 0x10000) >> 10));
+					out += (wchar_t)(0xDC00 + ((cp - 0x10000) & 0x3FF));
+				}
+				else
+					out += (wchar_t)cp;
+			}
+		}
 	}
 
 	// translate from UTF-16 to UTF-8
 	std::string UTF16ToUTF8(const std::wstring& wtext)
 	{	
 		std::string out;
-		utf8::utf16to8(wtext.begin(), wtext.end(), std::back_inserter(out));
-		return out;	
+		try
+		{
+			utf8::utf16to8(wtext.begin(), wtext.end(), std::back_inserter(out));
+		}
+		catch (const utf8::exception&)
+		{
+			// an unpaired surrogate (a pair split by editing): drop it
+			std::wstring clean;
+			clean.reserve(wtext.size());
+			for (size_t i = 0; i < wtext.size(); ++i)
+			{
+				const unsigned c = (unsigned)wtext[i];
+				const bool lead = c >= 0xD800 && c <= 0xDBFF;
+				const bool trail = c >= 0xDC00 && c <= 0xDFFF;
+				if (lead && i + 1 < wtext.size()
+					&& (unsigned)wtext[i + 1] >= 0xDC00 && (unsigned)wtext[i + 1] <= 0xDFFF)
+				{
+					clean += wtext[i];
+					clean += wtext[++i];
+				}
+				else if (!lead && !trail)
+					clean += wtext[i];
+			}
+			out.clear();
+			utf8::utf16to8(clean.begin(), clean.end(), std::back_inserter(out));
+		}
+		return out;
 	}
 
 	point StringToPoint(const std::string& str)
@@ -47,7 +115,7 @@ namespace gui
 	std::string PointToString(const point& val)
 	{
 		char buff[128] = {0};
-		snprintf(buff, sizeof (buff), "%d %d", val.x, val.y);
+		snprintf(buff, sizeof (buff), "%d %d", (int)val.x, (int)val.y);
 		return std::string(buff);
 	}
 
@@ -86,7 +154,7 @@ namespace gui
 	std::string SizeToString(const Size& val)
 	{
 		char buff[128] = {0};
-		snprintf(buff, sizeof (buff), "%d %d", val.width, val.height);
+		snprintf(buff, sizeof (buff), "%d %d", (int)val.width, (int)val.height);
 		return std::string(buff);
 	}
 
@@ -113,7 +181,7 @@ namespace gui
 	std::string RectToString(const Rect& val)
 	{
 		char buff[128] = {0};
-		snprintf(buff, sizeof (buff), "%d %d %d %d", val.m_left, val.m_top, val.m_right - val.m_left, val.m_bottom - val.m_top);
+		snprintf(buff, sizeof (buff), "%d %d %d %d", (int)val.m_left, (int)val.m_top, (int)(val.m_right - val.m_left), (int)(val.m_bottom - val.m_top));
 
 		return std::string(buff);
 	}

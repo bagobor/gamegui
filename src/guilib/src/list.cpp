@@ -59,7 +59,15 @@ namespace gui
 
 	void BaseList::clear()
 	{
-		m_children.clear();
+		// remove() detaches each child and tells onChildRemove, so a ListBox
+		// drops its selection; the list is laid out once, at the end
+		const bool suspended = m_suspended;
+		m_suspended = true;
+		const children_t children(m_children);
+		for(auto i = children.rbegin(); i != children.rend(); ++i)
+			remove(*i);
+		m_suspended = suspended;
+		layoutItems();
 		invalidate();
 	}
 
@@ -429,10 +437,16 @@ namespace gui
 		layoutItems();
 	}
 
+	void CategorizedList::clear()
+	{
+		// the categories hold the item windows too
+		m_categories.clear();
+		BaseList::clear();
+	}
+
 	void CategorizedList::Clear()
 	{
-		m_categories.clear();
-		layoutItems();
+		clear();
 	}
 
 
