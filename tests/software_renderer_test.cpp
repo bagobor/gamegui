@@ -230,6 +230,80 @@ namespace
 		CHECK(f.at(1, 0)[0] == 32 && f.at(5, 0)[0] == 96 && f.at(9, 0)[0] == 160 && f.at(14, 0)[0] == 224);
 	}
 
+	// Quads with a field past the edge everywhere under them draw a flat
+	// colour without sampling the field (the device's solid fast path).
+	// They must give the same bytes as the same quads drawn untextured.
+	void testSaturatedFieldsMatchPlainQuads()
+	{
+		std::printf("saturated distance field quads match plain quads\n");
+		uint32_t seed = 777;
+		const auto next = [&seed]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+
+		// Slanted quads, large and small, opaque, translucent and clear,
+		// over a random background; the second batch adds.
+		gui::Quads quads;
+		for (int i = 0; i < 300; ++i) {
+			const float x = (float)(next() % 200) - 20.f, y = (float)(next() % 150) - 20.f;
+			const float w = (float)(next() % 120) + 0.5f, h = (float)(next() % 100) + 0.25f;
+			const uint32_t alpha = i % 5 == 0 ? 0xFF : (i % 7 == 0 ? 0 : next() & 0xFF);
+			gui::QuadInfo q = quad(x, y, x + w, y + h, (alpha << 24) | (next() & 0xFFFFFF));
+			q.positions[3].x += (float)(next() % 16) / 3.f;
+			quads.push_back(q);
+		}
+		std::vector<uint8_t> background(200 * 150 * 4);
+		for (uint8_t& b : background)
+			b = (uint8_t)next();
+
+		// Alpha 0 on the left quarter, then full: UVs over the right half
+		// keep a texel's distance from the empty texels, so their quads are
+		// saturated; UVs over all of it are not, and must take the field.
+		uint8_t texels[8 * 2 * 4];
+		for (int i = 0; i < 16; ++i) {
+			texels[i * 4 + 0] = texels[i * 4 + 1] = texels[i * 4 + 2] = 255;
+			texels[i * 4 + 3] = (i % 8) < 2 ? 0 : 255;
+		}
+
+		enum Kind { Plain, Field, HalfField };
+		const auto render = [&](Kind kind, unsigned threads) {
+			RenderDeviceSoftware device(nullptr);
+			device.setThreadCount(threads);
+			auto white = whiteTexture(device);
+			auto field = device.createTexture(texels, sizeof(texels), 8, 2, gui::Texture::PF_RGBA8888);
+			gui::Quads drawn = quads;
+			for (gui::QuadInfo& q : drawn)
+				if (kind != Plain) {
+					q.sdfEdge = 128.f / 255.f;
+					q.sdfSoftness = 8.f / 255.f;
+					if (kind == Field)
+						q.texPosition = gui::Rect(0.75f, 0.f, 1.f, 1.f);
+				}
+			Canvas c(200, 150);
+			c.pixels = background;
+			c.target.pixels = c.pixels.data();
+			gui::RenderDevice::ViewPort vp = { 0, 0, c.w, c.h };
+			device.setViewport(vp);
+			gui::Batches batches(2);
+			batches[0].texture = kind == Plain ? white.get() : field.get();
+			batches[0].numQuads = 200;
+			batches[1] = batches[0];
+			batches[1].startQuad = 200;
+			batches[1].numQuads = 100;
+			batches[1].isAdditiveBlend = true;
+			device.beginFrame(c.target);
+			device.render(batches, drawn, 2, gui::Size(1.f, 1.f));
+			device.endFrame();
+			return c.pixels;
+		};
+
+		const std::vector<uint8_t> plain = render(Plain, 1);
+		CHECK(plain != background);
+		CHECK(render(Field, 1) == plain);
+		CHECK(render(Field, 8) == plain);
+		// Fields that reach their edge keep their soft border.
+		CHECK(render(HalfField, 1) != plain);
+		CHECK(render(HalfField, 1) == render(HalfField, 8));
+	}
+
 	void testBgraOrderAndStride()
 	{
 		std::printf("BGRA targets with padded rows\n");
@@ -334,6 +408,7 @@ int main()
 	testSharedEdgesBlendOnce();
 	testNearestSampling();
 	testDistanceFieldQuads();
+	testSaturatedFieldsMatchPlainQuads();
 	testBgraOrderAndStride();
 	testViewportScalesToTarget();
 	testThreadsDrawTheSamePixels();

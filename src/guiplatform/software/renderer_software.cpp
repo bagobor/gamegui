@@ -95,6 +95,29 @@ namespace
 		return (uint8_t)(x * 255.f + 0.5f);
 	}
 
+	// One channel of src * srcAlpha + dst * k, where k is 1 - srcAlpha or,
+	// for additive blending, 1. The generic loop and the solid fast path both
+	// blend through it, so they round the same way.
+	inline uint8_t blendChannel(float src, float srcAlpha, float dst, float k)
+	{
+		return toUnorm8(src * srcAlpha + dst * k);
+	}
+
+	// The texels a bilinear sample can read along one axis for coordinates
+	// in [lo, hi] (0..1 across the texture), with a texel to spare either
+	// side for rounding. False for coordinates that are not finite.
+	inline bool bilinearTexels(float lo, float hi, int size, int& first, int& last)
+	{
+		if (!std::isfinite(lo) || !std::isfinite(hi))
+			return false;
+		const float top = (float)(size - 1);
+		const float a = std::floor(lo * (float)size - 0.5f) - 1.f;
+		const float b = std::floor(hi * (float)size - 0.5f) + 2.f;
+		first = a <= 0.f ? 0 : (a >= top ? size - 1 : (int)a);
+		last = b <= 0.f ? 0 : (b >= top ? size - 1 : (int)b);
+		return true;
+	}
+
 	// Worker threads that share out numbered tasks; the calling thread
 	// works too and returns when every task is done.
 	class Workers
@@ -230,6 +253,12 @@ namespace gui
 			int64_t x0, x1, y0, y1;		// pixels whose centre may be inside
 			double invArea;
 			bool flatColour;			// one colour at every corner
+			// A flat-coloured distance field triangle whose field is past the
+			// soft edge under all of it: every pixel it covers gets the same
+			// colour, so it is drawn without sampling the field. The centre
+			// slices of Material shapes (window bodies, shadows, panel fills)
+			// are most of the software device's fragments.
+			bool solid;
 			bool additive;
 			// A distance field triangle covers where the texture's alpha is
 			// above sdfEdge, fading over sdfSoftness either side; 0 marks an
@@ -314,7 +343,113 @@ namespace gui
 				t.sdfEdge = sdfEdge;
 				t.sdfSoftness = sdfSoftness;
 				t.texture = &tex;
+				t.solid = t.flatColour && sdfEdge > 0.f && saturated(t);
 				queue.push_back(t);
+			}
+
+			// The field's ramp: coverage is smoothstep((value - lo) * invRange).
+			static void fieldRamp(const Triangle& t, float& lo, float& invRange)
+			{
+				const float soft = (std::max)(t.sdfSoftness, 1e-5f);
+				lo = t.sdfEdge - soft;
+				invRange = 1.f / (2.f * soft);
+			}
+
+			// True when every bilinear sample of the field inside the triangle
+			// clamps to full coverage. Samples blend texels the triangle's UV
+			// box reaches (with a texel to spare), so it is enough that the
+			// smallest of them is past the edge, by a margin that dwarfs float
+			// rounding in the interpolation.
+			static bool saturated(const Triangle& t)
+			{
+				const TextureSoftware& tex = *t.texture;
+				const int tw = (int)tex.m_width, th = (int)tex.m_height;
+				int x0, x1, y0, y1;
+				if (!bilinearTexels((std::min)({ t.A.u, t.B.u, t.C.u }), (std::max)({ t.A.u, t.B.u, t.C.u }), tw, x0, x1)
+					|| !bilinearTexels((std::min)({ t.A.v, t.B.v, t.C.v }), (std::max)({ t.A.v, t.B.v, t.C.v }), th, y0, y1))
+					return false;
+				// A minified field would cost more to check than to draw.
+				if ((int64_t)(x1 - x0 + 1) * (y1 - y0 + 1) > (t.x1 - t.x0 + 1) * (t.y1 - t.y0 + 1))
+					return false;
+				float lo, invRange;
+				fieldRamp(t, lo, invRange);
+				const float* unorm = kUnorm8.value;
+				const uint8_t* texels = tex.m_pixels.data();
+				for (int y = y0; y <= y1; ++y)
+					for (int x = x0; x <= x1; ++x)
+						if (!((unorm[texels[((size_t)y * tw + x) * 4 + 3]] - lo) * invRange >= 1.0001f))
+							return false;
+				return true;
+			}
+
+			// The rows [y0, y1] of a solid triangle (see Triangle::solid): the
+			// same pixels and the same bytes as the generic loop, which would
+			// find full coverage at every pixel and blend the corner colour.
+			void drawSolid(const Triangle& t, int64_t y0, int64_t y1, int64_t row0, int64_t row1, int64_t row2,
+				int64_t bias0, int64_t bias1, int64_t bias2, int64_t dx0, int64_t dx1, int64_t dx2,
+				int64_t dy0, int64_t dy1, int64_t dy2) const
+			{
+				const Attributes& A = t.A;
+				const float sa = A.a;
+				if (!(sa > 0.f))
+					return;	// leaves every pixel as it is
+				const int ri = target.order == BGRA ? 2 : 0;
+				const int bi = target.order == BGRA ? 0 : 2;
+				const size_t pitch = stride();
+				const float* unorm = kUnorm8.value;
+				const bool opaque = sa >= 1.f && !t.additive;
+				const float k = t.additive ? 1.f : 1.f - sa;
+
+				uint8_t colour[4] = {};
+				if (opaque) {
+					colour[ri] = toUnorm8(A.r);
+					colour[1] = toUnorm8(A.g);
+					colour[bi] = toUnorm8(A.b);
+					colour[3] = 255;
+				}
+				// A blended result depends only on the destination byte, so a
+				// large triangle looks it up; building the table costs about
+				// as much as blending a thousand pixels.
+				uint8_t table[4][256];
+				const bool lookup = !opaque && (y1 - y0 + 1) * (t.x1 - t.x0 + 1) >= 4096;
+				if (lookup)
+					for (int d = 0; d < 256; ++d) {
+						table[ri][d] = blendChannel(A.r, sa, unorm[d], k);
+						table[1][d] = blendChannel(A.g, sa, unorm[d], k);
+						table[bi][d] = blendChannel(A.b, sa, unorm[d], k);
+						table[3][d] = blendChannel(sa, sa, unorm[d], k);
+					}
+
+				for (int64_t y = y0; y <= y1; ++y, row0 += dy0, row1 += dy1, row2 += dy2)
+				{
+					int64_t lo = 0, hi = t.x1 - t.x0;
+					clipSpan(row0 + bias0, dx0, lo, hi);
+					clipSpan(row1 + bias1, dx1, lo, hi);
+					clipSpan(row2 + bias2, dx2, lo, hi);
+					if (lo > hi)
+						continue;
+
+					uint8_t* dst = target.pixels + (size_t)y * pitch + (size_t)(t.x0 + lo) * 4;
+					const int64_t n = hi - lo + 1;
+					if (opaque) {
+						for (int64_t i = 0; i < n; ++i, dst += 4)
+							std::memcpy(dst, colour, 4);
+					} else if (lookup) {
+						for (int64_t i = 0; i < n; ++i, dst += 4) {
+							dst[0] = table[0][dst[0]];
+							dst[1] = table[1][dst[1]];
+							dst[2] = table[2][dst[2]];
+							dst[3] = table[3][dst[3]];
+						}
+					} else {
+						for (int64_t i = 0; i < n; ++i, dst += 4) {
+							dst[ri] = blendChannel(A.r, sa, unorm[dst[ri]], k);
+							dst[1] = blendChannel(A.g, sa, unorm[dst[1]], k);
+							dst[bi] = blendChannel(A.b, sa, unorm[dst[bi]], k);
+							dst[3] = blendChannel(sa, sa, unorm[dst[3]], k);
+						}
+					}
+				}
 			}
 
 			// Draws the rows [rowBegin, rowEnd) of a triangle.
@@ -347,6 +482,11 @@ namespace gui
 				const int64_t dx1 = -(a.y - c.y) * kSubpixel, dy1 = (a.x - c.x) * kSubpixel;
 				const int64_t dx2 = -(b.y - a.y) * kSubpixel, dy2 = (b.x - a.x) * kSubpixel;
 
+				if (t.solid) {
+					drawSolid(t, y0, y1, row0, row1, row2, bias0, bias1, bias2, dx0, dx1, dx2, dy0, dy1, dy2);
+					return;
+				}
+
 				const double invArea = t.invArea;
 				const TextureSoftware& tex = *t.texture;
 				const uint8_t* texels = tex.m_pixels.data();
@@ -359,9 +499,8 @@ namespace gui
 				const bool flat = t.flatColour;
 				const float* unorm = kUnorm8.value;
 				const bool field = t.sdfEdge > 0.f;
-				const float fieldSoft = (std::max)(t.sdfSoftness, 1e-5f);
-				const float fieldLo = t.sdfEdge - fieldSoft;
-				const float fieldInvRange = 1.f / (2.f * fieldSoft);
+				float fieldLo, fieldInvRange;
+				fieldRamp(t, fieldLo, fieldInvRange);
 				static const uint8_t kWhite[4] = { 255, 255, 255, 255 };
 
 				for (int64_t y = y0; y <= y1; ++y, row0 += dy0, row1 += dy1, row2 += dy2)
@@ -450,10 +589,10 @@ namespace gui
 
 						// src * srcAlpha + dst * (1 - srcAlpha), or + dst * 1.
 						const float k = additive ? 1.f : 1.f - sa;
-						dst[ri] = toUnorm8(sr * sa + unorm[dst[ri]] * k);
-						dst[1] = toUnorm8(sg * sa + unorm[dst[1]] * k);
-						dst[bi] = toUnorm8(sb * sa + unorm[dst[bi]] * k);
-						dst[3] = toUnorm8(sa * sa + unorm[dst[3]] * k);
+						dst[ri] = blendChannel(sr, sa, unorm[dst[ri]], k);
+						dst[1] = blendChannel(sg, sa, unorm[dst[1]], k);
+						dst[bi] = blendChannel(sb, sa, unorm[dst[bi]], k);
+						dst[3] = blendChannel(sa, sa, unorm[dst[3]], k);
 					}
 				}
 			}
