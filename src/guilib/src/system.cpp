@@ -696,11 +696,19 @@ WindowBase* System::find(const std::string& name)
 
 bool System::queryInputFocus(WindowBase* wnd)
 {
+	// focusing the focused window again (a click in a text box does) is
+	// no change: it must not tell the window it lost the focus
+	if(wnd && wnd == m_focusWindow)
+		return true;
 	if(m_focusWindow)
 	{
-		m_focusWindow->resetInputFocus();
-		m_focusWindow->onFocusLost(wnd);
-		m_focusWindow->invalidate();
+		WindowBase* old = m_focusWindow;
+		old->resetInputFocus();
+		old->onFocusLost(wnd);
+		// a window that handled losing the focus may have been destroyed,
+		// which cleared m_focusWindow
+		if(m_focusWindow == old)
+			old->invalidate();
 	}
 	m_focusWindow = wnd;
 	

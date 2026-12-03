@@ -7,8 +7,11 @@
 #include "renderer.h"
 #include "font.h"
 #include "utils.h"
+#include "eventtypes.h"
 
 #include "../xml/xml.h"
+
+#include <algorithm>
 
 namespace gui
 {
@@ -43,6 +46,9 @@ namespace gui
 		invalidate();
 		m_text = text;
 		m_wtext = UTF8ToUTF16(text);
+		// new text starts unscrolled: an offset kept from the old text (or
+		// from a narrower box) could leave the new one wholly out of view
+		m_editOffset = 0.f;
 		setCaretPos(m_wtext.length());
 	}
 
@@ -53,8 +59,11 @@ namespace gui
 
 	void Editbox::setNumeric(bool status) 
 	{
+		if (status == m_numeric) return;
 		m_numeric = status;
-		setText("");
+		// only text a numeric box could not hold is cleared
+		if (m_numeric && !ValidateNumeric(m_wtext))
+			setText("");
 		invalidate();
 	}
 
@@ -138,6 +147,11 @@ namespace gui
 				if (!m_readOnly)
 					handleBackspace();
 				break;
+			case EventArgs::K_RETURN:
+				// a read-only box has nothing the user could accept
+				if (!m_readOnly)
+					send(events::TextAcceptedEvent());
+				return Label::onKeyboardButton(key, state);
 			default:
 				return Label::onKeyboardButton(key, state);
 			};
@@ -146,6 +160,13 @@ namespace gui
 			clearSelection();
 		}
 		return Label::onKeyboardButton(key, state);
+	}
+
+	bool Editbox::onFocusLost(WindowBase* newFocus)
+	{
+		if (!m_readOnly && newFocus != this)
+			send(events::TextAcceptedEvent());
+		return Label::onFocusLost(newFocus);
 	}
 
 	bool Editbox::ValidateNumeric(const std::wstring& text) const
@@ -293,20 +314,19 @@ namespace gui
 			outtext.assign(outtext.length(), m_maskChar);
 		float cursor = m_font->getFormattedTextExtent(outtext.substr(0, offset), Rect(), m_format);
 		float width = m_area.getWidth() - 6.f;
-		float diff = cursor - width;
-		if(diff > 0.f)
+		// the caret right of the box: scroll the text left until it shows
+		if(cursor + m_editOffset > width)
+			m_editOffset = width - cursor;
+		// the caret left of the box: scroll right until it shows
+		if(cursor + m_editOffset < 0.f)
+			m_editOffset = -cursor;
+		// no empty space after scrolled text: a box that grew, or text that
+		// got shorter, scrolls back as far as the text allows
+		if(m_editOffset < 0.f)
 		{
-			// if we out of widget rect
-			// move text cursor to be visible
-			if(m_editOffset > -diff)
-			{
-				m_editOffset = -diff;
-			}
-		}
-		else
-		{
-			if(-m_editOffset > cursor)
-				m_editOffset = -cursor;
+			float total = m_font->getFormattedTextExtent(outtext, Rect(), m_format);
+			if(total + m_editOffset < width)
+				m_editOffset = (std::min)(0.f, width - total);
 		}
 		invalidate();
 	}
@@ -326,6 +346,7 @@ namespace gui
 
 	void Editbox::render(const Rect& finalRect, const Rect& finalClip)
 	{
+		Font::SpacingScope spacing(m_font.get(), m_spacing);
 		float left = 0;
 		float right = 0;
 		Rect componentRect;
@@ -608,6 +629,7 @@ namespace gui
 
 	void KeyBinder::render(const Rect& finalRect, const Rect& finalClip)
 	{
+		Font::SpacingScope spacing(m_font.get(), m_spacing);
 		float left = 0;
 		float right = 0;
 		Rect componentRect;

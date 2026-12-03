@@ -24,6 +24,8 @@
 #include "list.h"
 #include "combobox.h"
 #include "markuptext.h"
+#include "propertylist.h"
+#include "properties.h"
 #include "utils.h"
 
 
@@ -64,6 +66,8 @@ WindowManager::WindowManager(System& sys, const std::string& scheme) :
 	m_factory->registerCreator<Combobox>();
 	m_factory->registerCreator<MarkupBase>();
 	m_factory->registerCreator<MarkupText>();
+	m_factory->registerCreator<PropertyList>();
+	registerWindowProperties();
 	m_registredTypes = m_factory->getTypesList();	
 }
 
@@ -239,6 +243,9 @@ FontPtr WindowManager::loadFont(const std::string& name)
 	{
 		m_system.logEvent(log::system, std::string("The font ") + name + " successfully loaded.");
 		m_fontRegistry[name] = font;
+		// and by the name it gives itself, which Label::getFontName shows:
+		// loading that name again finds this font
+		m_fontRegistry.emplace(font->getName(), font);
 		return font;
 	}
 	m_system.logEvent(log::error, std::string("The font ") + name + " cannot be loaded.");

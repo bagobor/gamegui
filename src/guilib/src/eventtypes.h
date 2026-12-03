@@ -10,6 +10,14 @@ namespace gui
 		struct TrackEvent {};
 		struct SizedEvent {};
 		struct MovedEvent {};
+		/// A Checkbox the user toggled (not setChecked).
+		struct StateChangedEvent {};
+		/// An Editbox whose text the user is done with: Return was pressed
+		/// or it lost the focus.
+		struct TextAcceptedEvent {};
+		/// A window being destroyed: sent from its destructor, so only its
+		/// address is left to compare.
+		struct DestroyedEvent {};
 
 		struct NamedEvent
 		{

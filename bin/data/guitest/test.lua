@@ -202,6 +202,18 @@ function Gallery.onMenu()
 	args.handled = true
 end
 
+-- Property inspector ---------------------------------------------------------
+
+-- Shows the properties of the named window in the Inspector window.
+function Gallery.inspect(name)
+	local target = gui:find(name)
+	assert(target ~= nil, "no window named " .. name)
+	local inspector = gui:find("Inspector")
+	to_propertylist(gui:find("Inspector.Pane.Properties")).target = target
+	to_framewindow(inspector).caption = "Inspector: " .. name
+	inspector.visible = true
+end
+
 -- Checks for guitest/controls.script ------------------------------------------
 
 -- Fails (and so fails the script line) unless the label reads 'text'.

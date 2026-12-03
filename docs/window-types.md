@@ -32,6 +32,7 @@ together.
 | [`ProgressBar`](#progressbar) | `Progress` | `base\progressbar.xml` | `BaseWindow`, cast to `Progress` |
 | [`ImageBar`](#imagebar) | `Progress` | `base\imagebar.xml` | `BaseWindow`, cast to `Progress` |
 | [`ScrollPane`](#scrollpane) | `WindowBase` | `base\scrollpane.xml` | `ScrollPane` |
+| [`PropertyList`](#propertylist) | `WindowBase` | none | `PropertyList` |
 | [`BaseList`](#baselist) | `Panel` | none | `BaseList` |
 | [`ListBox`](#listbox) | `BaseList` | `base\listbox.xml` | `ListBox` |
 | [`CategorizedList`](#categorizedlist) | `BaseList` | `base\categorizedlist.xml` | `CategorizedList` |
@@ -158,7 +159,7 @@ wide as its widest line and as tall as its lines.
 | `Text` | text | The text to show |
 | `Font` | font | The font; see the attributes below |
 | `Formatting` | formatting | Horizontal alignment and word wrap. The template sets `Centred` |
-| `Spacing` | number | Passed to the font as its spacing. The font object is shared by every window that uses it |
+| `Spacing` | number | Spacing between letters, as a factor. Only this window's text uses it, not the font's other users |
 | `Centred` | bool | `true` (the initial value) centres the text block vertically in the area. With `false` the label changes its own height to fit the lines whenever its text is set from script |
 
 `<Font>` takes three optional attributes for a plain drop shadow, which is the text drawn once
@@ -460,7 +461,9 @@ It raises `On_Tracked` as a `Slider` does.
 ## Checkbox
 
 A box that is checked or not, with a label to its right. Template: `base\checkbox.xml`.
-With `fit` in a [layout](xml-reference.md#layouts) it is its box, a 4 unit space and its text.
+With `fit` in a [layout](xml-reference.md#layouts) it is its box, a 4 unit space and its text. The
+box is drawn as tall as the check box and keeps its image's shape, so a taller check box has a
+wider box.
 
 | Property | Value | Meaning |
 | --- | --- | --- |
@@ -801,6 +804,58 @@ with its children, and the pane's scroll range follows it.
 				<On_Load>this:setTarget(this:find("PaneText"))</On_Load>
 			</Events>
 		</ScrollPane>
+	</Children>
+</root>
+```
+
+## PropertyList
+
+A column of rows that shows the properties of another window and edits them: one row per
+property, with its name on the left and its value on the right. A bool gets a checkbox, a
+read-only property (`Type`) plain text, anything else a text box. A toggle applies at once; a
+text box applies when Return is pressed or it loses focus. Text the property cannot take is
+logged as a warning and replaced by the value the window kept, and so is a number outside the
+range the property allows (`Transition` is 0 up to 60 seconds). A text box that loses focus with
+its text unchanged sets nothing. There is no template for it: the
+rows are built from `base\label.xml`, `base\checkbox.xml` and `base\editbox.xml`.
+
+The properties are the XML properties of the window's type and the types it extends, in
+alphabetical order, under the same names and in the same text forms (`Pos` is `x y`, `Backcolor`
+is `r g b a`, `Width` is `fit`, `grow`, `120`, `50%` and so on; `Padding` takes four numbers or
+one for all four sides). They are described once in
+`src/guilib/src/properties.cpp` with [cpp-props-nonintrusive](https://github.com/bagobor/cpp-props-nonintrusive), through the
+windows' existing getters and setters; a window of a type with none registered shows those of
+`WindowBase`.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `LabelWidth` | number, 0 or more | Width of the name column. Initially 110 |
+
+What it shows is set from script with `setTarget`. It reads the values again after each edit and
+when the target moves or is resized; call `refresh` after changing the target some other way.
+A text box that is being typed in keeps its text. The list does not own its target: when the
+target is destroyed its rows go at once. Changing the target from a script that an edit runs is
+safe. It is a [layout](xml-reference.md#layouts) column with
+`<Height>fit</Height>`, so it grows with its rows and is usually the target of a `ScrollPane`.
+
+```xml
+<root>
+	<Children>
+		<Label name="Subject" file="base\label.xml">
+			<Properties>
+				<Area>300 10 100 20</Area>
+				<Text>Inspect me</Text>
+			</Properties>
+		</Label>
+		<PropertyList name="Inspector">
+			<Properties>
+				<Area>0 0 260 1</Area>
+				<LabelWidth>70</LabelWidth>
+			</Properties>
+			<Events>
+				<On_Load>this:setTarget(gui:find("Subject"))</On_Load>
+			</Events>
+		</PropertyList>
 	</Children>
 </root>
 ```

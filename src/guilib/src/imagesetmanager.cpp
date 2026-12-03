@@ -322,24 +322,33 @@ namespace gui
 		return retval;
 	}
 
-	ImageOps StringToImageOps(const std::string& str)
+	bool StringToImageOps(const std::string& str, ImageOps& op)
 	{
 		if(str == "Tile" || str == "tile")
-			return ImageOps::Tile;
-		if(str == "Stretch" || str == "stretch")
-			return ImageOps::Stretch;
-		if (str == "None" || str == "none")
-			return ImageOps::None;
-		if (str == "Zoom" || str == "zoom")
-			return ImageOps::Zoom;
-		if (str == "Center" || str == "center")
-			return ImageOps::Center;
-		return ImageOps::Stretch;
+			op = ImageOps::Tile;
+		else if(str == "Stretch" || str == "stretch")
+			op = ImageOps::Stretch;
+		else if (str == "None" || str == "none")
+			op = ImageOps::None;
+		else if (str == "Zoom" || str == "zoom")
+			op = ImageOps::Zoom;
+		else if (str == "Center" || str == "center")
+			op = ImageOps::Center;
+		else
+			return false;
+		return true;
+	}
+
+	ImageOps StringToImageOps(const std::string& str)
+	{
+		ImageOps op = ImageOps::Stretch;
+		StringToImageOps(str, op);
+		return op;
 	}
 
 	const std::string& ImageOpsToString(ImageOps op)
 	{
-		if (op > ImageOps::Tile) op = ImageOps::Stretch;
+		if (op > ImageOps::Center) op = ImageOps::Stretch;
 		static const std::string type_names[] = { "Stretch", "Tile", "None", "Zoom", "Center" };
 		return type_names[(unsigned)op];
 	}

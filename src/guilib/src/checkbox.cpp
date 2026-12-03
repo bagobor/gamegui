@@ -5,6 +5,7 @@
 #include "windowmanager.h"
 #include "renderer.h"
 #include "utils.h"
+#include "eventtypes.h"
 
 #include "../xml/xml.h"
 
@@ -65,6 +66,7 @@ namespace gui
 				EventArgs a;
 				a.name = "On_StateChanged";
 				callHandler(&a);
+				send(events::StateChangedEvent());
 			}
 		}
 		invalidate();
@@ -89,6 +91,7 @@ namespace gui
 				EventArgs a;
 				a.name = "On_StateChanged";
 				callHandler(&a);
+				send(events::StateChangedEvent());
 				invalidate();
 			}
 			return true;
@@ -130,8 +133,12 @@ namespace gui
 		{
 			Size imgSize = Renderer::blendSize(from, to, w);
 			Rect dest(finalRect);
-			dest.setWidth(imgSize.width);
-			offset += imgSize.width;
+			// the box fills the height and keeps its image's shape, so a
+			// check box taller than its image draws a bigger box, not a
+			// stretched one
+			const float boxWidth = BoxWidth(imgSize, finalRect.getHeight());
+			dest.setWidth(boxWidth);
+			offset += boxWidth;
 			r.drawBlend(from, to, w, dest, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		
@@ -142,6 +149,12 @@ namespace gui
 		Label::render(desttext, finalClip);	
 	}
 
+	float Checkbox::BoxWidth(const Size& image, float height)
+	{
+		if (image.height <= 0.f) return image.width;
+		return image.width * height / image.height;
+	}
+
 	Size Checkbox::getPreferredSize()
 	{
 		Size text;
@@ -150,7 +163,10 @@ namespace gui
 		Size box;
 		if (m_imgUnchecked)
 			box = m_imgUnchecked->size();
-		return Size(std::ceil(box.width) + TextSpacing + text.width, (std::max)(std::ceil(box.height), text.height));
+		// the box is drawn as tall as the window and as wide as that height
+		// makes it, so its width is the one at the height asked for
+		const float height = (std::max)(std::ceil(box.height), text.height);
+		return Size(std::ceil(BoxWidth(box, height)) + TextSpacing + text.width, height);
 	}
 
 	void Checkbox::init(xml::node& node)

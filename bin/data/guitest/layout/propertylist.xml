@@ -1,0 +1,19 @@
+<?xml version="1.0" ?>
+<!-- propertylist_test: a PropertyList (a column as high as its rows) and a
+     label for it to show. -->
+<root>
+	<Children>
+		<Label name="Subject" file="base\label.xml">
+			<Properties>
+				<Area>300 10 100 20</Area>
+				<Text>Subject</Text>
+			</Properties>
+		</Label>
+		<PropertyList name="Inspector">
+			<Properties>
+				<Area>0 0 260 1</Area>
+				<LabelWidth>70</LabelWidth>
+			</Properties>
+		</PropertyList>
+	</Children>
+</root>

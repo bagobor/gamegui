@@ -809,6 +809,34 @@
 				</WindowBase>
 			</Children>
 		</FrameWindow>
+		<!-- Property inspector: hidden until Gallery.inspect(name) shows the
+		     properties of a window in it (guitest/controls.script does). -->
+		<FrameWindow name="Inspector" file="guitest\testfr.xml" >
+			<Properties>
+				<Area>10 300 330 440</Area>
+				<AlwaysOnTop>true</AlwaysOnTop>
+				<Title>Inspector</Title>
+				<Visible>false</Visible>
+			</Properties>
+			<Children>
+				<ScrollPane name="Pane" file="base\scrollpane.xml">
+					<Properties>
+						<Area>10 40 316 386</Area>
+					</Properties>
+					<Children>
+						<PropertyList name="Properties">
+							<Properties>
+								<Area>0 0 297 1</Area>
+								<LabelWidth>110</LabelWidth>
+							</Properties>
+						</PropertyList>
+					</Children>
+					<Events>
+						<On_Load>to_scrollpane(this):setTarget(this:find("Properties"))</On_Load>
+					</Events>
+				</ScrollPane>
+			</Children>
+		</FrameWindow>
 	</Children>
 	<Events>
 		<On_Load>Gallery.onLoad()</On_Load>

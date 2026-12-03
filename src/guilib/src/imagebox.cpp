@@ -24,7 +24,12 @@ namespace gui
 
 	void ImageBox::setImageset(const std::string& set)
 	{
-		m_imgset = m_system.getWindowManager().loadImageset(set);
+		ImagesetPtr loaded = m_system.getWindowManager().loadImageset(set);
+		if (!loaded && !set.empty())
+			return;
+		m_imgset = loaded;
+		// the image always belongs to the set the box has
+		m_img = (m_imgset && m_img) ? (*m_imgset)[m_img->name()] : nullptr;
 		invalidate();
 	}
 

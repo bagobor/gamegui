@@ -119,6 +119,7 @@ void WindowBase::bringToBack()
 
 WindowBase::~WindowBase()
 {
+	send(events::DestroyedEvent());
 	m_system.onWindowDestroyed(this);
 	m_system.getRenderer().clearCache(this);
 }

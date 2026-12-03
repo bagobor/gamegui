@@ -493,6 +493,14 @@
       "properties": [],
       "events": []
     },
+    "PropertyList": {
+      "extends": "WindowBase",
+      "template": null,
+      "properties": [
+        "LabelWidth"
+      ],
+      "events": []
+    },
     "BaseList": {
       "extends": "Panel",
       "template": null,
