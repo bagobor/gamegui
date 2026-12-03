@@ -41,7 +41,16 @@ namespace gui
 				std::string::const_iterator at = it;
 				uint32_t cp = 0xFFFD;
 				try { cp = utf8::next(at, text.end()); }
-				catch (const utf8::exception&) { at = it + 1; }
+				catch (const utf8::exception&)
+				{
+					// one U+FFFD for a cut sequence: skip the continuation
+					// bytes its lead byte promised
+					const unsigned char lead = (unsigned char)*it;
+					size_t more = lead >= 0xF0 && lead <= 0xF4 ? 3 : lead >= 0xE0 && lead <= 0xEF ? 2 : lead >= 0xC2 && lead <= 0xDF ? 1 : 0;
+					at = it + 1;
+					while (more-- > 0 && at != text.end() && ((unsigned char)*at & 0xC0) == 0x80)
+						++at;
+				}
 				it = at;
 				if (cp > 0xFFFF)
 				{

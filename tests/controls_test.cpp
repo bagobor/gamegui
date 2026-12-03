@@ -193,6 +193,10 @@ namespace
 		CHECK(edit->getText() == "123", "editbox: setMaxLength cuts before a surrogate pair");
 		CHECK(gui::UTF8ToUTF16("a\xFF" "b") == L"a\xFFFD" L"b",
 			"utf: a byte that is not UTF-8 reads as U+FFFD, not thrown");
+		CHECK(gui::UTF8ToUTF16("\xFF" + face) == gui::UTF8ToUTF16("\xEF\xBF\xBD" + face),
+			"utf: an emoji after a bad byte is kept");
+		CHECK(gui::UTF8ToUTF16("a\xE2\x82") == L"a\xFFFD",
+			"utf: a cut sequence reads as one U+FFFD");
 		CHECK(gui::UTF16ToUTF8(std::wstring(L"a") + (wchar_t)0xD83D) == "a",
 			"utf: an unpaired surrogate is dropped, not thrown");
 		CHECK(gui::PointToString(gui::point(10.f, 20.f)) == "10 20"
