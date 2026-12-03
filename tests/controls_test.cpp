@@ -129,6 +129,36 @@ namespace
 		CHECK(edit->getText() == "123", "editbox: setMaxLength cuts before a surrogate pair");
 		CHECK(gui::UTF16ToUTF8(std::wstring(L"a") + (wchar_t)0xD83D) == "a",
 			"utf: an unpaired surrogate is dropped, not thrown");
+
+		// a surrogate pair is one character to the caret, Backspace and Delete
+		using K = gui::EventArgs;
+		auto key = [&](gui::EventArgs::Keys k) { edit->onKeyboardButton(k, K::Down); edit->onKeyboardButton(k, K::Up); };
+		edit->setSize(gui::Size(200.f, 24.f));
+		edit->setMaxLength(100);
+		// (checked by what is left after the next edit: a half pair would read
+		// as nothing, so the text alone could not tell)
+		edit->setText("a" + face);           // caret at the end
+		key(K::K_BACK);
+		key(K::K_BACK);
+		CHECK(edit->getText().empty(), "editbox: two Backspaces remove a pair and a letter");
+		edit->setText(face + "b");
+		key(K::K_LEFT);                      // before b
+		key(K::K_LEFT);                      // before the face, not inside it
+		edit->onChar(L"z");
+		CHECK(edit->getText() == "z" + face + "b", "editbox: Left steps over a whole pair");
+		key(K::K_DELETE);
+		key(K::K_DELETE);
+		CHECK(edit->getText() == "z", "editbox: Delete removes a whole pair");
+
+		// typed past U+FFFF, the way System::handleChar passes it on
+		edit->setText("x");
+		const unsigned code = 0x1F600;
+		const wchar_t typed[3] = { (wchar_t)(sizeof(wchar_t) == 2 ? 0xD83D : code),
+			(wchar_t)(sizeof(wchar_t) == 2 ? 0xDE00 : 0), 0 };
+		edit->onChar(typed);
+		CHECK(edit->getText() == "x" + face, "editbox: a typed character past U+FFFF is kept whole");
+		key(K::K_BACK);
+		CHECK(edit->getText() == "x", "editbox: and one Backspace removes it");
 	}
 
 	void test_load_non_root()

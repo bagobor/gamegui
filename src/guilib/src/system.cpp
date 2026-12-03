@@ -580,11 +580,16 @@ bool System::handleChar(unsigned int code)
 {
 	// Windows take the character as a terminated wide string. wchar_t is
 	// 16 bits wide on Windows and 32 elsewhere, so the code is copied into
-	// one rather than read in place.
+	// one rather than read in place; past U+FFFF a 16-bit one gets the
+	// surrogate pair.
+	if (code > 0x10FFFF)
+		return false;
+	wchar_t text[3] = { (wchar_t)code, 0, 0 };
 	if (sizeof(wchar_t) == 2 && code > 0xFFFF)
-		return false; // outside the plane the text code handles
-
-	const wchar_t text[2] = { (wchar_t)code, 0 };
+	{
+		text[0] = (wchar_t)(0xD800 + ((code - 0x10000) >> 10));
+		text[1] = (wchar_t)(0xDC00 + ((code - 0x10000) & 0x3FF));
+	}
 
 	if(m_exclusiveInputWindow)
 		return m_exclusiveInputWindow->onChar(text);

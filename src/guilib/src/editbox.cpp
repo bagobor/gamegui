@@ -17,6 +17,58 @@ namespace gui
 {
 	namespace
 	{
+		bool isLead(wchar_t c) { return (unsigned)c >= 0xD800 && (unsigned)c <= 0xDBFF; }
+		bool isTrail(wchar_t c) { return (unsigned)c >= 0xDC00 && (unsigned)c <= 0xDFFF; }
+
+		/// The caret position one character before pos: a surrogate pair is
+		/// one character.
+		size_t prevPos(const std::wstring& text, size_t pos)
+		{
+			if (pos == 0) return 0;
+			if (pos > text.length()) return text.length();
+			--pos;
+			if (pos > 0 && isTrail(text[pos]) && isLead(text[pos - 1]))
+				--pos;
+			return pos;
+		}
+
+		/// The caret position one character after pos.
+		size_t nextPos(const std::wstring& text, size_t pos)
+		{
+			if (pos >= text.length()) return text.length();
+			++pos;
+			if (pos < text.length() && isLead(text[pos - 1]) && isTrail(text[pos]))
+				++pos;
+			return pos;
+		}
+
+		/// pos moved off the middle of a surrogate pair.
+		size_t snapPos(const std::wstring& text, size_t pos)
+		{
+			if (pos > 0 && pos < text.length() && isTrail(text[pos]) && isLead(text[pos - 1]))
+				--pos;
+			return pos;
+		}
+
+		/// Typed text as the UTF-16 units the box stores: a code point past
+		/// U+FFFF arrives as one unit where wchar_t is 32 bits wide.
+		std::wstring toUnits(const wchar_t* text)
+		{
+			std::wstring out;
+			for (; text && *text; ++text)
+			{
+				const unsigned c = (unsigned)*text;
+				if (c > 0xFFFF && c <= 0x10FFFF)
+				{
+					out += (wchar_t)(0xD800 + ((c - 0x10000) >> 10));
+					out += (wchar_t)(0xDC00 + ((c - 0x10000) & 0x3FF));
+				}
+				else if (c <= 0xFFFF)
+					out += (wchar_t)c;
+			}
+			return out;
+		}
+
 		/// Shortens text to at most length units without splitting a
 		/// surrogate pair.
 		void cutText(std::wstring& text, size_t length)
@@ -146,11 +198,10 @@ namespace gui
 			switch(key)
 			{
 			case EventArgs::K_LEFT:
-				if(m_caretPos > 0)
-					setCaretPos(m_caretPos-1);
+				setCaretPos(prevPos(m_editText, m_caretPos));
 				break;
 			case EventArgs::K_RIGHT:
-				setCaretPos(m_caretPos+1);
+				setCaretPos(nextPos(m_editText, m_caretPos));
 				break;
 			case EventArgs::K_HOME:
 				setCaretPos(0);
@@ -202,9 +253,10 @@ namespace gui
 		if (m_readOnly)
 			return true;
 
+		const std::wstring units = toUnits(text);
 		if(m_numeric)
 		{
-			if(!ValidateNumeric(std::wstring(text)))
+			if(!ValidateNumeric(units))
 				return true;
 		}
 
@@ -215,11 +267,12 @@ namespace gui
 			setCaretPos(m_selectionStart);
 		}
 		clearSelection();
-		size_t newLen = m_editText.length() + 1;
-		if (newLen <= m_maxLength)
+		size_t newLen = m_editText.length() + units.length();
+		if (!units.empty() && newLen <= m_maxLength)
 		{
-			m_editText.insert(m_caretPos, text);
-			setCaretPos(m_caretPos+1);
+			const size_t at = (std::min)(snapPos(m_editText, m_caretPos), m_editText.length());
+			m_editText.insert(at, units);
+			setCaretPos(at + units.length());
 		}
 		invalidate();
 		return Label::onChar(text);
@@ -268,7 +321,7 @@ namespace gui
 				outtext.assign(outtext.length(), m_maskChar);
 			ret = m_font->getCharAtPixel(outtext, local.x);
 		}
-		return ret;
+		return snapPos(m_editText, ret);
 	}
 
 	void Editbox::clampCaret()
@@ -287,8 +340,9 @@ namespace gui
 		}
 		else
 		{
-			if(m_caretPos < m_editText.length())
-				m_editText.erase(m_caretPos, 1);
+			const size_t at = snapPos(m_editText, m_caretPos);
+			if(at < m_editText.length())
+				m_editText.erase(at, nextPos(m_editText, at) - at);
 		}
 		invalidate();
 		Label::onChar(L"");
@@ -303,10 +357,12 @@ namespace gui
 		}
 		else
 		{
-			if(m_caretPos > 0)
+			const size_t end = (std::min)(snapPos(m_editText, m_caretPos), m_editText.length());
+			if(end > 0)
 			{
-				setCaretPos(m_caretPos-1);
-				m_editText.erase(m_caretPos, 1);
+				const size_t start = prevPos(m_editText, end);
+				m_editText.erase(start, end - start);
+				setCaretPos(start);
 			}
 		}
 		invalidate();
