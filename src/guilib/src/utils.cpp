@@ -33,8 +33,33 @@ namespace gui
 	std::string UTF16ToUTF8(const std::wstring& wtext)
 	{	
 		std::string out;
-		utf8::utf16to8(wtext.begin(), wtext.end(), std::back_inserter(out));
-		return out;	
+		try
+		{
+			utf8::utf16to8(wtext.begin(), wtext.end(), std::back_inserter(out));
+		}
+		catch (const utf8::exception&)
+		{
+			// an unpaired surrogate (a pair split by editing): drop it
+			std::wstring clean;
+			clean.reserve(wtext.size());
+			for (size_t i = 0; i < wtext.size(); ++i)
+			{
+				const unsigned c = (unsigned)wtext[i];
+				const bool lead = c >= 0xD800 && c <= 0xDBFF;
+				const bool trail = c >= 0xDC00 && c <= 0xDFFF;
+				if (lead && i + 1 < wtext.size()
+					&& (unsigned)wtext[i + 1] >= 0xDC00 && (unsigned)wtext[i + 1] <= 0xDFFF)
+				{
+					clean += wtext[i];
+					clean += wtext[++i];
+				}
+				else if (!lead && !trail)
+					clean += wtext[i];
+			}
+			out.clear();
+			utf8::utf16to8(clean.begin(), clean.end(), std::back_inserter(out));
+		}
+		return out;
 	}
 
 	point StringToPoint(const std::string& str)

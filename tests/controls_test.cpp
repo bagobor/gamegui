@@ -10,6 +10,7 @@
 #include "src/label.h"
 #include "src/list.h"
 #include "src/slider.h"
+#include "src/utils.h"
 #include "test_support.h"
 
 #include <cstdio>
@@ -116,6 +117,18 @@ namespace
 		CHECK(edit->getText() == "1234ab", "editbox: appendText adds to the edited text");
 		edit->appendText("cdefgh");
 		CHECK(edit->getText() == "1234abcdef", "editbox: appendText keeps MaxLength");
+
+		// U+1F600 is two UTF-16 units: a cut never splits it
+		const std::string face = "\xF0\x9F\x98\x80";
+		edit->setMaxLength(5);
+		edit->setText("1234" + face);
+		CHECK(edit->getText() == "1234", "editbox: setText cuts before a surrogate pair");
+		edit->setMaxLength(10);
+		edit->setText("123" + face + "56");
+		edit->setMaxLength(4);
+		CHECK(edit->getText() == "123", "editbox: setMaxLength cuts before a surrogate pair");
+		CHECK(gui::UTF16ToUTF8(std::wstring(L"a") + (wchar_t)0xD83D) == "a",
+			"utf: an unpaired surrogate is dropped, not thrown");
 	}
 
 	void test_load_non_root()

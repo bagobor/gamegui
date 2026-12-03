@@ -15,6 +15,24 @@
 
 namespace gui
 {
+	namespace
+	{
+		/// Shortens text to at most length units without splitting a
+		/// surrogate pair.
+		void cutText(std::wstring& text, size_t length)
+		{
+			if (text.length() <= length)
+				return;
+			if (length > 0)
+			{
+				const unsigned last = (unsigned)text[length - 1];
+				if (last >= 0xD800 && last <= 0xDBFF)
+					--length;
+			}
+			text.resize(length);
+		}
+	}
+
 	Editbox::Editbox(System& sys, const std::string& name) :
 		Label(sys, name),
 		m_backImg(0),
@@ -45,8 +63,7 @@ namespace gui
 	{
 		invalidate();
 		m_editText = UTF8ToUTF16(text);
-		if(m_editText.length() > m_maxLength)
-			m_editText.resize(m_maxLength);
+		cutText(m_editText, m_maxLength);
 		m_text = UTF16ToUTF8(m_editText);
 		// new text starts unscrolled: an offset kept from the old text (or
 		// from a narrower box) could leave the new one wholly out of view
@@ -337,12 +354,9 @@ namespace gui
 	{
 		clearSelection();
 		m_maxLength = l;
-		if (m_caretPos > m_maxLength)
-			m_caretPos = m_maxLength;
-		size_t curLength = m_editText.length();
-		ptrdiff_t diff = curLength - m_maxLength;
-		if (diff > 0)
-			m_editText.erase(curLength - diff, diff);
+		cutText(m_editText, m_maxLength);
+		if (m_caretPos > m_editText.length())
+			m_caretPos = m_editText.length();
 		invalidate();
 	}
 
