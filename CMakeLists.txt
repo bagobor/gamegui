@@ -350,6 +350,11 @@ if(GAMEGUI_RENDERER_SOFTWARE)
 	target_include_directories(guiplatform_software PUBLIC src)
 	target_link_libraries(guiplatform_software PUBLIC guilib guiplatform_common)
 	target_compile_definitions(guiplatform_software PRIVATE _CRT_SECURE_NO_WARNINGS)
+	# The per-pixel loops fuse multiply-adds by hand where the NEON ones
+	# do; GCC fusing others on its own would round the two apart.
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+		target_compile_options(guiplatform_software PRIVATE -ffp-contract=off)
+	endif()
 endif()
 
 if(GAMEGUI_BUILD_SAMPLE)
