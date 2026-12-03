@@ -1,6 +1,4 @@
 BUGS:
-  ☐ script files run once per XML file; they should run once per object (maybe a bad idea, needs thought).
-  ☐ the 'name' property does not work - something goes wrong with overloaded functions. Plain getName works.
+  ☐ every window made from one layout runs that layout's script in the same global environment, so their global functions and tables overwrite each other.
   ☐ PropertyList based on non-intrusive properties
-  ☐ check that objects are deleted correctly.
-  ☐ pass `this` to a script and get it back as a luabind::object - the object's script table, which can then be used and stored.
+  ☐ check object deletion under a sanitizer (no leaks reported by `leaks`; use-after-free unchecked).
