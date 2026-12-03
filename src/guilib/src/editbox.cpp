@@ -164,6 +164,8 @@ namespace gui
 
 	bool Editbox::onFocusGained()
 	{
+		if (!m_caretShown)
+			invalidate();
 		m_caretShown = true;
 		m_caretTime = 0.f;
 		if (m_caretBlink > 0.f)

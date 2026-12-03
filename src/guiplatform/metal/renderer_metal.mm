@@ -544,8 +544,10 @@ namespace gui
 				fs.kept.keep(version, scale.width, scale.height, m_pixelScale);
 				fs.keptEnd = fs.used;
 			}
-			else
-				fs.kept.invalidate();
+			else if (first)
+				fs.kept.invalidate();	// partly kept, partly filled
+			// a later render() in the frame filled after keptEnd: what the
+			// first one kept stays (a new buffer already dropped it)
 		}
 	}
 }

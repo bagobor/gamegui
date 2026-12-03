@@ -103,6 +103,7 @@ private:
 	static void OnKeyfun(GLFWwindow*, int key, int scancode, int action, int mods);
 	static void OnCharfun(GLFWwindow*, unsigned int codepoint);
 	static void OnFocusfun(GLFWwindow*, int focused);
+	static void OnRefreshfun(GLFWwindow*);
 
 	bool writeScreenshot(const std::string& filename, const std::vector<unsigned char>& pixels);
 
@@ -115,6 +116,8 @@ private:
 	size_t m_benchWarmup = 0;
 	size_t m_skipped = 0;
 	int m_shown_fb_w = 0, m_shown_fb_h = 0;
+	// the window system asked for the window to be drawn again
+	bool m_refresh = false;
 	FrameTimes m_times;
 	size_t m_width, m_height;
 	size_t m_fb_width, m_fb_height;

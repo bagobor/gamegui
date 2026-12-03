@@ -486,7 +486,6 @@ void Renderer::appendCached(const DrawCache& cache)
 	if (!m_capture.cache)
 	{
 		// the frame is the last one again only while the same caches come
-		// in the same order
 		// in the same order: a window that came, went or moved in the
 		// order changes what is drawn over what, where it is and where
 		// every window drawn after it is

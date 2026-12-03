@@ -297,7 +297,9 @@ namespace gui
 				}
 
 			auto ibuffer = index_buffer::create(INDEXBUFFER_CAPACITY*sizeof(unsigned short), data);
-			auto vbuffer = vertex_buffer::create(VERTEXBUFFER_CAPACITY * sizeof(QuadVertex), nullptr, true);
+			// render() draws from a buffer per draw (m_drawMeshes); this mesh
+			// only lends them its index buffer and layout
+			auto vbuffer = vertex_buffer::create(0, nullptr, true);
 
 			delete[] data;
 

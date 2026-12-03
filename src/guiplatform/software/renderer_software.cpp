@@ -575,15 +575,15 @@ namespace gui
 
 			// Marks the tiles a rect of pixels [x0, x1) x [y0, y1) touches,
 			// after padding it and clamping it to the target.
-			void markPixels(double x0, double y0, double x1, double y1)
+			void markPixels(double x0, double y0, double x1, double y1, double pad = kDamagePad)
 			{
 				if (!(x0 < x1) || !(y0 < y1))
 					return;
 				const double w = (double)target.width, h = (double)target.height;
-				x0 = (std::max)(std::floor(x0) - kDamagePad, 0.0);
-				y0 = (std::max)(std::floor(y0) - kDamagePad, 0.0);
-				x1 = (std::min)(std::ceil(x1) + kDamagePad, w);
-				y1 = (std::min)(std::ceil(y1) + kDamagePad, h);
+				x0 = (std::max)(std::floor(x0) - pad, 0.0);
+				y0 = (std::max)(std::floor(y0) - pad, 0.0);
+				x1 = (std::min)(std::ceil(x1) + pad, w);
+				y1 = (std::min)(std::ceil(y1) + pad, h);
 				if (!(x0 < x1) || !(y0 < y1))
 					return;
 				const unsigned int tx0 = (unsigned int)x0 / kTile, tx1 = ((unsigned int)x1 - 1) / kTile;
@@ -793,7 +793,12 @@ namespace gui
 					r.height = (unsigned int)(y1 - y0);
 					if (m.keep)
 						m.immediate.push_back(r);
-					m.dirty.push_back(r);
+					// a whole repaint already shows it
+					const PixelRect whole = m.wholeTarget();
+					const bool covered = !m.dirty.empty() && m.dirty.front().x == 0 && m.dirty.front().y == 0
+						&& m.dirty.front().width == whole.width && m.dirty.front().height == whole.height;
+					if (!covered)
+						m.dirty.push_back(r);
 				}
 			}
 		}
@@ -804,8 +809,12 @@ namespace gui
 			// used once: a render() that comes another way draws everything
 			const FrameDamage damage = m_frameDamage;
 			m_frameDamage = FrameDamage();
-			if (!m.active())
+			if (!m.active()) {
+				// the damage is gone with this frame: the next one paints whole
+				m.kept.valid = false;
+				m.immediate.clear();
 				return;
+			}
 
 			// Repaint all of it, or only what changed in the kept frame?
 			const Target& t = m.target;
@@ -830,8 +839,13 @@ namespace gui
 				// GUI units to pixels, as quads() and fillQuadVertices place them
 				const double sx = (double)t.width / viewport.w * scale.width;
 				const double sy = (double)t.height / viewport.h * scale.height;
+				// Snapping to the pixel grid moves an edge by less than
+				// 1 / pixel scale GUI units: as many target pixels as a GUI
+				// unit covers, over the pixel scale.
+				const double perUnit = (std::max)((double)t.width / viewport.w, (double)t.height / viewport.h);
+				const double pad = (std::max)((double)kDamagePad, std::ceil(perUnit / m_pixelScale) + 1.0);
 				for (const Rect& r : damage.rects)
-					m.markPixels(r.m_left * sx, r.m_top * sy, r.m_right * sx, r.m_bottom * sy);
+					m.markPixels(r.m_left * sx, r.m_top * sy, r.m_right * sx, r.m_bottom * sy, pad);
 				for (const PixelRect& r : m.immediate)
 					m.markPixels(r.x, r.y, (double)r.x + r.width, (double)r.y + r.height);
 				// most of it: drawing it whole costs about the same
