@@ -6,6 +6,7 @@
 #include "guilib.h"
 #include "src/events.h"
 #include "src/menu.h"
+#include "src/textshaper.h"
 #include "test_support.h"
 
 #include <algorithm>
@@ -275,6 +276,28 @@ namespace
 			fail("wrapping trims the space at a break");
 		if (font->getFormattedLineCount(std::wstring(L"word word"), gui::Rect(0, 0, word + 2.f, 0), gui::WordWrapLeftAligned) != 2)
 			fail("two words wrap to two lines");
+
+		// a line separator ends a line even where text does not wrap, and
+		// the line count says so, as drawText draws it
+		if (font->getFormattedLineCount(std::wstring(L"a\u2028b"), gui::Rect(0, 0, 100.f, 0), gui::LeftAligned) != 2)
+			fail("a line separator counts as a line break");
+
+		// A font Skribidi cannot read is laid out by the font's fallback: a
+		// glyph per character, wrapped at spaces.
+		gui::TextShaper shaper;
+		if (shaper.setFont("not a font", 10, 16.f))
+			fail("Skribidi reads a font that is not one");
+		shaper.setFallback([](uint32_t codepoint, float& advance) { advance = 10.f; return codepoint; });
+		gui::ShapedTextPtr one = shaper.shape(L"ab cd", 5, 0.f);
+		if (one->lines.size() != 1 || one->glyphs.size() != 5 || one->lines[0].advance != 50.f)
+			fail("the fallback lays text out on one line");
+		gui::ShapedTextPtr two = shaper.shape(L"ab cd", 5, 35.f);
+		if (two->lines.size() != 2 || two->lines[0].end != 2 || two->lines[1].begin != 3
+			|| two->lines[1].glyphCount != 2 || two->glyphs[2].x != 0.f || two->glyphs[2].offset != 3)
+			fail("the fallback wraps at the space");
+		gui::ShapedTextPtr word_split = shaper.shape(L"abcdef", 6, 25.f);
+		if (word_split->lines.size() != 3)
+			fail("the fallback breaks a word wider than the line");
 		return failures;
 	}
 

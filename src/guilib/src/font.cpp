@@ -154,6 +154,9 @@ namespace gui
 		for (uint32_t i = 0; i < l.glyphCount; ++i)
 		{
 			const ShapedGlyph& g = shaped.glyphs[l.firstGlyph + i];
+			// glyph 0 is not drawn (drawShapedLine), so it reaches nowhere
+			if (!g.glyph)
+				continue;
 			if (const FontGlyph* glyph = getGlyphData(g.glyph))
 				if (glyph->getImage())
 					width = std::max(width, g.x + glyph->getRenderedAdvance(1.f));
@@ -228,15 +231,16 @@ namespace gui
 
 	size_t Font::getFormattedLineCount(const std::wstring& text, const Rect& format_area, TextFormatting fmt, float x_scale)
 	{
-		// handle simple non-wrapped cases.
-		if ((fmt == LeftAligned) || (fmt == Centred) || (fmt == RightAligned) || (fmt == Justified))
-			return std::count(text.begin(), text.end(), '\n') + 1;
-
-		const float wrap_width = x_scale > 0.f ? format_area.getWidth() / x_scale : 0.f;
+		// Lines end at line feeds and, wrapped, where they fill the area.
+		// Skribidi also ends one at the other mandatory breaks (a lone CR,
+		// U+2028), as drawText does: count the lines it lays out.
+		const bool wrap = !((fmt == LeftAligned) || (fmt == Centred) || (fmt == RightAligned) || (fmt == Justified));
+		const float wrap_width = !wrap ? 0.f
+			: std::max(x_scale > 0.f ? format_area.getWidth() / x_scale : 0.f, 1e-3f);
 		size_t line_count = 0;
 		forEachParagraph(text, [&](const wchar_t* line, size_t length)
 		{
-			line_count += shapeParagraph(line, length, std::max(wrap_width, 1e-3f))->lines.size();
+			line_count += shapeParagraph(line, length, wrap_width)->lines.size();
 		});
 		return line_count;
 	}

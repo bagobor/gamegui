@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <list>
 #include <memory>
 #include <string>
@@ -68,9 +69,18 @@ namespace gui
 
 		/// Uses the font in 'data' (kept by the caller while the shaper
 		/// lives) at 'size' GUI units per em. Returns false if Skribidi cannot
-		/// read it; shape() then lays out nothing.
+		/// read it; shape() then uses the fallback, or lays out nothing.
 		bool setFont(const void* data, size_t size, float em_size);
 		void clear();
+
+		/// A character's glyph index (0 when the font has none) and its
+		/// advance in GUI units
+		typedef std::function<uint32_t(uint32_t codepoint, float& advance)> GlyphLookup;
+		/// Lays text out with this lookup when Skribidi cannot read the font
+		/// (FreeType reads formats HarfBuzz does not: PCF, BDF, Type 1, WOFF):
+		/// a glyph per character, no shaping or reordering, lines broken at
+		/// spaces. Set after setFont; clear() forgets it.
+		void setFallback(GlyphLookup lookup) { m_fallback = std::move(lookup); }
 
 		/// Lays out a paragraph (no line feeds). With wrap_width > 0, lines
 		/// break to fit it; otherwise the text is one line.
@@ -80,10 +90,15 @@ namespace gui
 
 	private:
 		ShapedTextPtr layout(const wchar_t* text, size_t length, float wrap_width);
+		// the fallback layout; 'units' maps code points to wchar_t offsets
+		// (empty when they are the same)
+		void layoutSimple(const uint32_t* cps, int32_t count, const std::vector<uint32_t>& units,
+			size_t length, float wrap_width, ShapedText& out) const;
 
 		skb_font_collection_t* m_collection = nullptr;
 		skb_temp_alloc_t* m_temp = nullptr;
 		float m_emSize = 0.f;
+		GlyphLookup m_fallback;
 
 		// The cache, most recently used first. Entries are found by the hash
 		// of their text and width, then compared, so that finding one needs

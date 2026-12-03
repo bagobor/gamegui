@@ -4,6 +4,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_MODULE_H
+#include FT_ADVANCES_H
 
 #include "ftfont.h"
 
@@ -105,6 +106,7 @@ namespace
         uint32_t index = 0;
         unsigned int width = 0, height = 0;
         float bearingX = 0.f, bearingY = 0.f;	// device pixels
+        float advance = 0.f;					// device pixels
         int left = 0, top = 0;					// FreeType's bitmap_left and bitmap_top
         std::vector<uint8_t> pixels;			// width * height, one byte each
         unsigned int x = 0, y = 0;				// its place in the atlas
@@ -184,6 +186,7 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
             g.height = slot->bitmap.rows;
             g.bearingX = slot->metrics.horiBearingX * float(FT_POS_COEF);
             g.bearingY = slot->metrics.horiBearingY * float(FT_POS_COEF);
+            g.advance = slot->metrics.horiAdvance * float(FT_POS_COEF);
             g.left = slot->bitmap_left;
             g.top = slot->bitmap_top;
             g.pixels.resize ((size_t)g.width * g.height);
@@ -256,6 +259,7 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
             {
                 glyph.setOffsetX (g.bearingX * to_units);
                 glyph.setOffsetY (-g.bearingY * to_units);
+                glyph.setAdvance (g.advance * to_units);
                 // the image keeps the size of its texels; the glyph carries the size in GUI units
                 glyph.setImage (img);
                 glyph.SetSize (g.width * to_units, g.height * to_units);
@@ -398,7 +402,20 @@ void FreeTypeFont::updateFont()
 
     // Skribidi lays text out in GUI units: an em is the point size at the
     // screen's resolution, as FreeType was set above.
-    m_shaper.setFont (m_font_data->ptr, m_font_data->size, m_size * m_render.getVertScreenDPI () / 72.0f);
+    if (!m_shaper.setFont (m_font_data->ptr, m_font_data->size, m_size * m_render.getVertScreenDPI () / 72.0f))
+    {
+        // HarfBuzz reads only OpenType and TrueType: lay other fonts out
+        // with FreeType's character map and advances, a glyph per character
+        m_shaper.setFallback ([this] (uint32_t codepoint, float& advance) -> uint32_t
+        {
+            const FT_UInt index = FT_Get_Char_Index (m_fontFace, codepoint);
+            FT_Fixed adv = 0;
+            if (FT_Get_Advance (m_fontFace, index, glyphLoadFlags (m_antiAliased), &adv) != 0)
+                adv = 0;
+            advance = adv / 65536.0f / m_pixelScale;
+            return (uint32_t)index;
+        });
+    }
 }
 
 }

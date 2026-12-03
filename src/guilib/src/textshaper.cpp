@@ -25,6 +25,11 @@ namespace gui
 				+ shaped.lines.capacity() * (sizeof(ShapedLine) + sizeof(float));
 		}
 
+		bool isSpace(uint32_t c)
+		{
+			return c == ' ' || c == '\t' || c == 0x3000;
+		}
+
 		size_t hashKey(std::wstring_view text, float width)
 		{
 			size_t h = std::hash<std::wstring_view>()(text);
@@ -48,6 +53,7 @@ namespace gui
 		m_entries.clear();
 		m_index.clear();
 		m_bytes = 0;
+		m_fallback = nullptr;
 		if (m_collection)
 		{
 			skb_font_collection_destroy(m_collection);
@@ -167,6 +173,12 @@ namespace gui
 			return cp < (int32_t)units.size() ? units[cp] : (uint32_t)length;
 		};
 
+		if (!m_collection && m_fallback && count > 0)
+		{
+			layoutSimple(cps, count, units, length, wrap_width, *result);
+			result->inkWidths.assign(result->lines.size(), -1.f);
+			return result;
+		}
 		if (!m_collection || count == 0)
 		{
 			result->lines.push_back(ShapedLine());
@@ -244,7 +256,7 @@ namespace gui
 					out.advance = g.advance_x;
 					out.glyph = g.gid;
 					out.offset = toUnits(offset);
-					out.space = cps[offset] == ' ' || cps[offset] == '\t' || cps[offset] == 0x3000;
+					out.space = isSpace(cps[offset]);
 					result->glyphs.push_back(out);
 					// marks hang off their base and do not start the line
 					if (g.advance_x != 0.f || left == FLT_MAX)
@@ -276,5 +288,78 @@ namespace gui
 
 		skb_layout_destroy(layout);
 		return result;
+	}
+
+	void TextShaper::layoutSimple(const uint32_t* cps, int32_t count, const std::vector<uint32_t>& units,
+		size_t length, float wrap_width, ShapedText& out) const
+	{
+		auto toUnits = [&](size_t cp) -> uint32_t
+		{
+			if (units.empty())
+				return (uint32_t)cp;
+			return cp < units.size() ? units[cp] : (uint32_t)length;
+		};
+
+		std::vector<uint32_t> gids((size_t)count);
+		std::vector<float> advances((size_t)count);
+		for (int32_t i = 0; i < count; ++i)
+			gids[i] = m_fallback(cps[i], advances[i]);
+
+		auto addLine = [&](size_t begin, size_t end)
+		{
+			ShapedLine line;
+			line.firstGlyph = (uint32_t)out.glyphs.size();
+			line.begin = toUnits(begin);
+			line.end = toUnits(end);
+			float pen = 0.f;
+			for (size_t i = begin; i < end; ++i)
+			{
+				ShapedGlyph g;
+				g.x = pen;
+				g.advance = advances[i];
+				g.glyph = gids[i];
+				g.offset = toUnits(i);
+				g.space = isSpace(cps[i]);
+				out.glyphs.push_back(g);
+				pen += advances[i];
+			}
+			line.glyphCount = (uint32_t)(end - begin);
+			line.advance = pen;
+			out.lines.push_back(line);
+		};
+
+		// Greedy wrapping: a line breaks after the last space that fits, or
+		// inside a word that is wider than the line. Spaces never break a
+		// line by themselves: they hang past its end and are left out.
+		const size_t n = (size_t)count;
+		const bool wrap = wrap_width > 0.f;
+		size_t line_start = 0, last_space = SIZE_MAX, i = 0;
+		float width = 0.f;
+		while (i < n)
+		{
+			if (wrap && i > line_start && !isSpace(cps[i]) && width + advances[i] > wrap_width)
+			{
+				size_t end = i, next = i;
+				if (last_space != SIZE_MAX && last_space > line_start)
+				{
+					end = last_space;
+					next = last_space + 1;
+				}
+				while (end > line_start && isSpace(cps[end - 1]))
+					--end;
+				while (next < n && isSpace(cps[next]))
+					++next;
+				addLine(line_start, end);
+				line_start = i = next;
+				last_space = SIZE_MAX;
+				width = 0.f;
+				continue;
+			}
+			if (isSpace(cps[i]))
+				last_space = i;
+			width += advances[i];
+			++i;
+		}
+		addLine(line_start, n);
 	}
 }
