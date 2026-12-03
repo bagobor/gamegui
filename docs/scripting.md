@@ -482,6 +482,7 @@ bar:updateLayout()
 | | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted |
 | | `setSelection(start, end)`, `clearSelection()` | methods | Selects characters by position; clears the selection |
 | | `setCaretPos(position)` | method | Moves the caret |
+| | `caretBlink` | read/write | Seconds the caret shows and hides for while focused; 0 keeps it shown |
 | | `getText()`, `setText(text)`, `getPassword()`, `setPassword(bool)`, `isNumeric()`, `setNumeric(bool)` | methods | The properties as methods |
 | `Combobox` | `AddItem(text)` | method | Adds a row to the drop-down list |
 | `Progress` | `progress` | read/write | The value |

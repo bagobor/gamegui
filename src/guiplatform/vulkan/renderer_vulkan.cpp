@@ -83,6 +83,14 @@ namespace gui
 			{
 				Buffer vertices;
 				VkDeviceSize used = 0;
+				// The GUI vertices the last render() in this slot filled:
+				// where each draw's start, and where they end. Drawn again
+				// as they are while the frame version stays the same.
+				platform_common::KeptVertices kept;
+				std::vector<VkDeviceSize> drawOffsets;
+				VkDeviceSize keptEnd = 0;
+				// a new buffer was made: offsets recorded before it are gone
+				bool reallocated = false;
 				// Objects the frames recorded in this slot may still use; they
 				// are destroyed when the slot comes round again.
 				std::vector<std::function<void()> > garbage;
@@ -414,7 +422,8 @@ namespace gui
 				return ok;
 			}
 
-			bool pushVertices(const QuadVertex* v, size_t count)
+			// at, when given, gets the offset the vertices were copied to.
+			bool pushVertices(const QuadVertex* v, size_t count, VkDeviceSize* at = nullptr)
 			{
 				FrameSlot& fs = slots[slot];
 				const VkDeviceSize bytes = count * sizeof(QuadVertex);
@@ -427,13 +436,21 @@ namespace gui
 						capacity *= 2;
 					if (fs.vertices.buffer)
 						retireBuffer(fs.vertices);
+					fs.kept.invalidate();
+					fs.reallocated = true;
 					if (!createBuffer(capacity, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, fs.vertices))
 						return false;
 					fs.used = 0;
 				}
 
+				// written over what the slot kept (an immediate draw before
+				// render(), say): it no longer holds the kept frame
+				if (fs.used < fs.keptEnd)
+					fs.kept.invalidate();
 				memcpy((uint8_t*)fs.vertices.mapped + fs.used, v, (size_t)bytes);
 				vkCmdBindVertexBuffers(cmd, 0, 1, &fs.vertices.buffer, &fs.used);
+				if (at)
+					*at = fs.used;
 				fs.used += bytes;
 				return true;
 			}
@@ -837,8 +854,24 @@ namespace gui
 		void RenderDeviceVulkan::render(const Batches& batches, const Quads& quads, size_t num_batches, Size scale)
 		{
 			Impl& m = *m_impl;
+			const unsigned version = takeFrameVersion();
 			if (!m.cmd || !isValid() || !num_batches)
 				return;
+
+			// The same frame as when this slot last filled its vertices: draw
+			// them again. Only from the start of the slot's buffer, so a
+			// second render() in a frame fills its own.
+			Impl::FrameSlot& fs = m.slots[m.slot];
+			const bool first = fs.used == 0;
+			bool reuse = first && fs.vertices.buffer && fs.kept.matches(version, scale.width, scale.height, m_pixelScale);
+			// filling from the slot's start: what it fills may be kept
+			const bool recording = first && !reuse;
+			if (reuse)
+				fs.used = fs.keptEnd;
+			else if (recording)
+				fs.drawOffsets.clear();
+			fs.reallocated = false;
+			size_t draw = 0;
 
 			for (size_t b = 0; b < num_batches; ++b)
 			{
@@ -854,14 +887,28 @@ namespace gui
 						const size_t count = remaining < (size_t)platform_common::MAX_QUADS_PER_DRAW
 							? remaining : (size_t)platform_common::MAX_QUADS_PER_DRAW;
 
-						m.scratch.resize(count * platform_common::VERTICES_PER_QUAD);
-						QuadVertex* v = m.scratch.data();
-						for (size_t i = 0; i < count; ++i, ++quad)
-							platform_common::fillQuadVertices(*quad, v, scale.width, scale.height, m_pixelScale);
+						if (reuse && draw < fs.drawOffsets.size())
+						{
+							vkCmdBindVertexBuffers(m.cmd, 0, 1, &fs.vertices.buffer, &fs.drawOffsets[draw]);
+							quad += count;
+						}
+						else
+						{
+							// not what was kept after all: fill from here on
+							reuse = false;
+							m.scratch.resize(count * platform_common::VERTICES_PER_QUAD);
+							QuadVertex* v = m.scratch.data();
+							for (size_t i = 0; i < count; ++i, ++quad)
+								platform_common::fillQuadVertices(*quad, v, scale.width, scale.height, m_pixelScale);
 
-						if (!m.pushVertices(m.scratch.data(), m.scratch.size()))
-							return;
+							VkDeviceSize at = 0;
+							if (!m.pushVertices(m.scratch.data(), m.scratch.size(), &at))
+								return;
+							if (recording)
+								fs.drawOffsets.push_back(at);
+						}
 						m.draw(count);
+						++draw;
 						remaining -= count;
 					}
 				}
@@ -873,6 +920,18 @@ namespace gui
 					m.stateDirty = true;
 				}
 			}
+
+			if (reuse && draw == fs.drawOffsets.size())
+				++m_vertexReuses;
+			else if (recording && !fs.reallocated)
+			{
+				fs.kept.keep(version, scale.width, scale.height, m_pixelScale);
+				fs.keptEnd = fs.used;
+			}
+			else if (first)
+				fs.kept.invalidate();	// partly kept, partly filled
+			// a later render() in the frame filled after keptEnd: what the
+			// first one kept stays (a new buffer already dropped it)
 		}
 	}
 }

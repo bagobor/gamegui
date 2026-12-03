@@ -59,6 +59,12 @@ public:
 	/// messages, say). The sample fails when this is not zero.
 	virtual unsigned errors() const { return 0; }
 
+	/// The mean share of the frame's pixels the device painted since
+	/// restartRepaintCount(), where it paints less than all of them (the
+	/// software device keeping its frame); -1 elsewhere.
+	virtual double repaintedShare() const { return -1.0; }
+	virtual void restartRepaintCount() {}
+
 	/// Measures how long the GPU works on each frame, where the API has
 	/// timers (GL timer queries, Metal command buffer times, Vulkan
 	/// timestamps). The results arrive a few frames late.

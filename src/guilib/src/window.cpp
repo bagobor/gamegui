@@ -1238,6 +1238,7 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 		DrawCache& fresh = m_system.drawCacheScratch();
 		fresh.quads.assign(m_drawCache.quads.begin(), m_drawCache.quads.begin() + m_drawCache.count);
 		fresh.count = m_drawCache.count;
+		fresh.bounds = m_drawCache.bounds;
 		fresh.valid = true;
 		const Renderer::Capture outer = renderer.beginCapture(fresh);
 		render(destrect, cliprect);
@@ -1246,6 +1247,7 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 			m_system.reportDrawCacheMismatch(*this, m_drawCache.count, fresh.count);
 			m_drawCache.quads.assign(fresh.quads.begin(), fresh.quads.begin() + fresh.count);
 			m_drawCache.count = fresh.count;
+			m_drawCache.bounds = fresh.bounds;
 		}
 		m_system.countDrawnWindow(true);
 	}

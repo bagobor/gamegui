@@ -1,7 +1,10 @@
 // The software render device for the sample. The GUI is drawn on the CPU into
 // a pixel buffer; the window only shows that buffer, uploaded to a texture
 // and drawn as one quad with fixed-function OpenGL, so any legacy or
-// compatibility context will do and no shaders are involved. A context older
+// compatibility context will do and no shaders are involved. The device keeps
+// the buffer from frame to frame and repaints only what changed
+// (RenderDeviceSoftware::setKeepFrame); only those rects are uploaded.
+// GAMEGUI_SOFTWARE_KEEP=0 clears and repaints the whole buffer every frame. A context older
 // than OpenGL 2.0 (Windows' own 1.1 one, on a machine without a GPU driver)
 // gets the buffer through glDrawPixels instead. Screenshots copy the buffer
 // itself.
@@ -26,6 +29,9 @@
 #endif
 #ifndef GL_UNSIGNED_INT_8_8_8_8_REV
 #	define GL_UNSIGNED_INT_8_8_8_8_REV 0x8367
+#endif
+#ifndef GL_UNPACK_ROW_LENGTH
+#	define GL_UNPACK_ROW_LENGTH 0x0CF2
 #endif
 #ifndef GL_CLAMP_TO_EDGE
 #	define GL_CLAMP_TO_EDGE 0x812F
@@ -78,7 +84,12 @@ namespace
 			// GAMEGUI_SOFTWARE_THREADS=1 rasterises on the main thread only.
 			if (const char* threads = getenv("GAMEGUI_SOFTWARE_THREADS"))
 				device->setThreadCount((unsigned)atoi(threads));
-			printf("Software renderer: %u thread(s)\n", device->threadCount());
+			const char* keep = getenv("GAMEGUI_SOFTWARE_KEEP");
+			m_keep = !keep || atoi(keep) != 0;
+			// The other APIs clear to (0.32, 0.33, 0.35) in floats.
+			device->setKeepFrame(m_keep, 82, 84, 89, 255);
+			printf("Software renderer: %u thread(s), %s\n", device->threadCount(),
+				m_keep ? "repaints what changed" : "repaints every frame whole");
 			m_renderDevice = device;
 			return device;
 		}
@@ -96,18 +107,37 @@ namespace
 			m_target.height = (unsigned)fb_h;
 			m_target.stride = (size_t)fb_w * 4;
 			m_target.order = RenderDeviceSoftware::BGRA;
-			// The other APIs clear to (0.32, 0.33, 0.35) in floats.
-			RenderDeviceSoftware::clear(m_target, 82, 84, 89, 255);
+			// A kept frame is cleared by the device, where it repaints.
+			if (!m_keep)
+				RenderDeviceSoftware::clear(m_target, 82, 84, 89, 255);
 
 			if (auto device = m_renderDevice.lock())
 				device->beginFrame(m_target);
 			return true;
 		}
 
+		double repaintedShare() const override
+		{
+			return m_paintedFrames ? m_painted / (double)m_paintedFrames : -1.0;
+		}
+		void restartRepaintCount() override
+		{
+			m_painted = 0.0;
+			m_paintedFrames = 0;
+		}
+
 		bool endFrame(bool present, std::vector<unsigned char>* pixels) override
 		{
-			if (auto device = m_renderDevice.lock())
+			if (auto device = m_renderDevice.lock()) {
 				device->endFrame();
+				size_t area = 0;
+				for (const RenderDeviceSoftware::PixelRect& r : device->dirtyRects())
+					area += (size_t)r.width * r.height;
+				if (m_fb_w > 0 && m_fb_h > 0) {
+					m_painted += (double)area / ((double)m_fb_w * m_fb_h);
+					++m_paintedFrames;
+				}
+			}
 
 			if (pixels) {
 				// The buffer is BGRA; screenshots take RGBA.
@@ -146,9 +176,13 @@ namespace
 					GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, m_frame.data());
 				m_texW = m_fb_w;
 				m_texH = m_fb_h;
-			} else {
-				glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_fb_w, m_fb_h,
-					GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, m_frame.data());
+			} else if (auto device = m_renderDevice.lock()) {
+				// only the pixels the frame changed
+				glPixelStorei(GL_UNPACK_ROW_LENGTH, m_fb_w);
+				for (const RenderDeviceSoftware::PixelRect& r : device->dirtyRects())
+					glTexSubImage2D(GL_TEXTURE_2D, 0, (GLint)r.x, (GLint)r.y, (GLsizei)r.width, (GLsizei)r.height,
+						GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, m_frame.data() + ((size_t)r.y * m_fb_w + r.x) * 4);
+				glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 			}
 
 			// Rows are top first, so texture row 0 goes at the top.
@@ -190,6 +224,9 @@ namespace
 		GLuint m_texture = 0;
 		int m_texW = 0, m_texH = 0;
 		std::weak_ptr<RenderDeviceSoftware> m_renderDevice;
+		bool m_keep = true;
+		double m_painted = 0.0;
+		size_t m_paintedFrames = 0;
 		std::vector<unsigned char> m_frame;
 		RenderDeviceSoftware::Target m_target;
 	};

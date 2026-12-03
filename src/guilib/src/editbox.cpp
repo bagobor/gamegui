@@ -162,6 +162,49 @@ namespace gui
 		return Label::onKeyboardButton(key, state);
 	}
 
+	bool Editbox::onFocusGained()
+	{
+		if (!m_caretShown)
+			invalidate();
+		m_caretShown = true;
+		m_caretTime = 0.f;
+		if (m_caretBlink > 0.f)
+			startAnimationTick();
+		return Label::onFocusGained();
+	}
+
+	bool Editbox::onTick(float delta)
+	{
+		const bool handled = Label::onTick(delta);
+		if (m_caretBlink > 0.f && m_focus && !m_readOnly)
+		{
+			m_caretTime += delta;
+			bool toggled = false;
+			while (m_caretTime >= m_caretBlink)
+			{
+				m_caretTime -= m_caretBlink;
+				m_caretShown = !m_caretShown;
+				toggled = true;
+			}
+			if (toggled)
+				invalidate();
+			// WindowBase stops the tick once no transition runs
+			startAnimationTick();
+		}
+		return handled;
+	}
+
+	void Editbox::setCaretBlink(float seconds)
+	{
+		m_caretBlink = seconds > 0.f ? seconds : 0.f;
+		m_caretTime = 0.f;
+		if (!m_caretShown)
+			invalidate();
+		m_caretShown = true;
+		if (m_caretBlink > 0.f && m_focus)
+			startAnimationTick();
+	}
+
 	bool Editbox::onFocusLost(WindowBase* newFocus)
 	{
 		if (!m_readOnly && newFocus != this)
@@ -296,6 +339,14 @@ namespace gui
 
 	void Editbox::setCaretPos(size_t offset)
 	{
+		// a caret that moves shows
+		if (m_caretBlink > 0.f)
+		{
+			if (!m_caretShown)
+				invalidate();
+			m_caretShown = true;
+			m_caretTime = 0.f;
+		}
 		if(m_area.getWidth() <= 0.f)
 			return;
 
@@ -449,7 +500,7 @@ namespace gui
 			m_font->drawText(outtext, rc, 1.0f, clip, m_format, m_foreColor, 1.f, 1.f, textEffects());
 		}	
 
-		if(m_caretImg && m_focus && !m_readOnly)
+		if(m_caretImg && m_focus && !m_readOnly && m_caretShown)
 		{
 			float x = 0.f;
 			if(m_caretPos)
@@ -491,6 +542,11 @@ namespace gui
 		if(!setting.empty())
 		{
 			m_numeric = StringToBool(setting.first_child().value());
+		}
+		setting = node("CaretBlink");
+		if(!setting.empty())
+		{
+			setCaretBlink((float)atof(setting.first_child().value()));
 		}
 		setting = node("MaxLength");
 		if(!setting.empty())

@@ -76,6 +76,26 @@ namespace gui
 			v0.sdfSoftness = v1.sdfSoftness = v2.sdfSoftness = v3.sdfSoftness = q.sdfSoftness;
 		}
 
+		/// What a device's kept vertices were made from: the renderer's frame
+		/// version (RenderDevice::frameDamage) and the scales. While a frame
+		/// matches, its quads and batches are the ones the vertices were
+		/// filled from, so the device may draw them again as they are.
+		struct KeptVertices
+		{
+			unsigned version = 0;
+			float scaleX = 0.f, scaleY = 0.f, pixelScale = 0.f;
+
+			bool matches(unsigned v, float sx, float sy, float ps) const
+			{
+				return v != 0 && v == version && sx == scaleX && sy == scaleY && ps == pixelScale;
+			}
+			void keep(unsigned v, float sx, float sy, float ps)
+			{
+				version = v; scaleX = sx; scaleY = sy; pixelScale = ps;
+			}
+			void invalidate() { version = 0; }
+		};
+
 		/// Fills indices for quad_count quads (at most MAX_QUADS_PER_DRAW).
 		inline void fillQuadIndices(uint16_t* indices, size_t quad_count)
 		{
