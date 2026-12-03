@@ -72,7 +72,7 @@ namespace gui
 	std::string PointToString(const point& val)
 	{
 		char buff[128] = {0};
-		snprintf(buff, sizeof (buff), "%d %d", val.x, val.y);
+		snprintf(buff, sizeof (buff), "%d %d", (int)val.x, (int)val.y);
 		return std::string(buff);
 	}
 
@@ -111,7 +111,7 @@ namespace gui
 	std::string SizeToString(const Size& val)
 	{
 		char buff[128] = {0};
-		snprintf(buff, sizeof (buff), "%d %d", val.width, val.height);
+		snprintf(buff, sizeof (buff), "%d %d", (int)val.width, (int)val.height);
 		return std::string(buff);
 	}
 
@@ -138,7 +138,7 @@ namespace gui
 	std::string RectToString(const Rect& val)
 	{
 		char buff[128] = {0};
-		snprintf(buff, sizeof (buff), "%d %d %d %d", val.m_left, val.m_top, val.m_right - val.m_left, val.m_bottom - val.m_top);
+		snprintf(buff, sizeof (buff), "%d %d %d %d", (int)val.m_left, (int)val.m_top, (int)(val.m_right - val.m_left), (int)(val.m_bottom - val.m_top));
 
 		return std::string(buff);
 	}

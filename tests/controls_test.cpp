@@ -190,6 +190,10 @@ namespace
 		CHECK(edit->getText() == "123", "editbox: setMaxLength cuts before a surrogate pair");
 		CHECK(gui::UTF16ToUTF8(std::wstring(L"a") + (wchar_t)0xD83D) == "a",
 			"utf: an unpaired surrogate is dropped, not thrown");
+		CHECK(gui::PointToString(gui::point(10.f, 20.f)) == "10 20"
+			&& gui::SizeToString(gui::Size(30.f, 40.f)) == "30 40"
+			&& gui::RectToString(gui::Rect(1.f, 2.f, 4.f, 6.f)) == "1 2 3 4",
+			"utils: points, sizes and rects print as whole numbers");
 
 		// a surrogate pair is one character to the caret, Backspace and Delete
 		using K = gui::EventArgs;
