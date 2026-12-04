@@ -260,11 +260,11 @@ only those rects. Metal and Vulkan keep vertices per frame in flight, so after e
 caret blinks twice a second) they fill every frame's buffer once more before drawing from kept
 vertices again, and their kept share is below the share of unchanged frames.
 
-The still gallery draws 2150 quads in 123 batches, and every new batch starts where the texture
-changes; none on a blend change or a callback. It uses 13 textures: 3 of images and 10 glyph pages
-(each font and size has its own). 77 of the 122 changes go between images and glyphs, as painter's
-order takes a window's frame, then its text, then the next window's frame; the other 45 go between
-glyph pages, or between image textures. Caching does not change the batches, and a still frame
+The still gallery draws 2200 quads in 153 batches, and every new batch starts where the texture
+changes; none on a blend change or a callback. It uses 17 textures: 3 of images, 10 glyph pages
+and 4 pages of emoji pictures (each font and size has its own of both). Most of the 152 changes go
+between images and glyphs, as painter's order takes a window's frame, then its text, then the next
+window's frame; the rest go between glyph pages, emoji pages or image textures. Caching does not change the batches, and a still frame
 keeps them (`Renderer::batches()`, `batchCount()`). Fewer batches would take shared atlases for
 images and glyphs, or drawing text after the frames it does not overlap.
 
