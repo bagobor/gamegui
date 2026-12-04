@@ -263,6 +263,11 @@ namespace gui
 		std::call_once(once, registerAll);
 	}
 
+	std::string numberText(float v)
+	{
+		return shortNumber(v);
+	}
+
 	props::object_ref windowProperties(WindowBase& wnd)
 	{
 		const props::class_info own = props::registry::type_of(typeid(wnd));

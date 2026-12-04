@@ -51,6 +51,10 @@ namespace gui
 	/// later calls do nothing. The WindowManager calls it.
 	void registerWindowProperties();
 
+	/// A number as short text: "0.5", "12", "-3.25", with as many digits as
+	/// reading it back to the same float takes.
+	std::string numberText(float v);
+
 	/// The properties of `wnd`'s own class, or those of WindowBase when its
 	/// class has none registered.
 	props::object_ref windowProperties(WindowBase& wnd);
