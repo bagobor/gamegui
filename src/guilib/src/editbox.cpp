@@ -239,12 +239,12 @@ namespace gui
 
 	Editbox::Editbox(System& sys, const std::string& name) :
 		Label(sys, name),
-		m_backImg(0),
-		m_leftImg(0),
-		m_rightImg(0),
-		m_caretImg(0),
-		m_selectImg(0),
-		m_focusImg(0),
+		m_backImg(nullptr),
+		m_leftImg(nullptr),
+		m_rightImg(nullptr),
+		m_caretImg(nullptr),
+		m_selectImg(nullptr),
+		m_focusImg(nullptr),
 		m_caretPos(0),
 		m_selectionStart(0),
 		m_selectionEnd(0),
@@ -313,7 +313,7 @@ namespace gui
 		return true;
 	}
 
-	bool Editbox::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
+	bool Editbox::onMouseButton(EventArgs::MouseButtons /*btn*/, EventArgs::ButtonState state)
 	{
 		if(state == EventArgs::Down)
 		{
@@ -342,7 +342,7 @@ namespace gui
 				setCaretPos(end);
 				setSelection(m_dragPos, end);
 
-				m_system.queryCaptureInput(0);
+				m_system.queryCaptureInput(nullptr);
 				invalidate();
 			}		
 		}
@@ -359,7 +359,7 @@ namespace gui
 		if (m_selecting)
 		{
 			m_selecting = false;
-			m_system.queryCaptureInput(0);
+			m_system.queryCaptureInput(nullptr);
 		}
 
 		size_t start = 0;
@@ -874,7 +874,7 @@ namespace gui
 		Label::onChar(L"");
 	}
 
-	bool Editbox::onSized(bool update)
+	bool Editbox::onSized(bool /*update*/)
 	{
 		Label::onSized();
 		if (m_scroll)
@@ -1511,7 +1511,6 @@ namespace gui
 			caretrect.setSize(imgSize);
 			//caretrect.offset(point(0.f, 2.f));
 
-			float height = m_font->getLineSpacing();
 			float offset = (clip.getHeight() - caretrect.getHeight()) / 2;
 			caretrect.offset(point(0.f, offset));
 
@@ -1667,10 +1666,10 @@ namespace gui
 
 	KeyBinder::KeyBinder(System& sys, const std::string& name) :
 		Label(sys, name),
-		m_backImg(0),
-		m_leftImg(0),
-		m_rightImg(0),
-		m_focusImg(0),
+		m_backImg(nullptr),
+		m_leftImg(nullptr),
+		m_rightImg(nullptr),
+		m_focusImg(nullptr),
 		m_active(false)
 	{
 	}

@@ -13,13 +13,13 @@ namespace gui
 		virtual ~BaseList();
 
 		static const char* GetType() { return "BaseList"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
 		virtual void clear();
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
-		virtual void init(xml::node& node);
-		virtual bool onLoad();
+		void render(const Rect& finalRect, const Rect& finalClip) override;
+		void init(xml::node& node) override;
+		bool onLoad() override;
 
 		void setColumns(unsigned int col) { m_columns = col > 0 ? col : 1; invalidate(); }
 		unsigned int getColumns() const { return m_columns; }
@@ -28,11 +28,11 @@ namespace gui
 
 	protected:
 		virtual void layoutItems();
-		virtual void onChildAdd(window_ptr& node);
-		virtual void onChildRemove(window_ptr& node);
+		void onChildAdd(window_ptr& node) override;
+		void onChildRemove(window_ptr& node) override;
 		// a list places its own children: in a layout it is a leaf
-		virtual bool canBeLayoutContainer() const { return false; }
-		virtual bool onResumeLayout();
+		bool canBeLayoutContainer() const override { return false; }
+		bool onResumeLayout() override;
 
 	protected:
 		bool m_drawpanel;
@@ -53,18 +53,18 @@ namespace gui
 		virtual ~ListBox(void);
 
 		static const char* GetType() { return "ListBox"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
 		void addItem(const std::string& name);
 
-		virtual bool onMouseMove(void);
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
-		virtual bool onMouseEnter(void);
-		virtual bool onMouseLeave(void);
-		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
+		bool onMouseMove(void) override;
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onMouseEnter(void) override;
+		bool onMouseLeave(void) override;
+		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
-		virtual void init(xml::node& node);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
+		void init(xml::node& node) override;
 
 		Label* getSelectedItem() const;
 		/// The selected item's place in the list, from 0, or -1 for none.
@@ -80,12 +80,12 @@ namespace gui
 		bool onNavigate(EventArgs::Keys arrow) override;
 
 	protected:
-		virtual void onChildRemove(window_ptr& node);
+		void onChildRemove(window_ptr& node) override;
 		void clickSelected(EventArgs::MouseButtons btn);
 
 	protected:
 		FontPtr m_font;
-		ImagesetPtr m_imgset;
+		ImagesetPtr m_listImgset;
 		const Image* m_selection;
 		window_ptr m_selectedItem;
 	};
@@ -96,9 +96,9 @@ namespace gui
 		struct Category
 		{
 			Category(CategorizedList& p, const std::string& n) 
-				: parent(p)
-				, collapsed(true)
+				: collapsed(true)
 				, name(n)
+				, parent(p)
 			{}
 
 			bool collapsed;
@@ -122,7 +122,7 @@ namespace gui
 			void layoutChildren();
 
 		private:
-			Category& operator=(const Category& rhs) {rhs;}
+			Category& operator=(const Category&) = delete;
 		};
 
 		typedef std::shared_ptr<Category> CategoryPtr;
@@ -132,23 +132,23 @@ namespace gui
 		virtual ~CategorizedList(void);
 
 		static const char* GetType() { return "CategorizedList"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
 		unsigned int addCategory(const std::string& name);
 		Category* getCategoryByIndex(unsigned int idx);		
 		unsigned int getCategoryCount() const;
 		void removeCategory(unsigned int idx);
-		virtual void clear();
+		void clear() override;
 		virtual void Clear();	// the same as clear()
 		FontPtr getFont() const { return m_font; }
 
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
-		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
 		bool keySelect(EventArgs::Keys key, EventArgs::ButtonState state);
 		bool onNavigate(EventArgs::Keys arrow) override;
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
-		virtual void init(xml::node& node);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
+		void init(xml::node& node) override;
 
 		/// The category the keys act on, from 0, or -1 for none: the one
 		/// last clicked or moved to with the arrows.
@@ -157,15 +157,15 @@ namespace gui
 		void setCurrentCategory(int index);
 
 	protected:
-		virtual void layoutItems();
-		virtual void onChildAdd(window_ptr& node);
-		virtual void onChildRemove(window_ptr& node);
+		void layoutItems() override;
+		void onChildAdd(window_ptr& node) override;
+		void onChildRemove(window_ptr& node) override;
 
 	protected:
 		int m_current = -1;
 		FontPtr m_font;
 		float m_indent;
-		ImagesetPtr m_imgset;
+		ImagesetPtr m_categoryImgset;
 		const Image* m_folded;
 		const Image* m_unfolded;
 

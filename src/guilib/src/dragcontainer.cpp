@@ -7,8 +7,8 @@ namespace gui
 {
 	DragContainer::DragContainer(System& sys, const std::string& name) :
 		WindowBase(sys, name),
-		m_dropTarget(0),
-		m_dragSubject(0)
+		m_dragSubject(nullptr),
+		m_dropTarget(nullptr)
 	{
 		reset();
 	}
@@ -35,7 +35,7 @@ namespace gui
 	bool DragContainer::forgetWindow(WindowBase* wnd)
 	{
 		if (m_dropTarget == wnd)
-			m_dropTarget = 0;
+			m_dropTarget = nullptr;
 
 		if (m_dragSubject != wnd)
 			return false;
@@ -43,8 +43,8 @@ namespace gui
 		// The window being dragged is gone: abandon the drag. This runs from
 		// a window destructor, so the state is cleared directly instead of
 		// through reset(), which would call script handlers.
-		m_dragSubject = 0;
-		m_dropTarget = 0;
+		m_dragSubject = nullptr;
+		m_dropTarget = nullptr;
 		m_visible = false;
 		m_ignoreInputEvents = true;
 		return true;
@@ -54,8 +54,8 @@ namespace gui
 	{
 		setVisible(false);
 		setIgnoreInputEvents(true);
-		m_dropTarget = 0;
-		m_dragSubject = 0;
+		m_dropTarget = nullptr;
+		m_dragSubject = nullptr;
 	}
 
 	bool DragContainer::startDrag(WindowBase* subj, const point& off)

@@ -203,7 +203,7 @@ void ApplicationGUI::applyStill()
 // The first gamepad steers the focus: the D-pad and the left stick step
 // from control to control, A accepts and B cancels. A direction that is
 // held steps again after 0.4 s and then eight times a second.
-void ApplicationGUI::pollGamepad(float dt)
+void ApplicationGUI::pollGamepad(float elapsed)
 {
 	GLFWgamepadstate pad;
 	bool found = false;
@@ -239,7 +239,7 @@ void ApplicationGUI::pollGamepad(float dt)
 	}
 	else if (way >= 0)
 	{
-		m_padRepeat -= dt;
+		m_padRepeat -= elapsed;
 		if (m_padRepeat <= 0.f)
 		{
 			m_padRepeat = 0.125f;
@@ -289,7 +289,7 @@ void ApplicationGUI::moveSlider()
 void ApplicationGUI::render()
 {
 	if (m_render) {
-		m_render->setOriginalSize(gui::Size(width(), height()));
+		m_render->setOriginalSize(gui::Size(static_cast<float>(width()), static_cast<float>(height())));
 	}
 
 	if (m_system)
@@ -396,7 +396,7 @@ bool ApplicationGUI::scriptTarget(std::istream& args, gui::point& out, std::stri
 		return false;
 	}
 
-	char* end = 0;
+	char* end = nullptr;
 	const float x = strtof(first.c_str(), &end);
 	if (end && !*end)
 	{

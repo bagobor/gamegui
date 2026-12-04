@@ -13,13 +13,13 @@ namespace gui
 		virtual ~Combobox();
 
 		static const char* GetType() { return "Combobox"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual bool onLoad();
-		virtual bool onSized(bool update = true);
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
-		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
-		virtual bool onFocusLost(WindowBase* newFocus);
+		bool onLoad() override;
+		bool onSized(bool update = true) override;
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		bool onFocusLost(WindowBase* newFocus) override;
 		bool onNavigate(EventArgs::Keys arrow) override;
 		bool onAccept(EventArgs::ButtonState state) override;
 		void onBtnClick(const events::ClickEvent& e);

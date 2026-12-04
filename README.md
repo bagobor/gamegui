@@ -305,6 +305,8 @@ To get a Visual Studio solution, pick the generator:
 | `GAMEGUI_RENDERER_METAL` | `ON` on Apple platforms | Build the Metal render device (`guiplatform_metal`) |
 | `GAMEGUI_RENDERER_VULKAN` | `AUTO` | Build the Vulkan render device (`guiplatform_vulkan`): `ON`, `OFF`, or `AUTO` to build it when CMake finds the Vulkan headers and loader |
 | `GAMEGUI_RENDERER_SOFTWARE` | `ON` | Build the software render device (`guiplatform_software`) |
+| `GAMEGUI_WARNINGS_AS_ERRORS` | `ON` when gamegui is the top project, else `OFF` | Fail the build on a compiler warning in gamegui's own code |
+| `GAMEGUI_SANITIZERS` | empty | Sanitizers to build every target with (Clang or GCC), such as `address,undefined` |
 
 For Vulkan, install the [Vulkan SDK](https://vulkan.lunarg.com), or on Debian or Ubuntu
 `libvulkan-dev` (and `mesa-vulkan-drivers` for a driver), or on macOS
@@ -462,7 +464,14 @@ ctest --test-dir build -C Release --output-on-failure
 CI builds and runs them on Linux (GCC), macOS (Clang) and Windows (MSVC). It replays the script
 with OpenGL, Vulkan (Mesa's software drivers, under validation) and the software renderer on Linux,
 and with Metal on macOS (its runners have no accelerated OpenGL to show the software renderer's
-frames, so there it is checked by the tests alone).
+frames, so there it is checked by the tests alone). A second Linux job builds the tests with Clang's
+AddressSanitizer and UndefinedBehaviorSanitizer and runs them; build the same way with
+`-DGAMEGUI_SANITIZERS=address,undefined`.
+
+gamegui's own code builds with a strict warning set (`gamegui_warnings()` in `CMakeLists.txt`;
+`/W4` with MSVC), and the headers of the fetched libraries count as system headers. A warning
+fails the build. To build past one, configure with
+`-DGAMEGUI_WARNINGS_AS_ERRORS=OFF` or `--compile-no-warning-as-error`.
 
 ## Scripting notes
 

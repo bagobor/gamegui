@@ -203,7 +203,7 @@ namespace gui
 			return type;
 		}
 
-		void splitParams_(const std::string& text, std::string& p1, std::string& p2)
+		static void splitParams_(const std::string& text, std::string& p1, std::string& p2)
 		{
 			size_t n = text.find_first_of(",");
 			if(n == std::string::npos)

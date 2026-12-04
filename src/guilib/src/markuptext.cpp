@@ -59,7 +59,7 @@ namespace gui
 
 	// The length of the token at start_idx: a run of whitespace or a run of
 	// anything else, a word. Lines break between tokens.
-	size_t getNextTokenLength(const std::string& text, size_t start_idx, bool& isWhiteSpace)
+	static size_t getNextTokenLength(const std::string& text, size_t start_idx, bool& isWhiteSpace)
 	{
 		static const char* const whitespace = " \n\t\r";
 		if (start_idx >= text.length())
@@ -74,7 +74,7 @@ namespace gui
 	// How much of the word text[pos, pos + len) fits in 'room': bytes, cut
 	// between characters (never inside a surrogate pair or a letter and its
 	// marks), and one character at least. 'width' is how wide that is.
-	size_t fitWord(Font& font, const std::string& text, size_t pos, size_t len, float room, float& width)
+	static size_t fitWord(Font& font, const std::string& text, size_t pos, size_t len, float room, float& width)
 	{
 		const std::wstring wide = UTF8ToUTF16(text.substr(pos, len));
 		const std::vector<bool> bounds = graphemeBounds(wide);
@@ -99,8 +99,8 @@ namespace gui
 		Label(sys, name),
 		m_textSpacing(1.2f),
 		m_listSpacing(2.0f),
-		m_minWidth(40.f),
 		m_margin(4.f, 4.f, 4.f, 4.f),
+		m_minWidth(40.f),
 		m_parser(sys)
 	{
 	}
@@ -653,7 +653,7 @@ namespace gui
 		std::for_each(p->masked.begin(), p->masked.end(), hoversetter(status));
 	}
 
-	void MarkupText::setTooltipHover(TooltipArea* p)
+	void MarkupText::setTooltipHover(TooltipArea* /*p*/)
 	{
 	}
 

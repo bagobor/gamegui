@@ -49,7 +49,7 @@ namespace gui
 		void err(const std::string& text) { write(error, text); }
 		void crit(const std::string& text) { write(critical, text); }
 
-		virtual void write(level l, const std::string& msg) {l;msg;}
+		virtual void write(level /*l*/, const std::string& /*msg*/) {}
 	};
 
 	extern log s_null_log;
@@ -164,7 +164,7 @@ namespace gui
 	{
 	public:
 		System(Renderer& render, const std::string& scheme,
-			lua_State* externalLua = 0, log& l = s_null_log);
+			lua_State* externalLua = nullptr, log& l = s_null_log);
 
 		~System(void);
 
@@ -209,7 +209,7 @@ namespace gui
 		void setDoubleClickTime(float seconds) { m_doubleClickTime = seconds > 0.f ? seconds : 0.f; }
 		float getDoubleClickTime() const { return m_doubleClickTime; }
 
-		bool isInputCaptured() { return m_captureWindow != 0; }
+		bool isInputCaptured() { return m_captureWindow != nullptr; }
 
 		Cursor& getCursor() { return m_cursor; }
 		const Cursor& getCursorConst() const { return m_cursor; }
@@ -348,7 +348,7 @@ namespace gui
 		void			setTouchSlop(float units) { m_touchSlop = units > 0.f ? units : 0.f; }
 		float			getTouchSlop() const { return m_touchSlop; }
 		/// True while a finger scrolls a window or the window coasts on.
-		bool			isTouchScrolling() const { return m_touchScroller != 0; }
+		bool			isTouchScrolling() const { return m_touchScroller != nullptr; }
 
 		/// Text an input method is composing (UTF-8), for the window with
 		/// the input focus to show at its caret; 'caret' is the caret
@@ -446,8 +446,8 @@ namespace gui
 		point		m_touchMoved;			// how far it scrolled since the last tick
 		point		m_touchVelocity;		// GUI units a second
 		bool		m_touchDragging = false;	// the finger scrolls m_touchScroller
-		WindowBase*	m_touchScroller = 0;	// scrolled by the finger, or coasting
-		WindowBase*	m_touchCandidate = 0;	// what the finger scrolls if it goes on up or down
+		WindowBase*	m_touchScroller = nullptr;	// scrolled by the finger, or coasting
+		WindowBase*	m_touchCandidate = nullptr;	// what the finger scrolls if it goes on up or down
 		float		m_touchSlop = 8.f;
 
 	protected:

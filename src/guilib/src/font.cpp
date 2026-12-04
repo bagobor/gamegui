@@ -52,8 +52,8 @@ namespace gui
 		m_ascender (0),
 		m_descender (0),
 		m_height (0),   
-		m_render(render),
-		m_spacing(1.f)
+		m_spacing(1.f),
+		m_render(render)
 	{
 		m_size = size;
 		m_size = std::min<unsigned int>(MAX_FONT_SIZE, std::max<unsigned int>(1, m_size));

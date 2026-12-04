@@ -28,7 +28,7 @@ using gui::software_platform::RenderDeviceSoftware;
 EM_JS(void, gg_emit_log, (int level, const char* text), {
 	if (Module.onGuiLog)
 		Module.onGuiLog(level, UTF8ToString(text));
-});
+})
 
 namespace
 {

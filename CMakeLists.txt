@@ -13,7 +13,7 @@ cmake_minimum_required(VERSION 3.24)
 project(gamegui LANGUAGES C CXX)
 
 option(GAMEGUI_BUILD_SAMPLE "Build the guitest sample application" ON)
-option(GAMEGUI_BUILD_TESTS "Build the headless script binding test" ON)
+option(GAMEGUI_BUILD_TESTS "Build the headless tests" ON)
 # Extra render devices next to the OpenGL one. Metal builds on Apple
 # platforms. Vulkan builds wherever the Vulkan headers and loader are found
 # (the Vulkan SDK, or the distribution's packages); AUTO skips it otherwise.
@@ -30,6 +30,23 @@ endif()
 set(GAMEGUI_RENDERER_VULKAN AUTO CACHE STRING "Build the Vulkan render device: ON, OFF or AUTO")
 set_property(CACHE GAMEGUI_RENDERER_VULKAN PROPERTY STRINGS ON OFF AUTO)
 option(GAMEGUI_RENDERER_SOFTWARE "Build the software (CPU) render device" ON)
+# A warning in gamegui's own code fails the build when gamegui is the project
+# being built. Inside another project (add_subdirectory, FetchContent) it only
+# prints: a compiler newer than the ones CI has must not break that build.
+# cmake --compile-no-warning-as-error turns it off for one build tree.
+option(GAMEGUI_WARNINGS_AS_ERRORS "Fail the build on a warning in gamegui's own code" ${PROJECT_IS_TOP_LEVEL})
+# Sanitizers, for Clang and GCC: -DGAMEGUI_SANITIZERS=address,undefined. Every
+# target is built with them, the fetched libraries included, so no container
+# crosses from checked code into unchecked code. A report ends the program,
+# and so fails the test that made it.
+set(GAMEGUI_SANITIZERS "" CACHE STRING "Sanitizers to build everything with, e.g. address,undefined")
+if(GAMEGUI_SANITIZERS)
+	if(MSVC)
+		message(FATAL_ERROR "GAMEGUI_SANITIZERS needs Clang or GCC")
+	endif()
+	add_compile_options(-fsanitize=${GAMEGUI_SANITIZERS} -fno-sanitize-recover=all -fno-omit-frame-pointer)
+	add_link_options(-fsanitize=${GAMEGUI_SANITIZERS})
+endif()
 
 # The browser build (emcmake cmake ...) is the playground of the project's
 # site: guilib, the software render device and app/web, as WebAssembly. There
@@ -220,6 +237,12 @@ list(FILTER GAMEGUI_UNIBREAK_SOURCES EXCLUDE REGEX "/tests\\.c$")
 add_library(gamegui_unibreak STATIC ${GAMEGUI_UNIBREAK_SOURCES})
 target_include_directories(gamegui_unibreak SYSTEM PUBLIC "${libunibreak_SOURCE_DIR}/src")
 target_compile_options(gamegui_unibreak PRIVATE ${GAMEGUI_QUIET_C})
+if(GAMEGUI_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+	# libunibreak calls its UTF-8, UTF-16 and UTF-32 readers through one
+	# pointer type that takes const void*, which Clang's function sanitizer
+	# reports at every call. The call is the library's own design.
+	target_compile_options(gamegui_unibreak PRIVATE -fno-sanitize=function)
+endif()
 
 add_library(gamegui_budoux STATIC "${budouxc_SOURCE_DIR}/src/budoux.c")
 target_include_directories(gamegui_budoux SYSTEM PUBLIC "${budouxc_SOURCE_DIR}/include")
@@ -246,6 +269,68 @@ target_link_libraries(luabridge3 INTERFACE Luau.VM)
 # ---------------------------------------------------------------------------
 # gamegui
 # ---------------------------------------------------------------------------
+# The warning level of gamegui's own targets. The libraries fetched above
+# build with their warnings off (GAMEGUI_QUIET_C/CXX) or as their own projects
+# set them.
+#
+# Left out, with the number of places Clang finds today: -Wold-style-cast
+# (716), -Wsign-conversion (128), -Wfloat-equal (98), -Wdouble-promotion (67)
+# and int to float conversions (59).
+set(GAMEGUI_WARNING_FLAGS)
+if(MSVC)
+	# C4702 (unreachable code) is off: LuaBridge3's templates raise it in the
+	# code generator, where a system header's warning level does not reach
+	list(APPEND GAMEGUI_WARNING_FLAGS /W4 /wd4702)
+else()
+	list(APPEND GAMEGUI_WARNING_FLAGS
+		-Wall -Wextra -Wpedantic
+		-Wshadow -Wcast-qual -Wcast-align -Wformat=2 -Wundef
+		-Wimplicit-fallthrough -Wmissing-declarations)
+	# for C++ only: clay_shim.c is C
+	foreach(flag -Wsuggest-override -Wnon-virtual-dtor -Woverloaded-virtual
+			-Wextra-semi -Wzero-as-null-pointer-constant)
+		list(APPEND GAMEGUI_WARNING_FLAGS $<$<COMPILE_LANGUAGE:CXX,OBJCXX>:${flag}>)
+	endforeach()
+	if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+		# -Wshadow-all brings Clang's -Wshadow level with GCC's.
+		# -Wnull-dereference is here because GCC's reports paths that
+		# cannot happen; the conversions are the ones MSVC's /W4 reports
+		list(APPEND GAMEGUI_WARNING_FLAGS
+			-Wshadow-all -Wnull-dereference -Wunreachable-code -Wmissing-prototypes
+			-Wcomma -Wrange-loop-analysis -Wheader-hygiene
+			-Wunused-member-function -Wdeprecated
+			-Wshorten-64-to-32 -Wimplicit-int-conversion -Wfloat-conversion)
+	endif()
+endif()
+# The headers of the fetched libraries are system headers to gamegui's
+# targets: the warning set is for gamegui's own code.
+function(gamegui_system_headers)
+	foreach(target ${ARGN})
+		if(NOT TARGET ${target})
+			continue()
+		endif()
+		get_target_property(aliased ${target} ALIASED_TARGET)
+		if(aliased)
+			set(target ${aliased})
+		endif()
+		get_target_property(dirs ${target} INTERFACE_INCLUDE_DIRECTORIES)
+		if(dirs)
+			set_property(TARGET ${target} APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${dirs}")
+		endif()
+	endforeach()
+endfunction()
+gamegui_system_headers(Luau.VM Luau.Compiler Luau.Common Luau.Ast Luau.Bytecode
+	freetype png_static zlibstatic glm props::props efsw glfw)
+
+function(gamegui_warnings target)
+	target_compile_options(${target} PRIVATE ${GAMEGUI_WARNING_FLAGS})
+	if(MSVC)
+		# fopen, getenv and the like are not deprecated outside MSVC's CRT
+		target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
+	endif()
+	set_target_properties(${target} PROPERTIES COMPILE_WARNING_AS_ERROR ${GAMEGUI_WARNINGS_AS_ERRORS})
+endfunction()
+
 file(GLOB GUILIB_SOURCES CONFIGURE_DEPENDS
 	src/guilib/*.cpp src/guilib/*.h
 	src/guilib/src/*.cpp src/guilib/src/*.h
@@ -255,12 +340,16 @@ file(GLOB GUILIB_SOURCES CONFIGURE_DEPENDS
 # compile as C++ below C++20, and guilib is C++17.
 set(GUILIB_CLAY_SHIM src/guilib/src/clay_shim.c src/guilib/src/clay_shim.h)
 add_library(guilib STATIC ${GUILIB_SOURCES} ${GUILIB_CLAY_SHIM})
+gamegui_warnings(guilib)
 target_include_directories(guilib
 	PUBLIC  src
 	PRIVATE src/guilib ${clay_SOURCE_DIR})
 set_source_files_properties(src/guilib/src/clay_shim.c PROPERTIES
 	SKIP_PRECOMPILE_HEADERS ON
 	COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
+# the XML parser is pugixml 0.x, kept as it came: no warnings from it
+set_source_files_properties(src/guilib/xml/xml.cpp PROPERTIES
+	COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
 set_target_properties(guilib PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_link_libraries(guilib PUBLIC luabridge3 Luau.VM Luau.Compiler freetype props::props)
 # png_static: the pictures of colour emoji fonts (sbix, CBDT) are PNGs
@@ -279,6 +368,7 @@ add_library(guiplatform_common STATIC
 	src/guiplatform/common/image_decode.cpp
 	src/guiplatform/common/image_decode.h
 	src/guiplatform/common/quad_vertices.h)
+gamegui_warnings(guiplatform_common)
 target_include_directories(guiplatform_common PUBLIC src)
 target_link_libraries(guiplatform_common PUBLIC guilib png_static)
 
@@ -290,6 +380,7 @@ file(GLOB GUIPLATFORM_SOURCES CONFIGURE_DEPENDS
 	src/guiplatform/renderer_ogl.h
 	src/guiplatform/src/*.cpp src/guiplatform/src/*.h)
 add_library(guiplatform STATIC ${GUIPLATFORM_SOURCES})
+gamegui_warnings(guiplatform)
 target_include_directories(guiplatform
 	PUBLIC  src
 	PRIVATE src/guiplatform)
@@ -312,6 +403,7 @@ if(GAMEGUI_RENDERER_METAL)
 	add_library(guiplatform_metal STATIC
 		src/guiplatform/renderer_metal.h
 		src/guiplatform/metal/renderer_metal.mm)
+	gamegui_warnings(guiplatform_metal)
 	target_include_directories(guiplatform_metal PUBLIC src)
 	target_link_libraries(guiplatform_metal PUBLIC guilib guiplatform_common "-framework Metal" "-framework Foundation")
 	target_compile_options(guiplatform_metal PRIVATE -fobjc-arc)
@@ -334,6 +426,12 @@ if(NOT GAMEGUI_RENDERER_VULKAN STREQUAL "OFF")
 			src/guiplatform/renderer_vulkan.h
 			src/guiplatform/vulkan/renderer_vulkan.cpp
 			src/guiplatform/vulkan/gui_shaders_spv.h)
+		gamegui_warnings(guiplatform_vulkan)
+		if(NOT MSVC)
+			# Vulkan's own idiom, a structure made from its type alone
+			# (VkBufferCreateInfo info = { VK_STRUCTURE_TYPE_... };), is not a slip
+			target_compile_options(guiplatform_vulkan PRIVATE -Wno-missing-field-initializers)
+		endif()
 		target_include_directories(guiplatform_vulkan PUBLIC src)
 		target_link_libraries(guiplatform_vulkan PUBLIC guilib guiplatform_common Vulkan::Vulkan)
 		target_compile_definitions(guiplatform_vulkan PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -348,6 +446,7 @@ if(GAMEGUI_RENDERER_SOFTWARE)
 	add_library(guiplatform_software STATIC
 		src/guiplatform/renderer_software.h
 		src/guiplatform/software/renderer_software.cpp)
+	gamegui_warnings(guiplatform_software)
 	target_include_directories(guiplatform_software PUBLIC src)
 	target_link_libraries(guiplatform_software PUBLIC guilib guiplatform_common)
 	target_compile_definitions(guiplatform_software PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -364,6 +463,7 @@ if(GAMEGUI_BUILD_SAMPLE)
 		app/common/*.h)
 	list(FILTER GUITEST_SOURCES EXCLUDE REGEX "graphics_(vulkan|software)\\.cpp$")
 	add_executable(guitest ${GUITEST_SOURCES})
+	gamegui_warnings(guitest)
 	target_link_libraries(guitest PRIVATE guilib guiplatform glfw efsw)
 	if(GAMEGUI_RENDERER_METAL)
 		target_sources(guitest PRIVATE app/guitest/graphics_metal.mm)
@@ -373,6 +473,11 @@ if(GAMEGUI_BUILD_SAMPLE)
 	endif()
 	if(GAMEGUI_HAS_VULKAN)
 		target_sources(guitest PRIVATE app/guitest/graphics_vulkan.cpp)
+		if(NOT MSVC)
+			# the same Vulkan idiom as in guiplatform_vulkan
+			set_source_files_properties(app/guitest/graphics_vulkan.cpp PROPERTIES
+				COMPILE_OPTIONS -Wno-missing-field-initializers)
+		endif()
 		target_link_libraries(guitest PRIVATE guiplatform_vulkan)
 		target_compile_definitions(guitest PRIVATE GAMEGUI_HAS_VULKAN=1)
 	endif()
@@ -395,6 +500,10 @@ endif()
 # GUI data the layouts use, packed as /data).
 if(EMSCRIPTEN)
 	add_executable(playground app/web/playground.cpp)
+	gamegui_warnings(playground)
+	# the functions the page calls are declared nowhere in C++
+	set_source_files_properties(app/web/playground.cpp PROPERTIES
+		COMPILE_OPTIONS -Wno-missing-prototypes)
 	target_link_libraries(playground PRIVATE guilib guiplatform_software)
 	set(PLAYGROUND_DATA "${CMAKE_CURRENT_SOURCE_DIR}/bin/data")
 	target_link_options(playground PRIVATE
@@ -415,26 +524,31 @@ endif()
 if(GAMEGUI_BUILD_TESTS)
 	enable_testing()
 	add_executable(script_test tests/script_test.cpp)
+	gamegui_warnings(script_test)
 	target_include_directories(script_test PRIVATE src/guilib)
 	target_link_libraries(script_test PRIVATE guilib)
 	add_test(NAME script_test COMMAND script_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(clay_shim_test tests/clay_shim_test.cpp)
+	gamegui_warnings(clay_shim_test)
 	target_include_directories(clay_shim_test PRIVATE src/guilib)
 	target_link_libraries(clay_shim_test PRIVATE guilib)
 	add_test(NAME clay_shim_test COMMAND clay_shim_test)
 
 	add_executable(layout_test tests/layout_test.cpp)
+	gamegui_warnings(layout_test)
 	target_include_directories(layout_test PRIVATE src/guilib)
 	target_link_libraries(layout_test PRIVATE guilib)
 	add_test(NAME layout_test COMMAND layout_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(propertylist_test tests/propertylist_test.cpp)
+	gamegui_warnings(propertylist_test)
 	target_include_directories(propertylist_test PRIVATE src/guilib)
 	target_link_libraries(propertylist_test PRIVATE guilib)
 	add_test(NAME propertylist_test COMMAND propertylist_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(controls_test tests/controls_test.cpp)
+	gamegui_warnings(controls_test)
 	target_include_directories(controls_test PRIVATE src/guilib)
 	target_link_libraries(controls_test PRIVATE guilib)
 	add_test(NAME controls_test COMMAND controls_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
@@ -445,37 +559,44 @@ if(GAMEGUI_BUILD_TESTS)
 	add_test(NAME input_test COMMAND input_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(system_test tests/system_test.cpp)
+	gamegui_warnings(system_test)
 	target_include_directories(system_test PRIVATE src/guilib)
 	target_link_libraries(system_test PRIVATE guilib)
 	add_test(NAME system_test COMMAND system_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(transition_test tests/transition_test.cpp)
+	gamegui_warnings(transition_test)
 	target_include_directories(transition_test PRIVATE src/guilib)
 	target_link_libraries(transition_test PRIVATE guilib)
 	add_test(NAME transition_test COMMAND transition_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(draw_cache_test tests/draw_cache_test.cpp)
+	gamegui_warnings(draw_cache_test)
 	target_include_directories(draw_cache_test PRIVATE src/guilib)
 	target_link_libraries(draw_cache_test PRIVATE guilib)
 	add_test(NAME draw_cache_test COMMAND draw_cache_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	find_package(Threads REQUIRED)
 	add_executable(resource_manager_test tests/resource_manager_test.cpp)
+	gamegui_warnings(resource_manager_test)
 	target_include_directories(resource_manager_test PRIVATE src/guilib)
 	target_link_libraries(resource_manager_test PRIVATE Threads::Threads)
 	add_test(NAME resource_manager_test COMMAND resource_manager_test)
 
 	if(GAMEGUI_RENDERER_SOFTWARE)
 		add_executable(software_renderer_test tests/software_renderer_test.cpp)
+		gamegui_warnings(software_renderer_test)
 		target_link_libraries(software_renderer_test PRIVATE guiplatform_software)
 		add_test(NAME software_renderer_test COMMAND software_renderer_test)
 
 		add_executable(frame_damage_test tests/frame_damage_test.cpp)
+		gamegui_warnings(frame_damage_test)
 		target_include_directories(frame_damage_test PRIVATE src/guilib src)
 		target_link_libraries(frame_damage_test PRIVATE guiplatform_software)
 		add_test(NAME frame_damage_test COMMAND frame_damage_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 		add_executable(emoji_test tests/emoji_test.cpp)
+		gamegui_warnings(emoji_test)
 		target_include_directories(emoji_test PRIVATE src/guilib src)
 		target_link_libraries(emoji_test PRIVATE guiplatform_software)
 		add_test(NAME emoji_test COMMAND emoji_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)

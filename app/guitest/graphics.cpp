@@ -1,16 +1,5 @@
 #include "graphics.h"
 
-std::unique_ptr<Graphics> createGraphicsGL();
-#ifdef GAMEGUI_HAS_METAL
-std::unique_ptr<Graphics> createGraphicsMetal();
-#endif
-#ifdef GAMEGUI_HAS_VULKAN
-std::unique_ptr<Graphics> createGraphicsVulkan();
-#endif
-#ifdef GAMEGUI_HAS_SOFTWARE
-std::unique_ptr<Graphics> createGraphicsSoftware();
-#endif
-
 std::unique_ptr<Graphics> Graphics::create(GraphicsAPI api)
 {
 	switch (api) {

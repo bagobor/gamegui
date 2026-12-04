@@ -256,9 +256,9 @@ void System::makeLuaBinding(void)
 {
 	logEvent(log::system, "Making LUA bindings...");
 
-	lua_State* L = m_scriptSys.getLuaState();
+	lua_State* state = m_scriptSys.getLuaState();
 
-	luabridge::getGlobalNamespace(L)
+	luabridge::getGlobalNamespace(state)
 		.beginClass<System>("System")
 			.addProperty("root", &System::getRootWindow)
 			.addProperty("cursor", +[](const System* self) { return &const_cast<System*>(self)->getCursor(); })
@@ -811,7 +811,7 @@ void System::makeLuaBinding(void)
 		.addFunction("to_tickargs", &event_caster<TickEventArgs>::apply)
 		.addFunction("to_bindargs", &event_caster<BinderEventArgs>::apply);
 
-	registerConstants(L);
+	registerConstants(state);
 
 	script::registerWindowType<Tooltip>();
 	script::registerWindowType<DragContainer>();
@@ -847,9 +847,9 @@ void System::makeLuaBinding(void)
 	script::registerEventType<TickEventArgs>();
 	script::registerEventType<BinderEventArgs>();
 
-	luabridge::setGlobal(L, this, "gui");
-	luabridge::setGlobal(L, m_renderHelper.get(), "render");
-	luabridge::setGlobal(L, &m_logger, "log");
+	luabridge::setGlobal(state, this, "gui");
+	luabridge::setGlobal(state, m_renderHelper.get(), "render");
+	luabridge::setGlobal(state, &m_logger, "log");
 
 	// A state the GUI created is sandboxed once everything is registered; a
 	// host's own state is left to the host.

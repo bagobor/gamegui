@@ -9,8 +9,8 @@
 namespace gui
 {
 	Image::Image(Imageset* parent, const std::string& name, const Size& sz, SubImages& data, bool isAdditiveBlend)
-		: m_parent(parent)
-		, m_size(sz)
+		: m_size(sz)
+		, m_parent(parent)
 		, m_name(name)
 		, m_isAdditiveBlend(isAdditiveBlend)
 	{
@@ -19,7 +19,7 @@ namespace gui
 			m_hasFieldLayers = m_hasFieldLayers || sub.isField();
 	}
 
-	Image::Image() : m_parent(NULL)
+	Image::Image() : m_parent(nullptr)
 	{
 	}
 
@@ -153,20 +153,20 @@ namespace gui
 						SubImage sub;
 						sub.m_ordinal = texname.empty() ? 0 : it->second;
 
-						sub.m_src.m_left = rectnode["left"].as_int();
-						sub.m_src.m_top = rectnode["top"].as_int();
-						sub.m_src.m_right = rectnode["right"].as_int();
-						sub.m_src.m_bottom = rectnode["bottom"].as_int();
+						sub.m_src.m_left = static_cast<float>(rectnode["left"].as_int());
+						sub.m_src.m_top = static_cast<float>(rectnode["top"].as_int());
+						sub.m_src.m_right = static_cast<float>(rectnode["right"].as_int());
+						sub.m_src.m_bottom = static_cast<float>(rectnode["bottom"].as_int());
 
 						sub.m_offset.x = rectnode["x"].as_float();
 						sub.m_offset.y = rectnode["y"].as_float();
 
 						if (!rectnode["CropLeft"].empty())
 						{
-							float cropx = rectnode["CropLeft"].as_int();
-							float cropy = rectnode["CropTop"].as_int();
-							float w = rectnode["OrigWidth"].as_int();
-							float h = rectnode["OrigHeight"].as_int();
+							float cropx = static_cast<float>(rectnode["CropLeft"].as_int());
+							float cropy = static_cast<float>(rectnode["CropTop"].as_int());
+							float w = static_cast<float>(rectnode["OrigWidth"].as_int());
+							float h = static_cast<float>(rectnode["OrigHeight"].as_int());
 							sub.m_crop = Rect(point(cropx, cropy), Size(w, h));
 						}
 
@@ -260,7 +260,7 @@ namespace gui
 		Images::const_iterator it = m_images.find(name);
 		if(it != m_images.end())
 			return &it->second;
-		return 0;
+		return nullptr;
 	}
 
 	size_t Imageset::memoryUsage() const
@@ -284,7 +284,7 @@ namespace gui
 			std::advance(it, idx);
 			return &it->second;
 		}
-		return 0;
+		return nullptr;
 	}
 
 	ImagesetPtr ImagesetManager::createEmpty(System& sys, const std::string& name)
@@ -314,7 +314,8 @@ namespace gui
 		}
 
 		ImagesetWeakPtr& weak = it->second;
-		if(retval = weak.lock())
+		retval = weak.lock();
+		if(retval)
 			return retval;
 		retval.reset(new Imageset(sys, name, &imgset));
 		weak = retval;

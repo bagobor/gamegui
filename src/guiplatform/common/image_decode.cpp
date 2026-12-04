@@ -9,6 +9,11 @@
 
 #include "png.h"
 
+#ifdef _MSC_VER
+// libpng reports a decode error by longjmp; MSVC warns of every setjmp in C++
+#	pragma warning(disable: 4611)
+#endif
+
 namespace gui
 {
 	namespace platform_common
@@ -52,20 +57,20 @@ namespace gui
 				if (src_size > (size_t)INT_MAX) return false;
 				if (png_sig_cmp((png_const_bytep)src, 0, PNG_SIG_SIZE)) return false;
 
-				png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, 0, 0, 0);
+				png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
 				if (!png_ptr) return false;
 
 				png_infop info_ptr = png_create_info_struct(png_ptr);
 				if (!info_ptr)
 				{
-					png_destroy_read_struct(&png_ptr, 0, 0);
+					png_destroy_read_struct(&png_ptr, nullptr, nullptr);
 					return false;
 				}
 
 				// libpng reports every decode error by jumping back here.
 				if (setjmp(png_jmpbuf(png_ptr)))
 				{
-					png_destroy_read_struct(&png_ptr, &info_ptr, 0);
+					png_destroy_read_struct(&png_ptr, &info_ptr, nullptr);
 					return false;
 				}
 
@@ -116,9 +121,9 @@ namespace gui
 					rows[i] = &pixels[0] + (size_t)i * rowbytes;
 
 				png_read_image(png_ptr, &rows[0]);
-				png_read_end(png_ptr, 0);
+				png_read_end(png_ptr, nullptr);
 
-				png_destroy_read_struct(&png_ptr, &info_ptr, 0);
+				png_destroy_read_struct(&png_ptr, &info_ptr, nullptr);
 
 				out_width = width;
 				out_height = height;

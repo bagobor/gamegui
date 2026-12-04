@@ -40,13 +40,13 @@ FreeTypeFont::FreeTypeFont (const std::string& name, const std::string& filename
     Font (name, filename, size, r),
     m_style (style),
     m_antiAliased (true),
-    m_fontFace (0),
+    m_fontFace (nullptr),
     m_emoji (emoji)
 	//,m_fontData(0),
 	//m_fontSize(0)
 {
-    if (!ft_usage_count++)
-        FT_Init_FreeType (&ft_lib);
+	if (!ft_usage_count++)
+		FT_Init_FreeType (&ft_lib);
 
 	updateFont();
 }
@@ -193,7 +193,7 @@ bool FreeTypeFont::renderGlyph (uint32_t glyph_index, bool field)
             FT_Int spread = (FT_Int)m_fieldSpread;
             FT_Property_Set (ft_lib, "sdf", "spread", &spread);
             FT_Property_Set (ft_lib, "bsdf", "spread", &spread);
-            return FT_Render_Glyph (slot, FT_RENDER_MODE_SDF) == 0 && slot->bitmap.buffer != 0;
+            return FT_Render_Glyph (slot, FT_RENDER_MODE_SDF) == 0 && slot->bitmap.buffer != nullptr;
         }
         return slot->format == FT_GLYPH_FORMAT_BITMAP
             || FT_Render_Glyph (slot, FT_LOAD_TARGET_MODE (target)) == 0;
@@ -209,7 +209,7 @@ bool FreeTypeFont::renderGlyph (uint32_t glyph_index, bool field)
     FT_Property_Set (ft_lib, "bsdf", "spread", &spread);
     return FT_Load_Glyph (m_fontFace, glyph_index, FT_LOAD_DEFAULT | target) == 0
         && FT_Render_Glyph (m_fontFace->glyph, FT_RENDER_MODE_SDF) == 0
-        && m_fontFace->glyph->bitmap.buffer != 0;
+        && m_fontFace->glyph->bitmap.buffer != nullptr;
 }
 
 namespace
@@ -356,7 +356,7 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
         if (index >= m_glyphs.size ())
             continue;
         FontGlyph& glyph = m_glyphs [index];
-        if (field ? glyph.getDistanceField () != 0 : glyph.getImage () != 0)
+        if (field ? glyph.getDistanceField () != nullptr : glyph.getImage () != nullptr)
             continue;
 
         RenderedGlyph g;
@@ -487,8 +487,8 @@ size_t FreeTypeFont::memoryUsage() const
 
 void FreeTypeFont::free ()
 {
-    if (!m_fontFace)
-        return;
+	if (!m_fontFace)
+		return;
 
 	// the shaper reads the font data: let go of it first
 	m_shaper.clear();
@@ -506,7 +506,7 @@ void FreeTypeFont::free ()
     m_glyphImages.clear();
 
     FT_Done_Face (m_fontFace);
-    m_fontFace = 0;
+    m_fontFace = nullptr;
 	
 	m_font_data.reset();	
 }
@@ -524,14 +524,14 @@ void FreeTypeFont::updateFont()
 	if (!m_font_data) return;
 
     // create face using input font
-    if (FT_New_Memory_Face (ft_lib, (const FT_Byte*)m_font_data->ptr, m_font_data->size, 0, &m_fontFace) != 0)
+    if (FT_New_Memory_Face (ft_lib, (const FT_Byte*)m_font_data->ptr, static_cast<FT_Long>(m_font_data->size), 0, &m_fontFace) != 0)
 		throw std::runtime_error("FreeTypeFont::load - The source font file does not contain a valid FreeType font.");
 
     // check that default Unicode character map is available
     if (!m_fontFace->charmap)
     {
         FT_Done_Face (m_fontFace);
-        m_fontFace = 0;
+        m_fontFace = nullptr;
         throw std::runtime_error("FreeTypeFont::load - The font does not have a Unicode charmap, and cannot be used.");
     }
 

@@ -20,17 +20,17 @@ namespace gui
 		virtual ~Editbox();
 
 		static const char* GetType() { return "Editbox"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
-		virtual void setText(const std::string& text);
-		virtual std::string getText() const;
+		void setText(const std::string& text) override;
+		std::string getText() const override;
 		/// Label's version would change m_text, which the box does not draw.
-		virtual void appendText(const std::string& text) { setText(getText() + text); }
+		void appendText(const std::string& text) override { setText(getText() + text); }
 
 		void setMaxLength(size_t l);
-		size_t getMaxLength() const { return m_maxLength; };
+		size_t getMaxLength() const { return m_maxLength; }
 		
 		void setPassword(bool passw) 
 		{
@@ -41,28 +41,28 @@ namespace gui
 		}
 		bool getPassword() const { return m_password; }
 
-		virtual bool onMouseMove();
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
+		bool onMouseMove() override;
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
 		/// Selects the word under the cursor (the whole text in a password box).
-		virtual bool onMouseDouble(EventArgs::MouseButtons btn);
-		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
-		virtual bool onChar(const wchar_t* text);
-		virtual bool onFocusLost(WindowBase* newFocus);
-		virtual bool onFocusGained();
-		virtual bool onCaptureLost();
+		bool onMouseDouble(EventArgs::MouseButtons btn) override;
+		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		bool onChar(const wchar_t* text) override;
+		bool onFocusLost(WindowBase* newFocus) override;
+		bool onFocusGained() override;
+		bool onCaptureLost() override;
 		bool onTick(float delta) override;
-		virtual bool onSized(bool update = true);
-		virtual bool onLoad();
+		bool onSized(bool update = true) override;
+		bool onLoad() override;
 		/// Scrolls a multi-line box that has more lines than it shows.
-		virtual bool onMouseWheel(int delta);
+		bool onMouseWheel(int delta) override;
 		/// Shows the text an input method is composing at the caret,
 		/// underlined; it is no part of the box's text until it is typed.
 		/// A read-only, a password or a numeric box refuses it.
-		virtual bool onComposition(const std::wstring& text, size_t caret);
-		virtual bool getTextInputRect(Rect& out);
-		virtual bool wantsTextInput() const { return !m_readOnly; }
+		bool onComposition(const std::wstring& text, size_t caret) override;
+		bool getTextInputRect(Rect& out) override;
+		bool wantsTextInput() const override { return !m_readOnly; }
 		/// A drag over a box selects its text.
-		virtual bool dragsWithPointer() const { return true; }
+		bool dragsWithPointer() const override { return true; }
 
 		/// Takes the last change back: typed characters go a word at a
 		/// time, a paste or a cut as one. Nothing in a read-only box.
@@ -120,10 +120,10 @@ namespace gui
 
 		bool ValidateNumeric(const std::wstring& text) const;
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 		/// Keeps its size in a layout: its text does not decide it.
-		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
+		Size getPreferredSize() override { return WindowBase::getPreferredSize(); }
 
 	protected:
 		/// 1 while the box has the input focus and a frame to show it
@@ -249,21 +249,21 @@ namespace gui
 		virtual ~KeyBinder();
 
 		static const char* GetType() { return "KeyBinder"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 		
-		virtual bool onMouseMove();
-		virtual bool onMouseWheel(int delta);
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
-		virtual bool onMouseDouble(EventArgs::MouseButtons btn);
-		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
-		virtual bool onChar(const wchar_t* text);
+		bool onMouseMove() override;
+		bool onMouseWheel(int delta) override;
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onMouseDouble(EventArgs::MouseButtons btn) override;
+		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		bool onChar(const wchar_t* text) override;
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 		/// Keeps its size in a layout: its text does not decide it.
-		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
+		Size getPreferredSize() override { return WindowBase::getPreferredSize(); }
 		
 	protected:
 		/// 1 while a key is awaited or the binder has the input focus,

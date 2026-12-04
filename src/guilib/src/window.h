@@ -25,7 +25,7 @@
 namespace xml 
 {
 	class node;
-};
+}
 
 namespace gui
 {
@@ -245,7 +245,7 @@ namespace gui
 		/// clip and its visual state (see draw()). Only this window: a child
 		/// draws from its own state.
 		virtual void invalidate();
-		virtual void render(const Rect& dest, const Rect& clip) {clip;dest;}
+		virtual void render(const Rect& /*dest*/, const Rect& /*clip*/) {}
 
 		/// Whether draw() may reuse the quads render() made last time (see
 		/// System::setDrawCacheMode). On by default; the XML property
@@ -299,12 +299,12 @@ namespace gui
 		/// A key the focused window inside this one made no use of. The
 		/// windows around the focus are asked from the inside out, so a
 		/// scroll pane pages while a button in it has the focus.
-		virtual bool onUnusedKey(EventArgs::Keys key, EventArgs::ButtonState state) { return false; }
+		virtual bool onUnusedKey(EventArgs::Keys /*key*/, EventArgs::ButtonState /*state*/) { return false; }
 		/// A step of a D-pad or a stick while the window has the focus,
 		/// given as the arrow key that points the same way. Return true
 		/// when the window moved something of its own (a slider its thumb,
 		/// a list its selection); on false the focus moves on that way.
-		virtual bool onNavigate(EventArgs::Keys arrow) { return false; }
+		virtual bool onNavigate(EventArgs::Keys /*arrow*/) { return false; }
 		/// For a control whose arrow keys do what a pad's steps do (a
 		/// slider, a list), from its onKeyboardButton. With the system's
 		/// arrow-key navigation on, an arrow is that step: 'used' is what
@@ -314,10 +314,10 @@ namespace gui
 		bool arrowKeyAsStep(EventArgs::Keys key, EventArgs::ButtonState state, bool& used);
 		/// The accept button of a pad going down or up while the window
 		/// has the focus. On false the window gets it as the Space key.
-		virtual bool onAccept(EventArgs::ButtonState state) { return false; }
+		virtual bool onAccept(EventArgs::ButtonState /*state*/) { return false; }
 		/// A window inside this one took the focus by Tab or by a step of
 		/// a pad: a window that scrolls brings it into sight.
-		virtual void showDescendant(WindowBase& wnd) {}
+		virtual void showDescendant(WindowBase& /*wnd*/) {}
 		virtual bool onCaptureGained(void);
 		virtual bool onCaptureLost(void);
 		virtual bool onLoad(void);
@@ -340,8 +340,8 @@ namespace gui
 
 		bool pushSelf(lua_State* state) override;
 
-		void subscribeNamedEvent(std::string name, WindowBase* sender, luabridge::LuaRef script_callback);
-		void unsubscribeNamedEvent(std::string name, WindowBase* sender);
+		void subscribeNamedEvent(std::string name, WindowBase* source, luabridge::LuaRef script_callback);
+		void unsubscribeNamedEvent(std::string name, WindowBase* source);
 		void sendNamedEvent(std::string name);
 		void onNamedEvent(events::NamedEvent& e);
 

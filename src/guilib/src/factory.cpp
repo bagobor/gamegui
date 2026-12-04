@@ -59,7 +59,7 @@ WindowFactory::TypesList WindowFactory::getTypesList()
 	return types_list;
 }
 
-window_ptr RootCreator::Create(const std::string& name)
+window_ptr RootCreator::Create(const std::string& /*name*/)
 {
 	return m_system.getRootPtr();
 }

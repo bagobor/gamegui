@@ -8,7 +8,7 @@ namespace gui
 
 	struct  MenuItem
 	{
-		MenuItem() : icon(0) {}
+		MenuItem() : icon(nullptr) {}
 		MenuItem(const MenuItem& item) : text(item.text), icon(item.icon), col(item.col), selcol(item.selcol) {}
 
 		std::string text;
@@ -25,9 +25,9 @@ namespace gui
 		virtual ~Menu(void);
 
 		static const char* GetType() { return "Menu"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void rise();
+		void rise() override;
 		void setFont(const std::string& font);
 
 		void reset(void);
@@ -48,14 +48,14 @@ namespace gui
 		/// The item the cursor or the arrows are on, or -1 for none.
 		int			getSelected() const { return m_selected < m_items.size() ? (int)m_selected : -1; }
 
-		virtual void init(xml::node& node);
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void init(xml::node& node) override;
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
-		virtual bool onMouseMove(void);
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
-		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
-		virtual bool onMouseEnter(void);
-		virtual bool onMouseLeave(void);
+		bool onMouseMove(void) override;
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		bool onMouseEnter(void) override;
+		bool onMouseLeave(void) override;
 
 	protected:
 		FontPtr m_font;
