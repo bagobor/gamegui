@@ -78,6 +78,7 @@ type: System
     - loadXml (filename)
     - loadWindow (parent, filename)
     - queryCaptureInput
+    - animationStats() - { tracks, paused, writes, layoutWrites, list = { { window, property, forever }, ... } }
 
 
 type: Cursor
@@ -193,6 +194,19 @@ type: BaseWindow derived from ScriptObjectBase
     -stopTick
     -transformToWndCoord
     -transformToRootCoord
+    -animate{ Property = value, ..., duration, easing, delay, repeats, reverse, repeatDelay, speed, restore, whenHidden, name, onDone } : Animation
+    -stopAnimations
+    -setState(name, on) - name: "User1" to "User4"
+    -hasState(name) : bool
+
+
+type: Animation - returned by BaseWindow:animate
+---------------------
+###functions:
+    -isRunning : bool
+    -cancel
+    -finish
+    -restore
 
 
 global cast functions: cast a BaseWindow to a specific control type; returns nil if the cast is not possible

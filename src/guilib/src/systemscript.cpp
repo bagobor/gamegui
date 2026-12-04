@@ -25,6 +25,7 @@
 
 #include "utils.h"
 #include "scriptbinding.h"
+#include "scriptanimation.h"
 
 #include <LuaBridge/Vector.h>
 
@@ -295,6 +296,8 @@ void System::makeLuaBinding(void)
 				out["total"] = (double)stats.total();
 				return out;
 			})
+			// { tracks, paused, writes, layoutWrites, list = { { window, property, forever }, ... } }
+			.addFunction("animationStats", +[](System* self, lua_State* L) { return script::animationStats(*self, L); })
 			.addFunction("startDrag", &System::startDrag)
 			.addFunction("stopDrag", &System::stopDrag)
 			.addFunction("freezeDrag", &System::freezeDrag)
@@ -423,6 +426,13 @@ void System::makeLuaBinding(void)
 		.beginClass<ScriptObjectBase>("ScriptObject")
 			.addFunction("scriptState", &ScriptObjectBase::getScriptRepl)
 		.endClass()
+		// what wnd:animate returns
+		.beginClass<script::Animation>("Animation")
+			.addFunction("isRunning", &script::Animation::isRunning)
+			.addFunction("cancel", &script::Animation::cancel)
+			.addFunction("finish", &script::Animation::finish)
+			.addFunction("restore", &script::Animation::restore)
+		.endClass()
 		.deriveClass<WindowBase, ScriptObjectBase>("BaseWindow")
 			// Anything that is not a bound member is a script-defined field of the window.
 			.addIndexMetaMethod(+[](WindowBase& self, const luabridge::LuaRef& key, lua_State* L) {
@@ -521,6 +531,10 @@ void System::makeLuaBinding(void)
 			.addFunction("isTransitioning", &WindowBase::isTransitioning)
 			.addFunction("transformToWndCoord", &WindowBase::transformToWndCoord)
 			.addFunction("transformToRootCoord", &WindowBase::transformToRootCoord)
+			.addFunction("animate", +[](WindowBase* self, const luabridge::LuaRef& spec) { return script::animate(*self, spec); })
+			.addFunction("stopAnimations", +[](WindowBase* self) { self->getSystem().animator().cancelAll(*self); })
+			.addFunction("setState", +[](WindowBase* self, const std::string& name, bool on) { script::setState(*self, name, on); })
+			.addFunction("hasState", +[](WindowBase* self, const std::string& name) { return script::hasState(*self, name); })
 		.endClass()
 		.addFunction("to_label", &window_caster<Label>::apply)
 		.addFunction("to_imagebox", &window_caster<ImageBox>::apply)

@@ -149,6 +149,8 @@ namespace gui
 		/// True for a control that sets State::Hovered itself, from the look
 		/// it draws; the system leaves the bit of such a window alone.
 		bool ownsHover() const { return m_ownsHover; }
+		/// The system that made the window.
+		System& getSystem() const { return m_system; }
 		/// True while the system's animator runs a track on this window.
 		bool hasTracks() const { return m_hasTracks; }
 

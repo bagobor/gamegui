@@ -89,6 +89,15 @@ namespace gui
 		/// positive, finite number does nothing.
 		void step(float delta);
 
+		struct TrackInfo
+		{
+			const WindowBase* window = nullptr;
+			PropId prop = InvalidProp;
+			bool forever = false;	// repeats without end
+		};
+		/// Adds the tracks running now to out, in no order.
+		void list(std::vector<TrackInfo>& out) const;
+
 		struct Stats { std::size_t tracks = 0, paused = 0, writes = 0, layoutWrites = 0; };
 		/// tracks: running now. The others: what the last step did. paused
 		/// counts the tracks that stood still because their window was

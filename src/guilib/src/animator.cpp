@@ -507,6 +507,20 @@ namespace gui
 			end(index, true);
 	}
 
+	void Animator::list(std::vector<TrackInfo>& out) const
+	{
+		for (const Track& t : m_tracks)
+		{
+			if (!t.live)
+				continue;
+			TrackInfo info;
+			info.window = t.target;
+			info.prop = t.prop.id;
+			info.forever = t.options.repeats == 0;
+			out.push_back(info);
+		}
+	}
+
 	void Animator::step(float delta)
 	{
 		if (!(delta > 0.f) || !std::isfinite(delta)) return;
