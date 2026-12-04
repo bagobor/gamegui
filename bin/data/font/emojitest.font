@@ -1,0 +1,3 @@
+<?xml version="1.0" ?>
+<!-- For the tests: emoji from a tiny COLR font whose U+1F600 is a square, red on the left and blue on the right. -->
+<Font Name="EmojiTest" Filename="DejaVuSans.ttf" Type="FreeType" Emoji="test/emoji-colr.ttf" Size="24" />

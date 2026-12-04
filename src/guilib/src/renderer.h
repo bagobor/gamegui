@@ -334,7 +334,9 @@ public:
 	TextureCache& getTextureCache() { return m_texmanager; }
 	TexturePtr	updateTexture(TexturePtr p, const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format);
 
-	FontPtr	createFont(const std::string& name, const std::string& fontname, unsigned int size);	
+	/// emoji: the colour font for emoji: a file, "system" for the system's
+	/// emoji font, or nothing.
+	FontPtr	createFont(const std::string& name, const std::string& fontname, unsigned int size, const std::string& emoji = std::string());	
 
 	const Size&	getOriginalSize(void) const	{ return m_originalsize; }
 	const Size	getSize(void);

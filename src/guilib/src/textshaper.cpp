@@ -5,9 +5,16 @@
 #include <skribidi/skb_attributes.h>
 #include <skribidi/skb_font_collection.h>
 #include <skribidi/skb_layout.h>
+#include <skribidi/skb_rasterizer.h>
+
+#include <hb.h>
+#include <hb-ot.h>
+#include <png.h>
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
+#include <cstring>
 #include <string_view>
 
 namespace gui
@@ -30,6 +37,113 @@ namespace gui
 			return c == ' ' || c == '\t' || c == 0x3000;
 		}
 
+		// Characters a font draws nothing for when it has no glyph for
+		// them: joiners, variation selectors, tags. They never show up
+		// as a missing glyph.
+		bool isIgnorable(uint32_t c)
+		{
+			return (c >= 0x200B && c <= 0x200F) || (c >= 0x2060 && c <= 0x206F)
+				|| (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || c == 0x034F || c == 0x061C
+				|| (c >= 0xE0000 && c <= 0xE0FFF);
+		}
+
+		// No picture font has a size past this many pixels an em.
+		const unsigned int kMaxPicturePpem = 512;
+
+		// A PNG held in memory as RGBA, alpha not multiplied in.
+		bool decodePng(const void* data, size_t size, std::vector<uint8_t>& rgba, int& width, int& height)
+		{
+			png_image image;
+			memset(&image, 0, sizeof(image));
+			image.version = PNG_IMAGE_VERSION;
+			if (!png_image_begin_read_from_memory(&image, data, size))
+				return false;
+			image.format = PNG_FORMAT_RGBA;
+			// an emoji picture is a few hundred pixels at most
+			if (image.width == 0 || image.height == 0 || image.width > 2048 || image.height > 2048)
+			{
+				png_image_free(&image);
+				return false;
+			}
+			rgba.resize(PNG_IMAGE_SIZE(image));
+			width = (int)image.width;
+			height = (int)image.height;
+			if (!png_image_finish_read(&image, nullptr, rgba.data(), 0, nullptr))
+			{
+				png_image_free(&image);
+				return false;
+			}
+			return true;
+		}
+
+		// How much of each source texel a destination texel covers, along
+		// one axis: a box filter, exact for any ratio.
+		struct Span { int first; std::vector<float> weights; };
+		std::vector<Span> boxSpans(int src, int dst)
+		{
+			std::vector<Span> spans(dst);
+			const float ratio = (float)src / (float)dst;
+			for (int i = 0; i < dst; ++i)
+			{
+				const float a = i * ratio, b = (i + 1) * ratio;
+				const int first = std::min((int)std::floor(a), src - 1);
+				const int last = std::min(std::max((int)std::ceil(b) - 1, first), src - 1);
+				Span& s = spans[i];
+				s.first = first;
+				float total = 0.f;
+				for (int j = first; j <= last; ++j)
+				{
+					const float w = std::max(std::min(b, (float)(j + 1)) - std::max(a, (float)j), 0.f);
+					s.weights.push_back(w);
+					total += w;
+				}
+				if (total <= 0.f)
+					s.weights.assign(1, 1.f), total = 1.f;
+				for (float& w : s.weights)
+					w /= total;
+			}
+			return spans;
+		}
+
+		// Scales RGBA with a box filter. Colours are averaged with their
+		// alpha multiplied in, so that clear texels add no colour.
+		void resizeRgba(const std::vector<uint8_t>& src, int sw, int sh, std::vector<uint8_t>& dst, int dw, int dh)
+		{
+			const std::vector<Span> xs = boxSpans(sw, dw), ys = boxSpans(sh, dh);
+			std::vector<float> rows((size_t)sh * dw * 4, 0.f);
+			for (int y = 0; y < sh; ++y)
+				for (int x = 0; x < dw; ++x)
+				{
+					float acc[4] = { 0.f, 0.f, 0.f, 0.f };
+					const Span& s = xs[x];
+					for (size_t k = 0; k < s.weights.size(); ++k)
+					{
+						const uint8_t* p = &src[((size_t)y * sw + s.first + k) * 4];
+						const float a = p[3] / 255.f * s.weights[k];
+						acc[0] += p[0] * a; acc[1] += p[1] * a; acc[2] += p[2] * a; acc[3] += a;
+					}
+					memcpy(&rows[((size_t)y * dw + x) * 4], acc, sizeof(acc));
+				}
+			dst.assign((size_t)dw * dh * 4, 0);
+			for (int y = 0; y < dh; ++y)
+				for (int x = 0; x < dw; ++x)
+				{
+					float acc[4] = { 0.f, 0.f, 0.f, 0.f };
+					const Span& s = ys[y];
+					for (size_t k = 0; k < s.weights.size(); ++k)
+					{
+						const float* p = &rows[((size_t)(s.first + k) * dw + x) * 4];
+						for (int c = 0; c < 4; ++c)
+							acc[c] += p[c] * s.weights[k];
+					}
+					uint8_t* out = &dst[((size_t)y * dw + x) * 4];
+					if (acc[3] > 1e-5f)
+						for (int c = 0; c < 3; ++c)
+							out[c] = (uint8_t)std::min(acc[c] / acc[3] + 0.5f, 255.f);
+					out[3] = (uint8_t)std::min(acc[3] * 255.f + 0.5f, 255.f);
+				}
+		}
+
 		size_t hashKey(std::wstring_view text, float width)
 		{
 			size_t h = std::hash<std::wstring_view>()(text);
@@ -45,6 +159,8 @@ namespace gui
 	TextShaper::~TextShaper()
 	{
 		clear();
+		if (m_rasterizer)
+			skb_rasterizer_destroy(m_rasterizer);
 		skb_temp_alloc_destroy(m_temp);
 	}
 
@@ -54,6 +170,9 @@ namespace gui
 		m_index.clear();
 		m_bytes = 0;
 		m_fallback = nullptr;
+		m_mainFont = 0;
+		m_selfEmoji = m_emojiFont = 0;
+		m_emojiBase = m_emojiGlyphs = 0;
 		if (m_collection)
 		{
 			skb_font_collection_destroy(m_collection);
@@ -72,8 +191,9 @@ namespace gui
 		if (!m_collection)
 			return false;
 		// the data stays the font's: nothing to free when Skribidi lets go
-		if (!skb_font_collection_add_font_from_data(m_collection, "font", data, size,
-				nullptr, nullptr, SKB_FONT_FAMILY_DEFAULT, nullptr))
+		m_mainFont = skb_font_collection_add_font_from_data(m_collection, "font", data, size,
+			nullptr, nullptr, SKB_FONT_FAMILY_DEFAULT, nullptr);
+		if (!m_mainFont)
 		{
 			skb_font_collection_destroy(m_collection);
 			m_collection = nullptr;
@@ -81,9 +201,149 @@ namespace gui
 		}
 		// Skribidi gives emoji runs only to a font of the emoji family: the
 		// same face serves them, with whatever emoji glyphs it has.
-		skb_font_collection_add_font_from_data(m_collection, "font-emoji", data, size,
+		m_selfEmoji = skb_font_collection_add_font_from_data(m_collection, "font-emoji", data, size,
 			nullptr, nullptr, SKB_FONT_FAMILY_EMOJI, nullptr);
 		return true;
+	}
+
+	bool TextShaper::setEmojiFont(const void* data, size_t size, const char* file, uint32_t glyph_base)
+	{
+		if (!m_collection || m_emojiFont)
+			return false;
+		skb_font_handle_t handle = 0;
+		if (data && size)
+			handle = skb_font_collection_add_font_from_data(m_collection, "emoji", data, size,
+				nullptr, nullptr, SKB_FONT_FAMILY_EMOJI, nullptr);
+		else if (file && *file)
+			handle = skb_font_collection_add_font(m_collection, file, SKB_FONT_FAMILY_EMOJI, nullptr);
+		hb_font_t* font = handle ? skb_font_get_hb_font(m_collection, handle) : nullptr;
+		if (!font)
+			return false;
+
+		// emoji runs are the emoji font's alone now
+		if (m_selfEmoji)
+			skb_font_collection_remove_font(m_collection, m_selfEmoji);
+		m_selfEmoji = 0;
+		m_emojiFont = handle;
+		m_emojiBase = glyph_base;
+		m_emojiGlyphs = hb_face_get_glyph_count(hb_font_get_face(font));
+		// texts laid out before have the font's own emoji glyphs
+		m_entries.clear();
+		m_index.clear();
+		m_bytes = 0;
+		return true;
+	}
+
+	bool TextShaper::drawEmojiGlyph(uint32_t glyph, float pixels_per_em, ColorGlyphImage& out)
+	{
+		out = ColorGlyphImage();
+		hb_font_t* font = m_emojiFont ? skb_font_get_hb_font(m_collection, m_emojiFont) : nullptr;
+		if (!font || glyph >= m_emojiGlyphs || !(pixels_per_em > 0.f))
+			return false;
+		hb_face_t* face = hb_font_get_face(font);
+
+		// A picture font (sbix, CBDT) holds PNGs at a few sizes: take the
+		// one HarfBuzz picks for this size and scale it to the glyph's box.
+		// A font may leave a glyph out of some sizes (Apple Color Emoji
+		// does, for a few hundred glyphs): then the nearest size that has
+		// it, larger ones first.
+		if (hb_ot_color_has_png(face))
+		{
+			hb_font_t* sized = hb_font_create(face);
+			std::vector<uint8_t> picture;
+			int pw = 0, ph = 0;
+			auto read = [&](unsigned int size)
+			{
+				hb_font_set_ppem(sized, size, size);
+				hb_blob_t* blob = hb_ot_color_glyph_reference_png(sized, glyph);
+				unsigned int length = 0;
+				const char* png = hb_blob_get_data(blob, &length);
+				const bool ok = png && length && decodePng(png, length, picture, pw, ph);
+				hb_blob_destroy(blob);
+				return ok;
+			};
+			// HarfBuzz gives the smallest size that is no smaller than the
+			// one asked for, or the largest: every size is met on the way
+			const unsigned int ppem = std::min((unsigned int)std::ceil(pixels_per_em), kMaxPicturePpem);
+			bool decoded = read(ppem);
+			for (unsigned int size = ppem + 1; !decoded && size <= kMaxPicturePpem; ++size)
+				decoded = read(size);
+			for (unsigned int size = ppem; !decoded && size > 1; --size)
+				decoded = read(size - 1);
+			// the box of the picture that was read: 'sized' still asks for it
+			hb_glyph_extents_t extents;
+			const bool boxed = decoded && hb_font_get_glyph_extents(sized, glyph, &extents);
+			hb_font_destroy(sized);
+			if (boxed)
+			{
+				const float scale = pixels_per_em / (float)hb_face_get_upem(face);
+				// Apple Color Emoji's pictures stand on the baseline as the
+				// font describes them, and macOS draws them lower: a picture
+				// that stands exactly on the baseline is centred between the
+				// font's ascender and descender instead.
+				float drop = 0.f;
+				hb_font_extents_t line;
+				if (extents.y_bearing + extents.height == 0 && hb_font_get_h_extents(font, &line))
+					drop = std::max(extents.y_bearing * 0.5f - (line.ascender + line.descender) * 0.5f, 0.f);
+				const int x0 = (int)std::floor(extents.x_bearing * scale);
+				const int y0 = (int)std::floor((drop - extents.y_bearing) * scale);
+				const int x1 = (int)std::ceil((extents.x_bearing + extents.width) * scale);
+				const int y1 = y0 + (int)std::ceil(-extents.height * scale);
+				if (x1 > x0 && y1 > y0 && x1 - x0 <= 4096 && y1 - y0 <= 4096)
+				{
+					out.left = x0;
+					out.top = y0;
+					out.width = x1 - x0;
+					out.height = y1 - y0;
+					resizeRgba(picture, pw, ph, out.rgba, out.width, out.height);
+					return true;
+				}
+			}
+		}
+
+		// Everything else is drawn from outlines: COLR layers and gradients
+		// in their colours, a plain glyph in white.
+		const skb_font_t* sfont = skb_font_collection_get_font(m_collection, m_emojiFont);
+		if (!sfont)
+			return false;
+		const skb_rect2i_t box = skb_rasterizer_get_glyph_dimensions(glyph, sfont, pixels_per_em, 1);
+		if (box.width <= 0 || box.height <= 0 || box.width > 4096 || box.height > 4096)
+			return false;
+		if (!m_rasterizer)
+			m_rasterizer = skb_rasterizer_create(nullptr);
+		if (!m_rasterizer)
+			return false;
+		out.left = box.x;
+		out.top = box.y;
+		out.width = box.width;
+		out.height = box.height;
+		out.rgba.assign((size_t)box.width * box.height * 4, 0);
+		out.coloured = hb_ot_color_glyph_has_paint(face, glyph)
+			|| hb_ot_color_glyph_get_layers(face, glyph, 0, nullptr, nullptr) > 0;
+		skb_image_t target;
+		target.buffer = out.rgba.data();
+		target.width = box.width;
+		target.height = box.height;
+		target.stride_bytes = box.width * 4;
+		target.bpp = 4;
+		const bool drawn = skb_rasterizer_draw_color_glyph(m_rasterizer, m_temp, glyph, sfont, pixels_per_em,
+			SKB_RASTERIZE_ALPHA_MASK, -box.x, -box.y, &target);
+		skb_temp_alloc_reset(m_temp);
+		// Skribidi's picture has alpha multiplied in; the GUI's textures do not
+		bool any = false;
+		for (size_t i = 0; drawn && i < out.rgba.size(); i += 4)
+		{
+			const unsigned int a = out.rgba[i + 3];
+			any = any || a;
+			if (a && a < 255)
+				for (int c = 0; c < 3; ++c)
+					out.rgba[i + c] = (uint8_t)std::min((out.rgba[i + c] * 255u + a / 2) / a, 255u);
+		}
+		// a glyph with a box and nothing in it (a picture font's glyph that
+		// has no picture) draws nothing
+		if (!any)
+			out = ColorGlyphImage();
+		return any;
 	}
 
 	size_t TextShaper::memoryUsage() const
@@ -228,6 +488,12 @@ namespace gui
 		const skb_text_property_t* props = skb_layout_get_text_properties(layout);
 
 		result->glyphs.reserve(skb_layout_get_glyphs_count(layout));
+		// the font itself stands in for emoji the emoji font lacks
+		hb_font_t* main_font = m_emojiFont ? skb_font_get_hb_font(m_collection, m_mainFont) : nullptr;
+		hb_font_t* emoji_font = main_font ? skb_font_get_hb_font(m_collection, m_emojiFont) : nullptr;
+		const float main_scale = main_font ? m_emSize / (float)hb_face_get_upem(hb_font_get_face(main_font)) : 0.f;
+		struct Replaced { size_t glyph; float x; float wider; };
+		std::vector<Replaced> replaced;
 		for (int32_t li = 0; li < line_count; ++li)
 		{
 			const skb_layout_line_t& line = lines[li];
@@ -250,6 +516,10 @@ namespace gui
 				const skb_layout_run_t& run = runs[ri];
 				if (run.type != SKB_CONTENT_RUN_UTF8 && run.type != SKB_CONTENT_RUN_UTF32)
 					continue;
+				// the emoji font's glyphs follow the font's own in the glyph table
+				const uint32_t glyph_base = (m_emojiFont && run.font_handle == m_emojiFont) ? m_emojiBase : 0;
+				const bool rtl = skb_is_rtl((skb_text_direction_t)run.direction);
+				int32_t missing_cluster = -1, missing_next = 0;
 				for (int32_t gi = run.glyph_range.start; gi < run.glyph_range.end; ++gi)
 				{
 					const skb_glyph_t& g = glyphs[gi];
@@ -261,7 +531,39 @@ namespace gui
 					out.x = g.offset_x;
 					out.y = g.offset_y - line.baseline;
 					out.advance = g.advance_x;
-					out.glyph = g.gid;
+					out.glyph = g.gid ? glyph_base + g.gid : 0;
+					// An emoji the emoji font has no glyph for is drawn by
+					// the font itself, where it has one: its glyph and its
+					// width take the missing glyph's place. In a sequence
+					// the missing glyphs stand for the characters the emoji
+					// font lacks, in the order the run is drawn in.
+					if (glyph_base && !g.gid && main_font && emoji_font)
+					{
+						if (g.cluster_idx != missing_cluster)
+						{
+							missing_cluster = g.cluster_idx;
+							missing_next = 0;
+						}
+						// each missing glyph takes the next such character:
+						// the cluster is read once, however many it has
+						const skb_cluster_t& cluster = clusters[g.cluster_idx];
+						uint32_t lacking = 0;
+						while (!lacking && missing_next < cluster.text_count)
+						{
+							const int32_t k = missing_next++;
+							const uint32_t c = cps[cluster.text_offset + (rtl ? cluster.text_count - 1 - k : k)];
+							hb_codepoint_t has = 0;
+							if (!isIgnorable(c) && !(hb_font_get_nominal_glyph(emoji_font, c, &has) && has))
+								lacking = c;
+						}
+						hb_codepoint_t own = 0;
+						if (lacking && hb_font_get_nominal_glyph(main_font, lacking, &own) && own)
+						{
+							out.glyph = own;
+							out.advance = hb_font_get_glyph_h_advance(main_font, own) * main_scale;
+							replaced.push_back(Replaced{ result->glyphs.size(), g.offset_x, out.advance - g.advance_x });
+						}
+					}
 					out.offset = toUnits(offset);
 					out.space = isSpace(cps[offset]);
 					result->glyphs.push_back(out);
@@ -272,6 +574,20 @@ namespace gui
 			}
 
 			shaped.glyphCount = (uint32_t)result->glyphs.size() - shaped.firstGlyph;
+			// What stands right of a replaced glyph moves by the difference
+			// between the two widths. A missing glyph may have no width:
+			// then what follows it in the line stands at the same place.
+			if (!replaced.empty())
+			{
+				std::vector<float> at(shaped.glyphCount);
+				for (uint32_t i = 0; i < shaped.glyphCount; ++i)
+					at[i] = result->glyphs[shaped.firstGlyph + i].x;
+				for (const Replaced& r : replaced)
+					for (uint32_t i = 0; i < shaped.glyphCount; ++i)
+						if (at[i] > r.x || (at[i] == r.x && shaped.firstGlyph + i > r.glyph))
+							result->glyphs[shaped.firstGlyph + i].x += r.wider;
+				replaced.clear();
+			}
 			float right = 0.f;
 			if (left == FLT_MAX)
 				left = 0.f;

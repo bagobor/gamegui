@@ -12,6 +12,7 @@
 // Skribidi types, kept out of every file that includes font.h
 struct skb_font_collection_t;
 struct skb_temp_alloc_t;
+struct skb_rasterizer_t;
 
 namespace gui
 {
@@ -54,6 +55,20 @@ namespace gui
 
 	typedef std::shared_ptr<const ShapedText> ShapedTextPtr;
 
+	/// The picture of one glyph of the emoji font.
+	struct ColorGlyphImage
+	{
+		int width = 0, height = 0;
+		/// where the picture's top left corner sits from the pen on the
+		/// baseline, in pixels, y down
+		int left = 0, top = 0;
+		/// width * height pixels of RGBA, rows top first, alpha not multiplied in
+		std::vector<uint8_t> rgba;
+		/// true for a glyph with colours of its own; false for a plain
+		/// outline, which is white here and takes the text's colour
+		bool coloured = true;
+	};
+
 	/// Shapes and lays out text with Skribidi: HarfBuzz picks and places the
 	/// glyphs (kerning, ligatures, marks, Arabic and Indic forms), SheenBidi
 	/// orders right-to-left runs, and lines break where Unicode allows.
@@ -72,6 +87,21 @@ namespace gui
 		/// read it; shape() then uses the fallback, or lays out nothing.
 		bool setFont(const void* data, size_t size, float em_size);
 		void clear();
+
+		/// Draws emoji with a second font, a colour one (COLR layers and
+		/// gradients, or PNG pictures: sbix, CBDT): the font in 'data', which
+		/// the caller keeps while the shaper lives, or, with no data, the
+		/// font file 'file' (mapped, not read: system emoji fonts are large).
+		/// Call after setFont. Its glyphs come back from shape() with
+		/// glyph_base added to their index; an emoji it has no glyph for comes
+		/// back as the font's own glyph, where the font has one. Returns false
+		/// if it cannot be read.
+		bool setEmojiFont(const void* data, size_t size, const char* file, uint32_t glyph_base);
+		/// How many glyphs the emoji font has: 0 without one.
+		uint32_t emojiGlyphCount() const { return m_emojiGlyphs; }
+		/// Draws a glyph of the emoji font (its own index, without the base)
+		/// at pixels_per_em. False for a glyph that draws nothing.
+		bool drawEmojiGlyph(uint32_t glyph, float pixels_per_em, ColorGlyphImage& out);
 
 		/// A character's glyph index (0 when the font has none) and its
 		/// advance in GUI units
@@ -97,6 +127,12 @@ namespace gui
 
 		skb_font_collection_t* m_collection = nullptr;
 		skb_temp_alloc_t* m_temp = nullptr;
+		skb_rasterizer_t* m_rasterizer = nullptr;	// made when a colour glyph is first drawn
+		uint32_t m_mainFont = 0;	// the font's handle
+		uint32_t m_selfEmoji = 0;	// the font itself, registered for emoji runs
+		uint32_t m_emojiFont = 0;	// the emoji font's handle, 0 without one
+		uint32_t m_emojiBase = 0;
+		uint32_t m_emojiGlyphs = 0;
 		float m_emSize = 0.f;
 		GlyphLookup m_fallback;
 

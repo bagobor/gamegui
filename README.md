@@ -21,6 +21,8 @@ The default skin follows Material 3 (colour roles, corner sizes, elevation and s
 its design tokens) in plain greys with a muted blue primary, and has no bitmaps: every image is
 distance field layers over ten shapes in one 696 × 72 texture, coloured in the imageset, so it
 stays sharp at any size and pixel density.
+The emoji in the labels, the list and the markup text are drawn in colour from the system's emoji
+font.
 
 <table>
   <tr>
@@ -35,7 +37,7 @@ stays sharp at any size and pixel density.
   </tr>
 </table>
 
-![Outline, glow and soft shadow on large and small text](docs/images/text-effects.png)
+![Outline, glow and soft shadow on large and small text, with a colour emoji](docs/images/text-effects.png)
 
 Text effects come from the fonts' distance fields: an outline, a glow and a soft shadow, alone or
 together, set in XML or passed to `render:drawText` from a script.
@@ -43,8 +45,8 @@ together, set in XML or passed to `render:drawText` from a script.
 ![A check box as a bitmap and as distance field layers at four sizes, and recoloured](docs/images/skin-fields.png)
 
 A skin image can be bitmap layers or distance field layers. The check box is two shapes, a box and
-a tick, stored as 48 texel fields and coloured in the imageset: it stays sharp at any size, and a
-theme is the same shapes with other colours, outlines, glows and shadows. A
+a tick, stored as 48 texel fields and coloured in the imageset. A theme is the same shapes with
+other colours, outlines, glows and shadows. A
 [sliced](docs/xml-reference.md#sliced-layers) layer keeps its corners when the control grows, so one
 rounded box is a button, a panel and a window.
 
@@ -78,7 +80,9 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
 - **Shaped text** through [Skribidi](https://github.com/memononen/Skribidi): HarfBuzz kerning,
   ligatures, marks and Arabic and Indic forms, right-to-left and mixed-direction text through
   SheenBidi, and Unicode line breaking (libunibreak, with BudouX for Japanese and Chinese).
-  Emoji draw from the font's own glyphs, in the text colour (DejaVu Sans has the faces 😀).
+  Colour emoji from the system's emoji font or one you ship (COLR layers and gradients, sbix and
+  CBDT pictures), set per [font file](docs/window-types.md#how-values-are-written); without one, emoji
+  draw from the font's own glyphs in the text colour.
   FreeType rasterises the glyphs at the display's pixel density, so they stay sharp on HiDPI
   screens.
 - **Text effects:** outline, glow and soft shadow from glyph distance fields, set per window in XML
@@ -89,9 +93,8 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
   for reuse within a budget.
 - **Four render devices:** `guilib` talks to a small `RenderDevice` interface, implemented for the
   OpenGL 3.3 core profile, Metal, Vulkan, and a software rasteriser that needs no graphics API.
-  They draw the same pixels: the replay test's screenshots match exactly across the three GPU
-  devices, and the software one differs only by one colour level in a few pixels of soft distance
-  field edges.
+  The replay test's screenshots are identical across the three GPU devices; the software one
+  differs by one colour level in a few pixels of soft distance field edges.
 - **Tested:** a headless test checks the script bindings, and a replay script drives every control
   of the sample on all three platforms in CI.
 
@@ -104,8 +107,9 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
 | Vulkan 1.0 | Linux, macOS (MoltenVK); Windows untested | `guiplatform_vulkan` | `GAMEGUI_RENDERER_VULKAN` | `guitest --renderer vulkan` |
 | Software (CPU) | anywhere C++17 builds | `guiplatform_software` | `GAMEGUI_RENDERER_SOFTWARE` | `guitest --renderer software` |
 
-Each one implements the same `RenderDevice` interface and draws the same pixels. These four
-captures come from the same input replay, and the files are identical:
+Each one implements the same `RenderDevice` interface. These four captures come from the same
+input replay. The OpenGL, Metal and Vulkan files are identical;
+the software renderer's differs from them by one colour step in a single pixel:
 
 <table>
   <tr>
@@ -125,7 +129,7 @@ captures come from the same input replay, and the files are identical:
 The software device rasterises on the CPU into a pixel buffer the host owns, so it suits servers,
 tests, thumbnails and targets without a GPU API. It follows the GPU rules (pixel centres, the
 top-left fill rule on a 1/256 pixel grid, nearest-neighbour sampling, the same blend equations),
-which is why its frames match. It draws bands of rows on worker threads (one per core, up to 8;
+so its frames match. It draws bands of rows on worker threads (one per core, up to 8;
 `setThreadCount()` changes that), and the pixels are the same whatever the thread count.
 
 ## Performance
@@ -149,8 +153,8 @@ of 1000 frames:
 - **Submit and present** is the sample's end of frame: the OpenGL buffer swap, the queue submit
   and present, or uploading the software frame to the window.
 - **GPU** is timed by the API: OpenGL timer queries, Metal command buffer times, Vulkan timestamps.
-- **Frame interval** runs from the start of one frame to the start of the next, and says more
-  about the window system than the renderer. With vsync off, macOS still hands Metal and MoltenVK a
+- **Frame interval** runs from the start of one frame to the start of the next, and the window
+  system sets most of it. With vsync off, macOS still hands Metal and MoltenVK a
   new drawable only once the compositor lets the last one go, which often pins them to the
   display's 120 Hz: across the three runs Metal took 1.5 ms in one and 8.2 ms in another, and
   Vulkan's wait shows up in its present. OpenGL swaps without waiting and drops the frames the
@@ -171,7 +175,7 @@ rects); the controls do this in their setters. Positions are absolute, so moving
 it and every window in it. `System::draw()` returns false for a frame whose quads, batches and
 cursor are the same as the last one's, so an application may skip `render()` and the present.
 Lua `On_Draw` handlers and after-render callbacks draw outside any cache, and a frame with them
-always counts as changed.
+counts as changed.
 
 - `System::setDrawCacheMode` or the environment variable `GAMEGUI_DRAW_CACHE` picks the mode:
   `1` (the default), `0` to build every window every frame, or `verify`, which renders each
@@ -190,8 +194,8 @@ With the cache on, the gallery's GUI update above takes about half the time (Met
 The renderer works out what each frame changed and hands it to the device as a `FrameDamage`
 (`RenderDevice::frameDamage()`, set just before `render()`): a version that stays the same while
 the frame's quads and batches do, and the rects, in GUI units, that may look different. A rect
-is the old and new bounds of the quads that differ inside a cached window (a caret that blinks
-damages the caret, not its edit box), the old and new places of windows that came, went or moved
+is the old and new bounds of the quads that differ inside a cached window (a blinking caret
+damages its own rect and leaves the edit box alone), the old and new places of windows that came, went or moved
 in the drawing order, and every quad drawn outside a window's `render()` (Lua `On_Draw`), this
 frame and the last. A new texture generation, a viewport change or an after-render callback
 damages everything.
@@ -209,7 +213,7 @@ damages everything.
   does. It paints everything when the target, viewport or scale changes, on an after-render
   callback, and when the damage covers most of the frame. The cursor, drawn after `render()`,
   is repainted over on the next frame.
-- **The application** can skip the frame altogether: `System::draw()` returns false when nothing
+- **The application** can skip the frame: `System::draw()` returns false when nothing
   changed, and the sample then does not render or present (`--every-frame` turns that off; it is
   off for `--frames`, `--bench` and `--script`, which capture or time every frame).
 
@@ -230,11 +234,10 @@ whole.
 | Software, 1 thread | 0.04 | 0.23 | 0.69 | - | 0.97 | 99.6% | - | 0.10% |
 
 These ran on the same machine as the table above, but busy with other work, so the GPU and frame
-interval columns are rough. The software device is the one that gains most: its device draw goes
+interval columns are rough. The software device gains most: its device draw goes
 from whole frames (the table above) to the caret's tiles and the cursor, and the sample uploads
 only those rects. A frame the GUI changed counts as changed even when its quads came out the
-same, which is why the GPU devices sometimes draw from kept vertices more often than the GUI was
-unchanged.
+same, so the GPU devices can draw from kept vertices more often than the GUI was unchanged.
 
 The still gallery draws 2150 quads in 123 batches, and every new batch starts where the texture
 changes; none on a blend change or a callback. It uses 13 textures: 3 of images and 10 glyph pages
@@ -287,7 +290,7 @@ For Vulkan, install the [Vulkan SDK](https://vulkan.lunarg.com), or on Debian or
 `brew install vulkan-loader vulkan-headers molten-vk`. The shaders ship compiled to SPIR-V; you need
 `glslangValidator` only to change them (`src/guiplatform/vulkan/shaders/compile.sh`).
 
-## A taste of the API
+## Using the API
 
 A layout names its windows, sets their properties and binds script to their events:
 
@@ -404,7 +407,7 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 build/guitest --script guitest/controls.script
 ```
 
-The script draws the same pixels with every renderer:
+The script runs with every renderer:
 
 ```bash
 build/guitest --renderer metal --script guitest/controls.script
