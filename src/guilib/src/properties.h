@@ -40,6 +40,9 @@ namespace gui
 	/// "fit", "grow 10 200", "120", "50%", "auto"
 	std::ostream& operator<<(std::ostream& os, const SizeRule& v);
 	std::istream& operator>>(std::istream& is, SizeRule& v);
+	/// "left | top", "hcenter | vcenter": the words ChildAlign takes in XML
+	std::ostream& operator<<(std::ostream& os, const ChildAlignFlags& v);
+	std::istream& operator>>(std::istream& is, ChildAlignFlags& v);
 	/// "none", "row", "column"
 	std::ostream& operator<<(std::ostream& os, LayoutDirection v);
 	std::istream& operator>>(std::istream& is, LayoutDirection& v);

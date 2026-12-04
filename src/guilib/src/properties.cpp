@@ -33,6 +33,9 @@
 #include "combobox.h"
 #include "markuptext.h"
 #include "propertylist.h"
+#include "menu.h"
+#include "tooltip.h"
+#include "dragcontainer.h"
 
 namespace gui
 {
@@ -137,6 +140,17 @@ namespace gui
 		return is;
 	}
 
+	std::ostream& operator<<(std::ostream& os, const ChildAlignFlags& v) { return os << AlignmentToString(v.bits); }
+	std::istream& operator>>(std::istream& is, ChildAlignFlags& v)
+	{
+		// as the XML reads it: words it does not know count for nothing,
+		// and a text with no known word is refused
+		const unsigned int bits = StringToAlignment(readAll(is));
+		if (bits) v.bits = bits;
+		else is.setstate(std::ios::failbit);
+		return is;
+	}
+
 	std::ostream& operator<<(std::ostream& os, LayoutDirection v) { return os << LayoutDirectionToString(v); }
 	std::istream& operator>>(std::istream& is, LayoutDirection& v)
 	{
@@ -197,6 +211,15 @@ namespace gui
 				.reg("Width", &WindowBase::getLayoutWidth, &WindowBase::setLayoutWidth, "layout=yes;help=fit, grow, <n>, <n>% or auto")
 				.reg("Height", &WindowBase::getLayoutHeight, &WindowBase::setLayoutHeight, "layout=yes;help=fit, grow, <n>, <n>% or auto")
 				.reg("LayoutIgnore", &WindowBase::getLayoutIgnore, &WindowBase::setLayoutIgnore, "layout=yes")
+				.reg("ChildAlign", &WindowBase::getChildAlignFlags, &WindowBase::setChildAlignFlags, "layout=yes;help=left, right or hcenter with top, bottom or vcenter")
+				.reg("TabStop", &WindowBase::isTabStop, &WindowBase::setTabStop)
+				.reg("TextOutlineColor", &WindowBase::getTextOutlineColor, &WindowBase::setTextOutlineColor, "help=red green blue alpha, each 0..1")
+				.reg("TextOutlineWidth", &WindowBase::getTextOutlineWidth, &WindowBase::setTextOutlineWidth, "min=0")
+				.reg("TextGlowColor", &WindowBase::getTextGlowColor, &WindowBase::setTextGlowColor, "help=red green blue alpha, each 0..1")
+				.reg("TextGlowSize", &WindowBase::getTextGlowSize, &WindowBase::setTextGlowSize, "min=0")
+				.reg("TextShadowColor", &WindowBase::getTextShadowColor, &WindowBase::setTextShadowColor, "help=red green blue alpha, each 0..1")
+				.reg("TextShadowOffset", &WindowBase::getTextShadowOffset, &WindowBase::setTextShadowOffset, "help=x y")
+				.reg("TextShadowSoftness", &WindowBase::getTextShadowSoftness, &WindowBase::setTextShadowSoftness, "min=0")
 				.reg("Transition", &WindowBase::getTransition, &WindowBase::setTransition, "min=0;max=59.999;animate=no;help=seconds, under 60");
 
 			registry::class_<Panel>("Panel").base<WindowBase>();
@@ -251,6 +274,10 @@ namespace gui
 			registry::class_<CategorizedList>("CategorizedList").base<BaseList>();
 			registry::class_<MarkupBase>("MarkupBase").base<Label>();
 			registry::class_<MarkupText>("MarkupText").base<MarkupBase>();
+
+			registry::class_<Menu>("Menu").base<Panel>();
+			registry::class_<Tooltip>("Tooltip").base<WindowBase>();
+			registry::class_<DragContainer>("DragContainer").base<WindowBase>();
 
 			registry::class_<PropertyList>("PropertyList").base<WindowBase>()
 				.reg("LabelWidth", &PropertyList::getLabelWidth, &PropertyList::setLabelWidth, "min=0");

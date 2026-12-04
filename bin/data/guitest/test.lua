@@ -215,6 +215,17 @@ function Gallery.inspect(name)
 	inspector.visible = true
 end
 
+-- Scrolls the Inspector so that the row of the named property shows: at the
+-- top of the pane, or as near to it as the scroll bar goes.
+function Gallery.showProperty(name)
+	local row = gui:find("Inspector.Pane.Properties._Row" .. name)
+	assert(row ~= nil, "no row for " .. name)
+	local hidden = gui:find("Inspector.Pane.Properties").area.size.height - gui:find("Inspector.Pane").area.size.height
+	local scroll = 0
+	if hidden > 0 then scroll = math.min(1, row.area.position.y / hidden) end
+	to_scrollbar(gui:find("Inspector.Pane.scrollbar")).scroll = scroll
+end
+
 -- Checks for guitest/controls.script ------------------------------------------
 
 -- Fails (and so fails the script line) unless the label reads 'text'.

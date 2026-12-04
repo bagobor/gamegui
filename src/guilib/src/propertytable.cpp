@@ -70,7 +70,7 @@ namespace gui
 				return ValueKind::String;
 			}
 			// the enums properties.h gives a text form
-			if (t == typeid(LayoutDirection) || t == typeid(TextFormatting)) return ValueKind::Enum;
+			if (t == typeid(LayoutDirection) || t == typeid(TextFormatting) || t == typeid(ChildAlignFlags)) return ValueKind::Enum;
 			return ValueKind::Text;
 		}
 

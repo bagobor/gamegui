@@ -72,6 +72,9 @@ namespace gui
 		Rect getLayoutPadding() const { return m_layout.padding; }
 		void setChildAlign(unsigned int flags);
 		unsigned int getChildAlign() const { return m_layout.childAlign; }
+		// the same, for the property registry (see ChildAlignFlags)
+		void setChildAlignFlags(ChildAlignFlags flags) { setChildAlign(flags.bits); }
+		ChildAlignFlags getChildAlignFlags() const { ChildAlignFlags f; f.bits = m_layout.childAlign; return f; }
 		void setLayoutWidth(const SizeRule& r);
 		const SizeRule& getLayoutWidth() const { return m_layout.width; }
 		void setLayoutHeight(const SizeRule& r);
@@ -189,6 +192,8 @@ namespace gui
 		void resetInputFocus() { if (m_focus) invalidate(); m_focus = false; }
 		bool hasInputFocus() const { return m_focus; }
 		bool isTabStop() const { return m_tabstop; }
+		/// Whether Tab moves the input focus to this window.
+		void setTabStop(bool stop) { m_tabstop = stop; }
 
 		bool hitTest(const point& pt);
 		bool isCursorInside() const;

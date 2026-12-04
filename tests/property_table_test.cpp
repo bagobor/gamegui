@@ -4,8 +4,12 @@
 // kind and flags. Argument: the bin/data directory.
 
 #include "guilib.h"
+#include "src/dragcontainer.h"
+#include "src/menu.h"
+#include "src/properties.h"
 #include "src/propertytable.h"
 #include "src/stylevalue.h"
+#include "src/tooltip.h"
 #include "test_support.h"
 
 #include <cmath>
@@ -202,6 +206,64 @@ namespace
 			&& !t.set(t.bind(gui::InvalidProp, *b), gui::StyleValue::of(1.f)), "an invalid id binds to nothing");
 		CHECK(!t.bind(t.find(*s, "Position"), *b).object, "a property does not bind to a window of another class");
 	}
+
+	// What <Properties> takes and the registry did not have: the text
+	// effects, TabStop, ChildAlign, and three window classes.
+	void test_registry_additions()
+	{
+		Fixture f;
+		gui::Label* l = f.make<gui::Label>("Label", "l");
+		if (!l) return;
+		gui::PropertyTable& t = gui::PropertyTable::instance();
+
+		bool all = true;
+		for (const char* name : { "TextOutlineColor", "TextOutlineWidth", "TextGlowColor", "TextGlowSize",
+			"TextShadowColor", "TextShadowOffset", "TextShadowSoftness", "TabStop", "ChildAlign" })
+		{
+			if (t.find(*l, name) == gui::InvalidProp)
+			{
+				all = false;
+				printf("  no property %s\n", name);
+			}
+		}
+		if (!CHECK(all, "the nine missing properties are registered")) return;
+
+		CHECK(t.entry(t.find(*l, "TextOutlineColor")).kind == gui::ValueKind::Color && t.entry(t.find(*l, "TextGlowColor")).kind == gui::ValueKind::Color
+			&& t.entry(t.find(*l, "TextShadowColor")).kind == gui::ValueKind::Color, "the effect colours are colours");
+		CHECK(t.entry(t.find(*l, "TextShadowOffset")).kind == gui::ValueKind::Point, "the shadow offset is a point");
+		bool floors = true;
+		for (const char* name : { "TextOutlineWidth", "TextGlowSize", "TextShadowSoftness" })
+		{
+			const gui::PropertyEntry& e = t.entry(t.find(*l, name));
+			floors = floors && e.kind == gui::ValueKind::Float && e.hasMin && e.min == 0.f && (e.flags & gui::PropAnimatable);
+		}
+		CHECK(floors, "the effect sizes are floats from 0 up that animate");
+
+		CHECK(t.set(t.bind(t.find(*l, "TextGlowSize"), *l), gui::StyleValue::of(4.f)) && l->getTextGlowSize() == 4.f, "TextGlowSize reaches the window");
+		CHECK(t.set(t.bind(t.find(*l, "TextGlowColor"), *l), gui::StyleValue::of(gui::Color(1.f, 0.f, 0.f, 1.f)))
+			&& sameColor(l->getTextGlowColor(), 1.f, 0.f, 0.f, 1.f) && l->textEffects() != nullptr, "TextGlowColor does too, and the window now has text effects");
+		CHECK(t.set(t.bind(t.find(*l, "TextShadowOffset"), *l), gui::StyleValue::of(gui::point(2.f, 3.f)))
+			&& l->getTextShadowOffset() == gui::point(2.f, 3.f), "TextShadowOffset is set as a point");
+
+		const gui::BoundProp tab = t.bind(t.find(*l, "TabStop"), *l);
+		CHECK(!l->isTabStop() && t.set(tab, gui::StyleValue::of(true)) && l->isTabStop(), "TabStop is set");
+		gui::StyleValue got;
+		CHECK(t.get(tab, got) && got == gui::StyleValue::of(true), "and read");
+
+		const gui::PropertyEntry& align = t.entry(t.find(*l, "ChildAlign"));
+		const gui::BoundProp alignProp = t.bind(t.find(*l, "ChildAlign"), *l);
+		CHECK(align.kind == gui::ValueKind::Enum && (align.flags & gui::PropAffectsLayout), "ChildAlign is words and feeds layout");
+		CHECK(t.set(alignProp, gui::StyleValue::text(gui::ValueKind::Enum, "hcenter | vcenter"))
+			&& l->getChildAlign() == (unsigned)(gui::HCenter | gui::VCenter), "ChildAlign reads the words the XML takes");
+		CHECK(t.get(alignProp, got) && got.asText() == "hcenter | vcenter", "and writes them");
+		CHECK(!t.set(alignProp, gui::StyleValue::text(gui::ValueKind::Enum, "sideways"))
+			&& l->getChildAlign() == (unsigned)(gui::HCenter | gui::VCenter), "ChildAlign refuses a word it does not have");
+
+		CHECK(gui::windowProperties(*f.system.getMenu()).type().name() == "Menu", "Menu is a registered class");
+		CHECK(gui::windowProperties(*f.system.getTooltip()).type().name() == "Tooltip", "so is Tooltip");
+		CHECK(gui::windowProperties(*f.system.getDragContainer()).type().name() == "DragContainer", "and DragContainer");
+		CHECK(t.find(*f.system.getMenu(), "Backcolor") == t.find(*l, "Backcolor"), "a Menu reaches the base's properties through Panel");
+	}
 }
 
 int main(int argc, char** argv)
@@ -218,6 +280,7 @@ int main(int argc, char** argv)
 
 	test_style_value();
 	test_property_table();
+	test_registry_additions();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

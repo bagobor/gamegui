@@ -173,8 +173,8 @@ lua Gallery.inspect("Layouts")
 frames 2
 lua local list = to_propertylist(gui:find("Inspector.Pane.Properties")) assert(list:getValue("Type") == "FrameWindow", "Type reads " .. list:getValue("Type"))
 lua local list = to_propertylist(gui:find("Inspector.Pane.Properties")) assert(list:getValue("Title") == "Layouts", "Title reads " .. list:getValue("Title"))
-# the rows are in alphabetical order; scroll to the end, where Movable, Pos and Title show
-lua to_scrollbar(gui:find("Inspector.Pane.scrollbar")).scroll = 1
+# the rows are in alphabetical order and more than the pane shows: scroll to each
+lua Gallery.showProperty("Title")
 frames 2
 click Inspector.Pane.Properties._RowTitle._Value 160 10
 key BACK
@@ -189,12 +189,16 @@ key RETURN
 frames 2
 lua local t = to_framewindow(gui:find("Layouts")).caption assert(t == "Inspected", "Layouts title is " .. t)
 # a value the property refuses is put back
+lua Gallery.showProperty("Pos")
+frames 2
 click Inspector.Pane.Properties._RowPos._Value 160 10
 text x
 key RETURN
 frames 2
 lua local list = to_propertylist(gui:find("Inspector.Pane.Properties")) assert(list:getValue("Pos") == "10 10", "Pos reads " .. list:getValue("Pos"))
 # a check box applies at once
+lua Gallery.showProperty("Movable")
+frames 2
 click Inspector.Pane.Properties._RowMovable._Value 6 6
 frames 2
 lua assert(not to_framewindow(gui:find("Layouts")).movable, "Layouts still movable")
