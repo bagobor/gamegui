@@ -20,6 +20,8 @@ namespace gui
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
 		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
 		virtual bool onFocusLost(WindowBase* newFocus);
+		bool onNavigate(EventArgs::Keys arrow) override;
+		bool onAccept(EventArgs::ButtonState state) override;
 		void onBtnClick(const events::ClickEvent& e);
 		void onListClick(const events::ClickEvent& e);
 

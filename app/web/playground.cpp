@@ -361,6 +361,27 @@ EMSCRIPTEN_KEEPALIVE void gg_touch(int id, int phase, int x, int y)
 	});
 }
 
+/// A gamepad. code: 0 left, 1 right, 2 up, 3 down (a step: send it with
+/// down set), 4 accept, 5 cancel (send the press and the release).
+EMSCRIPTEN_KEEPALIVE void gg_nav(int code, int down)
+{
+	if (!g.system || code < gui::nav_left || code > gui::nav_cancel)
+		return;
+	guarded("pad", [&] {
+		// the first step takes the focus: with none the library leaves the pad to the game
+		if (code <= gui::nav_down && down && !g.system->getWindowWithFocus())
+		{
+			g.system->focusNext();
+			g.system->showFocusMark(true);
+			return;
+		}
+		gui::event e = { 0 };
+		e.type = gui::event_navigate | (down ? gui::event_key_down : gui::event_key_up);
+		e.navigate.code = code;
+		g.send(e);
+	});
+}
+
 EMSCRIPTEN_KEEPALIVE void gg_mouse_wheel(int delta)
 {
 	guarded("mouse wheel", [&] {

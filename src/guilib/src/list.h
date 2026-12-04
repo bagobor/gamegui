@@ -77,6 +77,7 @@ namespace gui
 		/// and clicks the selected item for Return or Space. Returns whether
 		/// the key is one of those. A Combobox drives its list with it.
 		bool keySelect(EventArgs::Keys key, EventArgs::ButtonState state);
+		bool onNavigate(EventArgs::Keys arrow) override;
 
 	protected:
 		virtual void onChildRemove(window_ptr& node);
@@ -143,6 +144,8 @@ namespace gui
 
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
 		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
+		bool keySelect(EventArgs::Keys key, EventArgs::ButtonState state);
+		bool onNavigate(EventArgs::Keys arrow) override;
 
 		virtual void render(const Rect& finalRect, const Rect& finalClip);
 		virtual void init(xml::node& node);

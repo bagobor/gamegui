@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <memory>
 #include "base.h"
 
 #include "rect.h"
@@ -203,6 +205,22 @@ namespace gui
 		/// layout.
 		int getTabIndex() const { return m_tabIndex; }
 		void setTabIndex(int index) { m_tabIndex = index; }
+
+		/// Where a step of a D-pad or a stick takes the focus from this
+		/// window (System::handleNavigation), in place of the nearest tab
+		/// stop that way: the name of a window beside it, or its path from
+		/// a window around both. The window's own name keeps the focus on
+		/// it. direction: 0 left, 1 right, 2 up, 3 down.
+		const std::string& getFocusLink(int direction) const;
+		void setFocusLink(int direction, const std::string& name);
+		const std::string& getFocusLeft() const { return getFocusLink(0); }
+		const std::string& getFocusRight() const { return getFocusLink(1); }
+		const std::string& getFocusUp() const { return getFocusLink(2); }
+		const std::string& getFocusDown() const { return getFocusLink(3); }
+		void setFocusLeft(const std::string& name) { setFocusLink(0, name); }
+		void setFocusRight(const std::string& name) { setFocusLink(1, name); }
+		void setFocusUp(const std::string& name) { setFocusLink(2, name); }
+		void setFocusDown(const std::string& name) { setFocusLink(3, name); }
 		/// A window Tab stays inside: a frame window. Tab goes round the
 		/// tab stops of the scope the focus is in and enters no other.
 		virtual bool isTabScope() const { return false; }
@@ -282,6 +300,17 @@ namespace gui
 		/// being selected): a finger that starts on it scrolls nothing.
 		virtual bool dragsWithPointer() const { return false; }
 		virtual bool onUnusedKey(EventArgs::Keys key, EventArgs::ButtonState state) { return false; }
+		/// A step of a D-pad or a stick while the window has the focus,
+		/// given as the arrow key that points the same way. Return true
+		/// when the window moved something of its own (a slider its thumb,
+		/// a list its selection); on false the focus moves on that way.
+		virtual bool onNavigate(EventArgs::Keys arrow) { return false; }
+		/// The accept button of a pad going down or up while the window
+		/// has the focus. On false the window gets it as the Space key.
+		virtual bool onAccept(EventArgs::ButtonState state) { return false; }
+		/// A window inside this one took the focus by Tab or by a step of
+		/// a pad: a window that scrolls brings it into sight.
+		virtual void showDescendant(WindowBase& wnd) {}
 		virtual bool onCaptureGained(void);
 		virtual bool onCaptureLost(void);
 		virtual bool onLoad(void);
@@ -437,6 +466,8 @@ namespace gui
 		bool			m_ignoreInputEvents;
 		bool			m_tabstop;
 		int				m_tabIndex = 0;
+		// the four focus links; none on most windows
+		std::shared_ptr<std::array<std::string, 4> > m_focusLinks;
 		bool			m_draggable;
 		bool			m_acceptDrop;
 		bool			m_tooltip;

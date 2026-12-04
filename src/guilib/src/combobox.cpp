@@ -155,6 +155,30 @@ namespace gui
 		return Editbox::onKeyboardButton(key, state);
 	}
 
+	// A pad opens the list with accept and takes the selected item with
+	// it; while the list is open the steps move in it.
+	bool Combobox::onNavigate(EventArgs::Keys arrow)
+	{
+		ListBox* list = static_cast<ListBox*>(m_list.get());
+		if (!list || !list->getVisible())
+			return false;
+		if (arrow == EventArgs::K_UP || arrow == EventArgs::K_DOWN)
+		{
+			list->keySelect(arrow, EventArgs::Down);
+			list->keySelect(arrow, EventArgs::Up);
+		}
+		return true;
+	}
+
+	bool Combobox::onAccept(EventArgs::ButtonState state)
+	{
+		if (!m_list)
+			return false;
+		if (state == EventArgs::Down)
+			onKeyboardButton(isListShown() ? EventArgs::K_RETURN : EventArgs::K_DOWN, EventArgs::Down);
+		return true;
+	}
+
 	void Combobox::onListClick(const events::ClickEvent& e) 
 	{
 		static const std::string empty_string;

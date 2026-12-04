@@ -16,6 +16,7 @@ library expects and the settings that depend on the platform. The `guitest` samp
 | `event_keyboard \| event_key_down` or `event_key_up` | `keyboard.key` | A key goes down or up. Keys are named by Windows virtual-key code (`EventArgs::Keys`). A held key repeats as more key-down events |
 | `event_char` | `text.code` | Typed text, one Unicode code point per event |
 | `event_touch` | `touch.id`, `touch.phase`, `touch.x`, `touch.y` | A finger went down, moved, lifted or was taken away (see [Touch](#touch)) |
+| `event_navigate` | `navigate.code` | A step of a D-pad or a stick, or a pad's accept or cancel button (see [Gamepad](#gamepad)) |
 | `event_focus` | | The host window lost the keyboard. The library drops its focus, its mouse capture and every held modifier |
 | `event_viewport_resize` | | The render device's viewport changed |
 
@@ -99,6 +100,52 @@ A window of your own scrolls under a finger when it overrides `scrollsByTouch()`
 
 GLFW 3.4 reports no touches, so the `guitest` sample is fed them by `touch` lines in its replay
 scripts. The web playground sends a finger on the preview as touch events.
+
+## Gamepad
+
+The library reads no gamepad. The host turns the pad into steps and two buttons and sends those:
+
+| Call | Event | Send it when |
+| --- | --- | --- |
+| `System::handleNavigation(direction)` | `event_navigate \| event_key_down`, `navigate.code` = `nav_left`, `nav_right`, `nav_up` or `nav_down` | The D-pad is pressed or the stick is pushed one way. Send it again while it is held, at the rate you want the focus to move: the samples wait 0.4 s and then step eight times a second |
+| `System::handleAction(nav_accept, down)` | `navigate.code` = `nav_accept` with `event_key_down` or `event_key_up` | The accept button goes down or up. Send both: a button is clicked when accept comes up |
+| `System::handleAction(nav_cancel, down)` | `navigate.code` = `nav_cancel`, likewise | The cancel button goes down or up |
+
+A step goes to the focused window first. A slider moves its thumb along its length, a list its
+selection until it is at its last item, an open combo box moves in its list, a scroll pane with the
+focus scrolls until it is at its end. A step the window has no use for moves the focus to the
+nearest tab stop that way:
+
+- Tab stops in the same round as Tab goes (the frame window the focus is in) are looked at, by
+  where they are on the screen. Hidden and disabled windows are passed by.
+- A window the focused one points at (their sides overlap across the direction) goes before one
+  off to a side, however near. With none, the nearest one that way is taken.
+- Up and down inside a scroll pane the windows in the pane come first, and the pane scrolls to
+  show the one that took the focus. With no window further that way the pane scrolls a step.
+- A window says where a step goes from it with the `FocusLeft`, `FocusRight`, `FocusUp` and
+  `FocusDown` properties: the name of a window beside it, or a path from a window around both. Its
+  own name keeps the focus on it.
+
+At the edge nothing moves and the call returns false, as it does with no focused window. A game
+gives the focus to its menu when it opens one, with `System::focusNext()` or
+`setInputFocus(true)`; the samples do so on the first step. A step turns the focus mark on.
+
+Accept works the focused window as the Space key does (a button is clicked, a check box ticked)
+and opens a combo box or takes the item selected in its open list. Cancel is the Escape key. An
+open context menu has the steps and both buttons.
+
+Arrow keys stay with the focused window and with a scroll pane around it. With
+`System::setArrowKeyNavigation(true)` an arrow key the focused window has no use for moves the
+focus as a step does, before the pane scrolls. `System::focusToward(direction)` moves the focus
+without asking the focused window, and `focusTarget(window, direction)` tells where a step would
+go.
+
+A control of your own takes steps by overriding `onNavigate(arrow)`, which gets the step as the
+arrow key that points the same way, and the accept button with `onAccept(state)`.
+
+The `guitest` sample steers with the first gamepad GLFW knows a mapping for (D-pad or left stick,
+A to accept, B to cancel), and the web playground with a pad of the browser's standard mapping
+while the preview has the keyboard. Replay scripts send `nav` lines.
 
 ## Shortcut keys
 

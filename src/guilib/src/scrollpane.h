@@ -22,6 +22,8 @@ namespace gui
 		virtual bool onMouseWheel(int delta);
 		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
 		virtual bool onUnusedKey(EventArgs::Keys key, EventArgs::ButtonState state);
+		virtual bool onNavigate(EventArgs::Keys arrow);
+		virtual void showDescendant(WindowBase& wnd);
 		virtual bool scrollsByTouch() const;
 		virtual bool onTouchScroll(float dx, float dy);
 		virtual void init(xml::node& node);

@@ -115,6 +115,27 @@ void WindowBase::setEnabled(bool enable)
 		m_system.queryCaptureInput(0);
 }
 
+const std::string& WindowBase::getFocusLink(int direction) const
+{
+	static const std::string none;
+	if (!m_focusLinks || direction < 0 || direction > 3)
+		return none;
+	return (*m_focusLinks)[direction];
+}
+
+void WindowBase::setFocusLink(int direction, const std::string& name)
+{
+	if (direction < 0 || direction > 3)
+		return;
+	if (!m_focusLinks)
+	{
+		if (name.empty())
+			return;
+		m_focusLinks = std::make_shared<std::array<std::string, 4> >();
+	}
+	(*m_focusLinks)[direction] = name;
+}
+
 bool WindowBase::isEnabled() const
 {
 	for (const WindowBase* w = this; w; w = w->getParent())
@@ -1031,6 +1052,13 @@ void WindowBase::init(xml::node& node)
 	if(!setting.empty())
 	{
 		m_tabIndex = atoi(setting.first_child().value());
+	}
+	static const char* const links[] = { "FocusLeft", "FocusRight", "FocusUp", "FocusDown" };
+	for (int i = 0; i < 4; ++i)
+	{
+		setting = node(links[i]);
+		if (!setting.empty())
+			setFocusLink(i, setting.first_child().value());
 	}
 	setting = node("AlwaysOnTop");
 	if(!setting.empty())

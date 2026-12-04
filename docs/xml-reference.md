@@ -62,6 +62,7 @@ their own (`Text`, `Font`, `Formatting`, `Title`, imagery and so on — see the 
 | `Forecolor` | `r g b a` | Foreground (content) colour, components 0–1 |
 | `TabStop` | bool | Takes the keyboard focus from a press and from Tab |
 | `TabIndex` | integer | Where Tab reaches the window. Windows with an index above 0 come first, lowest first; the rest (0, the initial value) follow in the order of the layout |
+| `FocusLeft`, `FocusRight`, `FocusUp`, `FocusDown` | window name | Where a step of a gamepad or an arrow-key step takes the focus from the window, in place of the nearest tab stop that way (see [Gamepad](host-input.md#gamepad)). The name of a window beside this one, or a path such as `Panel.Ok` from a window around both; the window's own name keeps the focus on it |
 | `Draggable` | bool | Can be dragged |
 | `AcceptDrop` | bool | Accepts dropped windows |
 | `AlwaysOnTop` | bool | Stays above its siblings |

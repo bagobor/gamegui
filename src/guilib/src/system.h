@@ -93,8 +93,9 @@ namespace gui
 		event_viewport_resize = 16,
 
 		event_touch = 128,
+		event_navigate = 4096,
 
-		event_type_filter = event_mouse + event_keyboard + event_char + event_focus + event_viewport_resize + event_touch,
+		event_type_filter = event_mouse + event_keyboard + event_char + event_focus + event_viewport_resize + event_touch + event_navigate,
 
 		mouse_move = 256, mouse_wheel=512, mouse_button=1024, mouse_dbclick=2048,
 		mouse_event_filter = mouse_move + mouse_wheel + mouse_button + mouse_dbclick,
@@ -106,6 +107,9 @@ namespace gui
 
 	/// What a finger did: it came down, moved, lifted, or the platform
 	/// took it away (a system gesture, a call coming in).
+	/// What a D-pad, a stick or a pad's buttons say (event_navigate).
+	enum nav_code { nav_left = 0, nav_right, nav_up, nav_down, nav_accept, nav_cancel };
+
 	enum touch_phase { touch_began = 0, touch_moved, touch_ended, touch_cancelled };
 
 	union event{
@@ -134,6 +138,10 @@ namespace gui
 			int phase;		// a touch_phase
 			float x, y;		// where it is, as the mouse's position is given
 		} touch;
+		struct {
+			int type;
+			int code;		// a nav_code; accept and cancel go down and up as keys do
+		} navigate;
 	};
 
 	class  System
@@ -282,6 +290,32 @@ namespace gui
 		bool			isFocusMarkShown() const { return m_focusMark; }
 		void			showFocusMark(bool show);
 
+		/// A step of a D-pad or a stick (the event_navigate event with a
+		/// direction). The focused window gets it first (a slider moves
+		/// its thumb along its length, a list its selection); otherwise
+		/// the focus goes to the nearest tab stop that way, inside the
+		/// round Tab goes; failing that a scroll pane around the focus
+		/// scrolls. With no focused window it does nothing, as Tab does.
+		/// Returns whether the interface used the step.
+		bool			handleNavigation(nav_code direction);
+		/// The accept or cancel button of a pad going down or up. Accept
+		/// works the focused window as the Space key does, cancel is the
+		/// Escape key. Send the press and the release: a button is
+		/// clicked when accept comes up.
+		bool			handleAction(nav_code action, bool down);
+		/// Moves the focus to the nearest tab stop in a direction (or to
+		/// the window a FocusLeft, FocusRight, FocusUp or FocusDown
+		/// property names), without asking the focused window first.
+		/// Returns whether the focus moved.
+		bool			focusToward(nav_code direction);
+		/// The window focusToward would go to from a window, or none.
+		WindowBase*		focusTarget(WindowBase* from, nav_code direction) const;
+		/// With this on, an arrow key the focused window has no use for
+		/// moves the focus as a pad's step does. Off to begin with: the
+		/// arrows then scroll a pane around the focus instead.
+		void			setArrowKeyNavigation(bool on) { m_arrowNavigation = on; }
+		bool			getArrowKeyNavigation() const { return m_arrowNavigation; }
+
 		/// A finger on a touch screen (the event_touch event). The first
 		/// finger down works the interface as the mouse's left button does;
 		/// others are ignored until it lifts. A finger dragged up or down
@@ -368,6 +402,7 @@ namespace gui
 		bool		routeKey(EventArgs::Keys key, EventArgs::ButtonState state);
 		WindowBase*	touchScroller() const;
 		void		tickTouch(float delta);
+		bool		moveFocus(WindowBase* to);
 		window_ptr	loadXml_(const std::string& filename);
 
 		void		makeLuaBinding(void);
@@ -420,6 +455,7 @@ namespace gui
 
 		bool			m_isContextMenu;
 		bool			m_focusMark = false;
+		bool			m_arrowNavigation = false;
 		
 		float			m_ttdelay;
 		float			m_ttlifetime;

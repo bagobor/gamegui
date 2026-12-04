@@ -266,6 +266,18 @@ namespace gui
 		return keySelect(key, state);
 	}
 
+	// A pad's step moves the selection while there is an item that way;
+	// from the last one the step moves the focus on.
+	bool ListBox::onNavigate(EventArgs::Keys arrow)
+	{
+		if ((arrow == EventArgs::K_LEFT || arrow == EventArgs::K_RIGHT) && m_columns < 2)
+			return false;
+		const int before = getSelectedIndex();
+		keySelect(arrow, EventArgs::Down);
+		keySelect(arrow, EventArgs::Up);
+		return getSelectedIndex() != before;
+	}
+
 	bool ListBox::keySelect(EventArgs::Keys key, EventArgs::ButtonState state)
 	{
 		const int count = (int)m_children.size();
@@ -695,7 +707,27 @@ namespace gui
 	{
 		if (BaseList::onKeyboardButton(key, state))
 			return true;
+		return keySelect(key, state);
+	}
 
+	// A pad's step up or down goes from category to category and on out
+	// of the list past the first and the last; left folds an open
+	// category and right unfolds a folded one.
+	bool CategorizedList::onNavigate(EventArgs::Keys arrow)
+	{
+		const int count = (int)m_categories.size();
+		const int before = m_current;
+		const bool had = before >= 0 && before < count;
+		const bool folded = had && m_categories[before]->collapsed;
+		keySelect(arrow, EventArgs::Down);
+		keySelect(arrow, EventArgs::Up);
+		if (m_current != before)
+			return true;
+		return had && m_current < (int)m_categories.size() && m_categories[m_current]->collapsed != folded;
+	}
+
+	bool CategorizedList::keySelect(EventArgs::Keys key, EventArgs::ButtonState state)
+	{
 		const int count = (int)m_categories.size();
 		if (!count)
 			return false;

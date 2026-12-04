@@ -176,6 +176,49 @@ lua gui:find("TestWindow.MoreButton"):setInputFocus(true)
 key TAB
 lua assert(gui:getWindowWithFocus().name == "TestButton", "Tab went to " .. gui:getWindowWithFocus().name)
 
+# A pad: a step goes to the nearest control that way, inside the window
+lua gui:find("TestWindow.TestButton"):setInputFocus(true) gui.focusMarkShown = false
+nav down
+lua assert(gui:getWindowWithFocus().name == "TestImageButton", "a step down went to " .. gui:getWindowWithFocus().name)
+lua assert(gui.focusMarkShown, "no focus mark after a pad's step")
+nav down
+nav down
+lua assert(gui:getWindowWithFocus().name == "TestCheck2", "two steps down went to " .. gui:getWindowWithFocus().name)
+nav up
+lua assert(gui:getWindowWithFocus().name == "TestCheck", "a step up went to " .. gui:getWindowWithFocus().name)
+# accept works the control as Space does
+nav accept
+lua Gallery.expect("TestWindow.CheckStatus", "checked: none")
+nav accept
+lua Gallery.expect("TestWindow.CheckStatus", "checked: first")
+# at the last control a step down stays in the window
+lua gui:find("TestWindow.MoreButton"):setInputFocus(true)
+nav down
+lua assert(gui:getWindowWithFocus().name == "MoreButton", "a step left the window for " .. gui:getWindowWithFocus().name)
+# a combo box opens on accept, the steps move in its list, accept takes the item
+nav up
+lua assert(gui:getWindowWithFocus().name == "TestCombo", "a step up went to " .. gui:getWindowWithFocus().name)
+nav accept
+lua assert(to_combobox(gui:find("TestWindow.TestCombo")).listShown, "accept did not open the list")
+nav down
+lua assert(gui:getWindowWithFocus().name == "TestCombo", "a step left the open list")
+nav accept
+lua Gallery.expect("TestWindow.TestCombo", "Blue")
+nav accept
+nav cancel
+lua assert(not to_combobox(gui:find("TestWindow.TestCombo")).listShown, "cancel left the list open")
+nav accept
+nav up
+nav accept
+lua Gallery.expect("TestWindow.TestCombo", "Green")
+# a slider keeps the steps along it
+lua gui:find("TestWindow2.TestSlider"):setInputFocus(true) Gallery.sliderWas = to_slider(gui:find("TestWindow2.TestSlider")).scroll
+nav right
+lua local v = to_slider(gui:find("TestWindow2.TestSlider")).scroll assert(v > Gallery.sliderWas, "a step right left the slider at " .. v)
+lua assert(gui:getWindowWithFocus().name == "TestSlider", "a step along the slider moved the focus")
+nav left
+lua local v = to_slider(gui:find("TestWindow2.TestSlider")).scroll assert(math.abs(v - Gallery.sliderWas) < 0.001, "a step back left the slider at " .. v)
+
 # Text and states: the button opens the window. Its text box has lines:
 # Return starts one, undo takes typing back a word at a time, redo puts it back
 click TestWindow.MoreButton

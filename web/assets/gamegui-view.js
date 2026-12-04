@@ -53,6 +53,9 @@ export class GameGuiView {
 		this.frames = 0;
 		this.visible = true;
 		this.hovered = false;
+		this.padWay = -1;		// the direction a gamepad holds: 0 left, 1 right, 2 up, 3 down
+		this.padRepeat = 0;		// seconds until a held direction steps again
+		this.padDown = {};		// accept (4) and cancel (5) as last sent
 		this.skipped = 0;
 		this.waiting = false;	// a frame was asked for and has not come back
 		this.asked = 0;			// when it was asked for
@@ -273,6 +276,7 @@ export class GameGuiView {
 
 		const dt = this.lastTime ? Math.min((time - this.lastTime) / 1000, 0.25) : 0;
 		this.lastTime = time;
+		this.pollPad(dt);
 		this.waiting = true;
 		this.asked = performance.now();
 		for (const waiter of this.frameWaiters)
@@ -280,6 +284,59 @@ export class GameGuiView {
 		const buffer = this.spare;
 		this.spare = null;
 		this.send({ op: "frame", dt, buffer }, buffer ? [buffer] : []);
+	}
+
+	/// The first gamepad steers the preview that has the keyboard: the
+	/// D-pad and the left stick step from control to control, the bottom
+	/// face button accepts and the right one cancels. A direction that is
+	/// held steps again after 0.4 s and then eight times a second.
+	pollPad(dt) {
+		if (document.activeElement !== this.canvas || !navigator.getGamepads)
+			return;
+		let pad = null;
+		for (const p of navigator.getGamepads()) {
+			if (p && p.connected && p.mapping === "standard") {
+				pad = p;
+				break;
+			}
+		}
+		if (!pad) {
+			this.padWay = -1;
+			return;
+		}
+		const pressed = (i) => !!(pad.buttons[i] && pad.buttons[i].pressed);
+		const x = pad.axes[0] || 0, y = pad.axes[1] || 0;
+		const sideways = Math.abs(x) > Math.abs(y);
+		let way = -1;
+		if (pressed(14) || (sideways && x < -0.6)) way = 0;
+		else if (pressed(15) || (sideways && x > 0.6)) way = 1;
+		else if (pressed(12) || (!sideways && y < -0.6)) way = 2;
+		else if (pressed(13) || (!sideways && y > 0.6)) way = 3;
+
+		let step = false;
+		if (way !== this.padWay) {
+			this.padWay = way;
+			this.padRepeat = 0.4;
+			step = way >= 0;
+		} else if (way >= 0) {
+			this.padRepeat -= dt;
+			if (this.padRepeat <= 0) {
+				this.padRepeat = 0.125;
+				step = true;
+			}
+		}
+		if (step) {
+			this.touch();
+			this.send({ op: "nav", code: way, down: 1 });
+		}
+		for (const [button, code] of [[0, 4], [1, 5]]) {
+			const down = pressed(button);
+			if (down !== !!this.padDown[code]) {
+				this.padDown[code] = down;
+				this.touch();
+				this.send({ op: "nav", code, down: down ? 1 : 0 });
+			}
+		}
 	}
 
 	show(m) {

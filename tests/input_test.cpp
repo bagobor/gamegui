@@ -1726,6 +1726,242 @@ namespace
 		CHECK(!sys.isTouchScrolling(), "touch: a pane that is gone coasts no more");
 		sys.tick(0.016f);
 	}
+
+	void test_navigation()
+	{
+		Fixture fx;
+		gui::System& sys = fx.system;
+		gui::WindowBase& root = sys.getRootWindow();
+		auto focus = [&] { return sys.getWindowWithFocus(); };
+		auto go = [&](gui::nav_code way) { return sys.handleNavigation(way); };
+
+		// three in a row, two under them, a wide one under those, one far off
+		gui::Button* a = make<gui::Button>(fx, root, "base\\button.xml", "A", 10.f, 10.f, 80.f, 30.f);
+		gui::Button* b = make<gui::Button>(fx, root, "base\\button.xml", "B", 110.f, 10.f, 80.f, 30.f);
+		gui::Button* c = make<gui::Button>(fx, root, "base\\button.xml", "C", 210.f, 10.f, 80.f, 30.f);
+		gui::Button* d = make<gui::Button>(fx, root, "base\\button.xml", "D", 10.f, 60.f, 80.f, 30.f);
+		gui::Button* e = make<gui::Button>(fx, root, "base\\button.xml", "E", 110.f, 60.f, 80.f, 30.f);
+		gui::Button* f = make<gui::Button>(fx, root, "base\\button.xml", "F", 10.f, 110.f, 280.f, 30.f);
+		gui::Button* g = make<gui::Button>(fx, root, "base\\button.xml", "G", 400.f, 200.f, 80.f, 30.f);
+		if (!CHECK(a && b && c && d && e && f && g, "nav: makes the buttons")) return;
+
+		CHECK(!go(gui::nav_right) && focus() == nullptr, "nav: with no focus a step does nothing");
+		sys.queryInputFocus(a);
+		sys.showFocusMark(false);
+		CHECK(go(gui::nav_right) && focus() == b, "nav: right goes to the next in the row");
+		CHECK(sys.isFocusMarkShown(), "nav: a step shows the focus mark");
+		CHECK(go(gui::nav_right) && focus() == c, "nav: and on");
+		CHECK(go(gui::nav_left) && focus() == b, "nav: left goes back");
+		CHECK(go(gui::nav_down) && focus() == e, "nav: down goes to the one below");
+		CHECK(go(gui::nav_left) && focus() == d, "nav: left along the second row");
+		CHECK(!go(gui::nav_left) && focus() == d, "nav: at the edge a step is not used and the focus stays");
+		CHECK(go(gui::nav_up) && focus() == a, "nav: up goes to the one above");
+		CHECK(!go(gui::nav_up) && focus() == a, "nav: nothing above the first row");
+		sys.queryInputFocus(d);
+		CHECK(go(gui::nav_down) && focus() == f, "nav: down to the wide one");
+		CHECK(go(gui::nav_up) && focus() == e, "nav: up from it to the one nearest its middle");
+		// the one right of C's column is nearer, but only E is in D's row
+		sys.queryInputFocus(d);
+		CHECK(go(gui::nav_right) && focus() == e, "nav: a window in the row goes before a nearer one off it");
+		// with nothing in the row, the nearest one that way
+		sys.queryInputFocus(c);
+		CHECK(go(gui::nav_right) && focus() == g, "nav: with none in the row, the nearest that way");
+		CHECK(go(gui::nav_left) && focus() == f, "nav: and back to the nearest");
+
+		// hidden and disabled windows are passed by
+		sys.queryInputFocus(a);
+		b->setEnabled(false);
+		CHECK(go(gui::nav_right) && focus() == c, "nav: a disabled window is passed by");
+		b->setEnabled(true);
+		b->setVisible(false);
+		CHECK(go(gui::nav_left) && focus() == a, "nav: and a hidden one");
+		b->setVisible(true);
+
+		// the event does the same
+		gui::event ev = { 0 };
+		ev.type = gui::event_navigate | gui::event_key_down;
+		ev.navigate.code = gui::nav_right;
+		CHECK(sys.handle_event(ev) && focus() == b, "nav: the event steps");
+		ev.type = gui::event_navigate | gui::event_key_up;
+		CHECK(!sys.handle_event(ev) && focus() == b, "nav: a step has no release");
+
+		// a named window goes before the nearest
+		sys.queryInputFocus(a);
+		a->setFocusRight("E");
+		CHECK(a->getFocusRight() == "E" && a->getFocusLeft().empty(), "nav: a link is kept");
+		CHECK(sys.focusTarget(a, gui::nav_right) == e, "nav: the link is where the step goes");
+		CHECK(go(gui::nav_right) && focus() == e, "nav: a link goes before the nearest window");
+		sys.queryInputFocus(a);
+		e->setVisible(false);
+		CHECK(go(gui::nav_right) && focus() == b, "nav: a link to a hidden window falls back on the nearest");
+		e->setVisible(true);
+		sys.queryInputFocus(a);
+		a->setFocusRight("Nowhere");
+		CHECK(go(gui::nav_right) && focus() == b, "nav: so does a link to no window");
+		sys.queryInputFocus(a);
+		a->setFocusDown("A");
+		CHECK(!go(gui::nav_down) && focus() == a, "nav: a window's own name keeps the focus on it");
+		a->setFocusDown("");
+		a->setFocusRight("");
+		CHECK(go(gui::nav_down) && focus() == d, "nav: a link taken off is gone");
+
+		// accept is the Space key: down presses, up clicks
+		int clicks = 0;
+		struct : gui::events::listener {} l;
+		l.subscribe<gui::events::ClickEvent>([&](gui::events::ClickEvent) { ++clicks; }, d);
+		CHECK(sys.handleAction(gui::nav_accept, true) && d->getState() == gui::Button::Pushed, "nav: accept presses the button");
+		CHECK(clicks == 0, "nav: it clicks when accept comes up");
+		sys.handleAction(gui::nav_accept, false);
+		CHECK(clicks == 1, "nav: accept clicks");
+		ev.type = gui::event_navigate | gui::event_key_down;
+		ev.navigate.code = gui::nav_accept;
+		sys.handle_event(ev);
+		ev.type = gui::event_navigate | gui::event_key_up;
+		sys.handle_event(ev);
+		CHECK(clicks == 2, "nav: the accept event clicks");
+		l.unsubscribe<gui::events::ClickEvent>();
+
+		// a slider keeps the steps along it and lets the others go
+		gui::Slider* slider = make<gui::Slider>(fx, root, "base\\slider.xml", "Slider", 10.f, 160.f, 150.f, 16.f);
+		if (!CHECK(slider != nullptr, "nav: makes a slider")) return;
+		slider->setScrollPosition(0.5f);
+		sys.queryInputFocus(f);
+		CHECK(go(gui::nav_down) && focus() == slider, "nav: down to the slider");
+		CHECK(go(gui::nav_right) && focus() == slider && slider->getScrollPosition() > 0.5f, "nav: right moves its thumb");
+		CHECK(go(gui::nav_left) && go(gui::nav_left) && slider->getScrollPosition() < 0.5f, "nav: left moves it back");
+		slider->setScrollPosition(1.f);
+		CHECK(go(gui::nav_right) && focus() == slider, "nav: at its end the slider still keeps the step");
+		CHECK(go(gui::nav_up) && focus() == f, "nav: a step across the slider leaves it");
+
+		// a check box takes accept as Space
+		gui::Checkbox* check = make<gui::Checkbox>(fx, root, "base\\checkbox.xml", "Check", 10.f, 190.f, 120.f, 16.f);
+		if (!CHECK(check != nullptr, "nav: makes a check box")) return;
+		sys.queryInputFocus(slider);
+		CHECK(go(gui::nav_down) && focus() == check, "nav: down to the check box");
+		const bool was = check->isChecked();
+		sys.handleAction(gui::nav_accept, true);
+		sys.handleAction(gui::nav_accept, false);
+		CHECK(check->isChecked() != was, "nav: accept ticks a check box");
+
+		// a list moves its selection, and lets the step go past its ends
+		gui::ListBox* list = make<gui::ListBox>(fx, root, "base\\listbox.xml", "List", 10.f, 230.f, 150.f, 10.f);
+		if (!CHECK(list != nullptr, "nav: makes a list")) return;
+		list->addItem("one");
+		list->addItem("two");
+		list->addItem("three");
+		sys.queryInputFocus(check);
+		CHECK(go(gui::nav_down) && focus() == list, "nav: down to the list");
+		CHECK(go(gui::nav_down) && focus() == list && list->getSelectedIndex() == 0, "nav: a step selects in the list");
+		go(gui::nav_down);
+		go(gui::nav_down);
+		CHECK(list->getSelectedIndex() == 2 && focus() == list, "nav: down the list");
+		CHECK(go(gui::nav_up) && list->getSelectedIndex() == 1, "nav: and up it");
+		go(gui::nav_up);
+		CHECK(go(gui::nav_up) && focus() == check && list->getSelectedIndex() == 0, "nav: past the first item the step leaves the list");
+		CHECK(sys.focusTarget(list, gui::nav_left) == nullptr, "nav: nothing left of the list");
+
+		// a combo box opens on accept, the steps move in its list, accept takes the item
+		gui::Combobox* combo = make<gui::Combobox>(fx, root, "base\\combobox.xml", "Combo", 300.f, 60.f, 150.f, 24.f);
+		if (!CHECK(combo != nullptr, "nav: makes a combo box")) return;
+		combo->AddItem("red");
+		combo->AddItem("green");
+		combo->AddItem("blue");
+		combo->setText("red");
+		sys.queryInputFocus(e);
+		CHECK(go(gui::nav_right) && focus() == combo, "nav: right to the combo box");
+		CHECK(sys.handleAction(gui::nav_accept, true) && combo->isListShown(), "nav: accept opens its list");
+		sys.handleAction(gui::nav_accept, false);
+		CHECK(combo->isListShown(), "nav: letting accept go leaves it open");
+		CHECK(go(gui::nav_down) && focus() == combo && combo->isListShown(), "nav: a step moves in the open list");
+		CHECK(go(gui::nav_left) && focus() == combo, "nav: the open list keeps the steps across it too");
+		sys.handleAction(gui::nav_accept, true);
+		sys.handleAction(gui::nav_accept, false);
+		CHECK(!combo->isListShown() && combo->getText() == "green", "nav: accept takes the item");
+		sys.handleAction(gui::nav_accept, true);
+		sys.handleAction(gui::nav_accept, false);
+		CHECK(combo->isListShown(), "nav: open again");
+		CHECK(sys.handleAction(gui::nav_cancel, true) && !combo->isListShown(), "nav: cancel closes it as Escape does");
+		sys.handleAction(gui::nav_cancel, false);
+		CHECK(combo->getText() == "green", "nav: and the text stays");
+		CHECK(go(gui::nav_left) && focus() == e, "nav: closed, the combo box lets the steps go");
+
+		// arrow keys move the focus only where the host asks for it
+		sys.queryInputFocus(a);
+		gui::event key = { 0 };
+		key.type = gui::event_keyboard | gui::event_key_down;
+		key.keyboard.key = K::K_RIGHT;
+		CHECK(!sys.handle_event(key) && focus() == a, "nav: an arrow key moves no focus by itself");
+		sys.setArrowKeyNavigation(true);
+		CHECK(sys.handle_event(key) && focus() == b, "nav: with arrow navigation on it does");
+		key.type = gui::event_keyboard | gui::event_key_up;
+		sys.handle_event(key);
+		sys.queryInputFocus(slider);
+		slider->setScrollPosition(0.5f);
+		fx.key(K::K_RIGHT);
+		CHECK(focus() == slider && slider->getScrollPosition() > 0.5f, "nav: a window that uses the arrow keeps it");
+		gui::Editbox* edit = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Edit", 300.f, 110.f, 150.f, 24.f);
+		if (!CHECK(edit != nullptr, "nav: makes an edit box")) return;
+		edit->setText("abc");
+		sys.queryInputFocus(edit);
+		fx.key(K::K_LEFT);
+		CHECK(focus() == edit, "nav: an edit box keeps Left for its caret");
+		fx.key(K::K_UP);
+		CHECK(focus() == combo, "nav: and lets Up go");
+		sys.setArrowKeyNavigation(false);
+
+		// a frame window is a round of its own, as it is for Tab
+		gui::FrameWindow* frame = make<gui::FrameWindow>(fx, root, "base\\framewindow.xml", "Frame", 500.f, 10.f, 250.f, 300.f);
+		if (!CHECK(frame != nullptr, "nav: makes a frame window")) return;
+		gui::Button* in1 = make<gui::Button>(fx, *frame, "base\\button.xml", "In1", 20.f, 40.f, 80.f, 30.f);
+		gui::Button* in2 = make<gui::Button>(fx, *frame, "base\\button.xml", "In2", 120.f, 40.f, 80.f, 30.f);
+		sys.queryInputFocus(in1);
+		CHECK(go(gui::nav_right) && focus() == in2, "nav: inside a frame window");
+		CHECK(!go(gui::nav_right) && focus() == in2, "nav: it does not leave the frame window");
+		sys.queryInputFocus(in1);
+		CHECK(!go(gui::nav_left) && focus() == in1, "nav: to either side");
+		sys.queryInputFocus(c);
+		CHECK(go(gui::nav_right) && focus() != in1 && focus() != in2, "nav: and none comes in from outside");
+		// a link by path from a window around both
+		in2->setFocusDown("Frame.In1");
+		sys.queryInputFocus(in2);
+		CHECK(go(gui::nav_down) && focus() == in1, "nav: a link by path");
+
+		// in a scroll pane the focus is scrolled into sight
+		gui::ScrollPane* pane = make<gui::ScrollPane>(fx, *frame, "base\\scrollpane.xml", "Pane", 20.f, 90.f, 200.f, 100.f);
+		if (!CHECK(pane != nullptr, "nav: makes a scroll pane")) return;
+		gui::ScrollBar* bar = dynamic_cast<gui::ScrollBar*>(pane->child("scrollbar").get());
+		auto page = std::make_shared<gui::WindowBase>(sys, "Page");
+		page->setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(180.f, 500.f)));
+		page->setVisible(true);
+		pane->add(page);
+		pane->setTarget(page.get());
+		gui::Button* top = make<gui::Button>(fx, *page, "base\\button.xml", "Top", 10.f, 10.f, 80.f, 30.f);
+		gui::Button* low = make<gui::Button>(fx, *page, "base\\button.xml", "Low", 10.f, 250.f, 80.f, 30.f);
+		if (!CHECK(bar && top && low, "nav: fills the pane")) return;
+		sys.queryInputFocus(in1);
+		CHECK(go(gui::nav_down) && focus() == top, "nav: down into the pane");
+		CHECK(near(bar->getScrollPosition(), 0.f), "nav: a window in sight scrolls nothing");
+		CHECK(go(gui::nav_down) && focus() == low, "nav: down to a window out of sight");
+		// its bottom, 280, comes to the bottom of the pane, 100 tall, on a page that scrolls 400
+		CHECK(near(bar->getScrollPosition(), 180.f / 400.f), "nav: the pane scrolls to show it");
+		const float shown = bar->getScrollPosition();
+		CHECK(go(gui::nav_down) && focus() == low && bar->getScrollPosition() > shown, "nav: with no window further down the pane scrolls on");
+		CHECK(go(gui::nav_up) && focus() == top && near(bar->getScrollPosition(), 10.f / 400.f), "nav: up, and the pane follows");
+		sys.queryInputFocus(in2);
+		bar->setScrollPosition(1.f);
+		sys.focusNext();
+		CHECK(focus() == top && near(bar->getScrollPosition(), 10.f / 400.f), "nav: Tab scrolls the focus into sight too");
+
+		// a pane with the focus itself scrolls under the steps, then lets them go
+		low->setVisible(false);
+		top->setVisible(false);
+		pane->setTabStop(true);
+		bar->setScrollPosition(0.f);
+		sys.queryInputFocus(pane);
+		CHECK(go(gui::nav_down) && focus() == pane && bar->getScrollPosition() > 0.f, "nav: a focused pane scrolls under a step");
+		bar->setScrollPosition(0.f);
+		CHECK(go(gui::nav_up) && focus() != pane, "nav: at its top a step up leaves the pane");
+	}
 }
 
 int main(int argc, char** argv)
@@ -1749,6 +1985,7 @@ int main(int argc, char** argv)
 	test_editbox_composition();
 	test_editbox_multiline();
 	test_touch();
+	test_navigation();
 	test_disabled();
 	test_slider_keys();
 	test_scrollpane_keys();

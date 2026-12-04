@@ -138,6 +138,22 @@ namespace gui
 		return true;
 	}
 
+	// A pad's steps along the slider move the thumb, also at either end;
+	// the steps across it move the focus on.
+	bool Slider::onNavigate(EventArgs::Keys arrow)
+	{
+		if (!m_thumb)
+			return false;
+		const bool along = m_thumb->isHorizontal()
+			? (arrow == EventArgs::K_LEFT || arrow == EventArgs::K_RIGHT)
+			: (arrow == EventArgs::K_UP || arrow == EventArgs::K_DOWN);
+		if (!along)
+			return false;
+		keyScroll(arrow, EventArgs::Down);
+		keyScroll(arrow, EventArgs::Up);
+		return true;
+	}
+
 	void Slider::init(xml::node& node)
 	{
 		WindowBase::init(node);

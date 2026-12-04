@@ -350,6 +350,12 @@ bool System::handle_event(event e)
 	case event_touch:
 		return handleTouch(e.touch.id, (touch_phase)e.touch.phase, e.touch.x, e.touch.y);
 		break;
+	case event_navigate:
+		if (e.navigate.code >= nav_left && e.navigate.code <= nav_down)
+			return (e.type & event_key_up) ? false : handleNavigation((nav_code)e.navigate.code);
+		if (e.navigate.code == nav_accept || e.navigate.code == nav_cancel)
+			return handleAction((nav_code)e.navigate.code, !(e.type & event_key_up));
+		return false;
 	case event_focus:
 		handleFocusLost();
 		break;
@@ -677,6 +683,14 @@ bool System::routeKey(EventArgs::Keys key, EventArgs::ButtonState state)
 	{
 		if (m_focusWindow->onKeyboardButton(key, state))
 			return true;
+		// an arrow nobody used moves the focus, where the host asked for it
+		if (m_arrowNavigation && key >= EventArgs::K_LEFT && key <= EventArgs::K_DOWN)
+		{
+			static const nav_code ways[] = { nav_left, nav_up, nav_right, nav_down };
+			const nav_code way = ways[key - EventArgs::K_LEFT];
+			if (state == EventArgs::Down ? focusToward(way) : focusTarget(m_focusWindow, way) != 0)
+				return true;
+		}
 		// what the focused window has no use for is offered to the
 		// windows around it
 		for (WindowBase* outer = m_focusWindow->getParentConst(); outer; outer = outer->getParentConst())
@@ -1004,7 +1018,200 @@ bool System::focusNext(bool backward)
 		next = stops[backward ? (at + count - 1) % count : (at + 1) % count];
 	if (next == m_focusWindow)
 		return false;
-	return queryInputFocus(next) && m_focusWindow == next;
+	return moveFocus(next);
+}
+
+// The focus goes to a window and what scrolls around it shows it.
+bool System::moveFocus(WindowBase* to)
+{
+	if (!to || !queryInputFocus(to) || m_focusWindow != to)
+		return false;
+	for (WindowBase* outer = to->getParentConst(); outer; outer = outer->getParentConst())
+		outer->showDescendant(*to);
+	return true;
+}
+
+namespace
+{
+	Rect rootRect(WindowBase* wnd)
+	{
+		const Rect area = wnd->getArea();
+		return Rect(wnd->transformToRootCoord(area.getPosition()), area.getSize());
+	}
+
+	bool shownInTree(const WindowBase* wnd)
+	{
+		for (; wnd; wnd = wnd->getParent())
+			if (!wnd->getVisible())
+				return false;
+		return true;
+	}
+}
+
+WindowBase* System::focusTarget(WindowBase* from, nav_code direction) const
+{
+	if (!from || direction < nav_left || direction > nav_down)
+		return 0;
+
+	// a window the layout names goes before the nearest one: looked up
+	// beside the window first, then from each window around it
+	const std::string& link = from->getFocusLink(direction);
+	if (!link.empty())
+	{
+		for (WindowBase* around = from->getParentConst(); around; around = around->getParentConst())
+		{
+			window_ptr named = around->find(link);
+			if (!named)
+				continue;
+			// its own name keeps the focus where it is
+			if (named.get() == from)
+				return 0;
+			if (shownInTree(named.get()) && named->isEnabled())
+				return named.get();
+			break;	// hidden or disabled: the nearest one instead
+		}
+	}
+
+	// The nearest tab stop that lies that way. One that the focused window
+	// points at (their sides overlap across the direction) goes before one
+	// off to a side, however near that is.
+	const std::vector<WindowBase*> stops = tabOrder(from);
+	const Rect f = rootRect(from);
+	const bool across = direction == nav_left || direction == nav_right;
+	// Up and down a scrolling window the ones inside it come first: what
+	// it has scrolled out of sight lies further off than a window beside
+	// it, and is still the next one.
+	const WindowBase* scroller = 0;
+	for (const WindowBase* w = from->getParent(); w && !across && !scroller; w = w->getParent())
+	{
+		if (w->scrollsByTouch())
+			scroller = w;
+	}
+	WindowBase* best = 0;
+	bool bestInside = false;
+	bool bestFacing = false;
+	float bestScore = 0.f;
+	for (size_t i = 0; i < stops.size(); ++i)
+	{
+		WindowBase* stop = stops[i];
+		if (stop == from)
+			continue;
+		const Rect r = rootRect(stop);
+		bool ahead = false;
+		float gap = 0.f;
+		switch (direction)
+		{
+		case nav_left:
+			ahead = (r.m_left < f.m_left || r.m_right <= f.m_left) && r.m_right < f.m_right;
+			gap = f.m_left - r.m_right;
+			break;
+		case nav_right:
+			ahead = (r.m_right > f.m_right || r.m_left >= f.m_right) && r.m_left > f.m_left;
+			gap = r.m_left - f.m_right;
+			break;
+		case nav_up:
+			ahead = (r.m_top < f.m_top || r.m_bottom <= f.m_top) && r.m_bottom < f.m_bottom;
+			gap = f.m_top - r.m_bottom;
+			break;
+		default:
+			ahead = (r.m_bottom > f.m_bottom || r.m_top >= f.m_bottom) && r.m_top > f.m_top;
+			gap = r.m_top - f.m_bottom;
+			break;
+		}
+		if (!ahead)
+			continue;
+		gap = (std::max)(gap, 0.f);
+
+		// the sides across the direction
+		const float flo = across ? f.m_top : f.m_left, fhi = across ? f.m_bottom : f.m_right;
+		const float rlo = across ? r.m_top : r.m_left, rhi = across ? r.m_bottom : r.m_right;
+		const bool facing = rlo < fhi && flo < rhi;
+		const float aside = facing ? 0.f : (rlo >= fhi ? rlo - fhi : flo - rhi);
+		const float centres = fabsf((rlo + rhi) - (flo + fhi)) * 0.5f;
+		const float score = gap + aside * 2.f + centres * 0.05f;
+		bool inside = false;
+		for (const WindowBase* w = stop->getParent(); w && scroller && !inside; w = w->getParent())
+			inside = w == scroller;
+
+		bool better = !best;
+		if (!better && inside != bestInside)
+			better = inside;
+		else if (!better && facing != bestFacing)
+			better = facing;
+		else if (!better)
+			better = score < bestScore;
+		if (better)
+		{
+			best = stop;
+			bestInside = inside;
+			bestFacing = facing;
+			bestScore = score;
+		}
+	}
+	return best;
+}
+
+bool System::focusToward(nav_code direction)
+{
+	if (!m_focusWindow)
+		return false;
+	return moveFocus(focusTarget(m_focusWindow, direction));
+}
+
+bool System::handleNavigation(nav_code direction)
+{
+	if (direction < nav_left || direction > nav_down)
+		return false;
+	static const EventArgs::Keys arrows[] = { EventArgs::K_LEFT, EventArgs::K_RIGHT, EventArgs::K_UP, EventArgs::K_DOWN };
+	const EventArgs::Keys arrow = arrows[direction];
+
+	// an open context menu has the pad as it has the keys
+	if (m_isContextMenu && m_menuWindow && m_menuWindow->getVisible())
+	{
+		const bool used = m_menuWindow->onKeyboardButton(arrow, EventArgs::Down);
+		m_menuWindow->onKeyboardButton(arrow, EventArgs::Up);
+		return used;
+	}
+
+	if (!m_focusWindow || !m_focusWindow->isEnabled())
+		return false;
+	// whoever steers with a pad is shown where the focus is
+	showFocusMark(true);
+
+	if (m_focusWindow->onNavigate(arrow))
+		return true;
+	if (focusToward(direction))
+		return true;
+	// nothing that way to go to: what scrolls around the focus scrolls
+	WindowBase* focus = m_focusWindow;
+	for (WindowBase* outer = focus ? focus->getParentConst() : 0; outer; outer = outer->getParentConst())
+	{
+		if (outer->isEnabled() && outer->onUnusedKey(arrow, EventArgs::Down))
+		{
+			outer->onUnusedKey(arrow, EventArgs::Up);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool System::handleAction(nav_code action, bool down)
+{
+	const EventArgs::ButtonState state = down ? EventArgs::Down : EventArgs::Up;
+	if (action == nav_cancel)
+		return routeKey(EventArgs::K_ESCAPE, state);
+	if (action != nav_accept)
+		return false;
+
+	const bool menu = m_isContextMenu && m_menuWindow && m_menuWindow->getVisible();
+	if (!menu && !m_exclusiveInputWindow && m_focusWindow && m_focusWindow->isEnabled())
+	{
+		if (down)
+			showFocusMark(true);
+		if (m_focusWindow->onAccept(state))
+			return true;
+	}
+	return routeKey(EventArgs::K_SPACE, state);
 }
 
 bool System::proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state)

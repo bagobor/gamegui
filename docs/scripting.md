@@ -270,6 +270,8 @@ The global `gui` is the system (class `System`).
 | `getRenderer()` | The renderer. None of its members are bound |
 | `getWindowWithFocus()` | The window that has the keyboard focus, or `nil` |
 | `focusNext()`, `focusPrevious()` | Move the focus as Tab and Shift+Tab do, and return whether it moved. With no focus they start in the frame window in front |
+| `focusLeft()`, `focusRight()`, `focusUp()`, `focusDown()` | Move the focus to the nearest tab stop that way, as a step of a gamepad does, and return whether it moved |
+| `arrowKeyNavigation` | Read/write: whether an arrow key the focused window has no use for moves the focus that way. Off to begin with |
 | `focusMarkShown` | Read/write: whether the focused window is drawn with the scheme's focus mark. A key press sets it and a mouse press clears it |
 | `wantsTextInput` | Read-only: whether the focus is on a box the user can type in |
 | `getTargetWindow(point)` | The window under a point given in root coordinates |
@@ -399,6 +401,7 @@ Older scripts in `bin/data` call `to_statictext` and `to_staticimage`. Neither i
 | `visible` | read/write | Whether the window and its children are drawn |
 | `tabStop` | read/write | Whether the window takes the focus from a press and from Tab |
 | `tabIndex` | read/write | Its place in the Tab order: above 0 comes first, lowest first |
+| `focusLeft`, `focusRight`, `focusUp`, `focusDown` | read/write | The name of the window a gamepad's step that way goes to from this one; empty for the nearest tab stop |
 | `enabled` | read/write | The window's own setting: `false` disables it and the windows inside it. `isEnabled()` tells whether it takes input now, which also needs every window around it enabled |
 | `backcolor`, `forecolor` | read/write | The two colours of the window, each a `Color` |
 | `textEffects` | read/write | All text effects at once, a `TextEffects` |

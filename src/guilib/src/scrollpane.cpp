@@ -125,6 +125,36 @@ bool ScrollPane::scrollsByTouch() const
 	return m_scroll && m_target && m_scroll->canScroll();
 }
 
+// A pane with the focus scrolls under a pad's steps up and down until it
+// is at that end; from there the step moves the focus on.
+bool ScrollPane::onNavigate(EventArgs::Keys arrow)
+{
+	if (arrow != EventArgs::K_UP && arrow != EventArgs::K_DOWN)
+		return false;
+	if (!m_scroll || !m_target || !m_scroll->canScroll())
+		return false;
+	const float before = m_scroll->getScrollPosition();
+	m_scroll->keyScroll(arrow, EventArgs::Down);
+	m_scroll->keyScroll(arrow, EventArgs::Up);
+	return m_scroll->getScrollPosition() != before;
+}
+
+// A window in the target took the focus: it is scrolled into sight.
+void ScrollPane::showDescendant(WindowBase& wnd)
+{
+	if (!m_target)
+		return;
+	const WindowBase* in = &wnd;
+	while (in && in != m_target)
+		in = in->getParent();
+	if (!in || &wnd == m_target)
+		return;
+	const Rect area = wnd.getArea();
+	const point at = wnd.transformToRootCoord(area.getPosition())
+		- m_target->transformToRootCoord(m_target->getArea().getPosition());
+	showRect(Rect(at, area.getSize()));
+}
+
 // The target follows the finger: dragged up, it shows what is further down.
 bool ScrollPane::onTouchScroll(float, float dy)
 {

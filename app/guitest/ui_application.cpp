@@ -141,6 +141,8 @@ void ApplicationGUI::update()
 	{
 		if (m_replaying)
 			stepScript();
+		else
+			pollGamepad((float)frameDt());
 		moveSlider();
 
 		// A replayed script counts frames, so the GUI clock follows them.
@@ -198,6 +200,73 @@ void ApplicationGUI::applyStill()
 }
 
 // The change lvgl_bench and cegui_bench time in their slider mode: one step of a 0-100% sweep.
+// The first gamepad steers the focus: the D-pad and the left stick step
+// from control to control, A accepts and B cancels. A direction that is
+// held steps again after 0.4 s and then eight times a second.
+void ApplicationGUI::pollGamepad(float dt)
+{
+	GLFWgamepadstate pad;
+	bool found = false;
+	for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST && !found; ++jid)
+		found = glfwJoystickIsGamepad(jid) && glfwGetGamepadState(jid, &pad);
+	if (!found)
+	{
+		m_padHeld = -1;
+		m_padAccept = m_padCancel = false;
+		return;
+	}
+
+	const float x = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X];
+	const float y = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
+	const bool sideways = fabsf(x) > fabsf(y);
+	int way = -1;
+	if (pad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] || (sideways && x < -0.6f)) way = gui::nav_left;
+	else if (pad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] || (sideways && x > 0.6f)) way = gui::nav_right;
+	else if (pad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_UP] || (!sideways && y < -0.6f)) way = gui::nav_up;
+	else if (pad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] || (!sideways && y > 0.6f)) way = gui::nav_down;
+
+	bool step = false;
+	if (way != m_padHeld)
+	{
+		m_padHeld = way;
+		m_padRepeat = 0.4f;
+		step = way >= 0;
+	}
+	else if (way >= 0)
+	{
+		m_padRepeat -= dt;
+		if (m_padRepeat <= 0.f)
+		{
+			m_padRepeat = 0.125f;
+			step = true;
+		}
+	}
+	if (step)
+	{
+		// the first step takes the focus: with none the library leaves the pad to the game
+		if (!m_system->getWindowWithFocus())
+		{
+			m_system->focusNext();
+			m_system->showFocusMark(true);
+		}
+		else
+			m_system->handleNavigation((gui::nav_code)way);
+	}
+
+	const bool accept = pad.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS;
+	if (accept != m_padAccept)
+	{
+		m_padAccept = accept;
+		m_system->handleAction(gui::nav_accept, accept);
+	}
+	const bool cancel = pad.buttons[GLFW_GAMEPAD_BUTTON_B] == GLFW_PRESS;
+	if (cancel != m_padCancel)
+	{
+		m_padCancel = cancel;
+		m_system->handleAction(gui::nav_cancel, cancel);
+	}
+}
+
 void ApplicationGUI::moveSlider()
 {
 	if (!m_movingSlider)
@@ -523,6 +592,31 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 		std::getline(args, text);
 		const size_t from = text.find_first_not_of(' ');
 		m_system->handleComposition(from == std::string::npos ? std::string() : text.substr(from));
+		return true;
+	}
+
+	if (cmd == "nav")
+	{
+		// a step of a pad, or its accept or cancel button pressed and let go
+		static const char* const names[] = { "left", "right", "up", "down", "accept", "cancel" };
+		std::string what;
+		args >> what;
+		int code = -1;
+		for (int i = 0; i < 6; ++i)
+			if (what == names[i])
+				code = i;
+		if (code < 0)
+		{
+			error = "nav needs left, right, up, down, accept or cancel";
+			return false;
+		}
+		if (code <= gui::nav_down)
+			m_system->handleNavigation((gui::nav_code)code);
+		else
+		{
+			m_system->handleAction((gui::nav_code)code, true);
+			m_system->handleAction((gui::nav_code)code, false);
+		}
 		return true;
 	}
 

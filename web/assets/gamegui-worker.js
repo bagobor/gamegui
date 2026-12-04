@@ -40,6 +40,7 @@ async function start(engine) {
 		mouseButton: c("gg_mouse_button", null, ["number", "number"]),
 		mouseWheel: c("gg_mouse_wheel", null, ["number"]),
 		touch: c("gg_touch", null, ["number", "number", "number", "number"]),
+		nav: c("gg_nav", null, ["number", "number"]),
 		key: c("gg_key", null, ["number", "number"]),
 		char: c("gg_char", null, ["number"]),
 		blur: c("gg_blur", null, []),
@@ -132,6 +133,7 @@ function handle(m) {
 	case "mouseButton": api.mouseButton(m.button, m.down); break;
 	case "mouseWheel": api.mouseWheel(m.delta); break;
 	case "touch": api.touch(m.id, m.phase, m.x, m.y); break;
+	case "nav": api.nav(m.code, m.down); break;
 	case "key":
 		api.key(m.key, m.down);
 		// only a copy or cut key press of the user's reaches the page's clipboard

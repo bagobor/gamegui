@@ -187,7 +187,15 @@ and so are the parts of a control (a combo box's button, a slider's thumb). With
 Tab does nothing: a game says when its interface takes the keyboard, with `setInputFocus(true)`
 on a window or `System::focusNext()`, which starts at the first tab stop of the frame window in
 front. A control of your own keeps Tab out of its parts with `tabsInside()`, and a container
-other than a frame window becomes a round with `isTabScope()`.
+other than a frame window becomes a round with `isTabScope()`. A tab stop that Tab reaches inside
+a scroll pane is scrolled into sight.
+
+**A gamepad** moves the focus by direction: a step of its D-pad or stick goes to the nearest tab
+stop that way in the same round, or to the window a `FocusLeft`, `FocusRight`, `FocusUp` or
+`FocusDown` property names. Its accept button works the focused window as Space does and its
+cancel button is Escape. A slider keeps the steps along its length, a list those that move its
+selection, an open combo box all of them. The host sends the steps: see
+[Gamepad](host-input.md#gamepad).
 
 The focused window is marked with the scheme's [focus mark](xml-reference.md#focus-mark) while the
 keyboard is in use: a key press shows the mark and a mouse press hides it, so a player who only

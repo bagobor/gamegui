@@ -444,7 +444,8 @@ reports anything. With Homebrew's layer on macOS, also set
 A script line is one of `frames <n>`, `move|click|rclick|dblclick <x y | Window.Path [dx dy]>`,
 `down|up [left|right|middle]`, `wheel <n>`, `key|keydown|keyup <name>`, `text <characters>`,
 `compose [text]` (text an input method is composing; none ends it),
-`touch down|move|up|cancel <x y | Window.Path [dx dy]>` (a finger), `lua <chunk>` (a failed chunk
+`touch down|move|up|cancel <x y | Window.Path [dx dy]>` (a finger),
+`nav left|right|up|down|accept|cancel` (a gamepad), `lua <chunk>` (a failed chunk
 fails the line), `shot <file.png>`, or a `#` comment. `keydown` and
 `keyup` hold a modifier around other lines; the names `COMMAND` and `WORD` stand for the shortcut
 and word modifiers of the platform the script runs on.

@@ -151,6 +151,13 @@ protected:
 	unsigned m_scriptWait;
 	unsigned m_scriptFailures;
 	bool m_replaying;
+
+	// the first gamepad steers the focus
+	void pollGamepad(float dt);
+	int m_padHeld = -1;			// the direction held, a gui::nav_code, or -1
+	float m_padRepeat = 0.f;	// seconds until a held direction steps again
+	bool m_padAccept = false;
+	bool m_padCancel = false;
 	std::string m_pendingShot;
 
 	struct FormatSwatch
