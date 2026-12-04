@@ -187,6 +187,16 @@
 						</On_Load>
 					</Events>
 				</Combobox>
+
+				<Button name="MoreButton" file="base\button.xml">
+					<Properties>
+						<Area>16 392 150 28</Area>
+						<Text>Text and states</Text>
+					</Properties>
+					<Events>
+						<On_Clicked>Gallery.toggleMore()</On_Clicked>
+					</Events>
+				</Button>
 			</Children>
 		</FrameWindow>
 
@@ -835,6 +845,117 @@
 						<On_Load>to_scrollpane(this):setTarget(this:find("Properties"))</On_Load>
 					</Events>
 				</ScrollPane>
+			</Children>
+		</FrameWindow>
+
+		<!-- Text entry and the looks of states: opened by the button in the
+		     first window -->
+		<FrameWindow name="TestWindow5" file="guitest\testfr.xml" >
+			<Properties>
+				<Area>300 150 424 400</Area>
+				<Title>Text and states</Title>
+				<Visible>false</Visible>
+			</Properties>
+			<Children>
+				<Label name="HintLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 44 110 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>With a hint</Text>
+					</Properties>
+				</Label>
+				<Editbox name="HintEdit" file="base\editbox.xml">
+					<Properties>
+						<Area>130 40 278 24</Area>
+						<Placeholder>Type a name</Placeholder>
+					</Properties>
+				</Editbox>
+
+				<Label name="CutLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 74 110 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Too long to fit</Text>
+					</Properties>
+				</Label>
+				<Label name="CutText" file="base\label.xml">
+					<Properties>
+						<Area>130 74 278 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Overflow>ellipsis</Overflow>
+						<Text>A label that ends in an ellipsis when its text is wider than the room it has</Text>
+					</Properties>
+				</Label>
+
+				<Label name="NotesLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 100 392 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Text box: lines, undo (Z with the command key), a scroll bar</Text>
+					</Properties>
+				</Label>
+				<Editbox name="Notes" file="base\textbox.xml">
+					<Properties>
+						<Area>16 120 392 136</Area>
+						<Placeholder>Notes go here</Placeholder>
+					</Properties>
+					<Events>
+						<On_Load>Gallery.fillNotes()</On_Load>
+						<On_Char>Gallery.onNotes()</On_Char>
+					</Events>
+				</Editbox>
+				<Label name="NotesStatus" file="base\label.xml">
+					<Properties>
+						<Area>16 260 392 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>no change yet</Text>
+					</Properties>
+				</Label>
+
+				<Label name="DisabledLabel" file="base\label.xml">
+					<Properties>
+						<Area>16 288 392 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>Disabled: no input, no focus, drawn fainter</Text>
+					</Properties>
+				</Label>
+				<Button name="DisabledButton" file="base\button.xml">
+					<Properties>
+						<Area>16 310 110 32</Area>
+						<Text>Button</Text>
+						<Enabled>false</Enabled>
+					</Properties>
+				</Button>
+				<Checkbox name="DisabledCheck" file="base\checkbox.xml">
+					<Properties>
+						<Area>140 317 120 18</Area>
+						<Text>Checkbox</Text>
+						<Checked>true</Checked>
+						<Enabled>false</Enabled>
+					</Properties>
+				</Checkbox>
+				<Editbox name="DisabledEdit" file="base\editbox.xml">
+					<Properties>
+						<Area>268 314 140 24</Area>
+						<Text>Edit box</Text>
+						<Enabled>false</Enabled>
+					</Properties>
+				</Editbox>
+				<Slider name="DisabledSlider" file="base\slider.xml">
+					<Properties>
+						<Area>16 354 244 16</Area>
+						<Enabled>false</Enabled>
+					</Properties>
+				</Slider>
+				<Checkbox name="EnableAll" file="base\checkbox.xml">
+					<Properties>
+						<Area>268 353 140 18</Area>
+						<Text>Enable them</Text>
+					</Properties>
+					<Events>
+						<On_StateChanged>Gallery.onEnableAll()</On_StateChanged>
+					</Events>
+				</Checkbox>
 			</Children>
 		</FrameWindow>
 	</Children>

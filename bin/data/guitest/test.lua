@@ -71,6 +71,40 @@ function Gallery.onKeyBind()
 	this.text = text
 end
 
+-- Text and states ---------------------------------------------------------------
+
+function Gallery.toggleMore()
+	local more = label("TestWindow5")
+	more.visible = not more.visible
+	if more.visible then
+		more:moveToFront()
+	end
+end
+
+function Gallery.fillNotes()
+	this.text = "A text box keeps as many lines as you type.\n"
+		.. "Return starts a line, Up and Down move between lines, and a long line wraps "
+		.. "to the width of the box without a line break of its own.\n"
+		.. "Typing goes back a word at a time with Z and the command key; Shift with them, "
+		.. "or Control and Y, puts it back.\n"
+		.. "The scroll bar follows the caret, and the wheel scrolls three lines.\n"
+		.. "The last line."
+end
+
+function Gallery.onNotes()
+	local box = to_editbox(this)
+	label("TestWindow5.NotesStatus").text = box.lineCount .. " lines, "
+		.. (box.canUndo and "undo ready" or "nothing to undo")
+		.. (box.canRedo and ", redo ready" or "")
+end
+
+function Gallery.onEnableAll()
+	local on = to_checkbox(this).checked
+	for _, name in ipairs({ "DisabledButton", "DisabledCheck", "DisabledEdit", "DisabledSlider" }) do
+		label("TestWindow5." .. name).enabled = on
+	end
+end
+
 -- Combo box -------------------------------------------------------------------
 
 function Gallery.fillCombo()

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <memory>
 #include "base.h"
 
 #include "rect.h"
@@ -125,8 +127,16 @@ namespace gui
 		void setVisible(bool visible);
 		bool getVisible() const { return m_visible; }
 
-		void setEnabled(bool enable) { if (m_enabled != enable) invalidate(); m_enabled = enable; }
+		/// A disabled window takes no mouse, wheel or keyboard input and no
+		/// focus, and neither does any window inside it; a press on it goes
+		/// nowhere, not to the window behind. It is drawn fainter (the
+		/// scheme's disabled opacity) unless its skin has a look for it.
+		void setEnabled(bool enable);
+		/// The window's own setting.
 		bool getEnabled() const { return m_enabled; }
+		/// Whether the window takes input: enabled itself, and every window
+		/// it is in.
+		bool isEnabled() const;
 
 		void setBackColor(Color cl)
 		{
@@ -189,6 +199,34 @@ namespace gui
 		void resetInputFocus() { if (m_focus) invalidate(); m_focus = false; }
 		bool hasInputFocus() const { return m_focus; }
 		bool isTabStop() const { return m_tabstop; }
+		void setTabStop(bool stop) { m_tabstop = stop; }
+		/// Where Tab reaches the window: those with an index above 0 come
+		/// first, lowest first, and the rest follow in the order of the
+		/// layout.
+		int getTabIndex() const { return m_tabIndex; }
+		void setTabIndex(int index) { m_tabIndex = index; }
+
+		/// Where a step of a D-pad or a stick takes the focus from this
+		/// window (System::handleNavigation), in place of the nearest tab
+		/// stop that way: the name of a window beside it, or its path from
+		/// a window around both. The window's own name keeps the focus on
+		/// it. direction: 0 left, 1 right, 2 up, 3 down.
+		const std::string& getFocusLink(int direction) const;
+		void setFocusLink(int direction, const std::string& name);
+		const std::string& getFocusLeft() const { return getFocusLink(0); }
+		const std::string& getFocusRight() const { return getFocusLink(1); }
+		const std::string& getFocusUp() const { return getFocusLink(2); }
+		const std::string& getFocusDown() const { return getFocusLink(3); }
+		void setFocusLeft(const std::string& name) { setFocusLink(0, name); }
+		void setFocusRight(const std::string& name) { setFocusLink(1, name); }
+		void setFocusUp(const std::string& name) { setFocusLink(2, name); }
+		void setFocusDown(const std::string& name) { setFocusLink(3, name); }
+		/// A window Tab stays inside: a frame window. Tab goes round the
+		/// tab stops of the scope the focus is in and enters no other.
+		virtual bool isTabScope() const { return false; }
+		/// Whether Tab looks for tab stops among the window's children. A
+		/// control built of parts (a combo box and its button) says no.
+		virtual bool tabsInside() const { return true; }
 
 		bool hitTest(const point& pt);
 		bool isCursorInside() const;
@@ -239,6 +277,47 @@ namespace gui
 		virtual bool onMouseDouble(EventArgs::MouseButtons btn);
 		virtual bool onChar(const wchar_t* text);
 		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
+		/// Text an input method is composing, with the caret inside it
+		/// (in wchar_t units); empty text ends the composing. True from a
+		/// window that shows it.
+		virtual bool onComposition(const std::wstring& /*text*/, size_t /*caret*/) { return false; }
+		/// Where the window's caret is, in screen GUI units, for the host
+		/// to place the input method's candidate window. False from a
+		/// window with no caret.
+		virtual bool getTextInputRect(Rect& /*out*/) { return false; }
+		/// True from a window the user types text into.
+		virtual bool wantsTextInput() const { return false; }
+		/// True from a window that scrolls what it shows when a finger
+		/// drags over it or over a window inside it.
+		virtual bool scrollsByTouch() const { return false; }
+		/// A finger dragged this far, in GUI units. True if the window
+		/// scrolled by it; false at the end of what it shows.
+		virtual bool onTouchScroll(float /*dx*/, float /*dy*/) { return false; }
+		/// True from a control that a pressed pointer drags (a thumb, text
+		/// being selected): a finger that starts on it scrolls nothing.
+		virtual bool dragsWithPointer() const { return false; }
+		/// A key the focused window inside this one made no use of. The
+		/// windows around the focus are asked from the inside out, so a
+		/// scroll pane pages while a button in it has the focus.
+		virtual bool onUnusedKey(EventArgs::Keys /*key*/, EventArgs::ButtonState /*state*/) { return false; }
+		/// A step of a D-pad or a stick while the window has the focus,
+		/// given as the arrow key that points the same way. Return true
+		/// when the window moved something of its own (a slider its thumb,
+		/// a list its selection); on false the focus moves on that way.
+		virtual bool onNavigate(EventArgs::Keys /*arrow*/) { return false; }
+		/// For a control whose arrow keys do what a pad's steps do (a
+		/// slider, a list), from its onKeyboardButton. With the system's
+		/// arrow-key navigation on, an arrow is that step: 'used' is what
+		/// onNavigate made of it, so an arrow the control has no use for
+		/// is left to move the focus. Returns false, and leaves the key to
+		/// the control, for any other key and with the navigation off.
+		bool arrowKeyAsStep(EventArgs::Keys key, EventArgs::ButtonState state, bool& used);
+		/// The accept button of a pad going down or up while the window
+		/// has the focus. On false the window gets it as the Space key.
+		virtual bool onAccept(EventArgs::ButtonState /*state*/) { return false; }
+		/// A window inside this one took the focus by Tab or by a step of
+		/// a pad: a window that scrolls brings it into sight.
+		virtual void showDescendant(WindowBase& /*wnd*/) {}
 		virtual bool onCaptureGained(void);
 		virtual bool onCaptureLost(void);
 		virtual bool onLoad(void);
@@ -319,6 +398,15 @@ namespace gui
 		// usually with Renderer::drawBlend.
 		/// The control's look now. 0 for a window that has only one.
 		virtual int visualState() { return 0; }
+		/// True for a control that draws its disabled state itself: the
+		/// window is then not drawn fainter as well.
+		virtual bool drawsDisabledLook() const { return false; }
+		/// Whether the window shows that it has the focus itself (an edit
+		/// box's frame does): it then gets no focus mark from the scheme.
+		virtual bool drawsFocusLook() const { return false; }
+		/// The part of the window the focus mark goes round, given where
+		/// the window is drawn: all of it unless a control says otherwise.
+		virtual Rect focusMarkArea(const Rect& dest) const { return dest; }
 		/// Starts a transition when visualState() has changed. draw() calls
 		/// it; a control may call it on an event, so the change shows in
 		/// isTransitioning() before the next frame.
@@ -384,6 +472,9 @@ namespace gui
 		bool			m_focus;
 		bool			m_ignoreInputEvents;
 		bool			m_tabstop;
+		int				m_tabIndex = 0;
+		// the four focus links; none on most windows
+		std::shared_ptr<std::array<std::string, 4> > m_focusLinks;
 		bool			m_draggable;
 		bool			m_acceptDrop;
 		bool			m_tooltip;
@@ -395,6 +486,10 @@ namespace gui
 		// the window's look moving from one visualState() to the next
 		StateTransition	m_transition;
 		bool			m_visualKnown = false;	// a visualState() was seen
+		// 0 enabled, 1 disabled: the window fades between the two
+		StateTransition	m_enabledFade;
+		float			shownOpacity() const;
+		void			renderWithMark(const Rect& dest, const Rect& clip);
 		bool			m_customDuration = false;	// set here, not by the scheme
 		bool			m_customEasing = false;
 		size_t			m_lastDrawn = 0;	// System::getDrawCount() when last drawn

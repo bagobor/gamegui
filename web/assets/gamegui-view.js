@@ -7,9 +7,22 @@
 //   const { ok } = await view.load("playground/layout.xml");
 
 const KEYS_LEFT_TO_THE_PAGE = new Set(["F5", "F11", "F12"]);
+// Shortcuts the GUI takes while the preview has the keyboard: editing and
+// moving in a text box. Every other one stays the browser's. Paste is not
+// here: the browser's paste event brings the text.
+const SHORTCUTS_FOR_THE_GUI = new Set(["a", "c", "x", "z", "y", "insert",
+	"arrowleft", "arrowright", "arrowup", "arrowdown", "home", "end", "backspace", "delete"]);
+const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta"]);
 
 // What a question gets when the engine has stopped or was started again.
 const NO_ANSWER = Object.freeze({ ok: false, errors: 1, text: "", has: false, stopped: true });
+
+/// The key as the engine names it: a Windows virtual-key code, which is what
+/// keyCode holds, but for the right Command key, which reports the code of
+/// the menu key.
+function keyCodeOf(e) {
+	return e.key === "Meta" ? 91 : e.keyCode;
+}
 
 export class GameGuiView {
 	/// options.engine: URL of the directory with playground.js/.wasm/.data.
@@ -40,6 +53,9 @@ export class GameGuiView {
 		this.frames = 0;
 		this.visible = true;
 		this.hovered = false;
+		this.padWay = -1;		// the direction a gamepad holds: 0 left, 1 right, 2 up, 3 down
+		this.padRepeat = 0;		// seconds until a held direction steps again
+		this.padDown = {};		// accept (4) and cancel (5) as last sent
 		this.skipped = 0;
 		this.waiting = false;	// a frame was asked for and has not come back
 		this.asked = 0;			// when it was asked for
@@ -145,6 +161,15 @@ export class GameGuiView {
 				resolve(m);
 			break;
 		}
+		case "clipboard":
+			// The GUI copied text. Outside a secure page, or without the
+			// user's leave, the browser refuses: the GUI's own copy still
+			// pastes inside the preview.
+			if (performance.now() <= (this.copyUntil || 0)
+				&& navigator.clipboard && navigator.clipboard.writeText)
+				navigator.clipboard.writeText(m.text).catch(() => {});
+			this.copyUntil = 0;
+			break;
 		case "frame":
 			this.show(m);
 			break;
@@ -251,6 +276,7 @@ export class GameGuiView {
 
 		const dt = this.lastTime ? Math.min((time - this.lastTime) / 1000, 0.25) : 0;
 		this.lastTime = time;
+		this.pollPad(dt);
 		this.waiting = true;
 		this.asked = performance.now();
 		for (const waiter of this.frameWaiters)
@@ -258,6 +284,67 @@ export class GameGuiView {
 		const buffer = this.spare;
 		this.spare = null;
 		this.send({ op: "frame", dt, buffer }, buffer ? [buffer] : []);
+	}
+
+	/// The first gamepad steers the preview that has the keyboard: the
+	/// D-pad and the left stick step from control to control, the bottom
+	/// face button accepts and the right one cancels. A direction that is
+	/// held steps again after 0.4 s and then eight times a second.
+	pollPad(dt) {
+		let pad = null;
+		if (document.activeElement === this.canvas && navigator.getGamepads) {
+			for (const p of navigator.getGamepads()) {
+				if (p && p.connected && p.mapping === "standard") {
+					pad = p;
+					break;
+				}
+			}
+		}
+		if (!pad) {
+			// a pad that went away, or a preview that lost the keyboard,
+			// lets go of the buttons that were held
+			this.padWay = -1;
+			for (const code of [4, 5]) {
+				if (this.padDown[code]) {
+					this.padDown[code] = false;
+					this.send({ op: "nav", code, down: 0 });
+				}
+			}
+			return;
+		}
+		const pressed = (i) => !!(pad.buttons[i] && pad.buttons[i].pressed);
+		const x = pad.axes[0] || 0, y = pad.axes[1] || 0;
+		const sideways = Math.abs(x) > Math.abs(y);
+		let way = -1;
+		if (pressed(14) || (sideways && x < -0.6)) way = 0;
+		else if (pressed(15) || (sideways && x > 0.6)) way = 1;
+		else if (pressed(12) || (!sideways && y < -0.6)) way = 2;
+		else if (pressed(13) || (!sideways && y > 0.6)) way = 3;
+
+		let step = false;
+		if (way !== this.padWay) {
+			this.padWay = way;
+			this.padRepeat = 0.4;
+			step = way >= 0;
+		} else if (way >= 0) {
+			this.padRepeat -= dt;
+			if (this.padRepeat <= 0) {
+				this.padRepeat = 0.125;
+				step = true;
+			}
+		}
+		if (step) {
+			this.touch();
+			this.send({ op: "nav", code: way, down: 1 });
+		}
+		for (const [button, code] of [[0, 4], [1, 5]]) {
+			const down = pressed(button);
+			if (down !== !!this.padDown[code]) {
+				this.padDown[code] = down;
+				this.touch();
+				this.send({ op: "nav", code, down: down ? 1 : 0 });
+			}
+		}
 	}
 
 	show(m) {
@@ -290,8 +377,18 @@ export class GameGuiView {
 	listen() {
 		const c = this.canvas;
 
+		// A finger is sent as a touch: the GUI clicks with it and scrolls what
+		// scrolls under it. A mouse or a pen is the pointer.
+		const TOUCH_DOWN = 0, TOUCH_MOVE = 1, TOUCH_UP = 2, TOUCH_CANCEL = 3;
+		const finger = (e, phase) =>
+			this.send({ op: "touch", id: e.pointerId, phase, ...this.point(e) });
+
 		c.addEventListener("pointermove", (e) => {
 			this.touch();
+			if (e.pointerType === "touch") {
+				finger(e, TOUCH_MOVE);
+				return;
+			}
 			this.hovered = true;
 			this.send({ op: "mouseMove", ...this.point(e) });
 		});
@@ -299,19 +396,35 @@ export class GameGuiView {
 			this.touch();
 			c.focus({ preventScroll: true });
 			c.setPointerCapture(e.pointerId);
-			this.send({ op: "mouseMove", ...this.point(e) });
-			this.send({ op: "mouseButton", button: e.button, down: 1 });
+			if (e.pointerType === "touch") {
+				finger(e, TOUCH_DOWN);
+			} else {
+				this.send({ op: "mouseMove", ...this.point(e) });
+				this.send({ op: "mouseButton", button: e.button, down: 1 });
+			}
 			e.preventDefault();
 		});
 		c.addEventListener("pointerup", (e) => {
 			this.touch();
+			if (e.pointerType === "touch") {
+				// A finger leaves no cursor behind to hover with: the GUI
+				// takes the pointer away itself.
+				finger(e, TOUCH_UP);
+				this.hovered = false;
+				return;
+			}
 			this.send({ op: "mouseMove", ...this.point(e) });
 			this.send({ op: "mouseButton", button: e.button, down: 0 });
-			// A finger leaves no cursor behind to hover with.
 			if (e.pointerType !== "mouse")
 				this.leave();
 		});
-		c.addEventListener("pointercancel", () => {
+		c.addEventListener("pointercancel", (e) => {
+			if (e.pointerType === "touch") {
+				// the browser took the finger to scroll or zoom the page
+				finger(e, TOUCH_CANCEL);
+				this.hovered = false;
+				return;
+			}
 			this.send({ op: "mouseButton", button: 0, down: 0 });
 			this.leave();
 		});
@@ -338,18 +451,33 @@ export class GameGuiView {
 				c.blur();
 				return;
 			}
-			// Shortcuts are the browser's. AltGr types characters, and Windows
-			// reports it as Ctrl+Alt.
-			const shortcut = (e.metaKey || e.ctrlKey) && !e.getModifierState("AltGraph");
-			if (shortcut || KEYS_LEFT_TO_THE_PAGE.has(e.key))
+			if (KEYS_LEFT_TO_THE_PAGE.has(e.key))
 				return;
-			this.send({ op: "key", key: e.keyCode, down: 1 });
-			if ([...e.key].length === 1)
+			// AltGr types characters, and Windows reports it as Ctrl+Alt.
+			const shortcut = (e.metaKey || e.ctrlKey) && !e.getModifierState("AltGraph")
+				&& !MODIFIERS.has(e.key);
+			if (shortcut && !SHORTCUTS_FOR_THE_GUI.has(e.key.toLowerCase()))
+				return;
+			// a copy or cut shortcut: what the GUI copies on this key press
+			// may go to the browser's clipboard, and nothing else may
+			const k = e.key.toLowerCase();
+			const copies = (shortcut && (k === "c" || k === "x" || k === "insert"))
+				|| (e.shiftKey && k === "delete");
+			if (copies)
+				this.copyUntil = performance.now() + 1000;
+			this.send({ op: "key", key: keyCodeOf(e), down: 1, copies });
+			if (!shortcut && [...e.key].length === 1)
 				this.send({ op: "char", code: e.key.codePointAt(0) });
 			e.preventDefault();
 		});
+		c.addEventListener("paste", (e) => {
+			const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+			if (text)
+				this.send({ op: "paste", text });
+			e.preventDefault();
+		});
 		c.addEventListener("keyup", (e) => {
-			this.send({ op: "key", key: e.keyCode, down: 0 });
+			this.send({ op: "key", key: keyCodeOf(e), down: 0 });
 		});
 		// A finger scrolls the page until the preview is tapped, as the wheel
 		// does; from then on it drags what is under it. Pinching still zooms.

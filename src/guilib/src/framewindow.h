@@ -21,6 +21,7 @@ namespace gui
 		const char* getType() const override { return self_t::GetType(); }
 
 		void rise() override;
+		bool isTabScope() const override { return true; }
 		
 		void render(const Rect& finalRect, const Rect& finalClip) override;
 		void setFont(const std::string& font);

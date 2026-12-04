@@ -443,9 +443,14 @@ With `GAMEGUI_VULKAN_VALIDATION=1` the sample loads the Khronos validation layer
 reports anything. With Homebrew's layer on macOS, also set
 `DYLD_LIBRARY_PATH=$(brew --prefix)/lib` so the loader finds it.
 
-A script line is one of `frames <n>`, `move|click|rclick <x y | Window.Path [dx dy]>`,
-`down|up [left|right|middle]`, `wheel <n>`, `key <name>`, `text <characters>`, `lua <chunk>`
-(a failed chunk fails the line), `shot <file.png>`, or a `#` comment.
+A script line is one of `frames <n>`, `move|click|rclick|dblclick <x y | Window.Path [dx dy]>`,
+`down|up [left|right|middle]`, `wheel <n>`, `key|keydown|keyup <name>`, `text <characters>`,
+`compose [text]` (text an input method is composing; none ends it),
+`touch down|move|up|cancel <x y | Window.Path [dx dy]>` (a finger),
+`nav left|right|up|down|accept|cancel` (a gamepad), `lua <chunk>` (a failed chunk
+fails the line), `shot <file.png>`, or a `#` comment. `keydown` and
+`keyup` hold a modifier around other lines; the names `COMMAND` and `WORD` stand for the shortcut
+and word modifiers of the platform the script runs on.
 
 The unit tests run without a window or a GPU: `tests/script_test.cpp` loads the sample layout and
 its scripts, `tests/resource_manager_test.cpp` checks the texture cache, and

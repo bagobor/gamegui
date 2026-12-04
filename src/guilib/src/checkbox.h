@@ -26,6 +26,7 @@ namespace gui
 		bool onMouseLeave() override;
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
 		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		bool onCaptureLost() override;
 
 		void init(xml::node& node) override;
 

@@ -54,7 +54,17 @@ namespace gui
 		States getStateByString(const std::string& type);
 		/// Moves to st; the window animates the change (see visualState).
 		void setState(States st);
-		int visualState() override { return m_buttonState; }
+		/// A disabled button shows its Disabled images when the skin has
+		/// them, and otherwise its normal ones, fainter: never a hover.
+		int visualState() override
+		{
+			if (!isEnabled())
+				return hasLook(Disabled) ? Disabled : Normal;
+			return m_buttonState;
+		}
+		bool drawsDisabledLook() const override { return hasLook(Disabled); }
+		/// Whether the skin has images for the state.
+		virtual bool hasLook(int st) const { return m_states.count(st) != 0; }
 		const StateImagery& imagery(int st) const;
 
 	protected:
@@ -87,6 +97,7 @@ namespace gui
 
 	protected:
 		const Image* stateImage(int st) const;
+		bool hasLook(int st) const override { return stateImage(st) != nullptr; }
 
 		typedef std::map<unsigned int, const Image*> StateImages; 
 		StateImages m_stateimg;
@@ -110,6 +121,7 @@ namespace gui
 
 		/// The axis it is dragged along.
 		bool isHorizontal() const { return m_horiz; }
+		bool dragsWithPointer() const override { return true; }
 
 		bool onMouseMove() override;
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;

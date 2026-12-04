@@ -14,6 +14,7 @@
         "Font",
         "Formatting",
         "Spacing",
+        "Overflow",
         "Centred"
       ],
       "events": []
@@ -177,6 +178,7 @@
       "extends": "WindowBase",
       "template": "base\\slider.xml",
       "properties": [
+        "Step",
         "Track"
       ],
       "events": [
@@ -260,6 +262,9 @@
         "Password",
         "Numeric",
         "ReadOnly",
+        "CaretBlink",
+        "Placeholder",
+        "MultiLine",
         "FrameImagery"
       ],
       "events": [],
@@ -658,6 +663,9 @@
         "Password",
         "Numeric",
         "ReadOnly",
+        "CaretBlink",
+        "Placeholder",
+        "MultiLine",
         "FrameImagery"
       ],
       "events": [],
@@ -726,12 +734,18 @@
     "Pos",
     "Size",
     "Visible",
+    "Enabled",
     "Align",
     "Stick",
     "StickRect",
     "Backcolor",
     "Forecolor",
     "TabStop",
+    "TabIndex",
+    "FocusLeft",
+    "FocusRight",
+    "FocusUp",
+    "FocusDown",
     "Draggable",
     "AcceptDrop",
     "AlwaysOnTop",
@@ -903,6 +917,10 @@
       "true",
       "false"
     ],
+    "Enabled": [
+      "true",
+      "false"
+    ],
     "TabStop": [
       "true",
       "false"
@@ -995,6 +1013,10 @@
     "LayoutIgnore": [
       "true",
       "false"
+    ],
+    "Overflow": [
+      "clip",
+      "ellipsis"
     ]
   },
   "propertyAttributes": {

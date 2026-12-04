@@ -3,6 +3,7 @@
 	<Properties>		
 		<Font>Default</Font>
 		<Visible>true</Visible>
+		<TabStop>true</TabStop>
 		<Indent>16</Indent>
 		<Folding>
 			<Folded Image="PlusNormal" />

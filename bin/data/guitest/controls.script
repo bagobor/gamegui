@@ -16,6 +16,20 @@ click TestWindow.TestCheck 6 6
 lua Gallery.expect("TestWindow.CheckStatus", "checked: both")
 click TestWindow.TestCheck2 6 6
 lua Gallery.expect("TestWindow.CheckStatus", "checked: first")
+# a disabled check box takes no click, nor does one inside a disabled window
+lua gui:find("TestWindow.TestCheck2").enabled = false
+click TestWindow.TestCheck2 6 6
+lua Gallery.expect("TestWindow.CheckStatus", "checked: first")
+lua assert(not gui:find("TestWindow.TestCheck2"):isEnabled(), "the check box is still enabled")
+lua gui:find("TestWindow.TestCheck2").enabled = true gui:find("TestWindow").enabled = false
+lua assert(gui:find("TestWindow.TestCheck2").enabled and not gui:find("TestWindow.TestCheck2"):isEnabled(), "a window in a disabled one is not disabled")
+click TestWindow.TestCheck2 6 6
+lua Gallery.expect("TestWindow.CheckStatus", "checked: first")
+lua gui:find("TestWindow").enabled = true
+click TestWindow.TestCheck2 6 6
+lua Gallery.expect("TestWindow.CheckStatus", "checked: both")
+click TestWindow.TestCheck2 6 6
+lua Gallery.expect("TestWindow.CheckStatus", "checked: first")
 # their images are distance field layers of the skin: the imageset has them
 lua assert(to_imagebox(gui:find("SkinFields.Field8x")).image == "CheckboxChecked", "no field check box image")
 lua assert(to_imagebox(gui:find("SkinFields.ThemeNight")).image == "CheckboxThemeNight", "no recoloured check box image")
@@ -31,6 +45,79 @@ lua Gallery.expect("TestWindow.TestNumeric", "4212")
 click TestWindow.TestSubWindow.TestSubEditWindow 200 12
 text x
 lua Gallery.expect("TestWindow.TestSubWindow.TestSubEditWindow", "secretx")
+
+# Edit box keys: Shift and the arrows select, the word key jumps by words,
+# the command key and A select all, a double click selects a word
+click TestWindow.TestEdit 200 12
+lua to_editbox(gui:find("TestWindow.TestEdit")).text = "one two three"
+keydown SHIFT
+key LEFT
+key LEFT
+keyup SHIFT
+text X
+lua Gallery.expect("TestWindow.TestEdit", "one two thrX")
+keydown WORD
+key LEFT
+key LEFT
+keyup WORD
+text _
+lua Gallery.expect("TestWindow.TestEdit", "one _two thrX")
+keydown WORD
+keydown SHIFT
+key RIGHT
+keyup SHIFT
+keyup WORD
+key DELETE
+lua Gallery.expect("TestWindow.TestEdit", "one _ thrX")
+dblclick TestWindow.TestEdit 12 12
+text 1
+lua Gallery.expect("TestWindow.TestEdit", "1 _ thrX")
+keydown COMMAND
+key A
+keyup COMMAND
+text Z
+lua Gallery.expect("TestWindow.TestEdit", "Z")
+# copy, cut and paste (the replay uses the library's own clipboard, not the system's)
+text ab
+keydown SHIFT
+key LEFT
+keyup SHIFT
+keydown COMMAND
+key C
+keyup COMMAND
+key END
+keydown COMMAND
+key V
+key V
+keyup COMMAND
+lua Gallery.expect("TestWindow.TestEdit", "Zabbb")
+keydown COMMAND
+key A
+key X
+keyup COMMAND
+lua Gallery.expect("TestWindow.TestEdit", "")
+keydown COMMAND
+key V
+keyup COMMAND
+lua Gallery.expect("TestWindow.TestEdit", "Zabbb")
+# the numeric box refuses it, the password box takes it and copies nothing back
+click TestWindow.TestNumeric 200 12
+keydown COMMAND
+key V
+keyup COMMAND
+lua Gallery.expect("TestWindow.TestNumeric", "4212")
+lua to_editbox(gui:find("TestWindow.TestEdit")).text = "Edit me 😀12"
+
+# Placeholder: an empty box shows it and still reads as empty
+lua local e = to_editbox(gui:find("TestWindow.TestNumeric")); e.placeholder = "digits"; e.text = ""
+lua Gallery.expect("TestWindow.TestNumeric", "")
+lua assert(to_editbox(gui:find("TestWindow.TestNumeric")).placeholder == "digits")
+lua to_editbox(gui:find("TestWindow.TestNumeric")).text = "4212"
+
+# Ellipsis: a label too narrow for its text cuts it and says so
+lua local l = to_label(gui:find("TestWindow.NumericLabel")); assert(not l.textCut); l.overflow = "ellipsis"; l.text = "Numeric, a label far too long"
+lua assert(to_label(gui:find("TestWindow.NumericLabel")).textCut, "the label does not report its cut text")
+lua local l = to_label(gui:find("TestWindow.NumericLabel")); l.text = "Numeric"; assert(not l.textCut); l.overflow = "clip"
 
 # Key binder
 click TestWindow.TestBinder
@@ -51,6 +138,147 @@ click TestWindow.LabelLeft
 frames 2
 lua Gallery.expect("TestWindow.TestCombo", "Green")
 #shot combo-closed
+# by the keyboard: Down opens the list on the shown item, Down and Return take the next
+click TestWindow.TestCombo 40 12
+key DOWN
+frames 2
+lua assert(to_combobox(gui:find("TestWindow.TestCombo")).listShown, "Down did not open the list")
+key DOWN
+key RETURN
+frames 2
+lua Gallery.expect("TestWindow.TestCombo", "Blue")
+lua assert(not to_combobox(gui:find("TestWindow.TestCombo")).listShown, "Return left the list open")
+# Up opens it too, Escape closes it and takes nothing
+key UP
+key UP
+key ESCAPE
+frames 2
+lua Gallery.expect("TestWindow.TestCombo", "Blue")
+lua assert(not to_combobox(gui:find("TestWindow.TestCombo")).listShown, "Escape left the list open")
+key UP
+key UP
+key RETURN
+lua Gallery.expect("TestWindow.TestCombo", "Green")
+
+# Tab goes through the panel to the edit box in it, on to the next box, and back
+lua gui:find("TestWindow.TestCheck2"):setInputFocus(true)
+key TAB
+lua assert(gui:getWindowWithFocus().name == "TestSubEditWindow", "Tab went to " .. gui:getWindowWithFocus().name)
+key TAB
+lua assert(gui:getWindowWithFocus().name == "TestEdit", "Tab went to " .. gui:getWindowWithFocus().name)
+keydown SHIFT
+key TAB
+key TAB
+keyup SHIFT
+lua assert(gui:getWindowWithFocus().name == "TestCheck2", "Shift+Tab went to " .. gui:getWindowWithFocus().name)
+# from the last tab stop of the window Tab goes round to the first, never to another window
+lua gui:find("TestWindow.MoreButton"):setInputFocus(true)
+key TAB
+lua assert(gui:getWindowWithFocus().name == "TestButton", "Tab went to " .. gui:getWindowWithFocus().name)
+
+# A pad: a step goes to the nearest control that way, inside the window
+lua gui:find("TestWindow.TestButton"):setInputFocus(true) gui.focusMarkShown = false
+nav down
+lua assert(gui:getWindowWithFocus().name == "TestImageButton", "a step down went to " .. gui:getWindowWithFocus().name)
+lua assert(gui.focusMarkShown, "no focus mark after a pad's step")
+nav down
+nav down
+lua assert(gui:getWindowWithFocus().name == "TestCheck2", "two steps down went to " .. gui:getWindowWithFocus().name)
+nav up
+lua assert(gui:getWindowWithFocus().name == "TestCheck", "a step up went to " .. gui:getWindowWithFocus().name)
+# accept works the control as Space does
+nav accept
+lua Gallery.expect("TestWindow.CheckStatus", "checked: none")
+nav accept
+lua Gallery.expect("TestWindow.CheckStatus", "checked: first")
+# at the last control a step down stays in the window
+lua gui:find("TestWindow.MoreButton"):setInputFocus(true)
+nav down
+lua assert(gui:getWindowWithFocus().name == "MoreButton", "a step left the window for " .. gui:getWindowWithFocus().name)
+# a combo box opens on accept, the steps move in its list, accept takes the item
+nav up
+lua assert(gui:getWindowWithFocus().name == "TestCombo", "a step up went to " .. gui:getWindowWithFocus().name)
+nav accept
+lua assert(to_combobox(gui:find("TestWindow.TestCombo")).listShown, "accept did not open the list")
+nav down
+lua assert(gui:getWindowWithFocus().name == "TestCombo", "a step left the open list")
+nav accept
+lua Gallery.expect("TestWindow.TestCombo", "Blue")
+nav accept
+nav cancel
+lua assert(not to_combobox(gui:find("TestWindow.TestCombo")).listShown, "cancel left the list open")
+nav accept
+nav up
+nav accept
+lua Gallery.expect("TestWindow.TestCombo", "Green")
+# a slider keeps the steps along it
+lua gui:find("TestWindow2.TestSlider"):setInputFocus(true) Gallery.sliderWas = to_slider(gui:find("TestWindow2.TestSlider")).scroll
+nav right
+lua local v = to_slider(gui:find("TestWindow2.TestSlider")).scroll assert(v > Gallery.sliderWas, "a step right left the slider at " .. v)
+lua assert(gui:getWindowWithFocus().name == "TestSlider", "a step along the slider moved the focus")
+nav left
+lua local v = to_slider(gui:find("TestWindow2.TestSlider")).scroll assert(math.abs(v - Gallery.sliderWas) < 0.001, "a step back left the slider at " .. v)
+
+# Text and states: the button opens the window. Its text box has lines:
+# Return starts one, undo takes typing back a word at a time, redo puts it back
+click TestWindow.MoreButton
+frames 2
+lua assert(gui:find("TestWindow5").visible, "the Text and states window did not open")
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) Gallery.notes = { text = box.text, lines = box.lineCount } assert(box.lineCount >= 6, "the notes wrap to " .. box.lineCount .. " lines")
+click TestWindow5.Notes 100 10
+key END
+key RETURN
+text new line
+frames 2
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(box.lineCount == Gallery.notes.lines + 1, "Return gave " .. box.lineCount .. " lines")
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(string.find(box.text, "type.\nnew line\nReturn", 1, true), "the new line reads " .. box.text)
+lua Gallery.expect("TestWindow5.NotesStatus", (Gallery.notes.lines + 1) .. " lines, undo ready")
+keydown COMMAND
+key Z
+keyup COMMAND
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(string.find(box.text, "type.\nnew \nReturn", 1, true), "undo left " .. box.text)
+keydown COMMAND
+key Z
+key Z
+keyup COMMAND
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(box.text == Gallery.notes.text and not box.canUndo and box.canRedo, "three undos left " .. box.text)
+keydown COMMAND
+keydown SHIFT
+key Z
+keyup SHIFT
+keyup COMMAND
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(box.lineCount == Gallery.notes.lines + 1 and box.canUndo, "redo gave " .. box.lineCount .. " lines")
+# text an input method composes shows at the caret and is no part of the text
+# until it arrives as characters
+lua Gallery.notes.text = to_editbox(gui:find("TestWindow5.Notes")).text
+compose kana
+frames 2
+lua assert(to_editbox(gui:find("TestWindow5.Notes")).text == Gallery.notes.text, "composed text got into the box")
+key BACK
+lua assert(to_editbox(gui:find("TestWindow5.Notes")).text == Gallery.notes.text, "a key changed the text while it was composed")
+compose
+text ok
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(string.find(box.text, "type.\nok\nReturn", 1, true), "the composed text arrived as " .. box.text)
+# the wheel scrolls the box once it has more lines than it shows
+key RETURN
+key RETURN
+key RETURN
+key RETURN
+frames 2
+lua assert(to_editbox(gui:find("TestWindow5.Notes")).firstLine == 0, "the box scrolled with its caret in sight")
+wheel -1
+frames 2
+lua assert(to_editbox(gui:find("TestWindow5.Notes")).firstLine > 0, "the wheel did not scroll the text box")
+# the disabled controls take no click until the check box enables them
+click TestWindow5.DisabledCheck 8 9
+lua assert(to_checkbox(gui:find("TestWindow5.DisabledCheck")).checked, "a disabled check box was unchecked")
+click TestWindow5.EnableAll 8 9
+lua assert(gui:find("TestWindow5.DisabledButton").enabled and gui:find("TestWindow5.DisabledSlider").enabled, "Enable them left the controls disabled")
+click TestWindow5.DisabledCheck 8 9
+lua assert(not to_checkbox(gui:find("TestWindow5.DisabledCheck")).checked, "the enabled check box took no click")
+click TestWindow.MoreButton
+frames 2
+lua assert(not gui:find("TestWindow5").visible, "the Text and states window did not close")
 
 # Tooltip of the button
 move TestWindow.TestButton
@@ -71,6 +299,26 @@ lua local p = to_progress(gui:find("TestWindow2.TestSigned")).progress assert(p 
 lua local p = to_progress(gui:find("TestWindow2.TestImageBar")).progress assert(p > 0.67 and p < 0.75, "image bar at " .. p)
 wheel 1
 lua Gallery.expectBetween("TestWindow2.SliderValue", 67, 73)
+# the press on the thumb gave the slider the focus: the keys move it
+lua assert(not gui.focusMarkShown, "the focus mark shows after a mouse press")
+key HOME
+lua assert(gui.focusMarkShown, "no focus mark after a key")
+lua assert(gui:getWindowWithFocus().name == "TestSlider", "the focus is on " .. gui:getWindowWithFocus().name)
+lua Gallery.expect("TestWindow2.SliderValue", "0%")
+key RIGHT
+key RIGHT
+lua Gallery.expect("TestWindow2.SliderValue", "10%")
+key PAGEUP
+lua Gallery.expect("TestWindow2.SliderValue", "35%")
+key END
+lua Gallery.expect("TestWindow2.SliderValue", "100%")
+key LEFT
+key LEFT
+key LEFT
+key LEFT
+key LEFT
+key LEFT
+lua Gallery.expect("TestWindow2.SliderValue", "70%")
 
 # Scroll bar: arrow buttons, thumb drag, wheel
 click TestWindow2.TestScroll.inc
@@ -94,11 +342,50 @@ wheel -1
 lua Gallery.paneY = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(Gallery.paneY < 0, "pane did not scroll: " .. Gallery.paneY)
 click TestWindow2.TestPane.scrollbar.inc
 lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(y < Gallery.paneY, "pane arrow did not scroll: " .. y)
+
+# A finger on the text drags it up, and a flick leaves it coasting
+lua Gallery.paneY = gui:find("TestWindow2.TestPane.PaneText").area.position.y Gallery.frameY = gui:find("TestWindow2").area.position.y
+touch down TestWindow2.TestPane 60 150
+touch move TestWindow2.TestPane 60 145
+lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(y == Gallery.paneY, "a finger within the slop scrolled: " .. y)
+touch move TestWindow2.TestPane 60 135
+touch move TestWindow2.TestPane 60 125
+frames 1
+touch move TestWindow2.TestPane 60 115
+frames 1
+touch move TestWindow2.TestPane 60 105
+frames 1
+lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(math.abs(y - (Gallery.paneY - 30)) < 1, "the text did not follow the finger: " .. y)
+touch up TestWindow2.TestPane 60 105
+lua local y = gui:find("TestWindow2").area.position.y assert(y == Gallery.frameY, "the window went with the scrolling finger: " .. y)
+lua Gallery.paneY = gui:find("TestWindow2.TestPane.PaneText").area.position.y
+frames 20
+lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(y < Gallery.paneY - 20, "the text did not coast: " .. y) Gallery.paneY = y
+frames 240
+lua Gallery.paneY = gui:find("TestWindow2.TestPane.PaneText").area.position.y
+frames 10
+lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(y == Gallery.paneY, "the text did not come to rest: " .. y)
+# a tap on a button is a click
+touch down TestWindow.MoreButton
+touch up TestWindow.MoreButton
+lua assert(gui:find("TestWindow5").visible, "a tap did not click")
+touch down TestWindow.MoreButton
+touch up TestWindow.MoreButton
+lua assert(not gui:find("TestWindow5").visible, "a second tap did not click")
 #shot values
 
 # List box and categorized list
 click 750 107
 lua Gallery.expect("TestWindow3.ListStatus", "picked Cherry 😍")
+# the click gave the list the focus: the arrows move the selection, Return picks
+key HOME
+key RETURN
+lua local first = to_listbox(gui:find("TestWindow3.TestList")):getSelectedItem().text Gallery.expect("TestWindow3.ListStatus", "picked " .. first)
+key END
+key UP
+key SPACE
+lua local list = to_listbox(gui:find("TestWindow3.TestList")) assert(list.selectedIndex == list.itemCount - 2, "selected " .. list.selectedIndex)
+lua local item = to_listbox(gui:find("TestWindow3.TestList")):getSelectedItem().text Gallery.expect("TestWindow3.ListStatus", "picked " .. item)
 click 865 77
 frames 2
 
@@ -121,6 +408,23 @@ click 555 626
 frames 2
 lua Gallery.expect("Notes.MenuStatus", "Context menu: chose \"Second item\"")
 lua assert(not gui.menu.visible, "menu still visible")
+# by the keyboard: Down, Down, Down is the third item, Return chooses it
+rclick 500 600
+frames 2
+key DOWN
+key DOWN
+key DOWN
+lua assert(gui.menu.selected == 2, "menu on item " .. gui.menu.selected)
+key RETURN
+frames 2
+lua assert(not gui.menu.visible, "Return left the menu open")
+lua local chosen = to_label(gui:find("Notes.MenuStatus")).text assert(chosen ~= "Context menu: chose \"Second item\"", "Return chose nothing")
+# Escape closes it
+rclick 500 600
+frames 2
+key ESCAPE
+frames 2
+lua assert(not gui.menu.visible, "Escape left the menu open")
 
 # Frame window: drag by the title, resize by the grip, close
 move 850 24

@@ -8,4 +8,7 @@
 	     pressed): seconds, and the curve, as Easing::parse reads it. A control
 	     can override both on its <States> node. -->
 	<Transitions duration="0.12" easing="standard" />
+	<!-- The mark round the control that has the keyboard focus: a dotted
+	     line, one dot of the skin every 2 units, 2 outside the control. -->
+	<FocusMark Image="FocusDot" outset="2" spacing="2" />
 </Scheme>

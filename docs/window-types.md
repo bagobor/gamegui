@@ -72,11 +72,18 @@ and the state elements of an `ImageButton` take a lower-case `image` attribute.
 named, in lower case: `bigdefault`, `bigdefaultuni`, `osddefault`, `smalldefault`,
 `smalldefaultbold`. A file system that ignores case forgives `OSDDefault`; Linux does not.
 
-A font file names the typeface, its size in points and, optionally, a colour font for emoji:
+A font file names the typeface, its size in points and, optionally, the files of its bold and
+italic faces and a colour font for emoji:
 
 ```xml
-<Font Name="Default" Filename="DejaVuSans.ttf" Type="FreeType" Emoji="system" Size="9" />
+<Font Name="Default" Filename="DejaVuSans.ttf" Bold="DejaVuSans-Bold.ttf" Type="FreeType" Emoji="system" Size="9" />
 ```
+
+`Bold`, `Italic` and `BoldItalic` name the files that draw `[b]` and `[i]` spans of
+[markup text](#markup-tags). The font makes a face it has no file for: it thickens the outlines
+for a bold and sets the letters a 24th of an em further apart, and it slants them by 12 degrees for
+an italic. With only `Bold` named, a bold italic is the bold file slanted. A file the font names
+but cannot read is logged, and the face is made the same way. A made face needs a scalable font.
 
 | `Emoji` | Emoji are drawn by |
 | --- | --- |
@@ -165,6 +172,66 @@ imagery node, and `syncVisualState()` from an event handler starts the change at
 `isTransitioning()` is true before the next frame; without it the change starts when the window
 next draws. `Renderer::blendSize` gives the size of a part, such as an end cap, part way through.
 
+### Keyboard focus
+
+One window at a time has the keyboard focus and gets the keys. A window takes it when it is
+pressed and is a tab stop (`<TabStop>true</TabStop>`; a press on a window that is none gives it to
+the nearest tab stop around it), when Tab or Shift+Tab reaches it, or from `setInputFocus(true)`.
+
+**Tab** moves the focus to the next tab stop and Shift+Tab to the one before, round from the last
+to the first. The round is the frame window the focus is in: every tab stop inside it, through
+panels, scroll panes and lists, in the order of the layout, and none in another frame window. The
+tab stops outside every frame window are a round of their own. `TabIndex` above 0 puts a window
+ahead of the layout's order. Hidden and disabled windows are passed by with all that is in them,
+and so are the parts of a control (a combo box's button, a slider's thumb). With no focused window
+Tab does nothing: a game says when its interface takes the keyboard, with `setInputFocus(true)`
+on a window or `System::focusNext()`, which starts at the first tab stop of the frame window in
+front. A control of your own keeps Tab out of its parts with `tabsInside()`, and a container
+other than a frame window becomes a round with `isTabScope()`. A tab stop that Tab reaches inside
+a scroll pane is scrolled into sight.
+
+**A gamepad** moves the focus by direction: a step of its D-pad or stick goes to the nearest tab
+stop that way in the same round, or to the window a `FocusLeft`, `FocusRight`, `FocusUp` or
+`FocusDown` property names. Its accept button works the focused window as Space does and its
+cancel button is Escape. A slider keeps the steps along its length, a list those that move its
+selection, an open combo box all of them. The host sends the steps: see
+[Gamepad](host-input.md#gamepad).
+
+The focused window is marked with the scheme's [focus mark](xml-reference.md#focus-mark) while the
+keyboard is in use: a key press shows the mark and a mouse press hides it, so a player who only
+clicks never sees it. Shift, Control, Alt and Command alone do not count. A host driven by a
+gamepad shows it for good with `System::showFocusMark(true)`, a script with
+`gui.focusMarkShown = true`.
+
+An `Editbox`, `Combobox` or `KeyBinder` whose skin has a `<Focused>` frame shows the focus with
+that, mouse or keyboard, and gets no mark. A `CategorizedList` puts the mark round its current
+heading. A control of your own does either with `drawsFocusLook()` and `focusMarkArea()`.
+
+### Disabled windows
+
+`Enabled` set to `false` in a layout, `setEnabled(false)` in C++ or `enabled = false` in a script
+disables a window and every window inside it:
+
+- it gets no mouse, keyboard or text events, and a press on it goes to no window behind it;
+- it takes no drop: a window dragged onto it and let go is dropped on nothing;
+- it cannot take the keyboard focus, loses it if it has it, and Tab steps over it;
+- it is drawn fainter, at the opacity of the scheme's
+  [`<Disabled>`](xml-reference.md#disabled-windows) (0.38 without one). A `Button` or `ImageButton`
+  whose skin has a `<Disabled>` state shows that instead, at full strength.
+
+The mouse wheel passes a disabled window on to the windows around it, so a disabled list does not
+stop its page from scrolling.
+
+`getEnabled()` is the window's own setting, the one a layout or a property editor reads and
+writes. `isEnabled()` is the answer to "does it take input now": false also when a window around
+it is disabled. Enabling the outer window gives the inner ones back as they were.
+
+```lua
+local form = gui:find("Options.Network")
+form.enabled = online          -- every control in the group follows
+print(form:find("Port"):isEnabled())
+```
+
 ## Label
 
 One block of text in one font and one colour (`Forecolor`), aligned and optionally word-wrapped
@@ -178,6 +245,7 @@ wide as its widest line and as tall as its lines.
 | `Font` | font | The font; see the attributes below |
 | `Formatting` | formatting | Horizontal alignment and word wrap. The template sets `Centred` |
 | `Spacing` | number | Spacing between letters, as a factor. Only this window's text uses it, not the font's other users |
+| `Overflow` | `clip` or `ellipsis` | What happens to text that does not fit. `clip`, the default, draws what fits. `ellipsis` ends a line that is too wide with `…`, and wrapped text with more lines than the label is high ends its last line that fits with it. The cut never falls inside a character, and a space before it is dropped. Plain labels only: buttons and boxes ignore it |
 | `Centred` | bool | `true` (the initial value) centres the text block vertically in the area. With `false` the label changes its own height to fit the lines whenever its text is set from script |
 
 `<Font>` takes three optional attributes for a plain drop shadow, which is the text drawn once
@@ -190,6 +258,23 @@ shadow.
 | `shadow` | `true` or `1` | Draws the shadow |
 | `shadow_scale` | `width height` | Scale of the shadow text |
 | `shadow_offset` | `x y`, whole numbers | Offset of the shadow text |
+
+A label with `Overflow` `ellipsis` still holds its whole text. A script asks `textCut` whether the
+label shows less than that, for instance to give it a tooltip with all of it:
+
+```xml
+<Label name="Title" file="base\label.xml">
+	<Properties>
+		<Area>16 16 120 16</Area>
+		<Formatting>LeftAligned</Formatting>
+		<Overflow>ellipsis</Overflow>
+		<Text>A title too long for its place</Text>
+	</Properties>
+	<Events>
+		<On_TooltipShow>if this.textCut then gui.tooltip.text = this.text end</On_TooltipShow>
+	</Events>
+</Label>
+```
 
 A label raises no events of its own.
 
@@ -373,10 +458,25 @@ The excerpt is from `base\scrollbar.xml`.
 
 ## Slider
 
-A value between 0 and 1, set by dragging a thumb. Template: `base\slider.xml`, which contains the
-thumb and an `On_MouseWheel` handler that moves the value by 0.01 per notch.
+A value between 0 and 1, set by dragging a thumb or with the keys. Template: `base\slider.xml`,
+which contains the thumb, makes the slider a tab stop, and has an `On_MouseWheel` handler that
+moves the value by a fifth of `Step` per notch (0.01 without a `Step`).
 
-A slider reads no properties of its own. It needs a child named `thumb` that is a `Thumb`.
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Step` | number | How far one arrow key moves the value. 0.05 when left out or 0 |
+
+It needs a child named `thumb` that is a `Thumb`. A press on the thumb gives the slider the
+keyboard focus.
+
+| Key | A slider along x | A slider down y |
+| --- | --- | --- |
+| Right | one step up | one step down the slider |
+| Left | one step down | one step up the slider |
+| Up | one step up | one step up the slider |
+| Down | one step down | one step down the slider |
+| Page Up, Page Down | five steps up, five down | five steps up the slider, five down it |
+| Home, End | 0 and 1 | 0 (the top) and 1 |
 
 It draws its own track from a `<Track imageset="..." Active="..." Inactive="..." Stop="...">`
 element, whose attributes name images: `Active` fills the track up to the thumb, `Inactive` the
@@ -447,6 +547,10 @@ attribute: `<Background>`, `<Left>` and `<Right>` (the top and bottom ends of a 
 
 The bar expects three named children: `thumb` (a `ScrollThumb`), `dec` and `inc` (buttons that
 step towards 0 and towards 1). The template provides all three.
+
+The template's bar is no tab stop. One that is made a tab stop takes the two arrows along its own
+direction (a `Step` each), Page Up and Page Down (nine tenths of what the bar's length shows of the
+document), Home and End. The arrows across it are left to other windows.
 
 It raises `On_Tracked` as a `Slider` does.
 
@@ -520,7 +624,8 @@ A check box handles mouse buttons, mouse enter and mouse leave itself, so its `O
 
 ## Editbox
 
-A single line of editable text with a caret and a selection. Template: `base\editbox.xml`.
+Editable text with a caret and a selection: one line from `base\editbox.xml`, or several with a
+scroll bar from `base\textbox.xml` (see [Text box](#text-box) below).
 
 | Property | Value | Meaning |
 | --- | --- | --- |
@@ -528,14 +633,55 @@ A single line of editable text with a caret and a selection. Template: `base\edi
 | `MaxLength` | whole number | The longest text it accepts, in UTF-16 units: an emoji counts 2 or more. The template sets `1024` |
 | `Password` | bool | Shows `*` in place of every character: an emoji sequence or a letter with its accents is one |
 | `Numeric` | bool | Accepts digits only (the gallery test types `a1b2` and gets `12`) |
-| `ReadOnly` | bool | Refuses typing |
+| `ReadOnly` | bool | Refuses typing and deleting; the caret still moves and text can be selected |
+| `Placeholder` | text | Shown in an empty box in a muted colour (the scheme's `placeholderText`, or `Forecolor` at half strength), to say what belongs in it. It is not the box's text |
 | `CaretBlink` | seconds | While the box has the keyboard focus, the caret shows and hides every this many seconds; `0` (the default) keeps it shown |
+| `MultiLine` | bool | The text wraps to the width of the box, Return starts a line and the box scrolls up and down. A password or a numeric box stays on one line |
 
 The text is always left aligned: `Formatting` is ignored.
 
 The imagery section is `<FrameImagery imageset="...">` with five children, each with an `Image`
 attribute: `<Left>`, `<Right>` and `<Background>` for the frame, `<Caret>` and `<Selection>`. An
 optional `<Focused>` image takes the place of `<Background>` while the box has the keyboard focus.
+
+Keys, while the box has the keyboard focus. The command and word keys are Command and Option on
+Apple systems and Control elsewhere; see [Host input](host-input.md#shortcut-keys).
+
+| Key | Does |
+| --- | --- |
+| Left, Right | Move the caret one character: an emoji sequence or a letter with its accents is one. With a selection, drop it and stop at its edge |
+| Home, End | Move to the start or the end. Where the command key is not the word key, the command key with Left or Right does the same |
+| word key + Left, Right | Move to the start of the word before the caret or the end of the word after it. Spaces and punctuation are stepped over. A password box moves to the start or the end |
+| Shift + any of the above | Extend the selection from where it started |
+| command key + A | Select all |
+| command key + C, X, V | Copy, cut, paste through the [clipboard](host-input.md#clipboard). Where the command key is Control, also Control+Insert, Shift+Delete and Shift+Insert |
+| Backspace, Delete | Remove the selection, or the character before or after the caret |
+| word key + Backspace, Delete | Remove the word before or after the caret |
+| command key + Z | Undo. Typing goes back a word at a time, a run of Backspace or Delete as one change, a paste or a cut as one. The box keeps the last 100 changes |
+| command key + Shift + Z | Redo. Where the command key is Control, also Control+Y |
+| Return | Send `TextAcceptedEvent` to C++ listeners (the property inspector applies the value on it) |
+
+The box reports the keys above as used, so no window around it acts on them: a scroll pane does
+not scroll while Home moves the caret. Return in a one-line box and keys the box has no use for
+go on to the windows around it.
+
+Text set by the program (`Text`, `setText`) starts the undo history afresh, and a read-only box
+undoes nothing.
+
+Pasted text becomes one line: line breaks and tabs turn into spaces. Text past `MaxLength` is cut
+off at a character, and a numeric box refuses a paste that is not all digits. A password box copies
+and cuts nothing; a read-only box copies and neither cuts nor pastes.
+
+**Input methods.** While an input method composes text (Japanese, Chinese, Korean, dead keys on
+some platforms), the host passes the unfinished text to `System::handleComposition`. The box shows
+it at the caret with a line under it; it is no part of `Text`, and the keys stay with the input
+method until the host ends the composing and sends the final text as characters. A password, a
+numeric and a read-only box take no composed text. [Host input](host-input.md#input-methods) has
+the host's side.
+
+With the mouse: a press puts the caret, a drag selects, Shift and a press select from the caret
+(or from where the selection started) to the cursor, and a double click selects the word under the
+cursor, or all of a password box.
 
 An edit box raises no events of its own. To react to typing, handle the common `On_Char` or
 `On_KeyboardButton` event.
@@ -554,6 +700,44 @@ An edit box raises no events of its own. To react to typing, handle the common `
 	</Children>
 </root>
 ```
+
+### Text box
+
+`base\textbox.xml` is an `Editbox` with `MultiLine` on, a `MaxLength` of 65535 and a `ScrollBar`
+child named `scrollbar` down its right edge. Any multi-line box with such a child keeps the bar in
+step with the text; one without scrolls by the caret and the wheel alone.
+
+In a multi-line box:
+
+| Key | Does |
+| --- | --- |
+| Return | Starts a new line. With the command key it sends `TextAcceptedEvent` |
+| Up, Down | Move the caret a line, keeping its column across shorter lines. On the first line Up goes to the start of the text, on the last Down to its end |
+| Page Up, Page Down | Move the caret and the view by one page less a line |
+| Home, End | Move to the start or the end of the line; with the command key, of the text. Where the command key is not the word key, the command key with Left and Right is Home and End, and with Up and Down the start and the end of the text |
+| Shift + any of the above | Extend the selection |
+
+Lines break at spaces, and a word wider than the box is cut between characters. A line feed in
+`Text` starts a line; `\r\n` and a lone `\r` count as one. Pasted text keeps its line breaks. The
+wheel scrolls three lines. A script reads `lineCount` and `firstLine` (the first line shown, from
+0). Turning `MultiLine` off puts a space in place of every line break.
+
+```xml
+<root>
+	<Children>
+		<Editbox name="Notes" file="base\textbox.xml">
+			<Properties>
+				<Area>16 16 392 136</Area>
+				<Placeholder>Notes go here</Placeholder>
+			</Properties>
+		</Editbox>
+	</Children>
+</root>
+```
+
+The frame of the classic skin is three images drawn for one line. A taller box keeps their top and
+bottom halves at their height and fills the room between with the row under their middle, so the
+frame's lines stay as thin as they were drawn.
 
 ## KeyBinder
 
@@ -798,7 +982,22 @@ A window that shows a taller window through itself and moves it with a scroll ba
 
 A scroll pane reads no properties of its own and raises no events of its own. What it scrolls is
 set from script with `setTarget`, usually in `On_Load`; the pane scrolls vertically and passes the
-mouse wheel on to its bar. It draws no frame, so the gallery puts a `Panel` behind it.
+mouse wheel on to its bar. It draws no frame, so the gallery puts a `Panel` behind it. The bar runs
+the height of the pane and follows it when the pane is resized.
+
+**Keys.** Up, Down, Page Up, Page Down, Home and End scroll the pane when a window inside it has
+the keyboard focus and makes no use of the key: a page of buttons scrolls under the arrows, and an
+edit box keeps Home and End for its caret. A pane of plain text has no such window; give the pane
+`<TabStop>true</TabStop>` and it takes the focus and the keys itself. A pane whose target fits in
+it takes none. `showRect(rect)` scrolls as little as it takes to bring a part of the target into
+sight, the rectangle being in the target's own coordinates; the lists use it to follow their
+selection.
+
+**Touch.** A finger that drags up or down over the pane scrolls it, also when it went down on a
+button or a label inside, and a flick leaves the content coasting to a stop. A slider, a scroll
+bar and an edit box inside the pane keep the finger for themselves. The host sends the touches:
+see [Touch](host-input.md#touch).
+
 A target that is a [layout](xml-reference.md#layouts) column with `<Height>fit</Height>` grows
 with its children, and the pane's scroll range follows it.
 
@@ -939,9 +1138,9 @@ The gallery layout has no plain `BaseList`; this example follows the source:
 
 ## ListBox
 
-A list of text rows; the row under the cursor is highlighted. Template: `base\listbox.xml`, which
-turns the frame on and keeps the rows inside it with `<Borders>8 6 8 6</Borders>`, clear of the
-frame's rounded corners.
+A list of text rows; the row under the cursor is highlighted, and so is the one the keys move to.
+Template: `base\listbox.xml`, which turns the frame on, makes the list a tab stop and keeps the
+rows inside it with `<Borders>8 6 8 6</Borders>`, clear of the frame's rounded corners.
 
 It reads the `BaseList` properties and:
 
@@ -954,7 +1153,15 @@ Rows are added from script with `addItem(text)`; each row is a `Label`.
 
 | Event | Raised when |
 | --- | --- |
-| `On_Clicked` | A mouse button is released over the list. `getSelectedItem()` returns the row under the cursor, or `nil` |
+| `On_Clicked` | A mouse button is released over the list, or Return or Space is released with a row selected. `getSelectedItem()` returns the highlighted row, or `nil` |
+
+**Keys.** With the keyboard focus (a click on the list gives it): Up and Down move the highlight
+and stop at either end, Home and End go to the first and last row, Return and Space click the
+highlighted row. Page Up and Page Down move by what the scroll pane around the list shows, and to
+either end in a list shown whole. In a list of several columns Left and Right go along the row. A
+list in a scroll pane keeps the highlighted row in sight. A focused list keeps its highlight when
+the cursor leaves it; one without the focus drops it, as before. In script `selectedIndex` reads
+and sets the highlighted row, from 0, with -1 for none, and `itemCount` counts the rows.
 
 ```xml
 <root>
@@ -1007,6 +1214,11 @@ The imagery section is `<Folding imageset="...">` with `<Folded>` and `<Unfolded
 It raises no events of its own. Categories and their items are added from script; an item is any
 window, created with `gui:createWindow`. A new category starts folded.
 
+**Keys.** The template makes the list a tab stop. With the focus, Up and Down go from heading to
+heading, Home and End to the first and last, Right unfolds the current category and Left folds it,
+Return and Space do whichever applies. A click on a heading makes it the current one. In script
+`currentCategory` reads and sets it, from 0, with -1 for none.
+
 ```xml
 <root>
 	<Children>
@@ -1044,6 +1256,13 @@ Template: `base\combobox.xml`, which is read-only and contains the two children 
 It reads the [`Editbox`](#editbox) properties and nothing more, and raises no events of its own.
 Its `<FrameImagery>` takes the edit box's optional `<Focused>` image too.
 Rows are added from script with `AddItem(text)`; note the capital `A`.
+
+**Keys.** Down or Up opens the list on the row the box shows; a read-only box, as the template
+makes it, opens on Space too. While the list is open the arrows, Page Up, Page Down, Home and End
+move in it, Return takes the highlighted row and closes the list, and Escape closes it and takes
+nothing. The box keeps the focus throughout, and with the list closed its other keys are the edit
+box's. In script `showList()` and `hideList()` open and close the list and `listShown` tells
+which it is.
 
 The template's `On_Load` handler assigns the box its own area again. A layout that gives the box
 an `On_Load` handler of its own replaces that one, so the gallery repeats the two lines:
@@ -1166,11 +1385,14 @@ Tags are written in square brackets, BBCode style: `[tag]`, `[tag=parameter]`, `
 | `[url=type,id]…[/url]` | A link. `type` is any word and `id` a number; both arrive in `On_MarkupMouseButton`. The text of a link under the cursor is drawn in its inverse colour |
 | `[tt=id]…[/tt]` | A span with a tooltip. `id` is a number that arrives in `On_MarkupTooltipShow` |
 | `[*]` | Starts a list item on a new line, spaced by `ListSpacing` |
-| `[b]…[/b]`, `[i]…[/i]` | Parsed as bold and italic, but the renderer ignores both: the text looks the same |
+| `[b]…[/b]`, `[i]…[/i]` | Bold and italic text, and both when nested. The faces come from the [font file](#how-values-are-written), which names their files or leaves the font to make them |
 
 A line break in the text starts a new paragraph. Tags may be nested, as in the link above, whose
 colour comes from a `[color]` tag inside the `[url]` tag. A tag the parser does not know has no
 effect.
+
+Lines break at spaces. A word wider than the whole line is cut between characters (never inside
+an accented letter or an emoji sequence) and goes on in the next line.
 
 This is the text the gallery sets from `test.lua`:
 
@@ -1252,10 +1474,15 @@ imagery and:
 
 | Event | Raised when |
 | --- | --- |
-| `On_MenuClicked` | A mouse button is pressed or released over an item. The arguments are a `MenuEventArgs`; `id` is the index of the item |
+| `On_MenuClicked` | A mouse button is pressed or released over an item, or Return or Space is with an item selected: the keys come as the left button. The arguments are a `MenuEventArgs`; `id` is the index of the item |
 
 A menu has no items of its own. A script fills it and shows it at the cursor, and installs the
 handler that reacts to a choice. A click anywhere outside the menu hides it.
+
+**Keys.** While the menu is shown it gets these keys before the focused window: Up and Down go
+round the items, Home and End to the first and last, Return and Space choose the selected item as
+a click does, Escape hides the menu. Other keys go where they went. In script `selected` is the
+index of the item the cursor or the arrows are on, -1 for none, and `itemCount` counts the items.
 
 ```xml
 <root>

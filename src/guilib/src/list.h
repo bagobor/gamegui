@@ -61,14 +61,27 @@ namespace gui
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
 		bool onMouseEnter(void) override;
 		bool onMouseLeave(void) override;
+		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
 
 		void render(const Rect& finalRect, const Rect& finalClip) override;
 		void init(xml::node& node) override;
 
 		Label* getSelectedItem() const;
+		/// The selected item's place in the list, from 0, or -1 for none.
+		int getSelectedIndex() const;
+		/// Selects an item and scrolls it into sight; out of range selects none.
+		void setSelectedIndex(int index);
+		unsigned int getItemCount() const { return (unsigned int)m_children.size(); }
+
+		/// Moves the selection for an arrow, Page Up, Page Down, Home or End
+		/// and clicks the selected item for Return or Space. Returns whether
+		/// the key is one of those. A Combobox drives its list with it.
+		bool keySelect(EventArgs::Keys key, EventArgs::ButtonState state);
+		bool onNavigate(EventArgs::Keys arrow) override;
 
 	protected:
 		void onChildRemove(window_ptr& node) override;
+		void clickSelected(EventArgs::MouseButtons btn);
 
 	protected:
 		FontPtr m_font;
@@ -130,9 +143,18 @@ namespace gui
 		FontPtr getFont() const { return m_font; }
 
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		bool keySelect(EventArgs::Keys key, EventArgs::ButtonState state);
+		bool onNavigate(EventArgs::Keys arrow) override;
 
 		void render(const Rect& finalRect, const Rect& finalClip) override;
 		void init(xml::node& node) override;
+
+		/// The category the keys act on, from 0, or -1 for none: the one
+		/// last clicked or moved to with the arrows.
+		int getCurrentCategory() const { return m_current; }
+		Rect focusMarkArea(const Rect& dest) const override;
+		void setCurrentCategory(int index);
 
 	protected:
 		void layoutItems() override;
@@ -140,6 +162,7 @@ namespace gui
 		void onChildRemove(window_ptr& node) override;
 
 	protected:
+		int m_current = -1;
 		FontPtr m_font;
 		float m_indent;
 		ImagesetPtr m_categoryImgset;

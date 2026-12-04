@@ -27,7 +27,9 @@ namespace gui
 		CONTROL	=	4,
 		RCONTROL =	8,
 		MENU	=	16,
-		RMENU	=	32
+		RMENU	=	32,
+		/// the Command key on Apple keyboards, the Windows key elsewhere
+		WIN		=	64
 	};
 
 	struct log {
@@ -89,6 +91,15 @@ namespace gui
 	};
 	typedef std::shared_ptr<filesystem> filesystem_ptr;
 
+	/// The host's clipboard, as UTF-8 text. A System that is given none
+	/// keeps the text itself: copy and paste then work inside the GUI only.
+	struct clipboard {
+		virtual ~clipboard() {}
+		virtual std::string getText() = 0;
+		virtual void setText(const std::string& text) = 0;
+	};
+	typedef std::shared_ptr<clipboard> clipboard_ptr;
+
 	/// event type flags
 	enum event_type {
 		event_mouse = 0,
@@ -97,7 +108,10 @@ namespace gui
 		event_focus = 8,
 		event_viewport_resize = 16,
 
-		event_type_filter = event_mouse + event_keyboard + event_char + event_focus + event_viewport_resize,
+		event_touch = 128,
+		event_navigate = 4096,
+
+		event_type_filter = event_mouse + event_keyboard + event_char + event_focus + event_viewport_resize + event_touch + event_navigate,
 
 		mouse_move = 256, mouse_wheel=512, mouse_button=1024, mouse_dbclick=2048,
 		mouse_event_filter = mouse_move + mouse_wheel + mouse_button + mouse_dbclick,
@@ -106,6 +120,13 @@ namespace gui
 	};
 
 	enum {button_left=0, button_middle=1, button_right=2};
+
+	/// What a D-pad, a stick or a pad's buttons say (event_navigate).
+	enum nav_code { nav_left = 0, nav_right, nav_up, nav_down, nav_accept, nav_cancel };
+
+	/// What a finger did: it came down, moved, lifted, or the platform
+	/// took it away (a system gesture, a call coming in).
+	enum touch_phase { touch_began = 0, touch_moved, touch_ended, touch_cancelled };
 
 	union event{
 		//event_type type;
@@ -127,6 +148,16 @@ namespace gui
 		struct {
 			int type;
 		} focus;
+		struct {
+			int type;
+			int id;			// the platform's number for the finger
+			int phase;		// a touch_phase
+			float x, y;		// where it is, as the mouse's position is given
+		} touch;
+		struct {
+			int type;
+			int code;		// a nav_code; accept and cancel go down and up as keys do
+		} navigate;
 	};
 
 	class  System
@@ -150,6 +181,33 @@ namespace gui
 
 		bool isSysKeyPressed(unsigned int key);
 		size_t GetSystemKeys() { return m_sytemkeys; }
+
+		/// The modifier that makes a shortcut (select all, copy, paste) and
+		/// the one that moves the caret by words, each one of sys_keys.
+		/// Command and Option on Apple systems, Control for both elsewhere:
+		/// a host that knows better (a browser on a Mac) sets them.
+		void setShortcutKeys(unsigned int command, unsigned int word) { m_commandKey = command; m_wordKey = word; }
+		unsigned int getCommandKey() const { return m_commandKey; }
+		unsigned int getWordKey() const { return m_wordKey; }
+		/// Control held together with Alt is no shortcut: that is how
+		/// Windows and browsers report AltGr, which types characters.
+		bool isCommandKeyPressed() const { return (m_sytemkeys & m_commandKey) != 0 && !isAltGr(m_commandKey); }
+		bool isWordKeyPressed() const { return (m_sytemkeys & m_wordKey) != 0 && !isAltGr(m_wordKey); }
+
+		/// Where copied text goes and pasted text comes from. Without one
+		/// (the default, or after setClipboard(nullptr)) the system keeps the
+		/// text itself.
+		void setClipboard(clipboard_ptr clip) { m_clipboard = clip; }
+		clipboard_ptr getClipboard() const { return m_clipboard; }
+		std::string getClipboardText();
+		void setClipboardText(const std::string& text);
+
+		/// Seconds within which a second press of the same button, no more
+		/// than a few units from the first, is also reported as a double
+		/// click (onMouseDouble after the press). 0, the default, leaves
+		/// double clicks to a host that sends mouse_dbclick itself.
+		void setDoubleClickTime(float seconds) { m_doubleClickTime = seconds > 0.f ? seconds : 0.f; }
+		float getDoubleClickTime() const { return m_doubleClickTime; }
 
 		bool isInputCaptured() { return m_captureWindow != nullptr; }
 
@@ -234,6 +292,81 @@ namespace gui
 		window_ptr		getRootPtr();
 
 		WindowBase*	getWindowWithFocus() const { return m_focusWindow; }
+		/// Moves the focus as Tab does (backward as Shift+Tab does): to the
+		/// next tab stop of the frame window the focus is in, or of the
+		/// windows outside every frame, round from the last to the first.
+		/// With no focus it goes to the first tab stop (the last, backward)
+		/// of the frame window in front, or of the root without one.
+		/// Returns whether the focus moved.
+		bool			focusNext(bool backward = false);
+		/// The tab stops Tab goes round from a window, in order.
+		std::vector<WindowBase*> tabOrder(WindowBase* from) const;
+		/// Whether the focused window is drawn with the scheme's focus mark.
+		/// A key press turns it on and a mouse press off, so the mark shows
+		/// to those who are using the keyboard. A host that is driven by a
+		/// gamepad alone turns it on once.
+		bool			isFocusMarkShown() const { return m_focusMark; }
+		void			showFocusMark(bool show);
+
+		/// A step of a D-pad or a stick (the event_navigate event with a
+		/// direction). The focused window gets it first (a slider moves
+		/// its thumb along its length, a list its selection); otherwise
+		/// the focus goes to the nearest tab stop that way, inside the
+		/// round Tab goes; failing that a scroll pane around the focus
+		/// scrolls. With no focused window it does nothing, as Tab does,
+		/// and neither does it while a window has all the input
+		/// (EnterExclusiveInputMode): a key binder waiting for a key.
+		/// Returns whether the interface used the step.
+		bool			handleNavigation(nav_code direction);
+		/// The accept or cancel button of a pad going down or up. Accept
+		/// works the focused window as the Space key does, cancel is the
+		/// Escape key. Send the press and the release: a button is
+		/// clicked when accept comes up. A window that has all the input
+		/// gets neither: a pad's button is no key for it to take.
+		bool			handleAction(nav_code action, bool down);
+		/// Moves the focus to the nearest tab stop in a direction (or to
+		/// the window a FocusLeft, FocusRight, FocusUp or FocusDown
+		/// property names), without asking the focused window first.
+		/// Returns whether the focus moved.
+		bool			focusToward(nav_code direction);
+		/// The window focusToward would go to from a window, or none.
+		WindowBase*		focusTarget(WindowBase* from, nav_code direction) const;
+		/// With this on, an arrow key the focused window has no use for
+		/// moves the focus as a pad's step does. Off to begin with: the
+		/// arrows then scroll a pane around the focus instead.
+		void			setArrowKeyNavigation(bool on) { m_arrowNavigation = on; }
+		bool			getArrowKeyNavigation() const { return m_arrowNavigation; }
+
+		/// A finger on a touch screen (the event_touch event). The first
+		/// finger down works the interface as the mouse's left button does;
+		/// others are ignored until it lifts. A finger dragged up or down
+		/// over a window that scrolls takes its press back and scrolls
+		/// instead, and what it scrolled coasts on after it lifts.
+		bool			handleTouch(int id, touch_phase phase, float x, float y);
+		/// How far a finger moves, in GUI units, before its press becomes
+		/// a scroll. 8 at first.
+		void			setTouchSlop(float units) { m_touchSlop = units > 0.f ? units : 0.f; }
+		float			getTouchSlop() const { return m_touchSlop; }
+		/// True while a finger scrolls a window or the window coasts on.
+		bool			isTouchScrolling() const { return m_touchScroller != nullptr; }
+
+		/// Text an input method is composing (UTF-8), for the window with
+		/// the input focus to show at its caret; 'caret' is the caret
+		/// inside it, counted in characters, or -1 for its end. The text
+		/// replaces what was composed before. Once it is final the host
+		/// ends the composing and sends the text as characters. Returns
+		/// false when no window shows composed text: the host can then
+		/// keep the input method off.
+		bool			handleComposition(const std::string& text, int caret = -1);
+		/// Ends the composing: what was composed is no longer shown.
+		bool			handleCompositionEnd() { return handleComposition(std::string(), 0); }
+		/// Where the focused window's caret is, in GUI units from the top
+		/// left of the screen: where the host puts the input method's
+		/// candidate window. False when the focus is on no text.
+		bool			getTextInputRect(Rect& out);
+		/// True while the focus is on a window the user types text into:
+		/// a host with an on-screen keyboard shows it then.
+		bool			wantsTextInput() const;
 		WindowBase*	getCaptureWindow() const { return m_captureWindow; }
 		bool			queryInputFocus(WindowBase* wnd);
 		void			queryCaptureInput(WindowBase* wnd);
@@ -285,7 +418,12 @@ namespace gui
 		filesystem_ptr filesystem() { return m_filesystem; }
 
 	protected:
+		bool		isAltGr(unsigned int key) const { return (key & CONTROL) != 0 && (m_sytemkeys & (MENU | RMENU)) != 0; }
 		bool		proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state);
+		bool		routeKey(EventArgs::Keys key, EventArgs::ButtonState state);
+		WindowBase*	touchScroller() const;
+		void		tickTouch(float delta);
+		bool		moveFocus(WindowBase* to);
 		window_ptr	loadXml_(const std::string& filename);
 
 		void		makeLuaBinding(void);
@@ -302,11 +440,24 @@ namespace gui
 		void handleViewportChange();
 
 	protected:
+		int			m_touchId = -1;			// the finger that works the pointer; -1 for none
+		point		m_touchStart;
+		point		m_touchLast;
+		point		m_touchMoved;			// how far it scrolled since the last tick
+		point		m_touchVelocity;		// GUI units a second
+		bool		m_touchDragging = false;	// the finger scrolls m_touchScroller
+		WindowBase*	m_touchScroller = nullptr;	// scrolled by the finger, or coasting
+		WindowBase*	m_touchCandidate = nullptr;	// what the finger scrolls if it goes on up or down
+		float		m_touchSlop = 8.f;
+
+	protected:
 		Renderer&		m_render;
 		std::unique_ptr<WindowManager>	m_windowMgr;
 		std::unique_ptr<RenderHelper>	m_renderHelper;
 
 		filesystem_ptr m_filesystem;
+		clipboard_ptr m_clipboard;
+		std::string m_clipboardText;	// the clipboard of a system with no host one
 
 		ScriptSystem	m_scriptSys;
 
@@ -323,6 +474,8 @@ namespace gui
 		window_ptr		m_menuWindow;
 
 		bool			m_isContextMenu;
+		bool			m_focusMark = false;
+		bool			m_arrowNavigation = false;
 		
 		float			m_ttdelay;
 		float			m_ttlifetime;
@@ -336,7 +489,22 @@ namespace gui
 		float	m_dragThreshold;
 		WindowBase*	m_dragWindow;
 
+		bool routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
+
+		float			m_doubleClickTime = 0.f;
+		double			m_clock = 0.;			// seconds ticked so far
+		double			m_lastPressTime = -1.;	// of a press that could start a double click
+		point			m_lastPressPos;
+		EventArgs::MouseButtons m_lastPressButton = EventArgs::Left;
+
 		size_t			m_sytemkeys;
+#ifdef __APPLE__
+		unsigned int	m_commandKey = WIN;
+		unsigned int	m_wordKey = MENU;
+#else
+		unsigned int	m_commandKey = CONTROL;
+		unsigned int	m_wordKey = CONTROL;
+#endif
 
 		log&	m_logger;
 

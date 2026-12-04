@@ -5,6 +5,8 @@
 #include FT_FREETYPE_H
 #include FT_MODULE_H
 #include FT_ADVANCES_H
+#include FT_SYNTHESIS_H
+#include FT_OUTLINE_H
 
 #include "ftfont.h"
 
@@ -34,8 +36,9 @@ namespace gui
 {
 
 FreeTypeFont::FreeTypeFont (const std::string& name, const std::string& filename, unsigned int size, Renderer& r,
-        const std::string& emoji) :
+        const std::string& emoji, unsigned int style) :
     Font (name, filename, size, r),
+    m_style (style),
     m_antiAliased (true),
     m_fontFace (nullptr),
     m_emoji (emoji)
@@ -162,6 +165,39 @@ static FT_Int32 glyphLoadFlags (bool antialiased)
 bool FreeTypeFont::renderGlyph (uint32_t glyph_index, bool field)
 {
     const FT_Int32 target = glyphLoadFlags (m_antiAliased);
+    if (m_style != FontPlain)
+    {
+        // A bold or a slant the file does not have: the outline is slanted
+        // by FreeType's 12 degrees and thickened by a 24th of an em before
+        // it is drawn, image and field alike. The shaper spaces the
+        // characters of a bold by as much (updateFont).
+        const FT_Int32 outlines = (m_fontFace->face_flags & FT_FACE_FLAG_SCALABLE) ? FT_LOAD_NO_BITMAP : 0;
+        if (FT_Load_Glyph (m_fontFace, glyph_index, FT_LOAD_DEFAULT | target | outlines) != 0)
+            return false;
+        FT_GlyphSlot slot = m_fontFace->glyph;
+        if (m_style & FontSynthItalic)
+            FT_GlyphSlot_Oblique (slot);
+        if (m_style & FontSynthBold)
+            FT_GlyphSlot_Embolden (slot);
+        // The slant moves the outline and leaves the metrics as they were:
+        // the bearings the glyph is placed by are read off the new outline.
+        if (slot->format == FT_GLYPH_FORMAT_OUTLINE)
+        {
+            FT_BBox box;
+            FT_Outline_Get_CBox (&slot->outline, &box);
+            slot->metrics.horiBearingX = box.xMin & ~63;
+            slot->metrics.horiBearingY = (box.yMax + 63) & ~63;
+        }
+        if (field)
+        {
+            FT_Int spread = (FT_Int)m_fieldSpread;
+            FT_Property_Set (ft_lib, "sdf", "spread", &spread);
+            FT_Property_Set (ft_lib, "bsdf", "spread", &spread);
+            return FT_Render_Glyph (slot, FT_RENDER_MODE_SDF) == 0 && slot->bitmap.buffer != nullptr;
+        }
+        return slot->format == FT_GLYPH_FORMAT_BITMAP
+            || FT_Render_Glyph (slot, FT_LOAD_TARGET_MODE (target)) == 0;
+    }
     if (!field)
         return FT_Load_Glyph (m_fontFace, glyph_index, FT_LOAD_RENDER | target) == 0;
 
@@ -568,6 +604,8 @@ void FreeTypeFont::updateFont()
     // Skribidi lays text out in GUI units: an em is the point size at the
     // screen's resolution, as FreeType was set above.
     const float em_units = m_size * m_render.getVertScreenDPI () / 72.0f;
+    // a bold the font makes itself is wider by what FreeType adds to it
+    m_shaper.setLetterSpacing ((m_style & FontSynthBold) ? em_units / 24.f : 0.f);
     if (m_shaper.setFont (m_font_data->ptr, m_font_data->size, em_units))
     {
         // A colour font for the emoji, its glyphs after the font's own.

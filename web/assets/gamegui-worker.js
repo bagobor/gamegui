@@ -39,11 +39,26 @@ async function start(engine) {
 		mouseMove: c("gg_mouse_move", null, ["number", "number"]),
 		mouseButton: c("gg_mouse_button", null, ["number", "number"]),
 		mouseWheel: c("gg_mouse_wheel", null, ["number"]),
+		touch: c("gg_touch", null, ["number", "number", "number", "number"]),
+		nav: c("gg_nav", null, ["number", "number"]),
 		key: c("gg_key", null, ["number", "number"]),
 		char: c("gg_char", null, ["number"]),
 		blur: c("gg_blur", null, []),
+		setKeys: c("gg_set_keys", null, ["number"]),
+		paste: c("gg_paste", null, ["string"]),
+		takeClipboard: c("gg_take_clipboard", "string", []),
 	};
+	// Command and Option on Apple systems, Control elsewhere
+	api.setKeys(/Mac|iPhone|iPad/.test(self.navigator && self.navigator.platform || "") ? 1 : 0);
 	self.postMessage({ op: "ready" });
+}
+
+/// Hands text the GUI copied to the page, which owns the clipboard.
+function copied() {
+	const text = api.takeClipboard();
+	// nothing copied reads as an empty string
+	if (text)
+		self.postMessage({ op: "clipboard", text });
 }
 
 function frame(m) {
@@ -117,7 +132,17 @@ function handle(m) {
 	case "mouseMove": api.mouseMove(m.x, m.y); break;
 	case "mouseButton": api.mouseButton(m.button, m.down); break;
 	case "mouseWheel": api.mouseWheel(m.delta); break;
-	case "key": api.key(m.key, m.down); break;
+	case "touch": api.touch(m.id, m.phase, m.x, m.y); break;
+	case "nav": api.nav(m.code, m.down); break;
+	case "key":
+		api.key(m.key, m.down);
+		// only a copy or cut key press of the user's reaches the page's clipboard
+		if (m.copies)
+			copied();
+		else
+			api.takeClipboard();
+		break;
+	case "paste": api.paste(m.text); break;
 	case "char": api.char(m.code); break;
 	case "blur": api.blur(); break;
 	}

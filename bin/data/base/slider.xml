@@ -22,10 +22,12 @@
 			mouseArgs.handled = true
 			local slider = to_slider(this)
 			
+			-- a notch of the wheel is a fifth of an arrow key's step
+			local notch = slider.step > 0 and slider.step / 5 or 0.01
 			if mouseArgs.wheelDelta > 0 then
-				slider.scroll = slider.scroll - 0.01
+				slider.scroll = slider.scroll - notch
 			else
-				slider.scroll = slider.scroll + 0.01
+				slider.scroll = slider.scroll + notch
 			end
 		</On_MouseWheel>
 	</Events>

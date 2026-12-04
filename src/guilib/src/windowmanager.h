@@ -36,6 +36,12 @@ namespace gui
 		// public resource creators:
 		ImagesetPtr loadImageset(const std::string& name);
 		FontPtr loadFont(const std::string& name);
+		/// The face that draws a font's bold or italic text. The font file
+		/// names them (Bold, Italic and BoldItalic beside Filename); a face
+		/// it does not name is made from the nearest one it has, thickened
+		/// or slanted. Returns the font itself for neither, and when no
+		/// face can be made.
+		FontPtr loadFontStyle(const FontPtr& font, bool bold, bool italic);
 
 		Imageset*	getImageset(std::string name);
 		Font*		getFont(std::string name);
@@ -51,6 +57,21 @@ namespace gui
 		// How controls animate a change of state, unless they say otherwise
 		// (<Transitions duration="..." easing="..."> in the .scheme file):
 		// seconds, 0 for none, and the curve.
+		/// How opaque a disabled window is drawn, 0 to 1
+		/// (<Disabled opacity="..."> in the .scheme file; 0.38 without it).
+		float getDisabledOpacity() const { return m_disabledOpacity; }
+
+		/// The scheme's mark of the keyboard focus: an image drawn round the
+		/// focused window. With a spacing it is repeated along the rectangle
+		/// that far apart (a dotted line); without, stretched over it once.
+		struct FocusMark
+		{
+			ImagesetPtr imageset;
+			const Image* image = nullptr;
+			float outset = 0.f;		//!< how far outside the window, in GUI units
+			float spacing = 0.f;
+		};
+		const FocusMark& getFocusMark() const { return m_focusMark; }
 		float getTransitionDuration() const { return m_transitionDuration; }
 		const Easing& getTransitionEasing() const { return m_transitionEasing; }
 
@@ -70,6 +91,7 @@ namespace gui
 		
 		ImagesetPtr createImageset(const std::string& filename);
 		FontPtr createFont(const std::string& filename);
+		FontPtr createFont(const std::string& filename, bool bold, bool italic);
 		
 		XmlDocumentPtr loadCachedXml(const std::string& name);
 		bool isWindowNode(xml::node& node) const;
@@ -86,6 +108,9 @@ namespace gui
 		FontPtr		m_defaultFont;
 		std::map<std::string, Color> m_schemeColors;
 		float m_transitionDuration = 0.f;
+		float m_disabledOpacity = 0.38f;
+		std::map<const Font*, std::string> m_fontSources;	// the .font file each font came from
+		FocusMark m_focusMark;
 		Easing m_transitionEasing = Easing::standard();
 		typedef std::list<std::string> TypesList;
 		TypesList m_registredTypes;
