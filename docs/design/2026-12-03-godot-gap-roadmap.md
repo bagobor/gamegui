@@ -15,6 +15,30 @@ behaviour, a check in `tests/controls_test.cpp` or `tests/script_test.cpp`, the 
 `docs/window-types.md` and `web/playground/schema.json`, and a README picture when the change is
 visible.
 
+## Status
+
+Phases 1 and 2 are done on branch `feat/controls-input`, one commit per step. Phases 3 and 4 are
+not started. The table under "What the source says today" describes master before this branch.
+
+| Step | Commit | Differs from the plan below |
+| --- | --- | --- |
+| 1 Edit box selection and word movement | `31627ca2` | |
+| 2 Clipboard | `2f0da200` | Scripts get no access to the clipboard: a layout from an untrusted source must neither read what the user copied nor replace it |
+| 3 Placeholder and ellipsis | `809328b9` | |
+| 4 Disabled state | `ace3522a` | A disabled window disables all that is in it |
+| 5 Keyboard on the remaining controls | `2293bc47` | |
+| 6 Focus mark | `d93c9823` | |
+| 7 Tab order | `7ae74e7e` | |
+| 8 Markup bold and italic | `dc0c8a70` | Styled faces are separate fonts made by the library (`<name>#bold`), not Skribidi family members. The `.font` files name the DejaVu Sans Bold that already ships; italic is synthesised |
+| 9 Undo, input methods, multi-line | `5da3f35b` | The edit box stays hand written. `skb_editor` has no password mask, lays text out through its own rich layout beside `Font::drawText`, and cannot use the shaper's fallback fonts. The multi-line box scrolls itself; `base\textbox.xml` adds a scroll bar, not a scroll pane |
+| 10 Touch | `85e14acb` | Scroll panes scroll by drag, and the lists inside them with them. A multi-line edit box keeps the finger to select text |
+| 11 Gamepad navigation | `672e60fd` | Adds `System::setArrowKeyNavigation`, off by default, and scrolls a tab stop into sight when Tab or a step reaches it in a scroll pane |
+
+Not covered by an automated check: a real input method, a real touch screen and a real gamepad.
+GLFW 3.4 reports no composed text and no touches, so `guitest` gets both from replay lines only;
+the gamepad polling in `guitest` and in the web playground was written against the GLFW and
+browser documentation and not run with a pad.
+
 ## What the source says today
 
 | Gap | State on master | Where |
