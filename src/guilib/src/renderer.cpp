@@ -712,6 +712,16 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 	quad.topRightCol = colors.m_top_right.getARGB();
 	quad.bottomLeftCol = colors.m_bottom_left.getARGB();
 	quad.bottomRightCol = colors.m_bottom_right.getARGB();
+	if (m_alphaScale < 1.f)
+	{
+		// ARGB: the alpha is the top byte
+		unsigned long* corners[] = { &quad.topLeftCol, &quad.topRightCol, &quad.bottomLeftCol, &quad.bottomRightCol };
+		for (unsigned long* c : corners)
+		{
+			const unsigned long alpha = (unsigned long)((float)((*c >> 24) & 0xFF) * m_alphaScale + 0.5f);
+			*c = (*c & 0x00FFFFFFul) | (alpha << 24);
+		}
+	}
 	quad.isAdditiveBlend = img.isAdditiveBlend;
 	quad.sdfEdge = m_sdfEdge;
 	quad.sdfSoftness = m_sdfSoftness;

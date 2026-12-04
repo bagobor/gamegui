@@ -163,6 +163,21 @@ void WindowManager::loadScheme(const std::string& scheme)
 		}
 	}
 
+	// how faint a disabled window is drawn
+	m_disabledOpacity = 0.38f;
+	xml::node disabled = schemenode("Disabled");
+	if (!disabled.empty())
+	{
+		const std::string opacity = disabled["opacity"].value();
+		char* end = nullptr;
+		const float value = opacity.empty() ? -1.f : strtof(opacity.c_str(), &end);
+		if (opacity.empty() || !end || *end || value < 0.f || value > 1.f)
+			m_system.logEvent(log::warning, "The scheme " + scheme + " has a disabled opacity it cannot read: \"" + opacity
+				+ "\". Disabled windows are drawn at 0.38.");
+		else
+			m_disabledOpacity = value;
+	}
+
 	// how controls animate a change of state
 	m_transitionDuration = 0.f;
 	m_transitionEasing = Easing::standard();

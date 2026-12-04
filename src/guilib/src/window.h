@@ -125,8 +125,16 @@ namespace gui
 		void setVisible(bool visible);
 		bool getVisible() const { return m_visible; }
 
-		void setEnabled(bool enable) { if (m_enabled != enable) invalidate(); m_enabled = enable; }
+		/// A disabled window takes no mouse, wheel or keyboard input and no
+		/// focus, and neither does any window inside it; a press on it goes
+		/// nowhere, not to the window behind. It is drawn fainter (the
+		/// scheme's disabled opacity) unless its skin has a look for it.
+		void setEnabled(bool enable);
+		/// The window's own setting.
 		bool getEnabled() const { return m_enabled; }
+		/// Whether the window takes input: enabled itself, and every window
+		/// it is in.
+		bool isEnabled() const;
 
 		void setBackColor(Color cl)
 		{
@@ -319,6 +327,9 @@ namespace gui
 		// usually with Renderer::drawBlend.
 		/// The control's look now. 0 for a window that has only one.
 		virtual int visualState() { return 0; }
+		/// True for a control that draws its disabled state itself: the
+		/// window is then not drawn fainter as well.
+		virtual bool drawsDisabledLook() const { return false; }
 		/// Starts a transition when visualState() has changed. draw() calls
 		/// it; a control may call it on an event, so the change shows in
 		/// isTransitioning() before the next frame.
@@ -395,6 +406,9 @@ namespace gui
 		// the window's look moving from one visualState() to the next
 		StateTransition	m_transition;
 		bool			m_visualKnown = false;	// a visualState() was seen
+		// 0 enabled, 1 disabled: the window fades between the two
+		StateTransition	m_enabledFade;
+		float			shownOpacity() const;
 		bool			m_customDuration = false;	// set here, not by the scheme
 		bool			m_customEasing = false;
 		size_t			m_lastDrawn = 0;	// System::getDrawCount() when last drawn

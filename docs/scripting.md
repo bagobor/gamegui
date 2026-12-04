@@ -394,7 +394,7 @@ Older scripts in `bin/data` call `to_statictext` and `to_staticimage`. Neither i
 | `parent` | read-only | The parent window, or `nil` |
 | `area` | read/write | Position and size inside the parent, a `Rect` |
 | `visible` | read/write | Whether the window and its children are drawn |
-| `enabled` | read/write | Whether the window is enabled |
+| `enabled` | read/write | The window's own setting: `false` disables it and the windows inside it. `isEnabled()` tells whether it takes input now, which also needs every window around it enabled |
 | `backcolor`, `forecolor` | read/write | The two colours of the window, each a `Color` |
 | `textEffects` | read/write | All text effects at once, a `TextEffects` |
 | `textOutlineColor`, `textOutlineWidth` | read/write | The outline alone |

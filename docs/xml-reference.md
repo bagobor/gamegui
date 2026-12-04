@@ -54,6 +54,7 @@ their own (`Text`, `Font`, `Formatting`, `Title`, imagery and so on — see the 
 | `Pos` | `x y` | Position only |
 | `Size` | `width height` | Size only |
 | `Visible` | bool | Shows or hides the window and its children |
+| `Enabled` | bool | `false` disables the window and the windows inside it: no input, no focus, drawn fainter. See [Disabled windows](window-types.md#disabled-windows) |
 | `Align` | flags | Edges that follow the parent when it resizes |
 | `Stick` | flags | Edges pinned to the parent when the layout loads |
 | `StickRect` | `x y width height` | Region the window sticks to |
@@ -492,6 +493,17 @@ retraces its way from what is on screen. The controls that animate are `Button`,
 `ScrollThumb` (and the buttons and thumbs inside scroll bars, combo boxes and frame windows),
 `Checkbox`, and the focus frame of `Editbox` and `KeyBinder`; see
 [Window types](window-types.md#windowbase) for adding it to a control of your own.
+
+### Disabled windows
+
+A disabled window is drawn at 38 percent of its opacity, Material's value. The scheme changes it:
+
+```xml
+<Disabled opacity="0.5" />
+```
+
+`opacity` is from 0 to 1. A value the scheme cannot read is logged and 0.38 is kept. The change to
+and from the faint look takes the time and curve of `<Transitions>`.
 
 | Scheme | Imageset | |
 | --- | --- | --- |

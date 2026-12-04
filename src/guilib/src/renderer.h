@@ -122,12 +122,13 @@ struct DrawCache
 		Rect dest, clip, bleed;
 		int from = 0, to = 0;
 		float weight = 0.f;
+		float opacity = 1.f;
 		unsigned generation = 0;
 		bool operator==(const Key& k) const
 		{
 			return dest == k.dest && clip == k.clip && bleed == k.bleed
 				&& from == k.from && to == k.to && weight == k.weight
-				&& generation == k.generation;
+				&& opacity == k.opacity && generation == k.generation;
 		}
 	} key;
 
@@ -260,6 +261,10 @@ public:
 	// draw past the rect it is given: WindowBase::draw sets this to the clip
 	// of the window's parent before the window renders.
 	void	setBleedClip(const Rect& clip) { m_bleedClip = clip; }
+	/// Every quad drawn from now on has its alpha multiplied by this: how
+	/// a disabled window is drawn fainter. 1 draws as usual.
+	void	setAlphaScale(float scale) { m_alphaScale = scale < 0.f ? 0.f : scale > 1.f ? 1.f : scale; }
+	float	getAlphaScale() const { return m_alphaScale; }
 	// widens clipper, the clip of an image drawn at dest_rect, by the
 	// image's bleed where the clip does not cut into the image itself
 	Rect	applyBleed(const Rect& bleed, const Rect& dest_rect, Rect clipper) const;
@@ -414,6 +419,7 @@ protected:
 	unsigned int m_maxTextureSize;
 	float m_pixelScale;
 	// what the next quads are: see drawDistanceField
+	float m_alphaScale = 1.f;
 	float m_sdfEdge = 0.f;
 	float m_sdfSoftness = 0.f;
 	Rect m_bleedClip = Rect(-1.0e9f, -1.0e9f, 1.0e9f, 1.0e9f);

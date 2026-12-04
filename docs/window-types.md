@@ -165,6 +165,30 @@ imagery node, and `syncVisualState()` from an event handler starts the change at
 `isTransitioning()` is true before the next frame; without it the change starts when the window
 next draws. `Renderer::blendSize` gives the size of a part, such as an end cap, part way through.
 
+### Disabled windows
+
+`Enabled` set to `false` in a layout, `setEnabled(false)` in C++ or `enabled = false` in a script
+disables a window and every window inside it:
+
+- it gets no mouse, keyboard or text events, and a press on it goes to no window behind it;
+- it cannot take the keyboard focus, loses it if it has it, and Tab steps over it;
+- it is drawn fainter, at the opacity of the scheme's
+  [`<Disabled>`](xml-reference.md#disabled-windows) (0.38 without one). A `Button` or `ImageButton`
+  whose skin has a `<Disabled>` state shows that instead, at full strength.
+
+The mouse wheel passes a disabled window on to the windows around it, so a disabled list does not
+stop its page from scrolling.
+
+`getEnabled()` is the window's own setting, the one a layout or a property editor reads and
+writes. `isEnabled()` is the answer to "does it take input now": false also when a window around
+it is disabled. Enabling the outer window gives the inner ones back as they were.
+
+```lua
+local form = gui:find("Options.Network")
+form.enabled = online          -- every control in the group follows
+print(form:find("Port"):isEnabled())
+```
+
 ## Label
 
 One block of text in one font and one colour (`Forecolor`), aligned and optionally word-wrapped

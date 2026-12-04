@@ -731,6 +731,7 @@
     "Pos",
     "Size",
     "Visible",
+    "Enabled",
     "Align",
     "Stick",
     "StickRect",
@@ -905,6 +906,10 @@
       "Cursors"
     ],
     "Visible": [
+      "true",
+      "false"
+    ],
+    "Enabled": [
       "true",
       "false"
     ],

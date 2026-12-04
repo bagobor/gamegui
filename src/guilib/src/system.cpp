@@ -406,7 +406,8 @@ bool System::handleMouseMove(int x, int y)
 					m_activateTooltip = true;
 					m_tttime = 0.f;
 				}
-				//if(!isParent)
+				// a disabled window shows its tooltip and no hover
+				if (m_containsMouse->isEnabled())
 					m_containsMouse->onMouseEnter();
 			}
 		}
@@ -422,7 +423,7 @@ bool System::handleMouseMove(int x, int y)
 		
 		while(target)
 		{
-			if(target->onMouseMove())
+			if(target->isEnabled() && target->onMouseMove())
 				return true;
 			target = const_cast<WindowBase*>(target->getParent());
 		}
@@ -450,9 +451,11 @@ bool System::handleMouseWheel(int diff)
 		if(!target)
 			target = m_rootWindow.get();
 		
+		// the wheel over a disabled window still scrolls an enabled one
+		// that holds it
 		while(target)
 		{
-			if(target->onMouseWheel(diff))
+			if(target->isEnabled() && target->onMouseWheel(diff))
 				return true;
 			target = const_cast<WindowBase*>(target->getParent());
 		}
@@ -498,6 +501,14 @@ bool System::routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonStat
 		
 	if(!target)
 		target = m_rootWindow.get();
+
+	// a press on a disabled window goes nowhere: not to the window, not to
+	// the one behind it, and the focus stays where it is
+	if (!target->isEnabled())
+	{
+		getMenu()->reset();
+		return true;
+	}
 		
 	if(m_focusWindow != target)
 	{
@@ -559,6 +570,9 @@ bool System::handleMouseDouble(EventArgs::MouseButtons btn)
 		if(!target)
 			target = m_rootWindow.get();
 
+		if (!target->isEnabled())
+			return true;
+
 		target->rise();
 
 		while(target)
@@ -603,7 +617,7 @@ bool System::handleKeyboard(EventArgs::Keys key, EventArgs::ButtonState state)
 	//if(!m_focusWindow)
 	//	queryInputFocus(getTabstopWindow(m_rootWindow->getChildren()));
 
-	if(m_focusWindow && m_focusWindow->getEnabled())
+	if(m_focusWindow && m_focusWindow->isEnabled())
 	{
 		return m_focusWindow->onKeyboardButton(key, state);
 	}
@@ -631,7 +645,7 @@ bool System::handleChar(unsigned int code)
 	if(m_exclusiveInputWindow)
 		return m_exclusiveInputWindow->onChar(text);
 
-	if(!m_focusWindow)
+	if(!m_focusWindow || !m_focusWindow->isEnabled())
 		return false;
 
 	if(code <= 31) // skip ctrl codes
@@ -679,7 +693,7 @@ namespace
 				? (index + count - step) % count
 				: (index + step) % count;
 			WindowBase* candidate = children[i].get();
-			if (candidate && candidate->isTabStop())
+			if (candidate && candidate->isTabStop() && candidate->getVisible() && candidate->isEnabled())
 				return candidate;
 		}
 		return 0;
@@ -768,6 +782,9 @@ bool System::queryInputFocus(WindowBase* wnd)
 	// no change: it must not tell the window it lost the focus
 	if(wnd && wnd == m_focusWindow)
 		return true;
+	// a disabled window takes no focus; the one that has it keeps it
+	if(wnd && !wnd->isEnabled())
+		return false;
 	if(m_focusWindow)
 	{
 		WindowBase* old = m_focusWindow;

@@ -51,6 +51,9 @@ namespace gui
 		// How controls animate a change of state, unless they say otherwise
 		// (<Transitions duration="..." easing="..."> in the .scheme file):
 		// seconds, 0 for none, and the curve.
+		/// How opaque a disabled window is drawn, 0 to 1
+		/// (<Disabled opacity="..."> in the .scheme file; 0.38 without it).
+		float getDisabledOpacity() const { return m_disabledOpacity; }
 		float getTransitionDuration() const { return m_transitionDuration; }
 		const Easing& getTransitionEasing() const { return m_transitionEasing; }
 
@@ -86,6 +89,7 @@ namespace gui
 		FontPtr		m_defaultFont;
 		std::map<std::string, Color> m_schemeColors;
 		float m_transitionDuration = 0.f;
+		float m_disabledOpacity = 0.38f;
 		Easing m_transitionEasing = Easing::standard();
 		typedef std::list<std::string> TypesList;
 		TypesList m_registredTypes;

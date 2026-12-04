@@ -4,7 +4,10 @@
 // Argument: the bin/data directory.
 
 #include "guilib.h"
+#include "src/button.h"
+#include "src/checkbox.h"
 #include "src/editbox.h"
+#include "src/panel.h"
 #include "src/label.h"
 #include "src/utils.h"
 #include "test_support.h"
@@ -498,6 +501,121 @@ namespace
 		fx.system.setClipboard(nullptr);
 		CHECK(fx.system.getClipboardText() == "hello ", "clipboard: without the host's the system's own text is back");
 	}
+
+	/// Loads a control from its template into parent at the given place.
+	template <class T>
+	T* make(Fixture& fx, gui::WindowBase& parent, const char* file, const char* name, float x, float y, float w, float h)
+	{
+		T* wnd = dynamic_cast<T*>(fx.system.loadXml(parent, file));
+		if (!wnd)
+			return nullptr;
+		wnd->setName(name);
+		wnd->setArea(gui::Rect(gui::point(x, y), gui::Size(w, h)));
+		return wnd;
+	}
+
+	/// The largest alpha among the quads of the last frame, 0 to 255.
+	unsigned frameAlpha(Fixture& fx)
+	{
+		fx.system.draw();
+		fx.system.render();
+		unsigned top = 0;
+		for (const gui::QuadInfo& q : fx.device.drawn)
+			top = (std::max)(top, (unsigned)((q.topLeftCol >> 24) & 0xFF));
+		return top;
+	}
+
+	void test_disabled()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::Checkbox* check = make<gui::Checkbox>(fx, root, "base\\checkbox.xml", "Check", 10.f, 10.f, 120.f, 16.f);
+		gui::Editbox* edit = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Edit", 10.f, 40.f, 200.f, 24.f);
+		if (!CHECK(check && edit, "disabled: makes the controls")) return;
+		check->setChecked(false);
+		edit->setText("");
+
+		fx.click(14.f, 14.f);
+		CHECK(check->isChecked(), "disabled: an enabled check box takes a click");
+		check->setEnabled(false);
+		CHECK(!check->isEnabled() && !check->getEnabled(), "disabled: the window says so");
+		fx.click(14.f, 14.f);
+		CHECK(check->isChecked(), "disabled: a disabled check box takes none");
+		check->setEnabled(true);
+		fx.click(14.f, 14.f);
+		CHECK(!check->isChecked(), "disabled: enabled again it does");
+
+		// the keyboard: a disabled window loses the focus and gets none
+		fx.click(20.f, 50.f);
+		CHECK(fx.system.getWindowWithFocus() == edit, "disabled: an enabled box takes the focus");
+		fx.character('a');
+		edit->setEnabled(false);
+		CHECK(fx.system.getWindowWithFocus() == nullptr, "disabled: disabling the focused window drops the focus");
+		fx.character('b');
+		fx.click(20.f, 50.f);
+		fx.character('c');
+		CHECK(edit->getText() == "a", "disabled: a disabled box takes no typing");
+		CHECK(fx.system.getWindowWithFocus() == nullptr, "disabled: and no focus from a click");
+		CHECK(!fx.system.queryInputFocus(edit), "disabled: nor when asked for it");
+		edit->setEnabled(true);
+
+		// inside a disabled window everything is disabled
+		gui::Panel* panel = make<gui::Panel>(fx, root, "base\\panel.xml", "Panel", 300.f, 10.f, 200.f, 100.f);
+		if (!CHECK(panel != nullptr, "disabled: makes a panel")) return;
+		gui::Checkbox* inner = make<gui::Checkbox>(fx, *panel, "base\\checkbox.xml", "Inner", 10.f, 10.f, 120.f, 16.f);
+		if (!CHECK(inner != nullptr, "disabled: makes a check box in it")) return;
+		inner->setChecked(false);
+		panel->setEnabled(false);
+		CHECK(inner->getEnabled() && !inner->isEnabled(), "disabled: a window in a disabled one is disabled, its own setting kept");
+		fx.click(314.f, 24.f);
+		CHECK(!inner->isChecked(), "disabled: and takes no click");
+		panel->setEnabled(true);
+		fx.click(314.f, 24.f);
+		CHECK(inner->isChecked(), "disabled: until the outer one is enabled");
+
+		// a press on a disabled window does not fall through to the one behind
+		gui::Checkbox* behind = make<gui::Checkbox>(fx, root, "base\\checkbox.xml", "Behind", 10.f, 200.f, 120.f, 16.f);
+		gui::Panel* cover = make<gui::Panel>(fx, root, "base\\panel.xml", "Cover", 0.f, 190.f, 200.f, 40.f);
+		if (!CHECK(behind && cover, "disabled: makes a covered check box")) return;
+		behind->setChecked(false);
+		cover->setEnabled(false);
+		fx.click(14.f, 204.f);
+		CHECK(!behind->isChecked(), "disabled: a press on a disabled window stops there");
+		cover->setVisible(false);
+
+		// Tab steps over a disabled sibling
+		gui::Editbox* second = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Second", 10.f, 70.f, 200.f, 24.f);
+		gui::Editbox* third = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Third", 10.f, 100.f, 200.f, 24.f);
+		if (!CHECK(second && third, "disabled: makes more boxes")) return;
+		second->setEnabled(false);
+		fx.system.queryInputFocus(edit);
+		for (int i = 0; i < 8 && fx.system.getWindowWithFocus() != third; ++i)
+		{
+			fx.key(K::K_TAB);
+			CHECK(fx.system.getWindowWithFocus() != second, "disabled: Tab never stops on a disabled window");
+		}
+		CHECK(fx.system.getWindowWithFocus() == third, "disabled: Tab reaches the window after it");
+		fx.system.queryInputFocus(nullptr);
+
+		// drawn fainter: at the scheme's disabled opacity once the fade is over
+		second->setVisible(false);
+		third->setVisible(false);
+		edit->setVisible(false);
+		panel->setVisible(false);
+		behind->setVisible(false);
+		check->setText("Check");
+		const unsigned full = frameAlpha(fx);
+		CHECK(full == 255, "disabled: an enabled window draws opaque");
+		check->setEnabled(false);
+		frameAlpha(fx);		// the frame the fade starts in
+		fx.system.tick(2.f);
+		const unsigned faint = frameAlpha(fx);
+		CHECK(faint >= 92 && faint <= 102, "disabled: a disabled one at 38 percent");
+		check->setEnabled(true);
+		frameAlpha(fx);
+		fx.system.tick(2.f);
+		CHECK(frameAlpha(fx) == 255, "disabled: and opaque again when enabled");
+	}
 }
 
 int main(int argc, char** argv)
@@ -517,6 +635,7 @@ int main(int argc, char** argv)
 	test_editbox_select_all();
 	test_editbox_mouse();
 	test_editbox_clipboard();
+	test_disabled();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
