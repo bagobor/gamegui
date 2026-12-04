@@ -47,7 +47,7 @@ System::System(Renderer& render, const std::string& scheme,
 	m_dragfired(false),
 	m_dragThreshold(8.f),
 	m_dragWindow(nullptr),
-	m_sytemkeys(0),
+	m_systemkeys(0),
 	m_logger(l),
 	m_inTick(false),
 	m_tickClear(false),
@@ -296,7 +296,7 @@ window_ptr System::loadXml_(const std::string& filename)
 	logEvent(log::system, std::string("Loading ") + filename);
 	window_ptr p = m_windowMgr->loadXml(filename);
 	if(p)
-		logEvent(log::system, filename + " successfuly loaded.");
+		logEvent(log::system, filename + " successfully loaded.");
 	else
 		logEvent(log::warning, filename + " failed to load.");
 	
@@ -928,7 +928,7 @@ void System::handleViewportChange()
 void System::handleFocusLost()
 {
 	// the releases of keys held now go to another window
-	m_sytemkeys = 0;
+	m_systemkeys = 0;
 	queryCaptureInput(nullptr);
 	queryInputFocus(nullptr);
 }
@@ -1229,27 +1229,27 @@ bool System::proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state)
 			// in. With no focus it does nothing: a game decides when its
 			// interface takes the keyboard (focusNext, setInputFocus).
 			if(m_focusWindow && state == EventArgs::Down)
-				focusNext((m_sytemkeys & SHIFT) != 0);
+				focusNext((m_systemkeys & SHIFT) != 0);
 
 			break;
 		case EventArgs::K_SHIFT:
 		case EventArgs::K_LSHIFT:
 		case EventArgs::K_RSHIFT:
-			state == EventArgs::Down ? m_sytemkeys |= SHIFT : m_sytemkeys &= ~SHIFT;
+			state == EventArgs::Down ? m_systemkeys |= SHIFT : m_systemkeys &= ~SHIFT;
 			break;
 		case EventArgs::K_CONTROL:
 		case EventArgs::K_LCONTROL:
 		case EventArgs::K_RCONTROL:
-			state == EventArgs::Down ? m_sytemkeys |= CONTROL : m_sytemkeys &= ~CONTROL;
+			state == EventArgs::Down ? m_systemkeys |= CONTROL : m_systemkeys &= ~CONTROL;
 			break;
 		case EventArgs::K_MENU:
 		case EventArgs::K_LMENU:
 		case EventArgs::K_RMENU:
-			state == EventArgs::Down ? m_sytemkeys |= MENU : m_sytemkeys &= ~MENU;
+			state == EventArgs::Down ? m_systemkeys |= MENU : m_systemkeys &= ~MENU;
 			break;
 		case EventArgs::K_LWIN:
 		case EventArgs::K_RWIN:
-			state == EventArgs::Down ? m_sytemkeys |= WIN : m_sytemkeys &= ~WIN;
+			state == EventArgs::Down ? m_systemkeys |= WIN : m_systemkeys &= ~WIN;
 			break;
 		case EventArgs::K_ESCAPE:
 		case EventArgs::K_RETURN:
@@ -1275,7 +1275,7 @@ void System::setClipboardText(const std::string& text)
 
 bool System::isSysKeyPressed(unsigned int key)
 {
-	return (m_sytemkeys & key) > 0;
+	return (m_systemkeys & key) > 0;
 }
 
 void System::logEvent(log::level level, const std::string& message)

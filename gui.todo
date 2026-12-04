@@ -1,12 +1,12 @@
  
 tasks:
  ☐ docking
- ☐ serelization
+ ☐ serialization
  ☐ simplify XML imageset format (use node name as image name)
  ☐ property list component
  ☐ recheck rendering callback
- ☐ script managemet from 'workshop' project
- ☐ improove scripting
+ ☐ script management from 'workshop' project
+ ☐ improve scripting
  ☐ distant field for UI shapes? themes?
 
 

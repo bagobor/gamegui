@@ -86,7 +86,7 @@ namespace gui
 
 		// windows that draw the image are not known: every cached window
 		// draw is redone (see Texture::generation)
-		void setAdditiveBlend(bool is_addivie) { m_isAdditiveBlend = is_addivie; Texture::touchGeneration(); }
+		void setAdditiveBlend(bool is_additive) { m_isAdditiveBlend = is_additive; Texture::touchGeneration(); }
 		bool getAdditiveBlend()  const { return m_isAdditiveBlend; }
 
 		/// @brief - true if the image has distance field layers. Such an

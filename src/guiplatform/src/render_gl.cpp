@@ -295,13 +295,13 @@ gpu_program_ptr gpu_program::create(const char* vs, const char* fs) {
 	return sp->is_valid() ? sp : gpu_program_ptr();
 }
 
-mesh::mesh(const vertex_atrib* va, vb_ptr _vb, ib_ptr _ib) : vb(_vb), ib(_ib) {
+mesh::mesh(const vertex_attrib* va, vb_ptr _vb, ib_ptr _ib) : vb(_vb), ib(_ib) {
 	vdecl.p = nullptr;
 	if (!ib) update_ib(0, nullptr);
 	if (!vb) update_vb(0, nullptr);
 
 	for (size_t i = 0; va[i].name; ++i) {
-		m_atribs.push_back(va[i]);
+		m_attribs.push_back(va[i]);
 	}
 }
 
@@ -347,7 +347,7 @@ void mesh::setShader(gpu_program_ptr program) {
 	bind();
 	vb->bind();
 
-	for (auto va : m_atribs) {
+	for (auto va : m_attribs) {
 		auto it = shader->m_attribs.find(va.name);
 		if (it == shader->m_attribs.end()) continue; // skip attribute
 		unsigned attrib_index = it->second;
@@ -368,6 +368,6 @@ void mesh::draw(draw_mode_t mode) {
 	unbind();
 }
 
-mesh_ptr mesh::create(const vertex_atrib* va, vb_ptr vb, ib_ptr ib) {
+mesh_ptr mesh::create(const vertex_attrib* va, vb_ptr vb, ib_ptr ib) {
 	return mesh_ptr(new mesh(va, vb, ib));
 }

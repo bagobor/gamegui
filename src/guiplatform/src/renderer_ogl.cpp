@@ -246,7 +246,7 @@ namespace gui
 			INDEXBUFFER_CAPACITY = QUADS_BUFFER * 6,
 		};
 
-		vertex_atrib va[] = {
+		vertex_attrib va[] = {
 			{ "a_position", 2, GL_FLOAT, false, sizeof(QuadVertex), 0 },
 			{ "a_texCoord", 2, GL_FLOAT, false, sizeof(QuadVertex), sizeof(float)* 2 },
 			{ "a_color", 4, GL_UNSIGNED_BYTE, true, sizeof(QuadVertex), sizeof(float)* 4 },

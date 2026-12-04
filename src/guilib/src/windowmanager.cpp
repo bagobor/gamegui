@@ -68,7 +68,7 @@ WindowManager::WindowManager(System& sys, const std::string& scheme) :
 	m_factory->registerCreator<MarkupText>();
 	m_factory->registerCreator<PropertyList>();
 	registerWindowProperties();
-	m_registredTypes = m_factory->getTypesList();	
+	m_registeredTypes = m_factory->getTypesList();	
 }
 
 WindowManager::~WindowManager(void)
@@ -232,7 +232,7 @@ ImagesetPtr WindowManager::loadImageset(const std::string& name)
 	ImagesetPtr imgset = createImageset(name + ".imageset");
 	if(imgset)
 	{
-		m_system.logEvent(log::system, std::string("The imageset ") + name + " succefuly loaded.");
+		m_system.logEvent(log::system, std::string("The imageset ") + name + " successfully loaded.");
 		m_imagesetRegistry[name] = imgset;
 		return imgset;
 	}
@@ -593,8 +593,8 @@ bool WindowManager::isWindowNode(xml::node& node) const
 	std::string type(node.name());
 	if(!type.empty())
 	{
-		TypesList::const_iterator it = std::find(m_registredTypes.begin(), m_registredTypes.end(), type);
-		if(it != m_registredTypes.end())
+		TypesList::const_iterator it = std::find(m_registeredTypes.begin(), m_registeredTypes.end(), type);
+		if(it != m_registeredTypes.end())
 			return true;
 	}
 	return false;
