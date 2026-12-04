@@ -1,0 +1,249 @@
+// Colour emoji: a font file names a second, colour font for its emoji
+// (<Font Emoji="...">). The test fonts' U+1F600 is a square, red on the left
+// and blue on the right: once as COLR outline layers, once as an sbix PNG.
+// Checks the shaper (which font a glyph comes from, its picture) and labels
+// drawn by the software device (the colours reach the screen, the text's
+// colour does not tint them, effects follow the picture's shape).
+// Argument: the bin/data directory.
+
+#include "guilib.h"
+#include "src/textshaper.h"
+#include "test_support.h"
+
+#include <guiplatform/renderer_software.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+using namespace test_support;
+using gui::software_platform::RenderDeviceSoftware;
+
+namespace
+{
+	std::vector<char> readFile(const std::string& name)
+	{
+		std::vector<char> data;
+		if (FILE* f = fopen(name.c_str(), "rb"))
+		{
+			char buf[65536];
+			for (size_t n; (n = fread(buf, 1, sizeof(buf), f)) > 0;)
+				data.insert(data.end(), buf, buf + n);
+			fclose(f);
+		}
+		return data;
+	}
+
+	const uint8_t* at(const gui::ColorGlyphImage& image, int x, int y)
+	{
+		return &image.rgba[((size_t)y * image.width + x) * 4];
+	}
+	bool isRed(const uint8_t* p) { return p[0] > 200 && p[1] < 60 && p[2] < 60; }
+	bool isBlue(const uint8_t* p) { return p[0] < 60 && p[1] < 60 && p[2] > 200; }
+
+	const uint32_t kBase = 50000;
+
+	// The shaper sends emoji to the emoji font and draws their pictures.
+	void test_shaper(const std::string& root, const char* emoji_file, bool by_name)
+	{
+		const std::vector<char> font = readFile(root + "font/DejaVuSans.ttf");
+		const std::string emoji_name = root + "font/test/" + emoji_file;
+		const std::vector<char> emoji = readFile(emoji_name);
+		gui::TextShaper shaper;
+		check(!font.empty() && shaper.setFont(font.data(), font.size(), 32.f), "the font loads");
+		check(!shaper.setEmojiFont("not a font", 10, nullptr, kBase), "a file that is no font is turned down");
+		check(shaper.emojiGlyphCount() == 0, "no emoji font yet");
+		const bool set = by_name
+			? shaper.setEmojiFont(nullptr, 0, emoji_name.c_str(), kBase)
+			: shaper.setEmojiFont(emoji.data(), emoji.size(), nullptr, kBase);
+		check(set && shaper.emojiGlyphCount() > 0, "the emoji font loads");
+		if (!set)
+			return;
+
+		const wchar_t text[] = { L'a', (wchar_t)0xD83D, (wchar_t)0xDE00 };
+		gui::ShapedTextPtr shaped = shaper.shape(text, 3, 0.f);
+		check(shaped->glyphs.size() == 2, "a letter and an emoji are two glyphs");
+		if (shaped->glyphs.size() != 2)
+			return;
+		check(shaped->glyphs[0].glyph > 0 && shaped->glyphs[0].glyph < kBase, "the letter is the font's own glyph");
+		const uint32_t glyph = shaped->glyphs[1].glyph;
+		check(glyph > kBase && glyph < kBase + shaper.emojiGlyphCount(), "the emoji is a glyph of the emoji font");
+		check(shaped->glyphs[1].advance > 16.f, "the emoji advances by the emoji font's width");
+
+		gui::ColorGlyphImage image;
+		check(shaper.drawEmojiGlyph(glyph - kBase, 32.f, image), "the emoji draws");
+		check(image.coloured, "it has colours of its own");
+		printf("%s%s: %dx%d at %d,%d\n", emoji_file, by_name ? " (file)" : "", image.width, image.height, image.left, image.top);
+		// 800 of 1000 units at 32 pixels an em, and a pixel around it at most
+		check(image.width >= 25 && image.width <= 28 && image.height >= 25 && image.height <= 28, "it is 0.8 em wide and tall");
+		check(image.rgba.size() == (size_t)image.width * image.height * 4, "it has four bytes a pixel");
+		if (image.width < 8 || image.height < 8 || image.rgba.size() != (size_t)image.width * image.height * 4)
+			return;
+		const int mid = image.height / 2;
+		check(isRed(at(image, image.width / 4, mid)) && at(image, image.width / 4, mid)[3] == 255, "its left half is red");
+		check(isBlue(at(image, image.width * 3 / 4, mid)) && at(image, image.width * 3 / 4, mid)[3] == 255, "its right half is blue");
+		// the picture reaches from about 0.1 em right of the pen
+		check(image.left >= 1 && image.left <= 4, "it starts 0.1 em from the pen");
+		check(image.top < 0 && image.top + image.height <= 8, "it sits on the line");
+
+		check(!shaper.drawEmojiGlyph(0, 32.f, image), "the empty glyph draws nothing");
+		check(!shaper.drawEmojiGlyph(shaper.emojiGlyphCount(), 32.f, image), "a glyph past the font's last draws nothing");
+	}
+
+	// A plain outline of the emoji font is white, for the text's colour.
+	void test_plain_glyph(const std::string& root)
+	{
+		const std::vector<char> font = readFile(root + "font/DejaVuSans.ttf");
+		const std::vector<char> emoji = readFile(root + "font/test/emoji-colr.ttf");
+		gui::TextShaper shaper;
+		if (font.empty() || !shaper.setFont(font.data(), font.size(), 32.f)
+			|| !shaper.setEmojiFont(emoji.data(), emoji.size(), nullptr, kBase))
+		{
+			check(false, "the fonts load");
+			return;
+		}
+		// glyph 1 is the letter A of the test font: a box with no colours
+		gui::ColorGlyphImage image;
+		check(shaper.drawEmojiGlyph(1, 32.f, image), "a plain glyph draws");
+		check(!image.coloured, "it has no colours of its own");
+		if (image.width > 4 && image.height > 4)
+		{
+			const uint8_t* p = at(image, image.width / 2, image.height / 2);
+			check(p[0] == 255 && p[1] == 255 && p[2] == 255 && p[3] == 255, "it is white");
+		}
+	}
+
+	struct Counts
+	{
+		size_t red = 0, blue = 0, green = 0, white = 0;
+		int redRight = -1, blueLeft = 1 << 30;
+		int top = 1 << 30, bottom = -1;	// of the red and blue pixels
+		int whiteBottom = -1, whiteRight = -1;
+	};
+
+	// What lies in the pixels [x0, x1) x [y0, y1) of a BGRA frame.
+	Counts count(const std::vector<uint8_t>& frame, unsigned int width, int x0, int y0, int x1, int y1)
+	{
+		Counts c;
+		for (int y = y0; y < y1; ++y)
+			for (int x = x0; x < x1; ++x)
+			{
+				const uint8_t* p = &frame[((size_t)y * width + x) * 4];
+				const int b = p[0], g = p[1], r = p[2];
+				if (r > 200 && g < 60 && b < 60) { ++c.red; c.redRight = std::max(c.redRight, x); }
+				else if (b > 200 && g < 60 && r < 60) { ++c.blue; c.blueLeft = std::min(c.blueLeft, x); }
+				else if (g > 200 && r < 60 && b < 60) ++c.green;
+				else if (r > 240 && g > 240 && b > 240)
+				{
+					++c.white;
+					c.whiteBottom = std::max(c.whiteBottom, y);
+					c.whiteRight = std::max(c.whiteRight, x);
+				}
+				else continue;
+				if (r < 60 || b < 60)
+					if (!(g > 200)) { c.top = std::min(c.top, y); c.bottom = std::max(c.bottom, y); }
+			}
+		return c;
+	}
+
+	// Labels drawn by the software device, at 1 and at 2 pixels a unit.
+	void test_drawn(const std::string& root, float scale)
+	{
+		// the GUI is 1024 x 768 units, whatever the frame's size
+		const unsigned int width = (unsigned int)(1024 * scale), height = (unsigned int)(768 * scale);
+		CollectingLog log;
+		log.quiet = true;
+		gui::filesystem_ptr fs = std::make_shared<DiskFilesystem>(root);
+		RenderDeviceSoftware device(fs);
+		gui::Renderer renderer(device, fs);
+		renderer.setPixelScale(scale);
+		gui::System system(renderer, "default", nullptr, log);
+		check(system.loadXml("guitest/layout/emoji.xml") != nullptr, "the layout loads");
+
+		std::vector<uint8_t> frame((size_t)width * height * 4);
+		for (int i = 0; i < 3; ++i)
+		{
+			RenderDeviceSoftware::Target t;
+			t.pixels = frame.data();
+			t.width = width;
+			t.height = height;
+			t.order = RenderDeviceSoftware::BGRA;
+			RenderDeviceSoftware::clear(t, 40, 40, 40, 255);
+			device.beginFrame(t);
+			system.tick(0.016f);
+			system.draw();
+			system.render();
+			device.endFrame();
+		}
+		for (const std::string& e : log.errors) printf("log: %s\n", e.c_str());
+		check(log.errors.empty(), "nothing logs an error");
+
+		auto band = [&](int y0, int y1) { return count(frame, width, 0, (int)(y0 * scale), (int)width, (int)(y1 * scale)); };
+		// an emoji is 0.8 em of 32 units: about 26 units a side
+		const size_t half = (size_t)(26 * scale) * (size_t)(13 * scale);
+
+		for (int i = 0; i < 2; ++i)
+		{
+			const Counts c = i == 0 ? band(10, 90) : band(110, 190);
+			const char* font = i == 0 ? "COLR" : "PNG";
+			printf("%s at %.0fx: %zu red, %zu blue, %zu green\n", font, scale, c.red, c.blue, c.green);
+			check(c.green > 20, "the letter beside the emoji is in the text's colour");
+			check(c.red > half * 7 / 10 && c.red < half * 13 / 10, "half the emoji is red");
+			check(c.blue > half * 7 / 10 && c.blue < half * 13 / 10, "half the emoji is blue");
+			check(c.redRight < c.blueLeft, "red is left of blue");
+			check(c.bottom - c.top + 1 >= (int)(24 * scale) && c.bottom - c.top + 1 <= (int)(28 * scale), "the emoji is 0.8 em tall");
+		}
+
+		// text at half opacity: the emoji fades, its colours stay its own
+		{
+			const Counts c = band(210, 290);
+			check(c.red == 0 && c.blue == 0 && c.green == 0, "a faded emoji has no full colour");
+			size_t reddish = 0, bluish = 0;
+			for (int y = (int)(210 * scale); y < (int)(290 * scale); ++y)
+				for (unsigned int x = 0; x < width; ++x)
+				{
+					const uint8_t* p = &frame[((size_t)y * width + x) * 4];
+					// half red over the grey background, and half blue
+					if (p[2] > 130 && p[2] < 165 && p[1] < 40 && p[0] < 40) ++reddish;
+					if (p[0] > 130 && p[0] < 165 && p[1] < 40 && p[2] < 40) ++bluish;
+				}
+			check(reddish > half / 2 && bluish > half / 2, "it is half as strong as the text's alpha says");
+		}
+
+		// a hard white shadow 4 units down and right: the picture's shape,
+		// moved, shows past the emoji's bottom and right edges
+		{
+			const Counts c = band(310, 410);
+			check(c.red > half / 2 && c.blue > half / 2, "the emoji is drawn over its shadow");
+			check(c.white > (size_t)(26 * scale * 3 * scale), "the shadow shows");
+			check(c.whiteBottom > c.bottom + (int)(2 * scale) && c.whiteBottom <= c.bottom + (int)(6 * scale), "the shadow reaches 4 units below");
+			check(c.whiteRight > c.blueLeft, "the shadow reaches past the right edge");
+		}
+	}
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2)
+	{
+		printf("usage: emoji_test <bin/data directory>\n");
+		return 1;
+	}
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	std::string root = argv[1];
+	if (root.empty() || root[root.size() - 1] != '/')
+		root += '/';
+
+	test_shaper(root, "emoji-colr.ttf", false);
+	test_shaper(root, "emoji-colr.ttf", true);
+	test_shaper(root, "emoji-sbix.ttf", false);
+	test_shaper(root, "emoji-sbix.ttf", true);
+	test_plain_glyph(root);
+	test_drawn(root, 1.f);
+	test_drawn(root, 2.f);
+
+	printf("%d checks, %d failures\n", g_checks, g_failures);
+	return g_failures ? 1 : 0;
+}

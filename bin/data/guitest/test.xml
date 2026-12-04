@@ -521,7 +521,7 @@
 						<Formatting>LeftAligned</Formatting>
 						<Forecolor>1 0.9 0.5 1</Forecolor>
 						<TextShadow offset="3 3" softness="2">0 0 0 0.9</TextShadow>
-						<Text>Soft shadow</Text>
+						<Text>Soft shadow 😎</Text>
 					</Properties>
 				</Label>
 				<Label name="FxAll" file="base\label.xml">

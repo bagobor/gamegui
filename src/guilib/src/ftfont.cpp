@@ -33,10 +33,12 @@ static FT_Library ft_lib;
 namespace gui
 {
 
-FreeTypeFont::FreeTypeFont (const std::string& name, const std::string& filename, unsigned int size, Renderer& r) :
+FreeTypeFont::FreeTypeFont (const std::string& name, const std::string& filename, unsigned int size, Renderer& r,
+        const std::string& emoji) :
     Font (name, filename, size, r),
     m_antiAliased (true),
-    m_fontFace (0)
+    m_fontFace (0),
+    m_emoji (emoji)
 	//,m_fontData(0),
 	//m_fontSize(0)
 {
@@ -60,6 +62,104 @@ void FreeTypeFont::rasterize (uint32_t start_glyph, uint32_t end_glyph)
     for (uint32_t index = start_glyph; index < end_glyph; ++index)
         glyphs.push_back (index);
     rasterizeGlyphs (glyphs, false);
+}
+
+std::vector<std::string> FreeTypeFont::systemEmojiFonts ()
+{
+    std::vector<std::string> files;
+#if defined(__EMSCRIPTEN__)
+    // a page has no system fonts to read
+#elif defined(_WIN32)
+    const char* windows = getenv ("WINDIR");
+    files.push_back (std::string (windows && *windows ? windows : "C:\\Windows") + "\\Fonts\\seguiemj.ttf");
+#elif defined(__APPLE__)
+    files.push_back ("/System/Library/Fonts/Apple Color Emoji.ttc");
+#else
+    files.push_back ("/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf");
+    files.push_back ("/usr/share/fonts/noto/NotoColorEmoji.ttf");
+    files.push_back ("/usr/share/fonts/google-noto-color-emoji-fonts/Noto-COLRv1.ttf");
+    files.push_back ("/usr/share/fonts/google-noto-color-emoji-fonts/NotoColorEmoji.ttf");
+    files.push_back ("/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf");
+    files.push_back ("/usr/share/fonts/noto-color-emoji/NotoColorEmoji.ttf");
+    files.push_back ("/usr/share/fonts/noto-cjk/NotoColorEmoji.ttf");
+#endif
+    return files;
+}
+
+void FreeTypeFont::rasterizeEmoji (const std::vector<uint32_t>& glyphs)
+{
+    const float to_units = 1.0f / m_pixelScale;
+    EmojiAtlas& atlas = m_emojiAtlas;
+    bool changed = false;
+    auto upload = [&] ()
+    {
+        if (changed)
+            m_render.updateTexture (atlas.texture, atlas.pixels.data (), atlas.pixels.size (), atlas.size, atlas.size, Texture::PF_RGBA8888);
+        changed = false;
+    };
+    const unsigned int max_size = std::max (64u, m_render.getMaxTextureSize ());
+
+    for (uint32_t index : glyphs)
+    {
+        if (index < m_emojiBase || index >= m_glyphs.size ())
+            continue;
+        ColorGlyphImage picture;
+        if (!m_shaper.drawEmojiGlyph (index - m_emojiBase, m_emojiPixels, picture))
+            continue;
+        const unsigned int w = (unsigned int)picture.width, h = (unsigned int)picture.height;
+        const unsigned int pad = INTER_GLYPH_PAD_SPACE;
+        if (w + 2 * pad > max_size || h + 2 * pad > max_size)
+            continue;
+
+        // its place on the current shelf, the next shelf, or a new atlas
+        if (atlas.images && atlas.x + w + pad > atlas.size)
+        {
+            atlas.x = pad;
+            atlas.y = atlas.shelf;
+        }
+        if (!atlas.images || atlas.y + h + pad > atlas.size || w + 2 * pad > atlas.size)
+        {
+            upload ();
+            // room for some sixty glyphs of this size
+            unsigned int size = 256;
+            while (size < max_size && size < 8 * (std::max (w, h) + pad))
+                size *= 2;
+            size = std::min (size, max_size);
+            atlas = EmojiAtlas ();
+            atlas.size = size;
+            atlas.texture = m_render.createTexture (size, size, Texture::PF_RGBA8888);
+            atlas.images = new Imageset ("glyphcolourset");
+            atlas.ordinal = atlas.images->AppendTexture (atlas.texture);
+            m_glyphImages.push_back (atlas.images);
+            atlas.pixels.assign ((size_t)size * size * 4, 0);
+            atlas.x = atlas.y = atlas.shelf = pad;
+        }
+
+        for (unsigned int row = 0; row < h; ++row)
+            memcpy (&atlas.pixels [((size_t)(atlas.y + row) * atlas.size + atlas.x) * 4],
+                &picture.rgba [(size_t)row * w * 4], (size_t)w * 4);
+        changed = true;
+
+        const Rect src ((float)atlas.x, (float)atlas.y, (float)(atlas.x + w), (float)(atlas.y + h));
+        SubImage info;
+        info.m_ordinal = atlas.ordinal;
+        info.m_src = src;
+        Image::SubImages data;
+        data.push_back (info);
+        const std::string name = std::to_string (index);
+        atlas.images->DefineImage (name, src.getSize (), data);
+
+        FontGlyph& glyph = m_glyphs [index];
+        glyph.setOffsetX (picture.left * to_units);
+        glyph.setOffsetY (picture.top * to_units);
+        glyph.setImage (atlas.images->GetImage (name));
+        glyph.SetSize (w * to_units, h * to_units);
+        glyph.setColoured (picture.coloured);
+
+        atlas.x += w + pad;
+        atlas.shelf = std::max (atlas.shelf, atlas.y + h + pad);
+    }
+    upload ();
 }
 
 void FreeTypeFont::rasterizeDistanceFields (const std::vector<uint32_t>& glyphs)
@@ -134,6 +234,42 @@ namespace
         }
     }
 
+    // The distance field of a picture, from its alpha: 128 on the outline,
+    // changing by 128 over 'spread' texels, more inside. The field is
+    // larger than the picture by the spread on every side.
+    void alphaToField (const std::vector<uint8_t>& rgba, int w, int h, int spread, std::vector<uint8_t>& field)
+    {
+        const int fw = w + 2 * spread, fh = h + 2 * spread;
+        auto inside = [&] (int x, int y)
+        {
+            x -= spread; y -= spread;
+            return x >= 0 && y >= 0 && x < w && y < h && rgba [((size_t)y * w + x) * 4 + 3] >= 128;
+        };
+        field.assign ((size_t)fw * fh, 0);
+        for (int y = 0; y < fh; ++y)
+            for (int x = 0; x < fw; ++x)
+            {
+                // the nearest texel on the other side of the outline
+                const bool in = inside (x, y);
+                int best = (spread + 1) * (spread + 1);
+                for (int dy = -spread; dy <= spread; ++dy)
+                {
+                    if (dy * dy >= best)
+                        continue;
+                    for (int dx = -spread; dx <= spread; ++dx)
+                    {
+                        const int d = dx * dx + dy * dy;
+                        if (d < best && inside (x + dx, y + dy) != in)
+                            best = d;
+                    }
+                }
+                // the outline runs half a texel before that texel's centre
+                const float dist = std::min (sqrtf ((float)best) - 0.5f, (float)spread);
+                const float value = 128.f + (in ? dist : -dist) * 128.f / (float)spread;
+                field [(size_t)y * fw + x] = (uint8_t)std::max (0.f, std::min (255.f, value + 0.5f));
+            }
+    }
+
     // Shelf-packs glyphs, from 'first' on, into a square of 'size' texels,
     // as many as fit. Returns how many.
     size_t packGlyphs (std::vector<RenderedGlyph>& glyphs, size_t first, unsigned int size)
@@ -179,7 +315,21 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
 
         RenderedGlyph g;
         g.index = index;
-        if (renderGlyph (index, field))
+        if (index >= m_emojiBase)
+        {
+            // an emoji's image is made by rasterizeEmoji; its field comes
+            // from the picture, and reaches the spread past it
+            ColorGlyphImage picture;
+            if (!field || !m_shaper.drawEmojiGlyph (index - m_emojiBase, m_emojiPixels, picture))
+                continue;
+            const int spread = (int)m_fieldSpread;
+            g.width = (unsigned int)(picture.width + 2 * spread);
+            g.height = (unsigned int)(picture.height + 2 * spread);
+            g.left = -spread;
+            g.top = spread;
+            alphaToField (picture.rgba, picture.width, picture.height, spread, g.pixels);
+        }
+        else if (renderGlyph (index, field))
         {
             const FT_GlyphSlot slot = m_fontFace->glyph;
             g.width = slot->bitmap.width;
@@ -283,6 +433,9 @@ size_t FreeTypeFont::memoryUsage() const
 	}
 	if (m_font_data)
 		bytes += m_font_data->size;
+	if (m_emoji_data)
+		bytes += m_emoji_data->size;
+	bytes += m_emojiAtlas.pixels.capacity();
 	return bytes;
 }
 
@@ -294,6 +447,8 @@ void FreeTypeFont::free ()
 	// the shaper reads the font data: let go of it first
 	m_shaper.clear();
 	setGlyphCount(0);
+	m_emojiAtlas = EmojiAtlas();
+	m_emoji_data.reset();
 
 	ImagesetVector::iterator i = m_glyphImages.begin();
 	ImagesetVector::iterator end = m_glyphImages.end();
@@ -402,7 +557,33 @@ void FreeTypeFont::updateFont()
 
     // Skribidi lays text out in GUI units: an em is the point size at the
     // screen's resolution, as FreeType was set above.
-    if (!m_shaper.setFont (m_font_data->ptr, m_font_data->size, m_size * m_render.getVertScreenDPI () / 72.0f))
+    const float em_units = m_size * m_render.getVertScreenDPI () / 72.0f;
+    if (m_shaper.setFont (m_font_data->ptr, m_font_data->size, em_units))
+    {
+        // A colour font for the emoji, its glyphs after the font's own.
+        // Without one, or when it cannot be read, emoji stay the font's.
+        const uint32_t own = (uint32_t)m_glyphs.size ();
+        bool emoji = false;
+        if (m_emoji == "system")
+        {
+            for (const std::string& file : systemEmojiFonts ())
+                if ((emoji = m_shaper.setEmojiFont (nullptr, 0, file.c_str (), own)))
+                    break;
+        }
+        else if (!m_emoji.empty ())
+        {
+            m_emoji_data = m_render.filesystem ()->load_binary (m_emoji);
+            emoji = m_emoji_data && m_shaper.setEmojiFont (m_emoji_data->ptr, m_emoji_data->size, nullptr, own);
+            if (!emoji)
+                m_emoji_data.reset ();
+        }
+        if (emoji)
+        {
+            setGlyphCount (own, m_shaper.emojiGlyphCount ());
+            m_emojiPixels = em_units * m_pixelScale;
+        }
+    }
+    else
     {
         // HarfBuzz reads only OpenType and TrueType: lay other fonts out
         // with FreeType's character map and advances, a glyph per character

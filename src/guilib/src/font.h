@@ -55,6 +55,11 @@ namespace gui
 		const Image* getDistanceField() const { return m_field; }
 		const Rect& getDistanceFieldArea() const { return m_fieldArea; }
 		void setDistanceField(const Image* image, const Rect& area) { m_field = image; m_fieldArea = area; }
+
+		/// A glyph with colours of its own (a colour emoji): it is drawn as
+		/// it is, and takes only the text's transparency.
+		bool isColoured() const { return m_coloured; }
+		void setColoured(bool coloured) { m_coloured = coloured; }
 	private:
 		const Image* m_image;
 		float m_advance;
@@ -68,6 +73,7 @@ namespace gui
 
 		const Image* m_field = nullptr;
 		Rect m_fieldArea = Rect(0.f, 0.f, 0.f, 0.f);
+		bool m_coloured = false;
 	};
 
 	class  Font
@@ -238,11 +244,15 @@ namespace gui
 		// getGlyphData, with the glyph's distance field made
 		const FontGlyph* getDistanceFieldGlyph (uint32_t glyph_index);
 
-		/// Makes the table for a font of glyph_count glyphs, none made yet.
-		void setGlyphCount (uint32_t glyph_count);
+		/// Makes the table for a font of glyph_count glyphs, none made yet,
+		/// followed by the emoji_count glyphs of its emoji font.
+		void setGlyphCount (uint32_t glyph_count, uint32_t emoji_count = 0);
 
 		// makes the images of the glyphs [start, end), at least
 		virtual void rasterize (uint32_t /*start_glyph*/, uint32_t /*end_glyph*/) {}
+		// makes the images of these glyphs of the emoji font (indices in the
+		// glyph table), one at a time as text uses them
+		virtual void rasterizeEmoji (const std::vector<uint32_t>& /*glyphs*/) {}
 		// makes the distance fields of these glyphs, which have none
 		virtual void rasterizeDistanceFields (const std::vector<uint32_t>& /*glyphs*/) {}
 		// makes the fields of every glyph the text draws in one go, before
@@ -259,6 +269,10 @@ namespace gui
 		/// page of glyphs at a time, the first time text uses one of them.
 		std::vector<FontGlyph> m_glyphs;
 		std::vector<bool> m_glyphPageLoaded;
+		/// The emoji font's glyphs sit in m_glyphs from this index on: they
+		/// are made one by one, not by the page (a picture each).
+		uint32_t m_emojiBase = 0xFFFFFFFFu;
+		std::vector<bool> m_emojiLoaded;
 
 		/// shapes and lays out text with the font's own data
 		TextShaper m_shaper;

@@ -1,2 +1,2 @@
 <?xml version="1.0" ?>
-<Font Name="BigDefaultUni" Filename="DejaVuSans.ttf" Type="FreeType" Size="14" />
+<Font Name="BigDefaultUni" Filename="DejaVuSans.ttf" Type="FreeType" Emoji="system" Size="14" />

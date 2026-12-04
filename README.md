@@ -78,7 +78,9 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
 - **Shaped text** through [Skribidi](https://github.com/memononen/Skribidi): HarfBuzz kerning,
   ligatures, marks and Arabic and Indic forms, right-to-left and mixed-direction text through
   SheenBidi, and Unicode line breaking (libunibreak, with BudouX for Japanese and Chinese).
-  Emoji draw from the font's own glyphs, in the text colour (DejaVu Sans has the faces 😀).
+  Colour emoji from the system's emoji font or one you ship (COLR layers and gradients, sbix and
+  CBDT pictures), set per [font file](docs/window-types.md#how-values-are-written); without one, emoji
+  draw from the font's own glyphs in the text colour.
   FreeType rasterises the glyphs at the display's pixel density, so they stay sharp on HiDPI
   screens.
 - **Text effects:** outline, glow and soft shadow from glyph distance fields, set per window in XML

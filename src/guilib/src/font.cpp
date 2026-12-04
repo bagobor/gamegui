@@ -72,9 +72,12 @@ namespace gui
 		return bytes;
 	}
 
-	void Font::setGlyphCount (uint32_t glyph_count)
+	void Font::setGlyphCount (uint32_t glyph_count, uint32_t emoji_count)
 	{
-		m_glyphs.assign(glyph_count, FontGlyph());
+		m_emojiBase = emoji_count ? glyph_count : 0xFFFFFFFFu;
+		m_emojiLoaded.assign(emoji_count, false);
+		m_glyphs.assign((size_t)glyph_count + emoji_count, FontGlyph());
+		// the pages cover the font's own glyphs
 		const size_t pages = (glyph_count + GLYPHS_PER_PAGE - 1) / GLYPHS_PER_PAGE;
 		m_glyphPageLoaded.assign(pages, false);
 	}
@@ -84,13 +87,24 @@ namespace gui
 		if (glyph_index >= m_glyphs.size())
 			return nullptr;
 
+		if (glyph_index >= m_emojiBase)
+		{
+			if (!m_emojiLoaded[glyph_index - m_emojiBase])
+			{
+				m_emojiLoaded[glyph_index - m_emojiBase] = true;
+				rasterizeEmoji(std::vector<uint32_t>(1, glyph_index));
+			}
+			return &m_glyphs[glyph_index];
+		}
+
 		// glyph images are made a page at a time, the first time text uses one
 		const size_t page = glyph_index / GLYPHS_PER_PAGE;
 		if (!m_glyphPageLoaded[page])
 		{
 			m_glyphPageLoaded[page] = true;
 			const uint32_t start = glyph_index & ~(uint32_t)(GLYPHS_PER_PAGE - 1);
-			rasterize(start, std::min<uint32_t>(start + GLYPHS_PER_PAGE, (uint32_t)m_glyphs.size()));
+			const uint32_t own = (uint32_t)std::min<size_t>(m_glyphs.size(), m_emojiBase);
+			rasterize(start, std::min<uint32_t>(start + GLYPHS_PER_PAGE, own));
 		}
 		return &m_glyphs[glyph_index];
 	}
@@ -446,6 +460,14 @@ namespace gui
 		{
 			Size size = glyph.getSize(x_scale, y_scale);
 			Rect rec (x, y, x + size.width, y + size.height);
+			if (glyph.isColoured())
+			{
+				// a colour emoji keeps its colours and fades with the text
+				Color tl(1.f, 1.f, 1.f, colours.m_top_left.getAlpha()), tr(1.f, 1.f, 1.f, colours.m_top_right.getAlpha());
+				Color bl(1.f, 1.f, 1.f, colours.m_bottom_left.getAlpha()), br(1.f, 1.f, 1.f, colours.m_bottom_right.getAlpha());
+				m_render.draw(*glyph.getImage(), rec, pen.z, clip_rect, ColorRect(tl, tr, bl, br));
+				return;
+			}
 			m_render.draw(*glyph.getImage(), rec, pen.z, clip_rect, colours);
 			return;
 		}
