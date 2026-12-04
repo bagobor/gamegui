@@ -107,8 +107,8 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
 | Vulkan 1.0 | Linux, macOS (MoltenVK); Windows untested | `guiplatform_vulkan` | `GAMEGUI_RENDERER_VULKAN` | `guitest --renderer vulkan` |
 | Software (CPU) | anywhere C++17 builds | `guiplatform_software` | `GAMEGUI_RENDERER_SOFTWARE` | `guitest --renderer software` |
 
-Each one implements the same `RenderDevice` interface and draws the same pixels. These four
-captures come from the same input replay. The OpenGL, Metal and Vulkan files are identical;
+Each one implements the same `RenderDevice` interface. These four captures come from the same
+input replay. The OpenGL, Metal and Vulkan files are identical;
 the software renderer's differs from them by one colour step in a single pixel:
 
 <table>
@@ -407,7 +407,7 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 build/guitest --script guitest/controls.script
 ```
 
-The script draws the same pixels with every renderer:
+The script runs with every renderer:
 
 ```bash
 build/guitest --renderer metal --script guitest/controls.script
