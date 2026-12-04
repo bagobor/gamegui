@@ -90,7 +90,9 @@ namespace gui
 		void step(float delta);
 
 		struct Stats { std::size_t tracks = 0, paused = 0, writes = 0, layoutWrites = 0; };
-		/// tracks: running now. The others: what the last step did.
+		/// tracks: running now. The others: what the last step did. paused
+		/// counts the tracks that stood still because their window was
+		/// hidden; AnimOptions::runWhenHidden and a track on Visible run on.
 		const Stats& stats() const { return m_stats; }
 
 	private:
@@ -113,6 +115,7 @@ namespace gui
 			bool live = false;
 			bool moves = false;		// a kind that moves between keys; the others step
 			bool layout = false;	// its setter queues a layout solve
+			bool whenHidden = false;	// runs while its window is hidden
 		};
 
 		/// Where a track's time puts it.
@@ -128,6 +131,8 @@ namespace gui
 		AnimHandle start(WindowBase& target, PropId prop, const std::vector<AnimKey>& keys, const AnimOptions& options, const Easing& fromNow);
 		Place locate(const Track& t) const;
 		StyleValue valueAt(const Track& t, float local) const;
+		/// The window, or a window above it, is not visible, or it is not in the root's tree.
+		bool hidden(const WindowBase& target) const;
 		void advance(unsigned index, float delta);
 		/// Writes v unless it is the value asked for last. A step's write
 		/// ends the track when someone else has set the property since, or
@@ -150,7 +155,7 @@ namespace gui
 		std::size_t m_live = 0;
 		unsigned m_serial = 0;	// counts steps
 		// Pos and Size of WindowBase, looked up at the first track
-		PropId m_pos = InvalidProp, m_size = InvalidProp;
+		PropId m_pos = InvalidProp, m_size = InvalidProp, m_visible = InvalidProp;
 		bool m_placeKnown = false;
 		bool m_stepping = false;
 		Stats m_stats;

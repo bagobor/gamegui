@@ -117,6 +117,7 @@ namespace gui
 			const props::class_info window = props::registry::type_of<WindowBase>();
 			m_pos = table.find(window, "Pos");
 			m_size = table.find(window, "Size");
+			m_visible = table.find(window, "Visible");
 			m_placeKnown = true;
 		}
 		if ((prop == m_pos || prop == m_size) && target.isLaidOutByParent())
@@ -197,6 +198,8 @@ namespace gui
 		// a size rule moves between two rules of one kind (see valueAt)
 		t.moves = isContinuous(entry.kind) || entry.kind == ValueKind::SizeRule;
 		t.layout = (entry.flags & PropAffectsLayout) != 0;
+		// a track on Visible is how a hidden window shows itself
+		t.whenHidden = options.runWhenHidden || prop == m_visible;
 
 		m_byTarget.emplace(&target, index);
 		target.m_hasTracks = true;
@@ -468,10 +471,29 @@ namespace gui
 		return true;
 	}
 
+	bool Animator::hidden(const WindowBase& target) const
+	{
+		const WindowBase* w = &target;
+		for (;;)
+		{
+			if (!w->getVisible()) return true;
+			const WindowBase* parent = w->getParent();
+			// a window outside the root's tree is not on screen either
+			if (!parent) return w != &m_system.getRootWindow();
+			w = parent;
+		}
+	}
+
 	void Animator::advance(unsigned index, float delta)
 	{
 		{
 			Track& t = m_tracks[index];
+			// its time stands still while nobody can see the window
+			if (!t.whenHidden && hidden(*t.target))
+			{
+				++m_stats.paused;
+				return;
+			}
 			t.time += static_cast<double>(delta) * t.options.speed;
 		}
 

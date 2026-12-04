@@ -729,6 +729,71 @@ namespace
 		}
 	}
 
+	void test_hidden()
+	{
+		Fixture f;
+		gui::System& sys = f.system;
+		gui::PropertyTable& table = gui::PropertyTable::instance();
+		gui::Animator& a = sys.animator();
+		const gui::Easing linear = gui::Easing::linear();
+		gui::Panel* panel = f.make<gui::Panel>("Panel", "panel", gui::Rect(10.f, 10.f, 110.f, 60.f));
+		if (!panel) return;
+		ProbeWindow* probe = f.probe("probe", panel);
+		const gui::PropId level = table.find(*probe, "Level");
+		gui::AnimOptions forever;
+		forever.repeats = 0;
+
+		// a track waits while a parent is hidden
+		panel->setVisible(false);
+		gui::AnimHandle h = a.animateTo(*probe, level, gui::StyleValue::of(10.f), 1.f, linear, forever);
+		for (int i = 0; i < 10; ++i)
+			a.step(0.1f);
+		CHECK(probe->levelSets == 0 && a.isRunning(h), "a track on a child of a hidden panel writes nothing");
+		CHECK(a.stats().paused == 1 && a.stats().writes == 0 && a.stats().tracks == 1, "the statistics count it as paused");
+		panel->setVisible(true);
+		a.step(0.1f);
+		CHECK(probe->levelSets == 1 && near(probe->level, 1.f), "shown again, it carries on from where its time stood");
+		CHECK(a.stats().paused == 0, "and is no longer paused");
+
+		// and while the window itself is hidden
+		probe->setVisible(false);
+		a.step(0.1f);
+		CHECK(probe->levelSets == 1 && a.stats().paused == 1, "a track on a hidden window waits too");
+		probe->setVisible(true);
+		a.cancel(h);
+
+		// runWhenHidden
+		panel->setVisible(false);
+		gui::AnimOptions always = forever;
+		always.runWhenHidden = true;
+		probe->levelSets = 0;
+		probe->level = 0.f;
+		gui::AnimHandle r = a.animateTo(*probe, level, gui::StyleValue::of(10.f), 1.f, linear, always);
+		a.step(0.5f);
+		CHECK(probe->levelSets == 1 && near(probe->level, 5.f) && a.stats().paused == 0, "runWhenHidden writes while hidden");
+		a.cancel(r);
+
+		// a track on Visible runs on a hidden window, and shows it
+		std::vector<gui::AnimKey> keys(1);
+		keys[0].time = 0.2f;
+		keys[0].value = gui::StyleValue::of(true);
+		a.animate(*panel, table.find(*panel, "Visible"), keys);
+		a.step(0.1f);
+		CHECK(!panel->getVisible(), "a Visible track on a hidden window waits for its key");
+		a.step(0.2f);
+		CHECK(panel->getVisible() && !a.hasTracks(), "then shows the window");
+
+		// a window outside the root's tree counts as hidden
+		std::shared_ptr<ProbeWindow> loose = std::make_shared<ProbeWindow>(sys, "loose");
+		gui::AnimHandle l = a.animateTo(*loose, level, gui::StyleValue::of(10.f), 1.f, linear);
+		a.step(0.5f);
+		CHECK(loose->levelSets == 0 && a.stats().paused == 1 && a.isRunning(l), "a window outside the tree counts as hidden");
+		sys.getRootWindow().add(loose);
+		a.step(0.5f);
+		CHECK(near(loose->level, 5.f), "and runs once it is in");
+		a.cancelAll(*loose);
+	}
+
 	void test_two_systems()
 	{
 		Fixture one;
@@ -763,6 +828,7 @@ int main(int argc, char** argv)
 	test_tracks();
 	test_rules();
 	test_writers();
+	test_hidden();
 	test_two_systems();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
