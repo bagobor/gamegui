@@ -519,7 +519,7 @@ namespace gui
 				// the emoji font's glyphs follow the font's own in the glyph table
 				const uint32_t glyph_base = (m_emojiFont && run.font_handle == m_emojiFont) ? m_emojiBase : 0;
 				const bool rtl = skb_is_rtl((skb_text_direction_t)run.direction);
-				int32_t missing_cluster = -1, missing_seen = 0;
+				int32_t missing_cluster = -1, missing_next = 0;
 				for (int32_t gi = run.glyph_range.start; gi < run.glyph_range.end; ++gi)
 				{
 					const skb_glyph_t& g = glyphs[gi];
@@ -542,22 +542,19 @@ namespace gui
 						if (g.cluster_idx != missing_cluster)
 						{
 							missing_cluster = g.cluster_idx;
-							missing_seen = 0;
+							missing_next = 0;
 						}
+						// each missing glyph takes the next such character:
+						// the cluster is read once, however many it has
 						const skb_cluster_t& cluster = clusters[g.cluster_idx];
 						uint32_t lacking = 0;
-						int32_t skip = missing_seen++;
-						for (int32_t k = 0; k < cluster.text_count; ++k)
+						while (!lacking && missing_next < cluster.text_count)
 						{
+							const int32_t k = missing_next++;
 							const uint32_t c = cps[cluster.text_offset + (rtl ? cluster.text_count - 1 - k : k)];
 							hb_codepoint_t has = 0;
-							if (isIgnorable(c) || (hb_font_get_nominal_glyph(emoji_font, c, &has) && has))
-								continue;
-							if (skip-- == 0)
-							{
+							if (!isIgnorable(c) && !(hb_font_get_nominal_glyph(emoji_font, c, &has) && has))
 								lacking = c;
-								break;
-							}
 						}
 						hb_codepoint_t own = 0;
 						if (lacking && hb_font_get_nominal_glyph(main_font, lacking, &own) && own)

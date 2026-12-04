@@ -219,7 +219,7 @@ namespace
     {
         const int fw = w + 2 * spread, fh = h + 2 * spread;
         // further than the search for the outline reaches
-        const int far = spread + 1;
+        const int limit = spread + 1;
 
         // Which texels of the field are inside the shape, and how far along
         // its row each one is from the nearest texel inside and the nearest
@@ -234,20 +234,20 @@ namespace
             const uint8_t* row = &in [(size_t)y * fw];
             int* ri = &to_in [(size_t)y * fw];
             int* ro = &to_out [(size_t)y * fw];
-            int li = far, lo = 0;
+            int li = limit, lo = 0;
             for (int x = 0; x < fw; ++x)
             {
-                li = std::min (li + 1, far);
-                lo = std::min (lo + 1, far);
+                li = std::min (li + 1, limit);
+                lo = std::min (lo + 1, limit);
                 (row [x] ? li : lo) = 0;
                 ri [x] = li;
                 ro [x] = lo;
             }
-            li = far; lo = 0;
+            li = limit; lo = 0;
             for (int x = fw - 1; x >= 0; --x)
             {
-                li = std::min (li + 1, far);
-                lo = std::min (lo + 1, far);
+                li = std::min (li + 1, limit);
+                lo = std::min (lo + 1, limit);
                 (row [x] ? li : lo) = 0;
                 ri [x] = std::min (ri [x], li);
                 ro [x] = std::min (ro [x], lo);
@@ -262,13 +262,13 @@ namespace
                 // nearest of each row above and below, no further than the spread
                 const bool inside = in [(size_t)y * fw + x] != 0;
                 const std::vector<int>& other = inside ? to_out : to_in;
-                int best = far * far;
+                int best = limit * limit;
                 for (int dy = -spread; dy <= spread; ++dy)
                 {
                     if (dy * dy >= best)
                         continue;
                     const int yy = y + dy;
-                    const int along = (yy < 0 || yy >= fh) ? (inside ? 0 : far) : other [(size_t)yy * fw + x];
+                    const int along = (yy < 0 || yy >= fh) ? (inside ? 0 : limit) : other [(size_t)yy * fw + x];
                     if (along > spread)
                         continue;
                     best = std::min (best, dy * dy + along * along);
