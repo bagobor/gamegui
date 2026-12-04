@@ -47,7 +47,7 @@ namespace gui
 		void err(const std::string& text) { write(error, text); }
 		void crit(const std::string& text) { write(critical, text); }
 
-		virtual void write(level l, const std::string& msg) {l;msg;}
+		virtual void write(level /*l*/, const std::string& /*msg*/) {}
 	};
 
 	extern log s_null_log;

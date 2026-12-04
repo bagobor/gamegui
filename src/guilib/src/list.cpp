@@ -35,7 +35,6 @@ namespace gui
 		float& height;
 		HeightCalcTask(float& h) : height(h) {}
 		void operator () (window_ptr w) { if (w) height += w->getArea().getHeight(); }
-		HeightCalcTask& operator=(const HeightCalcTask& rhs) { rhs; }
 	};
 
 	BaseList::BaseList(System& sys, const std::string& name) 
@@ -287,9 +286,9 @@ namespace gui
 
 	CategorizedList::CategorizedList(System& sys, const std::string& name) 
 	: BaseList(sys, name)
+	, m_indent(0.f)
 	, m_folded(0)
 	, m_unfolded(0)
-	, m_indent(0.f)
 	{
 	}
 
@@ -533,7 +532,7 @@ namespace gui
 		}
 	}
 
-	bool CategorizedList::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
+	bool CategorizedList::onMouseButton(EventArgs::MouseButtons /*btn*/, EventArgs::ButtonState state)
 	{
 		if(state == EventArgs::Up)
 		{

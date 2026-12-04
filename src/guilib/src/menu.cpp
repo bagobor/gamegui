@@ -28,15 +28,15 @@ namespace gui
 
 Menu::Menu(System& sys, const std::string& name) :
 	Panel(sys, name),
+	m_selImg(0),
+	m_selected((size_t)-1),
 	m_fadein(0.f),
 	m_fadeout(0.f),
 	m_itemHeight(16.f),
 	m_maxWidth(512.f),
 	m_minWidth(48.f),
 	m_margin(1.f),
-	m_rightPadding(0.f),
-	m_selected((size_t)-1),
-	m_selImg(0)
+	m_rightPadding(0.f)
 {
 	m_items.reserve(32);
 	m_actualWidth = m_minWidth;

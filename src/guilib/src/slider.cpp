@@ -18,8 +18,8 @@ namespace gui
 		m_inactiveImg(0),
 		m_stopImg(0),
 		m_pos(0.f),
-		m_step(0.f),
-		m_doc(1.f)
+		m_doc(1.f),
+		m_step(0.f)
 	{
 	}
 
@@ -70,7 +70,7 @@ namespace gui
 		return WindowBase::onLoad();
 	}
 
-	bool Slider::onSized(bool update)
+	bool Slider::onSized(bool /*update*/)
 	{
 		updateThumb();
 
@@ -85,7 +85,7 @@ namespace gui
 		m_pos = m_thumb->getProgress();
 	}
 
-	void Slider::onTrack(const events::TrackEvent& e)
+	void Slider::onTrack(const events::TrackEvent& /*e*/)
 	{
 		if(m_thumb)
 		{
@@ -265,7 +265,7 @@ namespace gui
 		return true;
 	}
 
-	void ScrollBar::onIncClick(const events::ClickEvent& e) 
+	void ScrollBar::onIncClick(const events::ClickEvent& /*e*/) 
 	{
 		m_pos += m_step;
 		if(m_pos > 1.f)
@@ -273,7 +273,7 @@ namespace gui
 		m_thumb->setProgress(m_pos);
 	}
 
-	void ScrollBar::onDecClick(const events::ClickEvent& e) 
+	void ScrollBar::onDecClick(const events::ClickEvent& /*e*/) 
 	{
 		m_pos -= m_step;
 		if(m_pos < 0.f)

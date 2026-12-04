@@ -15,12 +15,12 @@ namespace gui
 		virtual ~ScrollPane();
 
 		static const char* GetType() { return "ScrollPane"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual bool onLoad();
-		virtual bool onSized(bool update = true);
-		virtual bool onMouseWheel(int delta);
-		virtual void init(xml::node& node);
+		bool onLoad() override;
+		bool onSized(bool update = true) override;
+		bool onMouseWheel(int delta) override;
+		void init(xml::node& node) override;
 
 		void setTarget(WindowBase* target);
 

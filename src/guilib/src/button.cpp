@@ -108,8 +108,9 @@ bool Button::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 		}
 		invalidate();
 		return true;
+	default:
 		break;
-	};
+	}
 	return false;
 }
 

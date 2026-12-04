@@ -11,9 +11,9 @@ namespace gui
 {
 	Label::Label(System& sys, const std::string& name) :
 		WindowBase(sys, name),
-		m_centred(true),
 		m_format(LeftAligned),
-		m_spacing(1.f)
+		m_spacing(1.f),
+		m_centred(true)
 	{
 		m_shadow_offset = point(1, 1);
 		m_shadow_scale = Size(1.0f, 1.0f);

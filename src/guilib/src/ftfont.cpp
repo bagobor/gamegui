@@ -42,8 +42,8 @@ FreeTypeFont::FreeTypeFont (const std::string& name, const std::string& filename
 	//,m_fontData(0),
 	//m_fontSize(0)
 {
-    if (!ft_usage_count++)
-        FT_Init_FreeType (&ft_lib);
+	if (!ft_usage_count++)
+		FT_Init_FreeType (&ft_lib);
 
 	updateFont();
 }
@@ -451,8 +451,8 @@ size_t FreeTypeFont::memoryUsage() const
 
 void FreeTypeFont::free ()
 {
-    if (!m_fontFace)
-        return;
+	if (!m_fontFace)
+		return;
 
 	// the shaper reads the font data: let go of it first
 	m_shaper.clear();

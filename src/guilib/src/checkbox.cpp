@@ -13,11 +13,11 @@ namespace gui
 {
 	Checkbox::Checkbox(System& sys, const std::string& name):
 		Label(sys, name),
-		m_imgChecked(0),
-		m_imgUnchecked(0),
 		m_checked(false),
 		m_hovered(false),
-		m_pushed(false)
+		m_pushed(false),
+		m_imgUnchecked(0),
+		m_imgChecked(0)
 	{
 		m_imgUncheckedHovered = nullptr;
 		m_imgCheckedHovered = nullptr;
@@ -95,8 +95,9 @@ namespace gui
 				invalidate();
 			}
 			return true;
+		default:
 			break;
-		};
+		}
 		return false;
 	}
 
@@ -144,7 +145,6 @@ namespace gui
 		
 		Rect desttext(finalRect);
 		desttext.m_left += offset + TextSpacing;
-		Color result = m_hovered || m_focus ? Color(1.f, 0.7f, 0.7f) : m_backColor;
 
 		Label::render(desttext, finalClip);	
 	}

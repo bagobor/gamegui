@@ -14,13 +14,13 @@ namespace gui
 {
 	FrameWindow::FrameWindow(System& sys, const std::string& name) :
 		Panel(sys, name),
+		m_captionColor(sys.getSchemeColor("captionText", Color(0.f, 0.f, 0.f))),
 		m_captionLeftImg(0),
 		m_captionRightImg(0),
 		m_captionBackImg(0),
 		m_tracking(false),
 		m_movable(true),
-		m_clampToScreen(true),
-		m_captionColor(sys.getSchemeColor("captionText", Color(0.f, 0.f, 0.f)))
+		m_clampToScreen(true)
 	{
 	}
 

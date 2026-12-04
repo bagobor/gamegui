@@ -18,11 +18,11 @@ namespace gui
 		virtual ~FrameWindow();
 
 		static const char* GetType() { return "FrameWindow"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void rise();
+		void rise() override;
 		
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 		void setFont(const std::string& font);
 		
 		void setCaption(const std::string& text)
@@ -52,16 +52,16 @@ namespace gui
 		}
 		TextFormatting getCaptionFormatting() const { return m_format; }
 
-		virtual bool onMouseMove();
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
-		virtual bool onCaptureLost();
+		bool onMouseMove() override;
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onCaptureLost() override;
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 		/// The caption bar's height: its tallest piece of imagery, 0 without.
 		float getCaptionHeight() const;
 		/// A layout in a frame window starts below the caption.
-		virtual Rect getLayoutInsets() const { return Rect(0.f, getCaptionHeight(), 0.f, 0.f); }
+		Rect getLayoutInsets() const override { return Rect(0.f, getCaptionHeight(), 0.f, 0.f); }
 
 	protected:
 		ImagesetPtr m_imgset;

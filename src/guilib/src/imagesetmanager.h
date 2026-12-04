@@ -220,7 +220,7 @@ namespace gui
 	// Runs once per drawn quad: inline.
 	inline RenderImageInfo Image::getRenderInfo(size_t subimage) const
 	{
-		RenderImageInfo info = { 0 };
+		RenderImageInfo info = {};
 		if(m_parent && subimage < m_data.size())
 		{
 			const SubImage& sb = m_data[subimage];

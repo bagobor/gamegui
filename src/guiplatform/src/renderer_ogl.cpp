@@ -114,8 +114,8 @@ namespace gui
 
 		TextureOGL::TextureOGL(RenderDeviceGL& r)
 			: Texture(r),
-			renderer(r),
-			m_gl_handler(0)
+			m_gl_handler(0),
+			renderer(r)
 		{
 			GL_CHECK(glGenTextures(1, &m_gl_handler));
 			GL_CHECK(glActiveTexture(GL_TEXTURE0));
@@ -225,8 +225,8 @@ namespace gui
 				break;
 			//case gui::Texture::DF_WEBP:
 			//	break;
-			//default:
-			//	break;
+			default:
+				break;
 			}
 			return false;
 		}
@@ -251,7 +251,7 @@ namespace gui
 			{ "a_texCoord", 2, GL_FLOAT, false, sizeof(QuadVertex), sizeof(float)* 2 },
 			{ "a_color", 4, GL_UNSIGNED_BYTE, true, sizeof(QuadVertex), sizeof(float)* 4 },
 			{ "a_sdf", 2, GL_FLOAT, false, sizeof(QuadVertex), offsetof(QuadVertex, sdfEdge) },
-			{ 0 }
+			{}
 		};
 
 		namespace
@@ -263,7 +263,7 @@ namespace gui
 			}
 		}
 
-		RenderDeviceGL::RenderDeviceGL(filesystem_ptr fs, unsigned int max_quads, GetProcAddress get_proc)
+		RenderDeviceGL::RenderDeviceGL(filesystem_ptr fs, unsigned int /*max_quads*/, GetProcAddress get_proc)
 			: filesystem(fs)
 		{
 			viewport.x = viewport.y = 0;
@@ -362,7 +362,6 @@ namespace gui
 
 				float scaleX = 1.f;
 				float scaleY = 1.f;
-				float m_autoScale = true;
 				//if (m_autoScale)
 				//{
 				//	const Size viewport(viewport_size.x, viewport_size.y);
@@ -379,8 +378,6 @@ namespace gui
 				if (m_bufferPos > 0) {
 					m_small_mesh->update_vb(sizeof(QuadVertex)* 4, buffmem, true);
 
-					typedef unsigned short uint16;
-					const unsigned int prim_count = 2 * m_bufferPos / VERTEX_PER_QUAD;
 
 					m_small_mesh->bind();
 
@@ -411,7 +408,6 @@ namespace gui
 			std::size_t draw = 0;
 
 			//setRenderStates();
-			Texture* cur_texture = nullptr;
 
 			float scaleX = scale.width;
 			float scaleY = scale.height;
@@ -429,7 +425,6 @@ namespace gui
 			
 
 			
-			static const unsigned int quad_size = VERTEX_PER_QUAD * sizeof(QuadVertex);
 
 			const BatchInfo* batches = &_batches.front();
 			const QuadInfo* quads = &_quads.front();

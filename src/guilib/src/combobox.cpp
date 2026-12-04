@@ -50,7 +50,7 @@ namespace gui
 		return res;
 	}
 
-	void Combobox::onBtnClick(const events::ClickEvent& e) 
+	void Combobox::onBtnClick(const events::ClickEvent& /*e*/) 
 	{
 		if(m_list)
 		{
@@ -71,7 +71,7 @@ namespace gui
 		}
 	}
 
-	void Combobox::onListClick(const events::ClickEvent& e) 
+	void Combobox::onListClick(const events::ClickEvent& /*e*/) 
 	{
 		static const std::string empty_string;
 		if(m_list)

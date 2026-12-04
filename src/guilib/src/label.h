@@ -15,7 +15,7 @@ namespace gui
 		virtual ~Label();
 
 		static const char* GetType() { return "Label"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
 		void setFont(const std::string& font);
 		const std::string&	getFontName() const;
@@ -38,12 +38,12 @@ namespace gui
 		void setSpacing(float spacing);
 		float getSpacing() const { return m_spacing; }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
-		virtual void init(xml::node& node);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
+		void init(xml::node& node) override;
 
 		/// The text's extent: the widest line by the font, and the lines'
 		/// height. The current size when there is no font or no text.
-		virtual Size getPreferredSize();
+		Size getPreferredSize() override;
 
 	protected:
 		/// Measures m_text with m_font, rounded up to whole pixels. False

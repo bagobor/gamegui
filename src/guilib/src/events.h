@@ -62,7 +62,7 @@ namespace gui
 				subs.push_back(s);
 			}
 
-			void unsubscribe(details::base_listener *listener) {
+			void unsubscribe(details::base_listener *listener) override {
 				typename subcriptions_map::iterator mi = m_subscriptions.begin();
 				while (mi != m_subscriptions.end()) {
 					subscriptions_list &subs = mi->second;
@@ -79,7 +79,7 @@ namespace gui
 				}
 			}
 
-			void unsubscribe(details::base_listener *listener, void *sender)
+			void unsubscribe(details::base_listener *listener, void *sender) override
 			{
 				typename subcriptions_map::iterator mi = m_subscriptions.find(sender);
 				if (mi == m_subscriptions.end()) return;

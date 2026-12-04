@@ -11,7 +11,7 @@ namespace gui
 {
 	namespace ogl_platform
 	{
-		struct RenderDeviceGL;
+		class RenderDeviceGL;
 
 		class TextureOGL : public Texture {
 		public:
@@ -25,7 +25,7 @@ namespace gui
 			explicit TextureOGL(RenderDeviceGL& r);
 			~TextureOGL();
 			
-			void update(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format);
+			void update(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) override;
 
 			bool init(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format);
 			bool init(const std::string& filename);
@@ -51,11 +51,11 @@ namespace gui
 			RenderDeviceGL(filesystem_ptr fs, unsigned int max_quads, GetProcAddress get_proc = nullptr);
 			~RenderDeviceGL();
 
-			TexturePtr createTexture(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format);
-			TexturePtr createTexture(const std::string& filename);
+			TexturePtr createTexture(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) override;
+			TexturePtr createTexture(const std::string& filename) override;
 
-			void renderImmediate(const QuadInfo& q, Texture* texture, bool isAdditive);
-			void render(const Batches& batches, const Quads& quads, size_t num_batches, Size scale);
+			void renderImmediate(const QuadInfo& q, Texture* texture, bool isAdditive) override;
+			void render(const Batches& batches, const Quads& quads, size_t num_batches, Size scale) override;
 			
 			filesystem_ptr filesystem;
 			gpu_program_ptr m_shader;

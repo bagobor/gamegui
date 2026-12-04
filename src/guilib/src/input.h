@@ -194,8 +194,8 @@ public:
 		K_OEM_CLEAR  = 0xFE //Clear key
 	};
 
-	EventArgs() : handled(false), name(nullptr) {}
-	EventArgs(const char* _name) : handled(false), name(_name)
+	EventArgs() : name(nullptr), handled(false) {}
+	EventArgs(const char* _name) : name(_name), handled(false)
 	{
 	}
 
@@ -272,7 +272,7 @@ public:
 class  BinderEventArgs : public EventArgs
 {
 public:
-	BinderEventArgs() : isMouse(false), isKbd(false), isWheel(false), systemkey(0), doubleClick(false) {}
+	BinderEventArgs() : isMouse(false), isKbd(false), isWheel(false), doubleClick(false), systemkey(0) {}
 	virtual ~BinderEventArgs() {}
 	
 	bool isMouse;

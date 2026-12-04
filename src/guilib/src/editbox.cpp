@@ -174,7 +174,7 @@ namespace gui
 		return true;
 	}
 
-	bool Editbox::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
+	bool Editbox::onMouseButton(EventArgs::MouseButtons /*btn*/, EventArgs::ButtonState state)
 	{
 		if(state == EventArgs::Down)
 		{
@@ -356,7 +356,7 @@ namespace gui
 		return Label::onChar(text);
 	}
 
-	bool Editbox::onSized(bool update)
+	bool Editbox::onSized(bool /*update*/)
 	{
 		Label::onSized();
 		setCaretPos(m_caretPos);
@@ -645,7 +645,6 @@ namespace gui
 			caretrect.setSize(imgSize);
 			//caretrect.offset(point(0.f, 2.f));
 
-			float height = m_font->getLineSpacing();
 			float offset = (clip.getHeight() - caretrect.getHeight()) / 2;
 			caretrect.offset(point(0.f, offset));
 

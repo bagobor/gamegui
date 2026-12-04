@@ -5,7 +5,9 @@
 #include "../renderer_ogl.h"
 #include "render_gl.h"
 
-#define BUFFER_OFFSET(i) ((const char*)nullptr + (i))
+#include <cstdint>
+
+#define BUFFER_OFFSET(i) (reinterpret_cast<const void*>(static_cast<uintptr_t>(i)))
 
 int get_gl_shader_type(int type) {
 	static const int gl_types[] = {

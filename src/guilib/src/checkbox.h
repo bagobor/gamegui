@@ -15,24 +15,24 @@ namespace gui
 		virtual ~Checkbox();
 		
 		static const char* GetType() { return "Checkbox"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
 		bool isChecked() const { return m_checked; }
 		void setChecked(bool check);
 
-		virtual bool onMouseEnter();
-		virtual bool onMouseLeave();
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
-		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
+		bool onMouseEnter() override;
+		bool onMouseLeave() override;
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 		/// The box, the space after it and the text; as tall as the taller
 		/// of the box and the text. The box keeps its image's shape at that
 		/// height, the way render() draws it.
-		virtual Size getPreferredSize();
+		Size getPreferredSize() override;
 
 	protected:
 		/// checked (1), hovered (2), held down with the cursor on it (4)

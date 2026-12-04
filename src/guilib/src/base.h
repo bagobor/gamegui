@@ -46,7 +46,7 @@ public:
 	typedef typename children_t::const_iterator child_citer;
 
 	TreeNode() : m_parent(NULL) {}
-	explicit TreeNode(const std::string& name) : m_parent(NULL), m_name(name) {}
+	explicit TreeNode(const std::string& name) : m_name(name), m_parent(NULL) {}
 	virtual ~TreeNode() {
 		for (typename children_t::iterator it = m_children.begin(); it != m_children.end(); ++it)
 			(*it)->setParent(NULL);
@@ -192,9 +192,9 @@ protected:
 		}
 	}
 
-	virtual void onParentChange(T* old_parent)	{old_parent;}
-	virtual void onChildAdd(node_ptr& node)	{node;}
-	virtual void onChildRemove(node_ptr& node) {node;}
+	virtual void onParentChange(T* /*old_parent*/)	{}
+	virtual void onChildAdd(node_ptr& /*node*/)	{}
+	virtual void onChildRemove(node_ptr& /*node*/) {}
 
 protected:
 	std::string m_name;

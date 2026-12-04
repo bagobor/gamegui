@@ -7,8 +7,8 @@ namespace gui
 {
 	DragContainer::DragContainer(System& sys, const std::string& name) :
 		WindowBase(sys, name),
-		m_dropTarget(0),
-		m_dragSubject(0)
+		m_dragSubject(0),
+		m_dropTarget(0)
 	{
 		reset();
 	}

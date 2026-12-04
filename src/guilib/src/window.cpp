@@ -17,33 +17,33 @@ namespace gui
 {
 
 WindowBase::WindowBase(System& sys, const std::string& name) : 
-	m_system(sys),
+	TreeNode<WindowBase>(name),
+	ScriptObject<WindowBase>(sys.getScriptSystem()),
+	m_suspended(false),
+	m_area(0.f, 0.f, 1.f, 1.f),
+	m_alignmentRect(0.f, 0.f, 0.f, 0.f),
+	m_alignment(0),
+	m_stickRect(0.f, 0.f, 0.f, 0.f),
+	m_stick(0),
 	m_visible(true),
 	m_enabled(true),
-	m_area(0.f, 0.f, 1.f, 1.f),
 	m_userData(0),
-	m_focus(false),
-	m_tabstop(false),
-	m_ignoreInputEvents(false),
 	m_alwaysOnTop(false),
+	m_focus(false),
+	m_ignoreInputEvents(false),
+	m_tabstop(false),
 	m_draggable(false),
 	m_acceptDrop(false),
-	m_customDraw(false),
 	m_tooltip(false),
 	m_unsubscribePending(false),
-	m_alignmentRect(0.f, 0.f, 0.f, 0.f),
+	m_customDraw(false),
 	m_invalidated(true),
-	m_alignment(0),
-	m_stick(0),
-	m_stickRect(0.f, 0.f, 0.f, 0.f),
-	m_afterRenderCallback(nullptr),
-	m_suspended(false),
 	m_disableRise(false),
 	m_layoutSolvedSize(-1.f, -1.f),
 	m_layoutAppliedSize(-1.f, -1.f),
 	m_notifyingLayout(false),
-	ScriptObject<WindowBase>(sys.getScriptSystem()),
-	TreeNode<WindowBase>(name)
+	m_system(sys),
+	m_afterRenderCallback(nullptr)
 {
 	m_backColor = Color(1.f, 1.f, 1.f);
 	m_foreColor = sys.getSchemeColor("text", Color(0.f, 0.f, 0.f));
@@ -325,13 +325,13 @@ void WindowBase::checkLayoutSize()
 	}
 }
 
-void WindowBase::onChildAdd(node_ptr& node)
+void WindowBase::onChildAdd(node_ptr& /*node*/)
 {
 	invalidateLayout();
 	invalidate();
 }
 
-void WindowBase::onChildRemove(node_ptr& node)
+void WindowBase::onChildRemove(node_ptr& /*node*/)
 {
 	invalidateLayout();
 	invalidate();
@@ -581,7 +581,7 @@ bool WindowBase::onFocusGained(void)
 	callHandler(&a);
 	return a.handled; 
 }
-bool WindowBase::onFocusLost(WindowBase* newFocus)
+bool WindowBase::onFocusLost(WindowBase* /*newFocus*/)
 {
 	EventArgs a;
 	a.name = "On_FocusLost";

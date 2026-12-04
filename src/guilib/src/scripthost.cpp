@@ -415,7 +415,7 @@ bool ScriptSystem::Load(const std::string& script, const std::string& filename)
 	return true;
 }
 
-bool ScriptSystem::Execute(const std::string& script, const std::string& filename)
+bool ScriptSystem::Execute(const std::string& /*script*/, const std::string& /*filename*/)
 {
 	m_error.clear();
 	int result = lua_pcall(m_state, 0, 0, 0);

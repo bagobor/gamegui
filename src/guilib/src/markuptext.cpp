@@ -95,8 +95,8 @@ namespace gui
 		Label(sys, name),
 		m_textSpacing(1.2f),
 		m_listSpacing(2.0f),
-		m_minWidth(40.f),
 		m_margin(4.f, 4.f, 4.f, 4.f),
+		m_minWidth(40.f),
 		m_parser(sys)
 	{
 	}
@@ -637,7 +637,7 @@ namespace gui
 		std::for_each(p->masked.begin(), p->masked.end(), hoversetter(status));
 	}
 
-	void MarkupText::setTooltipHover(TooltipArea* p)
+	void MarkupText::setTooltipHover(TooltipArea* /*p*/)
 	{
 	}
 

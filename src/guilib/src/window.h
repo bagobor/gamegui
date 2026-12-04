@@ -207,7 +207,7 @@ namespace gui
 		/// clip and its visual state (see draw()). Only this window: a child
 		/// draws from its own state.
 		virtual void invalidate();
-		virtual void render(const Rect& dest, const Rect& clip) {clip;dest;}
+		virtual void render(const Rect& /*dest*/, const Rect& /*clip*/) {}
 
 		/// Whether draw() may reuse the quads render() made last time (see
 		/// System::setDrawCacheMode). On by default; the XML property

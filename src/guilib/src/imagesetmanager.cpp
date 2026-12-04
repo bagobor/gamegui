@@ -9,8 +9,8 @@
 namespace gui
 {
 	Image::Image(Imageset* parent, const std::string& name, const Size& sz, SubImages& data, bool isAdditiveBlend)
-		: m_parent(parent)
-		, m_size(sz)
+		: m_size(sz)
+		, m_parent(parent)
 		, m_name(name)
 		, m_isAdditiveBlend(isAdditiveBlend)
 	{
@@ -314,7 +314,8 @@ namespace gui
 		}
 
 		ImagesetWeakPtr& weak = it->second;
-		if(retval = weak.lock())
+		retval = weak.lock();
+		if(retval)
 			return retval;
 		retval.reset(new Imageset(sys, name, &imgset));
 		weak = retval;
