@@ -271,6 +271,7 @@ The global `gui` is the system (class `System`).
 | `getWindowWithFocus()` | The window that has the keyboard focus, or `nil` |
 | `focusNext()`, `focusPrevious()` | Move the focus as Tab and Shift+Tab do, and return whether it moved. With no focus they start in the frame window in front |
 | `focusMarkShown` | Read/write: whether the focused window is drawn with the scheme's focus mark. A key press sets it and a mouse press clears it |
+| `wantsTextInput` | Read-only: whether the focus is on a box the user can type in |
 | `getTargetWindow(point)` | The window under a point given in root coordinates |
 | `queryCaptureInput(window)` | Sends all mouse input to one window until the capture ends |
 | `setShowCursor(bool)` | Shows or hides the cursor |
@@ -490,6 +491,10 @@ bar:updateLayout()
 | | `selectAll()` | method | Selects the whole text and puts the caret at its end |
 | | `setCaretPos(position)` | method | Moves the caret, kept inside the text; a position inside a character moves to its start |
 | | `readOnly` | read/write | The `ReadOnly` property: the user can select and scroll the text and not change it |
+| | `undo()`, `redo()` | methods | Take the user's last change back, and make it again |
+| | `canUndo`, `canRedo` | read-only | Whether there is a change to take back or to make again |
+| | `multiLine` | read/write | The `MultiLine` property: the text wraps, Return starts a line |
+| | `lineCount`, `firstLine` | read-only | The lines a multi-line box lays its text out in, and the first one it shows, from 0. A one-line box reads 1 and 0 |
 | | `placeholder` | read/write | The `Placeholder` property: text an empty box shows |
 | | `caretBlink` | read/write | Seconds the caret shows and hides for while focused; 0 keeps it shown |
 | | `getText()`, `setText(text)`, `getPassword()`, `setPassword(bool)`, `isNumeric()`, `setNumeric(bool)` | methods | The properties as methods |

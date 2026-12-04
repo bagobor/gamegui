@@ -516,6 +516,16 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 		return true;
 	}
 
+	if (cmd == "compose")
+	{
+		// text an input method is composing at the caret; no text ends the composing
+		std::string text;
+		std::getline(args, text);
+		const size_t from = text.find_first_not_of(' ');
+		m_system->handleComposition(from == std::string::npos ? std::string() : text.substr(from));
+		return true;
+	}
+
 	error = "unknown command " + cmd;
 	return false;
 }

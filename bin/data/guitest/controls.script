@@ -172,9 +172,70 @@ key TAB
 keyup SHIFT
 lua assert(gui:getWindowWithFocus().name == "TestCheck2", "Shift+Tab went to " .. gui:getWindowWithFocus().name)
 # from the last tab stop of the window Tab goes round to the first, never to another window
-lua gui:find("TestWindow.TestCombo"):setInputFocus(true)
+lua gui:find("TestWindow.MoreButton"):setInputFocus(true)
 key TAB
 lua assert(gui:getWindowWithFocus().name == "TestButton", "Tab went to " .. gui:getWindowWithFocus().name)
+
+# Text and states: the button opens the window. Its text box has lines:
+# Return starts one, undo takes typing back a word at a time, redo puts it back
+click TestWindow.MoreButton
+frames 2
+lua assert(gui:find("TestWindow5").visible, "the Text and states window did not open")
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) Gallery.notes = { text = box.text, lines = box.lineCount } assert(box.lineCount >= 6, "the notes wrap to " .. box.lineCount .. " lines")
+click TestWindow5.Notes 100 10
+key END
+key RETURN
+text new line
+frames 2
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(box.lineCount == Gallery.notes.lines + 1, "Return gave " .. box.lineCount .. " lines")
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(string.find(box.text, "type.\nnew line\nReturn", 1, true), "the new line reads " .. box.text)
+lua Gallery.expect("TestWindow5.NotesStatus", (Gallery.notes.lines + 1) .. " lines, undo ready")
+keydown COMMAND
+key Z
+keyup COMMAND
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(string.find(box.text, "type.\nnew \nReturn", 1, true), "undo left " .. box.text)
+keydown COMMAND
+key Z
+key Z
+keyup COMMAND
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(box.text == Gallery.notes.text and not box.canUndo and box.canRedo, "three undos left " .. box.text)
+keydown COMMAND
+keydown SHIFT
+key Z
+keyup SHIFT
+keyup COMMAND
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(box.lineCount == Gallery.notes.lines + 1 and box.canUndo, "redo gave " .. box.lineCount .. " lines")
+# text an input method composes shows at the caret and is no part of the text
+# until it arrives as characters
+lua Gallery.notes.text = to_editbox(gui:find("TestWindow5.Notes")).text
+compose kana
+frames 2
+lua assert(to_editbox(gui:find("TestWindow5.Notes")).text == Gallery.notes.text, "composed text got into the box")
+key BACK
+lua assert(to_editbox(gui:find("TestWindow5.Notes")).text == Gallery.notes.text, "a key changed the text while it was composed")
+compose
+text ok
+lua local box = to_editbox(gui:find("TestWindow5.Notes")) assert(string.find(box.text, "type.\nok\nReturn", 1, true), "the composed text arrived as " .. box.text)
+# the wheel scrolls the box once it has more lines than it shows
+key RETURN
+key RETURN
+key RETURN
+key RETURN
+frames 2
+lua assert(to_editbox(gui:find("TestWindow5.Notes")).firstLine == 0, "the box scrolled with its caret in sight")
+wheel -1
+frames 2
+lua assert(to_editbox(gui:find("TestWindow5.Notes")).firstLine > 0, "the wheel did not scroll the text box")
+# the disabled controls take no click until the check box enables them
+click TestWindow5.DisabledCheck 8 9
+lua assert(to_checkbox(gui:find("TestWindow5.DisabledCheck")).checked, "a disabled check box was unchecked")
+click TestWindow5.EnableAll 8 9
+lua assert(gui:find("TestWindow5.DisabledButton").enabled and gui:find("TestWindow5.DisabledSlider").enabled, "Enable them left the controls disabled")
+click TestWindow5.DisabledCheck 8 9
+lua assert(not to_checkbox(gui:find("TestWindow5.DisabledCheck")).checked, "the enabled check box took no click")
+click TestWindow.MoreButton
+frames 2
+lua assert(not gui:find("TestWindow5").visible, "the Text and states window did not close")
 
 # Tooltip of the button
 move TestWindow.TestButton

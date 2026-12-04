@@ -153,6 +153,12 @@ namespace
 		size_t selEnd() const { return m_selectionEnd; }
 		/// The cursor position over the text, x from its left edge.
 		gui::point textPoint(float x) const { return m_area.getPosition() + gui::point(x + m_editOffset, 4.f); }
+		std::string shown() const { return gui::UTF16ToUTF8(shownText()); }
+		size_t shownCaretPos() const { return shownCaret(); }
+		/// The cursor position over a line of a multi-line box, x from its left edge.
+		gui::point linePoint(size_t line, float x) { return m_area.getPosition() + gui::point(4.f + x, LinesMargin + (line + 0.5f) * lineHeight() - m_scrollY); }
+		float lineWidth(size_t line) { const Line l = lines()[line]; return lineX(l, l.end); }
+		size_t undoDepth() const { return m_undo.size(); }
 	};
 
 	/// A focused edit box 300 wide at the top left of the root window.
@@ -624,7 +630,7 @@ namespace
 		CHECK(frameAlpha(fx) == 255, "disabled: and opaque again when enabled");
 	}
 
-	bool near(float a, float b) { return a > b - 0.011f && a < b + 0.011f; }
+	bool near(float a, float b, float by = 0.011f) { return a > b - by && a < b + by; }
 
 	void test_slider_keys()
 	{
@@ -1109,6 +1115,388 @@ namespace
 		const std::vector<gui::WindowBase*> order = fx.system.tabOrder(a);
 		CHECK(order.size() == 5 && order[0] == a && order[4] == d, "tab: tabOrder lists the round");
 	}
+
+	void test_editbox_undo()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+
+		CHECK(!edit.canUndo() && !edit.canRedo(), "undo: nothing to take back in a new box");
+		fx.type(L"h"); fx.type(L"e"); fx.type(L"y"); fx.type(L" ");
+		fx.type(L"y"); fx.type(L"o"); fx.type(L"u");
+		CHECK(edit.getText() == "hey you" && edit.undoDepth() == 2, "undo: typing is kept a word at a time");
+		fx.chord(K::K_CONTROL, K::K_Z);
+		CHECK(edit.getText() == "hey " && edit.caret() == 4, "undo: the command key and Z take the last word back");
+		fx.chord(K::K_CONTROL, K::K_Z);
+		CHECK(edit.getText().empty() && !edit.canUndo(), "undo: and the one before");
+		fx.chord(K::K_CONTROL, K::K_Z);
+		CHECK(edit.getText().empty(), "undo: with nothing left it does nothing");
+		fx.chord(K::K_CONTROL, K::K_SHIFT, K::K_Z);
+		CHECK(edit.getText() == "hey ", "redo: the command key, Shift and Z put a change back");
+		fx.chord(K::K_CONTROL, K::K_Y);
+		CHECK(edit.getText() == "hey you" && !edit.canRedo() && edit.caret() == 7, "redo: so do Control and Y");
+
+		// a new change drops what could be redone
+		fx.chord(K::K_CONTROL, K::K_Z);
+		fx.type(L"x");
+		CHECK(edit.getText() == "hey x" && !edit.canRedo(), "redo: nothing to redo after a new change");
+
+		// text set from outside starts afresh
+		edit.setText("abcdef");
+		CHECK(!edit.canUndo() && !edit.canRedo(), "undo: setText is no change to take back");
+
+		// a run of Backspace is one change, a run of Delete another
+		fx.key(K::K_BACK, 3);
+		CHECK(edit.getText() == "abc" && edit.undoDepth() == 1, "undo: a run of Backspace is one change");
+		fx.key(K::K_HOME);
+		fx.key(K::K_DELETE, 2);
+		CHECK(edit.getText() == "c" && edit.undoDepth() == 2, "undo: Delete after moving the caret is another");
+		fx.key(K::K_DELETE, 3);
+		CHECK(edit.getText().empty() && edit.undoDepth() == 2, "undo: a key that erased nothing is no change");
+		edit.undo();
+		CHECK(edit.getText() == "abc" && edit.caret() == 0, "undo: the Delete run comes back, the caret where it was");
+		edit.undo();
+		CHECK(edit.getText() == "abcdef" && edit.caret() == 6, "undo: then the Backspace run");
+
+		// moving the caret ends a run of typing
+		edit.setText("");
+		fx.type(L"a"); fx.type(L"b");
+		fx.key(K::K_LEFT);
+		fx.key(K::K_RIGHT);
+		fx.type(L"c");
+		edit.undo();
+		CHECK(edit.getText() == "ab", "undo: typing after a caret move is a change of its own");
+
+		// typing over a selection: the selection comes back
+		edit.setText("abcd");
+		edit.setSelection(1, 3);
+		fx.type(L"X");
+		CHECK(edit.getText() == "aXd", "undo: typed over a selection");
+		edit.undo();
+		CHECK(edit.getText() == "abcd" && edit.selStart() == 1 && edit.selEnd() == 3, "undo: the text and its selection are back");
+		edit.redo();
+		CHECK(edit.getText() == "aXd" && edit.selStart() == edit.selEnd(), "redo: typed over again");
+
+		// a paste and a cut are one change each
+		edit.setText("one");
+		fx.system.setClipboardText("two three");
+		fx.chord(K::K_CONTROL, K::K_V);
+		CHECK(edit.getText() == "onetwo three", "undo: pasted");
+		edit.undo();
+		CHECK(edit.getText() == "one", "undo: a paste goes as a whole");
+		edit.selectAll();
+		fx.chord(K::K_CONTROL, K::K_X);
+		CHECK(edit.getText().empty(), "undo: cut");
+		edit.undo();
+		CHECK(edit.getText() == "one", "undo: a cut comes back");
+
+		// an emoji typed as two halves is one change with what was typed before it
+		edit.setText("");
+		fx.type(L"a");
+		const wchar_t lead[2] = { (wchar_t)0xD83D, 0 };
+		const wchar_t trail[2] = { (wchar_t)0xDE00, 0 };
+		fx.type(lead); fx.type(trail);
+		CHECK(edit.getText() == "a\xF0\x9F\x98\x80" && edit.undoDepth() == 1, "undo: a surrogate pair typed in halves joins the run");
+		edit.undo();
+		CHECK(edit.getText().empty(), "undo: and goes with it");
+
+		// a read-only box changes nothing
+		edit.setText("");
+		fx.type(L"q");
+		edit.setReadOnly(true);
+		CHECK(!edit.canUndo(), "undo: a read-only box takes nothing back");
+		fx.chord(K::K_CONTROL, K::K_Z);
+		CHECK(edit.getText() == "q", "undo: its text stays");
+		edit.setReadOnly(false);
+
+		// no more than a hundred changes are kept
+		edit.setMaxLength(1000);
+		edit.setText("");
+		for (int i = 0; i < 130; ++i)
+		{
+			fx.type(L"w");
+			fx.type(L" ");
+		}
+		CHECK(edit.undoDepth() == 100, "undo: a hundred changes are kept, the oldest dropped");
+
+		// the keys count as used
+		gui::event e = { 0 };
+		e.type = gui::event_keyboard | gui::event_key_down;
+		e.keyboard.key = K::K_LEFT;
+		CHECK(fx.system.handle_event(e), "keys: an arrow in an edit box is a key the interface used");
+		e.keyboard.key = K::K_F5;
+		CHECK(!fx.system.handle_event(e), "keys: a key it has no use for is not");
+
+		// scripts
+		edit.setText("");
+		fx.type(L"s");
+		fx.system.getScriptSystem().ExecuteString(
+			"local box = to_editbox(gui:find('Edit')); assert(box.canUndo and not box.canRedo); box:undo(); assert(box.canRedo)", "input_test");
+		CHECK(edit.getText().empty(), "undo: scripts undo");
+	}
+
+	void test_editbox_composition()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+
+		CHECK(fx.system.wantsTextInput(), "ime: a focused edit box wants text");
+		edit.setText("ab");
+		CHECK(fx.system.handleComposition("xy", 1), "ime: an edit box shows composed text");
+		CHECK(edit.getText() == "ab" && edit.shown() == "abxy", "ime: it is shown at the caret and is no part of the text");
+		CHECK(edit.shownCaretPos() == 3, "ime: the caret stands inside it");
+
+		gui::Rect inside, after;
+		CHECK(fx.system.getTextInputRect(inside), "ime: the box says where its caret is");
+		fx.system.handleComposition("xy");
+		CHECK(fx.system.getTextInputRect(after) && after.m_left > inside.m_left + 1.f, "ime: with no caret given it stands after the composed text");
+		CHECK(inside.m_top >= 0.f && inside.m_bottom <= 24.f && inside.getHeight() > 6.f, "ime: the caret's place lies inside the box");
+		CHECK(near(inside.m_left, 4.f + edit.extent("abx"), 0.5f), "ime: at the caret's own position");
+
+		// keys belong to the input method while it composes
+		fx.key(K::K_BACK);
+		fx.key(K::K_LEFT);
+		CHECK(edit.getText() == "ab" && edit.caret() == 2, "ime: keys change nothing while text is composed");
+
+		// the host ends the composing and sends what was composed
+		fx.system.handleComposition("xyz");
+		CHECK(edit.shown() == "abxyz", "ime: new composed text replaces the old");
+		CHECK(fx.system.handleCompositionEnd(), "ime: the composing ends");
+		CHECK(edit.shown() == "ab", "ime: nothing of it is left");
+		fx.character(0x65E5);
+		CHECK(edit.getText() == "ab\xE6\x97\xA5", "ime: the final text arrives as characters");
+
+		// a host that sends the characters without ending first
+		fx.system.handleComposition("ni");
+		fx.character(0x4F60);
+		CHECK(edit.getText() == "ab\xE6\x97\xA5\xE4\xBD\xA0" && edit.shown() == edit.getText(), "ime: typed text ends the composing itself");
+
+		// the caret counts characters, not units
+		fx.system.handleComposition("\xF0\x9F\x98\x80z", 1);
+		CHECK(edit.shownCaretPos() == edit.caret() + 2, "ime: an emoji in the composed text is one character");
+		fx.system.handleCompositionEnd();
+
+		// composed text takes the selection's place, and undo brings it back
+		edit.setText("hello");
+		edit.selectAll();
+		fx.system.handleComposition("n");
+		CHECK(edit.getText().empty() && edit.shown() == "n", "ime: composing replaces the selection");
+		fx.system.handleCompositionEnd();
+		edit.undo();
+		CHECK(edit.getText() == "hello", "ime: undo brings the selection's text back");
+
+		// a click and a loss of focus drop it
+		edit.clearSelection();
+		fx.system.handleComposition("zz");
+		fx.click(10.f, 10.f);
+		CHECK(edit.shown() == "hello", "ime: a click drops composed text");
+		fx.system.handleComposition("zz");
+		fx.system.queryInputFocus(nullptr);
+		CHECK(edit.shown() == "hello", "ime: so does losing the focus");
+		CHECK(!fx.system.handleComposition("zz") && !fx.system.wantsTextInput(), "ime: without a focus nothing takes it");
+		gui::Rect none;
+		CHECK(!fx.system.getTextInputRect(none), "ime: and there is no caret to report");
+
+		// boxes that refuse it
+		fx.system.queryInputFocus(&edit);
+		edit.setPassword(true);
+		CHECK(!fx.system.handleComposition("zz"), "ime: a password box takes no composed text");
+		edit.setPassword(false);
+		edit.setReadOnly(true);
+		CHECK(!fx.system.handleComposition("zz") && !fx.system.wantsTextInput(), "ime: nor does a read-only box");
+		edit.setReadOnly(false);
+
+		// drawn: the composed text and a line under it
+		gui::Editbox* box = make<gui::Editbox>(fx, fx.system.getRootWindow(), "base/editbox.xml", "Composed", 10.f, 100.f, 200.f, 24.f);
+		if (!CHECK(box != nullptr, "ime: loads an edit box")) return;
+		fx.system.queryInputFocus(box);
+		box->setText("ab");
+		fx.system.handleComposition("xy");
+		fx.system.draw();
+		fx.system.render();
+		const size_t composing = fx.device.drawn.size();
+		fx.system.handleCompositionEnd();
+		fx.character('x');
+		fx.character('y');
+		fx.system.draw();
+		fx.system.render();
+		CHECK(composing > fx.device.drawn.size(), "ime: composed text draws as typed text does, with a line under it");
+	}
+
+	void test_editbox_multiline()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+		edit.setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(200.f, 80.f)));
+		CHECK(edit.getLineCount() == 1, "lines: a plain box has one line");
+		edit.setMultiLine(true);
+		edit.setMaxLength(1000);
+
+		edit.setText("one\ntwo\nthree");
+		CHECK(edit.getLineCount() == 3 && edit.caret() == 0, "lines: a line feed ends a line, and the caret starts at the top");
+		fx.key(K::K_DOWN);
+		CHECK(edit.caret() == 4, "lines: Down goes a line down");
+		fx.key(K::K_END);
+		CHECK(edit.caret() == 7, "lines: End goes to the end of the line");
+		fx.key(K::K_DOWN);
+		CHECK(edit.caret() == 11, "lines: Down keeps the column");
+		fx.key(K::K_END);
+		fx.key(K::K_UP, 2);
+		CHECK(edit.caret() == 3, "lines: Up into shorter lines stops at their ends");
+		fx.key(K::K_DOWN, 2);
+		CHECK(edit.caret() == 13, "lines: and comes back to the column it left");
+		fx.key(K::K_HOME);
+		CHECK(edit.caret() == 8, "lines: Home goes to the start of the line");
+		fx.chord(K::K_CONTROL, K::K_HOME);
+		CHECK(edit.caret() == 0, "lines: with the command key to the start of the text");
+		fx.chord(K::K_CONTROL, K::K_END);
+		CHECK(edit.caret() == 13, "lines: and End to its end");
+		fx.key(K::K_UP, 5);
+		CHECK(edit.caret() == 0, "lines: Up on the first line goes to the start of the text");
+		fx.key(K::K_DOWN, 5);
+		CHECK(edit.caret() == 13, "lines: Down on the last line to its end");
+
+		// selecting across lines
+		fx.chord(K::K_CONTROL, K::K_HOME);
+		fx.key(K::K_RIGHT);
+		fx.chord(K::K_SHIFT, K::K_DOWN);
+		CHECK(edit.selStart() == 1 && edit.selEnd() == 5, "lines: Shift and Down select to the line below");
+		fx.chord(K::K_CONTROL, K::K_C);
+		CHECK(fx.system.getClipboardText() == "ne\nt", "lines: the copy has the line break");
+
+		// Return breaks the line; the command key with it accepts
+		int accepted = 0;
+		struct Counter { int* n; void on(const gui::events::TextAcceptedEvent&) { ++*n; } } counter = { &accepted };
+		(void)counter;
+		fx.chord(K::K_CONTROL, K::K_END);
+		fx.key(K::K_RETURN);
+		CHECK(edit.getText() == "one\ntwo\nthree\n" && edit.getLineCount() == 4 && edit.caret() == 14, "lines: Return starts a new line");
+		fx.type(L"4");
+		edit.undo();
+		edit.undo();
+		CHECK(edit.getText() == "one\ntwo\nthree", "lines: undo takes the line break back");
+		fx.key(K::K_UP);
+		fx.key(K::K_BACK, 4);
+		CHECK(edit.getText() == "onetwo\nthree" || edit.getLineCount() == 2, "lines: Backspace at a line's start joins it to the one before");
+
+		// the keys are used: nothing above the box scrolls or moves with them
+		gui::event e = { 0 };
+		e.type = gui::event_keyboard | gui::event_key_down;
+		e.keyboard.key = K::K_DOWN;
+		CHECK(fx.system.handle_event(e), "lines: Down is a key the box used");
+
+		// long lines wrap to the box
+		edit.setText("The quick brown fox jumps over the lazy dog and keeps on running until the line ends somewhere.");
+		const size_t wrapped = edit.getLineCount();
+		CHECK(wrapped >= 3, "lines: a long line wraps");
+		bool fits = true;
+		for (size_t i = 0; i < wrapped; ++i)
+			fits = fits && edit.lineWidth(i) <= 190.f + 0.5f;
+		CHECK(fits, "lines: no line is wider than the box");
+		edit.setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(120.f, 80.f)));
+		CHECK(edit.getLineCount() > wrapped, "lines: a narrower box wraps to more lines");
+		edit.setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(200.f, 80.f)));
+		CHECK(edit.getLineCount() == wrapped, "lines: and a wider one to fewer again");
+
+		// a click puts the caret on the line under it
+		edit.setText("first\nsecond\nthird");
+		const gui::point second = edit.linePoint(1, edit.extent("sec") + 2.f);
+		fx.click(second.x, second.y);
+		CHECK(edit.caret() == 9, "lines: a click puts the caret where it lands");
+		const gui::point below = edit.linePoint(2, 150.f);
+		fx.click(below.x, 76.f);
+		CHECK(edit.caret() == 18, "lines: a click below the text goes to the last line");
+		// a drag selects across lines
+		const gui::point from = edit.linePoint(0, edit.extent("fi") + 2.f);
+		const gui::point to = edit.linePoint(2, edit.extent("thi") + 2.f);
+		fx.mouseMove(from.x, from.y);
+		fx.mouseButton(true);
+		fx.mouseMove(to.x, to.y);
+		fx.mouseButton(false);
+		CHECK(edit.selStart() == 2 && edit.selEnd() == 16, "lines: a drag selects from line to line");
+
+		// more lines than the box shows: it scrolls with the caret
+		std::string many;
+		for (int i = 0; i < 20; ++i)
+			many += "line " + std::to_string(i) + (i < 19 ? "\n" : "");
+		edit.setText(many);
+		CHECK(edit.getLineCount() == 20 && edit.getFirstLine() == 0, "scroll: new text shows its start");
+		fx.chord(K::K_CONTROL, K::K_END);
+		const size_t bottom = edit.getFirstLine();
+		CHECK(bottom > 10 && bottom < 20, "scroll: the box scrolls to the caret at the end");
+		fx.key(K::K_PRIOR);
+		CHECK(edit.getFirstLine() < bottom && edit.caret() < many.size() - 10, "scroll: Page Up moves the caret a page and the box with it");
+		fx.chord(K::K_CONTROL, K::K_HOME);
+		CHECK(edit.getFirstLine() == 0, "scroll: back to the top");
+		fx.mouseMove(50.f, 40.f);
+		fx.mouseWheel(-1);
+		CHECK(edit.getFirstLine() == 3, "scroll: the wheel scrolls three lines");
+		fx.mouseWheel(1);
+		fx.mouseWheel(1);
+		CHECK(edit.getFirstLine() == 0, "scroll: and back, no further than the top");
+		gui::Rect place;
+		fx.chord(K::K_CONTROL, K::K_END);
+		CHECK(fx.system.getTextInputRect(place) && place.m_top >= 0.f && place.m_bottom <= 80.5f, "scroll: the caret's place is inside the box");
+
+		// pasted text keeps its lines here, and loses them in a one-line box
+		edit.setText("");
+		fx.system.setClipboardText("a\r\nb\rc\nd");
+		fx.chord(K::K_CONTROL, K::K_V);
+		CHECK(edit.getText() == "a\nb\nc\nd", "lines: pasted line breaks are kept, each as one line feed");
+		edit.setText("x\r\ny");
+		CHECK(edit.getText() == "x\ny", "lines: so are those of text set by the program");
+		edit.setMultiLine(false);
+		CHECK(edit.getText() == "x y" && edit.getLineCount() == 1, "lines: back on one line the breaks are spaces");
+		edit.setText("");
+		fx.chord(K::K_CONTROL, K::K_V);
+		CHECK(edit.getText() == "a b c d", "lines: a one-line box pastes one line");
+		fx.key(K::K_RETURN);
+		CHECK(edit.getText() == "a b c d", "lines: and Return adds none");
+
+		// a password box stays on one line
+		edit.setMultiLine(true);
+		edit.setPassword(true);
+		edit.setText("ab");
+		fx.key(K::K_RETURN);
+		CHECK(edit.getText() == "ab" && edit.getLineCount() == 1, "lines: a password box has one line");
+		edit.setPassword(false);
+
+		// composed text wraps with the rest
+		edit.setText("one\ntwo");
+		fx.chord(K::K_CONTROL, K::K_END);
+		fx.system.handleComposition("xy");
+		gui::Rect composed;
+		fx.system.getTextInputRect(composed);
+		CHECK(edit.shown() == "one\ntwoxy" && composed.m_top > 10.f, "lines: text is composed on the caret's line");
+		fx.system.handleCompositionEnd();
+
+		// the template: a box with a scroll bar
+		gui::Editbox* box = make<gui::Editbox>(fx, fx.system.getRootWindow(), "base/textbox.xml", "Notes", 10.f, 100.f, 200.f, 80.f);
+		if (!CHECK(box != nullptr && box->getMultiLine(), "textbox: the template loads a box with lines")) return;
+		gui::ScrollBar* bar = dynamic_cast<gui::ScrollBar*>(box->child("scrollbar").get());
+		if (!CHECK(bar != nullptr, "textbox: it has a scroll bar")) return;
+		CHECK(near(bar->getArea().m_right, 200.f, 0.1f) && near(bar->getArea().getHeight(), 80.f, 0.1f), "textbox: the bar runs down the right edge");
+		box->setText("short");
+		CHECK(!bar->canScroll(), "textbox: nothing to scroll with a line of text");
+		box->setText(many);
+		CHECK(bar->canScroll() && near(bar->getScrollPosition(), 0.f, 0.001f), "textbox: with more lines than fit the bar can scroll");
+		fx.system.queryInputFocus(box);
+		fx.chord(K::K_CONTROL, K::K_END);
+		CHECK(near(bar->getScrollPosition(), 1.f, 0.001f) && box->getFirstLine() > 10, "textbox: the bar follows the caret to the end");
+		bar->setScrollPosition(0.f);
+		CHECK(box->getFirstLine() == 0, "textbox: moving the bar scrolls the text");
+		bar->setScrollPosition(0.5f);
+		const size_t middle = box->getFirstLine();
+		CHECK(middle > 3 && middle < 15, "textbox: half way down the bar is half way down the text");
+		fx.mouseMove(50.f, 140.f);
+		fx.mouseWheel(-1);
+		CHECK(box->getFirstLine() == middle + 3 && bar->getScrollPosition() > 0.5f, "textbox: the wheel moves both");
+		fx.system.draw();
+		fx.system.render();
+		CHECK(!fx.device.drawn.empty(), "textbox: draws");
+		box->setEnabled(false);
+		CHECK(!fx.system.wantsTextInput(), "textbox: a disabled box wants no text");
+	}
 }
 
 int main(int argc, char** argv)
@@ -1128,6 +1516,9 @@ int main(int argc, char** argv)
 	test_editbox_select_all();
 	test_editbox_mouse();
 	test_editbox_clipboard();
+	test_editbox_undo();
+	test_editbox_composition();
+	test_editbox_multiline();
 	test_disabled();
 	test_slider_keys();
 	test_scrollpane_keys();

@@ -262,6 +262,16 @@ namespace gui
 		/// A key the focused window inside this one made no use of. The
 		/// windows around the focus are asked from the inside out, so a
 		/// scroll pane pages while a button in it has the focus.
+		/// Text an input method is composing, with the caret inside it
+		/// (in wchar_t units); empty text ends the composing. True from a
+		/// window that shows it.
+		virtual bool onComposition(const std::wstring& /*text*/, size_t /*caret*/) { return false; }
+		/// Where the window's caret is, in screen GUI units, for the host
+		/// to place the input method's candidate window. False from a
+		/// window with no caret.
+		virtual bool getTextInputRect(Rect& /*out*/) { return false; }
+		/// True from a window the user types text into.
+		virtual bool wantsTextInput() const { return false; }
 		virtual bool onUnusedKey(EventArgs::Keys key, EventArgs::ButtonState state) { return false; }
 		virtual bool onCaptureGained(void);
 		virtual bool onCaptureLost(void);

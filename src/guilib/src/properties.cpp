@@ -228,6 +228,7 @@ namespace gui
 				.reg("Numeric", &Editbox::isNumeric, &Editbox::setNumeric)
 				.reg("ReadOnly", &Editbox::getReadOnly, &Editbox::setReadOnly)
 				.reg("Placeholder", &Editbox::getPlaceholder, &Editbox::setPlaceholder)
+				.reg("MultiLine", &Editbox::getMultiLine, &Editbox::setMultiLine)
 				.reg("CaretBlink", &Editbox::getCaretBlink, &Editbox::setCaretBlink);
 			registry::class_<Combobox>("Combobox").base<Editbox>();
 			registry::class_<KeyBinder>("KeyBinder").base<Label>();

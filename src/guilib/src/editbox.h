@@ -1,11 +1,16 @@
 #pragma once
 #include "label.h"
 
+#include <vector>
+
 namespace gui
 {
 	class Image;
 	class Imageset;
 	typedef std::shared_ptr<Imageset> ImagesetPtr;
+
+	class ScrollBar;
+	namespace events { struct TrackEvent; }
 
 	class  Editbox : public Label
 	{
@@ -47,6 +52,32 @@ namespace gui
 		virtual bool onCaptureLost();
 		bool onTick(float delta) override;
 		virtual bool onSized(bool update = true);
+		virtual bool onLoad();
+		/// Scrolls a multi-line box that has more lines than it shows.
+		virtual bool onMouseWheel(int delta);
+		/// Shows the text an input method is composing at the caret,
+		/// underlined; it is no part of the box's text until it is typed.
+		/// A read-only, a password or a numeric box refuses it.
+		virtual bool onComposition(const std::wstring& text, size_t caret);
+		virtual bool getTextInputRect(Rect& out);
+		virtual bool wantsTextInput() const { return !m_readOnly; }
+
+		/// Takes the last change back: typed characters go a word at a
+		/// time, a paste or a cut as one. Nothing in a read-only box.
+		void undo();
+		/// Makes the change undo() took back again.
+		void redo();
+		bool canUndo() const { return !m_readOnly && !m_undo.empty(); }
+		bool canRedo() const { return !m_readOnly && !m_redo.empty(); }
+
+		/// A multi-line box wraps its text to its width, breaks the line
+		/// on Return and scrolls up and down. A password or a numeric box
+		/// stays on one line.
+		void setMultiLine(bool multi);
+		bool getMultiLine() const { return m_multiLine; }
+		/// The first line shown, counted from 0, of a multi-line box.
+		size_t getFirstLine();
+		size_t getLineCount();
 
 		void clearSelection();
 		void setSelection(size_t start, size_t end);
@@ -97,6 +128,8 @@ namespace gui
 		int visualState() override { return m_focus && m_focusImg ? 1 : 0; }
 		bool drawsFocusLook() const override { return m_focusImg != nullptr; }
 
+		enum EditKind { EditNone, EditType, EditErase, EditOther };
+
 		size_t	getTextIndexAtPoint(const point& pt);	
 		void	clampCaret();
 		/// Moves the caret; with extend the selection follows it from the
@@ -110,13 +143,54 @@ namespace gui
 		void	handleBackspace();
 		/// Puts units in place of the selection, or at the caret, and the
 		/// caret after them. The caller has checked that they fit.
-		void	replaceSelection(const std::wstring& units);
+		void	replaceSelection(const std::wstring& units, EditKind kind = EditOther);
+		/// The caret's top left corner inside the box, and its height.
+		void	caretPlace(point& at, float& height);
+		/// The start or the end of the caret's line in a multi-line box.
+		size_t	lineEdge(bool end);
+		void	renderLines(const Rect& finalRect, const Rect& finalClip);
 
 		/// The text as drawn: in a password box one mask per character (a
 		/// grapheme cluster, such as an emoji sequence, is one).
 		std::wstring shownText() const;
 		/// A caret offset into m_editText as an offset into shownText().
 		size_t	shownPos(size_t pos) const;
+		/// Where the caret is drawn, as an offset into shownText(): inside
+		/// the text being composed while there is some.
+		size_t	shownCaret() const;
+
+		/// Keeps the text as it is for undo(), before a change of this
+		/// kind. Typing joins the typing before it, erasing the erasing.
+		void	rememberForUndo(EditKind kind);
+		struct EditState
+		{
+			std::wstring text;
+			size_t caret = 0, selectionStart = 0, selectionEnd = 0;
+		};
+		void	restore(const EditState& state);
+		/// Typed text, a line break or a committed composition.
+		void	insertTyped(const std::wstring& units);
+
+		/// Room kept free above and below the lines of a multi-line box.
+		static constexpr float LinesMargin = 5.f;
+		/// True for a box that lays its text out in lines.
+		bool	multi() const { return m_multiLine && !m_password && !m_numeric; }
+		/// A line of a multi-line box: the characters [begin, end) of
+		/// shownText(). The break it ends at (a line feed, the space it
+		/// wrapped at) lies between end and the next line's begin.
+		struct Line { size_t begin = 0, end = 0; };
+		const std::vector<Line>& lines();
+		size_t	lineAt(size_t shown);
+		float	lineX(const Line& line, size_t shown);
+		float	lineHeight() const;
+		/// The height the lines are shown in, and the width they wrap to.
+		float	viewHeight() const;
+		float	wrapWidth() const;
+		/// The caret one line (or 'by' lines) up or down, kept in its column.
+		void	moveCaretByLines(long by, bool extend);
+		void	scrollTo(float offset);
+		void	updateScrollBar();
+		void	onTrack(const events::TrackEvent& e);
 
 	protected:
 		ImagesetPtr m_imgset;
@@ -143,6 +217,26 @@ namespace gui
 		float	m_caretTime = 0.f;
 		bool	m_caretShown = true;
 		std::string m_placeholder;
+
+		std::vector<EditState> m_undo;
+		std::vector<EditState> m_redo;
+		EditKind m_lastEdit = EditNone;
+		size_t	m_lastEditCaret = 0;
+
+		std::wstring m_composition;	// text an input method is composing at the caret
+		size_t	m_compCaret = 0;	// the caret inside it
+
+		bool	m_multiLine = false;
+		float	m_scrollY = 0.f;	// how far a multi-line box is scrolled down
+		float	m_goalX = -1.f;		// the column Up and Down keep; -1 for none
+		ScrollBar* m_scroll = nullptr;	// optional child "scrollbar" of a multi-line box
+		std::vector<Line> m_lines;	// lines of m_linesText at m_linesWidth
+		std::wstring m_linesText;
+		float	m_linesWidth = -1.f;
+		const Font* m_linesFont = nullptr;
+		float	m_linesSpacing = 0.f;
+		bool	m_linesValid = false;
+		bool	m_barSync = false;	// the box is moving the bar itself
 	};
 
 	class  KeyBinder : public Label

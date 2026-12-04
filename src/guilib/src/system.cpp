@@ -7,6 +7,7 @@
 
 #include "renderer.h"
 #include "renderhelper.h"
+#include "utils.h"
 #include "dragcontainer.h"
 #include "tooltip.h"
 #include "menu.h"
@@ -703,6 +704,36 @@ bool System::handleChar(unsigned int code)
 		return true;
 
 	return m_focusWindow->onChar(text);
+}
+
+bool System::handleComposition(const std::string& text, int caret)
+{
+	if (!m_focusWindow || !m_focusWindow->isEnabled())
+		return false;
+
+	// the caret counts characters; the windows count wchar_t units
+	const std::wstring units = UTF8ToUTF16(text);
+	size_t at = units.length();
+	if (caret >= 0)
+	{
+		at = 0;
+		for (int i = 0; i < caret && at < units.length(); ++i)
+		{
+			const unsigned c = (unsigned)units[at];
+			at += (c >= 0xD800 && c <= 0xDBFF && at + 1 < units.length()) ? 2 : 1;
+		}
+	}
+	return m_focusWindow->onComposition(units, at);
+}
+
+bool System::getTextInputRect(Rect& out)
+{
+	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->getTextInputRect(out);
+}
+
+bool System::wantsTextInput() const
+{
+	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->wantsTextInput();
 }
 
 void System::handleViewportChange()

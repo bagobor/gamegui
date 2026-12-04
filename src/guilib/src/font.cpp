@@ -226,6 +226,29 @@ namespace gui
 		return getTextExtent(UTF8ToUTF16(text),x_scale); 
 	}
 
+	void Font::breakLines(const std::wstring& text, float wrap_width, std::vector<std::pair<size_t, size_t> >& lines)
+	{
+		lines.clear();
+		size_t start = 0;
+		for (;;)
+		{
+			const size_t feed = text.find(L'\n', start);
+			const size_t end = feed == std::wstring::npos ? text.length() : feed;
+			const size_t first = lines.size();
+			if (end > start)
+			{
+				ShapedTextPtr shaped = shapeParagraph(text.data() + start, end - start, wrap_width > 0.f ? wrap_width : 0.f);
+				for (const ShapedLine& line : shaped->lines)
+					lines.push_back(std::make_pair(start + line.begin, start + line.end));
+			}
+			if (lines.size() == first)
+				lines.push_back(std::make_pair(start, end));
+			if (feed == std::wstring::npos)
+				break;
+			start = feed + 1;
+		}
+	}
+
 	size_t Font::getCharAtPixel (const std::string& text, float pixel, float x_scale)
 	{
 		return getCharAtPixel(UTF8ToUTF16(text), pixel, x_scale);

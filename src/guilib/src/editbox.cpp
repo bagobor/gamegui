@@ -8,6 +8,7 @@
 #include "font.h"
 #include "utils.h"
 #include "eventtypes.h"
+#include "slider.h"
 
 #include "../xml/xml.h"
 
@@ -180,6 +181,60 @@ namespace gui
 				return;
 			text.resize(snapPos(text, length));
 		}
+
+		/// Draws a frame image made for a box of one line in a taller box:
+		/// its top and bottom halves keep their height and the row between
+		/// them fills the rest, so that the frame's lines stay as thin as
+		/// they were drawn.
+		void drawTall(Renderer& r, const Image& img, const Rect& dest, const Rect& clip, const Color& color, ImageOps horz)
+		{
+			const float height = img.size().height;
+			const float half = floorf(height / 2.f);
+			const float between = dest.getHeight() - height;
+			if (between <= 0.5f || half < 1.f)
+			{
+				r.draw(img, dest, 1.f, clip, color, horz, ImageOps::Stretch);
+				return;
+			}
+			Rect part(dest);
+			part.m_bottom = dest.m_top + height;
+			r.draw(img, part, 1.f, clip.getIntersection(Rect(dest.m_left, dest.m_top, dest.m_right, dest.m_top + half)),
+				color, horz, ImageOps::Stretch);
+			part.m_bottom = dest.m_bottom;
+			part.m_top = dest.m_bottom - height;
+			r.draw(img, part, 1.f, clip.getIntersection(Rect(dest.m_left, dest.m_top + half + between, dest.m_right, dest.m_bottom)),
+				color, horz, ImageOps::Stretch);
+			// the image drawn so tall that the one unit under its middle covers the room between
+			const float scale = between + 1.f;
+			part.m_top = dest.m_top + half - half * scale;
+			part.m_bottom = part.m_top + height * scale;
+			r.draw(img, part, 1.f, clip.getIntersection(Rect(dest.m_left, dest.m_top + half, dest.m_right, dest.m_top + half + between)),
+				color, horz, ImageOps::Stretch);
+		}
+
+		/// How many changes undo() can take back.
+		const size_t MaxUndo = 100;
+
+		/// Line breaks as the one line feed a multi-line box keeps.
+		std::wstring feedLines(const std::wstring& text)
+		{
+			std::wstring out;
+			out.reserve(text.length());
+			for (size_t i = 0; i < text.length(); ++i)
+			{
+				const wchar_t c = text[i];
+				if (c == L'\r')
+				{
+					if (i + 1 >= text.length() || text[i + 1] != L'\n')
+						out += L'\n';
+				}
+				else if (c == 0x2028 || c == 0x2029)
+					out += L'\n';
+				else
+					out += c;
+			}
+			return out;
+		}
 	}
 
 	Editbox::Editbox(System& sys, const std::string& name) :
@@ -214,12 +269,21 @@ namespace gui
 		// the old selection may lie past the end of the new text
 		clearSelection();
 		m_editText = UTF8ToUTF16(text);
+		if (multi())
+			m_editText = feedLines(m_editText);
 		cutText(m_editText, m_maxLength);
 		m_text = UTF16ToUTF8(m_editText);
+		// text set from outside is no change the user could take back
+		m_undo.clear();
+		m_redo.clear();
+		m_lastEdit = EditNone;
+		m_composition.clear();
 		// new text starts unscrolled: an offset kept from the old text (or
 		// from a narrower box) could leave the new one wholly out of view
 		m_editOffset = 0.f;
-		setCaretPos(m_editText.length());
+		m_scrollY = 0.f;
+		// a line box shows its start, as a document does; one line its end
+		setCaretPos(multi() ? 0 : m_editText.length());
 	}
 
 	std::string Editbox::getText() const
@@ -253,6 +317,8 @@ namespace gui
 	{
 		if(state == EventArgs::Down)
 		{
+			m_composition.clear();
+			m_lastEdit = EditNone;
 			setInputFocus(true);
 			m_system.queryCaptureInput(this);
 			// with Shift the selection reaches from where it started (or from
@@ -329,6 +395,8 @@ namespace gui
 
 	void Editbox::moveCaret(size_t to, bool extend)
 	{
+		// what is typed after the caret moved is a change of its own
+		m_lastEdit = EditNone;
 		if (extend)
 		{
 			const size_t anchor = selectionAnchor();
@@ -358,8 +426,14 @@ namespace gui
 
 	bool Editbox::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 	{
+		// true for a key the box acted on: it goes to no window above
+		bool used = false;
 		if(state == EventArgs::Down)
 		{
+			// the input method has the keys while it composes
+			if (!m_composition.empty())
+				return true;
+
 			const bool shift = m_system.isSysKeyPressed(SHIFT);
 			const bool command = m_system.isCommandKeyPressed();
 			const bool word = m_system.isWordKeyPressed();
@@ -368,12 +442,13 @@ namespace gui
 			const bool toEdge = command && m_system.getCommandKey() != m_system.getWordKey();
 			const bool selected = m_selectionStart != m_selectionEnd;
 			const bool classic = m_system.getCommandKey() == CONTROL;
+			const bool inLines = multi();
 
 			switch(key)
 			{
 			case EventArgs::K_LEFT:
 				if (toEdge)
-					moveCaret(0, shift);
+					moveCaret(inLines ? lineEdge(false) : 0, shift);
 				else if (word)
 					moveCaret(wordTarget(false), shift);
 				// a plain arrow leaves the caret at the selection's edge
@@ -381,38 +456,95 @@ namespace gui
 					moveCaret(m_selectionStart, false);
 				else
 					moveCaret(prevPos(m_editText, m_caretPos), shift);
+				used = true;
 				break;
 			case EventArgs::K_RIGHT:
 				if (toEdge)
-					moveCaret(m_editText.length(), shift);
+					moveCaret(inLines ? lineEdge(true) : m_editText.length(), shift);
 				else if (word)
 					moveCaret(wordTarget(true), shift);
 				else if (selected && !shift)
 					moveCaret(m_selectionEnd, false);
 				else
 					moveCaret(nextPos(m_editText, m_caretPos), shift);
+				used = true;
+				break;
+			case EventArgs::K_UP:
+			case EventArgs::K_DOWN:
+				if (inLines)
+				{
+					if (toEdge)
+						moveCaret(key == EventArgs::K_UP ? 0 : m_editText.length(), shift);
+					else
+						moveCaretByLines(key == EventArgs::K_UP ? -1 : 1, shift);
+					used = true;
+				}
+				break;
+			case EventArgs::K_PRIOR:
+			case EventArgs::K_NEXT:
+				if (inLines)
+				{
+					const float h = lineHeight();
+					const long page = h > 0.f ? (std::max)(1L, (long)(viewHeight() / h) - 1) : 1;
+					moveCaretByLines(key == EventArgs::K_PRIOR ? -page : page, shift);
+					// the box turns the page with the caret
+					scrollTo(m_scrollY + (key == EventArgs::K_PRIOR ? -page : page) * h);
+					used = true;
+				}
 				break;
 			case EventArgs::K_HOME:
-				moveCaret(0, shift);
+				moveCaret(inLines && !command ? lineEdge(false) : 0, shift);
+				used = true;
 				break;
 			case EventArgs::K_END:
-				moveCaret(m_editText.length(), shift);
+				moveCaret(inLines && !command ? lineEdge(true) : m_editText.length(), shift);
+				used = true;
 				break;
 			case EventArgs::K_A:
 				if (command)
+				{
 					selectAll();
+					used = true;
+				}
 				break;
 			case EventArgs::K_C:
 				if (command)
+				{
 					copy();
+					used = true;
+				}
 				break;
 			case EventArgs::K_X:
 				if (command)
+				{
 					cut();
+					used = true;
+				}
 				break;
 			case EventArgs::K_V:
 				if (command)
+				{
 					paste();
+					used = true;
+				}
+				break;
+			case EventArgs::K_Z:
+				if (command)
+				{
+					if (shift)
+						redo();
+					else
+						undo();
+					used = true;
+				}
+				break;
+			case EventArgs::K_Y:
+				// redo where the command key is Control
+				if (command && classic)
+				{
+					redo();
+					used = true;
+				}
 				break;
 			case EventArgs::K_INSERT:
 				// the older shortcuts of keyboards whose command key is Control
@@ -433,6 +565,7 @@ namespace gui
 					clampCaret();
 					clearSelection();
 				}
+				used = true;
 				break;
 			case EventArgs::K_BACK:
 				if (!m_readOnly)
@@ -443,17 +576,30 @@ namespace gui
 					clampCaret();
 					clearSelection();
 				}
+				used = true;
 				break;
 			case EventArgs::K_RETURN:
+				// in lines Return breaks the line, and with the command key
+				// it says the text is done
+				if (inLines && !command)
+				{
+					if (!m_readOnly)
+					{
+						insertTyped(L"\n");
+						invalidate();
+						Label::onChar(L"\n");
+					}
+					used = true;
+				}
 				// a read-only box has nothing the user could accept
-				if (!m_readOnly)
+				else if (!m_readOnly)
 					send(events::TextAcceptedEvent());
 				break;
 			default:
 				break;
 			};
 		}
-		return Label::onKeyboardButton(key, state);
+		return Label::onKeyboardButton(key, state) || used;
 	}
 
 	bool Editbox::onFocusGained()
@@ -501,6 +647,12 @@ namespace gui
 
 	bool Editbox::onFocusLost(WindowBase* newFocus)
 	{
+		// text still being composed is the input method's: it is not kept
+		if (!m_composition.empty())
+		{
+			m_composition.clear();
+			invalidate();
+		}
 		if (!m_readOnly && newFocus != this)
 			send(events::TextAcceptedEvent());
 		return Label::onFocusLost(newFocus);
@@ -520,6 +672,9 @@ namespace gui
 		if (m_readOnly)
 			return true;
 
+		// typed text ends the composing: it is what was composed
+		m_composition.clear();
+
 		const std::wstring units = toUnits(text);
 		if(m_numeric)
 		{
@@ -527,6 +682,13 @@ namespace gui
 				return true;
 		}
 
+		insertTyped(units);
+		invalidate();
+		return Label::onChar(text);
+	}
+
+	void Editbox::insertTyped(const std::wstring& units)
+	{
 		// a character that does not fit leaves the text and the selection as
 		// they are: it can be longer than the selection it replaces
 		// a lone lead surrogate (a host that sends a pair one unit at a time)
@@ -534,17 +696,17 @@ namespace gui
 		const size_t len = m_selectionEnd - m_selectionStart;
 		const size_t need = units.length() + (units.length() == 1 && isLead(units[0]) ? 1 : 0);
 		if (units.empty() || m_editText.length() - len + need > m_maxLength)
-		{
-			invalidate();
-			return Label::onChar(text);
-		}
-		replaceSelection(units);
-		invalidate();
-		return Label::onChar(text);
+			return;
+		replaceSelection(units, EditType);
+		// undo takes typing back a word at a time: what follows a space
+		// or a line break is a change of its own
+		if (units.find_first_not_of(L" \t\n") == std::wstring::npos)
+			m_lastEdit = EditNone;
 	}
 
-	void Editbox::replaceSelection(const std::wstring& units)
+	void Editbox::replaceSelection(const std::wstring& units, EditKind kind)
 	{
+		rememberForUndo(kind);
 		const size_t len = m_selectionEnd - m_selectionStart;
 		// where the selection was: removing it can join its neighbours into
 		// one character (two lone flag letters), and the caret would snap
@@ -560,6 +722,103 @@ namespace gui
 		// after what was typed, even when it joins the next character (a
 		// ZWJ between two emoji): setCaretPos alone would move to its start
 		setCaretPos(ceilPos(m_editText, at + units.length()));
+		m_lastEditCaret = m_caretPos;
+	}
+
+	void Editbox::rememberForUndo(EditKind kind)
+	{
+		// typing goes on from typing, erasing from erasing, as long as
+		// the caret stayed where the last change left it
+		const bool joins = kind != EditOther && kind == m_lastEdit && !m_undo.empty()
+			&& m_caretPos == m_lastEditCaret && m_selectionStart == m_selectionEnd;
+		if (!joins)
+		{
+			EditState state;
+			state.text = m_editText;
+			state.caret = m_caretPos;
+			state.selectionStart = m_selectionStart;
+			state.selectionEnd = m_selectionEnd;
+			m_undo.push_back(std::move(state));
+			if (m_undo.size() > MaxUndo)
+				m_undo.erase(m_undo.begin());
+		}
+		m_redo.clear();
+		m_lastEdit = kind;
+	}
+
+	void Editbox::restore(const EditState& state)
+	{
+		m_composition.clear();
+		m_editText = state.text;
+		// MaxLength may have shrunk since
+		cutText(m_editText, m_maxLength);
+		clearSelection();
+		setCaretPos(state.caret);
+		if (state.selectionStart != state.selectionEnd)
+			setSelection(state.selectionStart, state.selectionEnd);
+		m_lastEdit = EditNone;
+		invalidate();
+		Label::onChar(L"");
+	}
+
+	void Editbox::undo()
+	{
+		if (!canUndo())
+			return;
+		EditState now;
+		now.text = m_editText;
+		now.caret = m_caretPos;
+		now.selectionStart = m_selectionStart;
+		now.selectionEnd = m_selectionEnd;
+		m_redo.push_back(std::move(now));
+		const EditState back = std::move(m_undo.back());
+		m_undo.pop_back();
+		restore(back);
+	}
+
+	void Editbox::redo()
+	{
+		if (!canRedo())
+			return;
+		EditState now;
+		now.text = m_editText;
+		now.caret = m_caretPos;
+		now.selectionStart = m_selectionStart;
+		now.selectionEnd = m_selectionEnd;
+		m_undo.push_back(std::move(now));
+		const EditState again = std::move(m_redo.back());
+		m_redo.pop_back();
+		restore(again);
+	}
+
+	bool Editbox::onComposition(const std::wstring& text, size_t caret)
+	{
+		if (m_readOnly || m_password || m_numeric)
+			return false;
+
+		std::wstring units;
+		for (wchar_t c : text)
+			if ((unsigned)c >= 0x20 && c != 0x7F)
+				units += c;
+		caret = (std::min)(caret, units.length());
+
+		if (!units.empty() && m_composition.empty() && m_selectionStart != m_selectionEnd)
+		{
+			// what is composed takes the selection's place
+			rememberForUndo(EditOther);
+			const size_t at = m_selectionStart;
+			m_editText.erase(at, m_selectionEnd - at);
+			clearSelection();
+			m_caretPos = at;
+			m_lastEditCaret = at;
+			Label::onChar(L"");
+		}
+		m_composition = units;
+		m_compCaret = snapPos(m_composition, caret);
+		// scrolls to the caret inside the composed text
+		setCaretPos(m_caretPos);
+		invalidate();
+		return true;
 	}
 
 	void Editbox::copy()
@@ -586,13 +845,14 @@ namespace gui
 			return;
 
 		// one line: a line break or a tab becomes a space, other control
-		// characters are dropped
+		// characters are dropped. A box with lines keeps the line breaks.
+		const bool inLines = multi();
 		std::wstring units;
-		for (wchar_t c : UTF8ToUTF16(m_system.getClipboardText()))
+		for (wchar_t c : feedLines(UTF8ToUTF16(m_system.getClipboardText())))
 		{
-			if (c == L'\r')
-				continue;
-			if (c == L'\n' || c == L'\t' || c == 0x2028 || c == 0x2029)
+			if (c == L'\n' && inLines)
+				units += c;
+			else if (c == L'\n' || c == L'\t')
 				units += L' ';
 			else if ((unsigned)c >= 0x20 && c != 0x7F)
 				units += c;
@@ -608,6 +868,7 @@ namespace gui
 		if (units.empty())
 			return;
 
+		m_composition.clear();
 		replaceSelection(units);
 		invalidate();
 		Label::onChar(L"");
@@ -616,8 +877,252 @@ namespace gui
 	bool Editbox::onSized(bool update)
 	{
 		Label::onSized();
+		if (m_scroll)
+		{
+			// the bar runs down the right edge, whatever the box is resized to
+			const float width = m_scroll->getSize().width;
+			const Rect bar(m_area.getWidth() - width, 0.f, m_area.getWidth(), m_area.getHeight());
+			if (bar != m_scroll->getArea())
+				m_scroll->setArea(bar);
+		}
+		m_linesValid = false;
 		setCaretPos(m_caretPos);
 		invalidate();
+		return true;
+	}
+
+	bool Editbox::onLoad()
+	{
+		window_ptr scroll = child("scrollbar");
+		m_scroll = scroll ? dynamic_cast<ScrollBar*>(scroll.get()) : nullptr;
+		if (m_scroll)
+		{
+			subscribe<events::TrackEvent, Editbox> (&Editbox::onTrack, m_scroll);
+			m_scroll->setAlwaysOnTop(true);
+			onSized();
+		}
+		return Label::onLoad();
+	}
+
+	void Editbox::setMultiLine(bool multiLine)
+	{
+		if (m_multiLine == multiLine)
+			return;
+		m_multiLine = multiLine;
+		m_linesValid = false;
+		m_editOffset = 0.f;
+		m_scrollY = 0.f;
+		// one line holds no line feed
+		if (!multi() && m_editText.find(L'\n') != std::wstring::npos)
+		{
+			std::replace(m_editText.begin(), m_editText.end(), L'\n', L' ');
+			m_undo.clear();
+			m_redo.clear();
+		}
+		setCaretPos(m_caretPos);
+		invalidate();
+	}
+
+	float Editbox::lineHeight() const
+	{
+		if (!m_font)
+			return 0.f;
+		Font::SpacingScope spacing(m_font.get(), m_spacing);
+		return m_font->getLineSpacing();
+	}
+
+	float Editbox::viewHeight() const
+	{
+		return (std::max)(0.f, m_area.getHeight() - 2.f * LinesMargin);
+	}
+
+	float Editbox::wrapWidth() const
+	{
+		const float bar = m_scroll && m_scroll->getVisible() ? m_scroll->getSize().width : 0.f;
+		return (std::max)(8.f, m_area.getWidth() - 10.f - bar);
+	}
+
+	const std::vector<Editbox::Line>& Editbox::lines()
+	{
+		const float width = wrapWidth();
+		const float spacing = lineHeight();
+		std::wstring shown = shownText();
+		if (!m_linesValid || m_linesFont != m_font.get() || m_linesWidth != width
+			|| m_linesSpacing != spacing || m_linesText != shown)
+		{
+			m_lines.clear();
+			if (m_font)
+			{
+				std::vector<std::pair<size_t, size_t> > found;
+				m_font->breakLines(shown, width, found);
+				for (const std::pair<size_t, size_t>& l : found)
+				{
+					Line line;
+					line.begin = l.first;
+					line.end = l.second;
+					m_lines.push_back(line);
+				}
+			}
+			if (m_lines.empty())
+			{
+				Line all;
+				all.end = shown.length();
+				m_lines.push_back(all);
+			}
+			m_linesText.swap(shown);
+			m_linesFont = m_font.get();
+			m_linesWidth = width;
+			m_linesSpacing = spacing;
+			m_linesValid = true;
+		}
+		return m_lines;
+	}
+
+	size_t Editbox::lineAt(size_t shown)
+	{
+		const std::vector<Line>& all = lines();
+		size_t line = all.size() - 1;
+		while (line > 0 && all[line].begin > shown)
+			--line;
+		return line;
+	}
+
+	float Editbox::lineX(const Line& line, size_t shown)
+	{
+		const size_t to = (std::min)((std::max)(shown, line.begin), line.end);
+		if (!m_font || to <= line.begin)
+			return 0.f;
+		return m_font->getFormattedTextExtent(m_linesText.substr(line.begin, to - line.begin), Rect(), LeftAligned);
+	}
+
+	size_t Editbox::lineEdge(bool end)
+	{
+		const std::vector<Line>& all = lines();
+		const Line& line = all[lineAt(m_caretPos)];
+		return end ? line.end : line.begin;
+	}
+
+	size_t Editbox::getLineCount()
+	{
+		return multi() ? lines().size() : 1;
+	}
+
+	size_t Editbox::getFirstLine()
+	{
+		const float h = lineHeight();
+		return multi() && h > 0.f ? (size_t)(m_scrollY / h + 0.5f) : 0;
+	}
+
+	void Editbox::moveCaretByLines(long by, bool extend)
+	{
+		if (!m_font)
+			return;
+		const std::vector<Line>& all = lines();
+		const long current = (long)lineAt(m_caretPos);
+		const float goal = m_goalX >= 0.f ? m_goalX : lineX(all[current], m_caretPos);
+		const long target = current + by;
+		size_t to;
+		// past the first or the last line: to the text's start or end
+		if (target < 0)
+			to = 0;
+		else if (target >= (long)all.size())
+			to = m_editText.length();
+		else
+		{
+			const Line line = all[target];
+			to = line.begin + m_font->getCharAtPixel(m_linesText.substr(line.begin, line.end - line.begin), goal);
+		}
+		moveCaret(to, extend);
+		// the column the caret left stays the one it goes back to
+		m_goalX = goal;
+	}
+
+	void Editbox::scrollTo(float offset)
+	{
+		const float total = lines().size() * lineHeight();
+		const float range = (std::max)(0.f, total - viewHeight());
+		offset = (std::min)((std::max)(offset, 0.f), range);
+		if (offset != m_scrollY)
+		{
+			m_scrollY = offset;
+			invalidate();
+		}
+		updateScrollBar();
+	}
+
+	void Editbox::updateScrollBar()
+	{
+		if (!m_scroll || m_barSync)
+			return;
+		const float total = lines().size() * lineHeight();
+		const float range = total - viewHeight();
+		m_barSync = true;
+		// the bar is as high as the box: its document is the text and the
+		// box's own margins
+		m_scroll->setDocumentSize(total + m_area.getHeight() - viewHeight());
+		m_scroll->setScrollPosition(range > 0.f ? m_scrollY / range : 0.f);
+		m_barSync = false;
+	}
+
+	void Editbox::onTrack(const events::TrackEvent&)
+	{
+		if (!m_scroll || m_barSync || !multi())
+			return;
+		const float total = lines().size() * lineHeight();
+		const float range = (std::max)(0.f, total - viewHeight());
+		const float offset = m_scroll->getScrollPosition() * range;
+		if (offset != m_scrollY)
+		{
+			m_scrollY = offset;
+			invalidate();
+		}
+	}
+
+	bool Editbox::onMouseWheel(int delta)
+	{
+		if (multi() && delta != 0)
+		{
+			const float total = lines().size() * lineHeight();
+			if (total > viewHeight())
+			{
+				scrollTo(m_scrollY + (delta < 0 ? 3.f : -3.f) * lineHeight());
+				return true;
+			}
+		}
+		return Label::onMouseWheel(delta);
+	}
+
+	void Editbox::caretPlace(point& at, float& height)
+	{
+		at = point(4.f, 0.f);
+		height = lineHeight();
+		if (!m_font)
+			return;
+		if (multi())
+		{
+			const size_t caret = shownCaret();
+			const size_t line = lineAt(caret);
+			at.x += lineX(lines()[line], caret);
+			at.y = LinesMargin - m_scrollY + line * height;
+			return;
+		}
+		const std::wstring shown = shownText();
+		at.x += m_editOffset + m_font->getFormattedTextExtent(shown.substr(0, shownCaret()), Rect(), m_format);
+		at.y = (m_area.getHeight() - height) / 2.f;
+	}
+
+	bool Editbox::getTextInputRect(Rect& out)
+	{
+		if (!m_font || m_readOnly)
+			return false;
+		point at;
+		float height = 0.f;
+		caretPlace(at, height);
+		// inside the box, when the caret is scrolled out of it
+		at.x = (std::min)((std::max)(at.x, 0.f), m_area.getWidth());
+		at.y = (std::min)((std::max)(at.y, 0.f), (std::max)(0.f, m_area.getHeight() - height));
+		const point screen = transformToRootCoord(m_area.getPosition() + at);
+		out = Rect(screen.x, screen.y, screen.x + 1.f, screen.y + height);
 		return true;
 	}
 
@@ -650,12 +1155,31 @@ namespace gui
 		{
 			point local = transformToWndCoord(pt);
 			local -= m_area.getPosition();
-			local.x -= m_editOffset;
-			const size_t shown = m_font->getCharAtPixel(shownText(), local.x);
+			size_t shown = 0;
+			if (multi())
+			{
+				const std::vector<Line>& all = lines();
+				const float h = lineHeight();
+				long row = h > 0.f ? (long)floorf((local.y - LinesMargin + m_scrollY) / h) : 0;
+				row = (std::min)((std::max)(row, 0L), (long)all.size() - 1);
+				const Line& line = all[row];
+				shown = line.begin + m_font->getCharAtPixel(m_linesText.substr(line.begin, line.end - line.begin), local.x - 4.f);
+			}
+			else
+			{
+				local.x -= m_editOffset;
+				shown = m_font->getCharAtPixel(shownText(), local.x);
+			}
 			// back to an offset into the edited text: in a password box each
 			// mask stands for one character, which may be several units
 			if (!m_password)
+			{
+				// text being composed stands at the caret and is no part of it
+				const size_t composed = m_composition.length();
+				if (composed && shown > m_caretPos)
+					shown = shown <= m_caretPos + composed ? m_caretPos : shown - composed;
 				ret = shown;
+			}
 			else
 			{
 				const std::vector<bool> bounds = clusterBounds(m_editText);
@@ -669,14 +1193,26 @@ namespace gui
 	std::wstring Editbox::shownText() const
 	{
 		if (!m_password)
-			return m_editText;
+		{
+			if (m_composition.empty())
+				return m_editText;
+			std::wstring shown = m_editText;
+			shown.insert((std::min)(m_caretPos, shown.length()), m_composition);
+			return shown;
+		}
 		return std::wstring(shownPos(m_editText.length()), m_maskChar);
+	}
+
+	size_t Editbox::shownCaret() const
+	{
+		const size_t at = shownPos(m_caretPos);
+		return m_password ? at : at + (std::min)(m_compCaret, m_composition.length());
 	}
 
 	size_t Editbox::shownPos(size_t pos) const
 	{
 		if (!m_password)
-			return pos;
+			return pos > m_caretPos ? pos + m_composition.length() : pos;
 		pos = (std::min)(pos, m_editText.length());
 		// one mask per character
 		const std::vector<bool> bounds = clusterBounds(m_editText);
@@ -694,6 +1230,7 @@ namespace gui
 		size_t len = m_selectionEnd - m_selectionStart;
 		if(len > 0)
 		{
+			rememberForUndo(EditErase);
 			m_editText.erase(m_selectionStart, len);
 			setCaretPos(m_selectionStart);
 		}
@@ -701,8 +1238,14 @@ namespace gui
 		{
 			const size_t at = snapPos(m_editText, m_caretPos);
 			if(at < m_editText.length())
+			{
+				rememberForUndo(EditErase);
 				m_editText.erase(at, nextPos(m_editText, at) - at);
+				// the lines after it move up: the box scrolls with them
+				setCaretPos(at);
+			}
 		}
+		m_lastEditCaret = m_caretPos;
 		invalidate();
 		Label::onChar(L"");
 	}
@@ -711,6 +1254,7 @@ namespace gui
 		size_t len = m_selectionEnd - m_selectionStart;
 		if(len > 0)
 		{
+			rememberForUndo(EditErase);
 			m_editText.erase(m_selectionStart, len);
 			setCaretPos(m_selectionStart);
 		}
@@ -719,11 +1263,13 @@ namespace gui
 			const size_t end = (std::min)(snapPos(m_editText, m_caretPos), m_editText.length());
 			if(end > 0)
 			{
+				rememberForUndo(EditErase);
 				const size_t start = prevPos(m_editText, end);
 				m_editText.erase(start, end - start);
 				setCaretPos(start);
 			}
 		}
+		m_lastEditCaret = m_caretPos;
 		invalidate();
 		Label::onChar(L"");
 	}
@@ -743,6 +1289,7 @@ namespace gui
 		// (no width, no font): only the scrolling waits
 		offset = snapPos(m_editText, (std::min)(offset, m_editText.length()));
 		m_caretPos = offset;
+		m_goalX = -1.f;
 		if(m_area.getWidth() <= 0.f)
 			return;
 
@@ -750,14 +1297,30 @@ namespace gui
 		if(!m_font)
 			return;
 
-		if(offset == 0)
+		if (multi())
+		{
+			// the caret's line above or below what shows: scroll to it
+			m_editOffset = 0.f;
+			const float h = lineHeight();
+			const float top = lineAt(shownCaret()) * h;
+			float scroll = m_scrollY;
+			if (top + h > scroll + viewHeight())
+				scroll = top + h - viewHeight();
+			if (top < scroll)
+				scroll = top;
+			scrollTo(scroll);
+			invalidate();
+			return;
+		}
+
+		if(offset == 0 && m_composition.empty())
 		{
 			m_editOffset = 0.f;
 			invalidate();
 			return;
 		}
 		const std::wstring outtext = shownText();
-		float cursor = m_font->getFormattedTextExtent(outtext.substr(0, shownPos(offset)), Rect(), m_format);
+		float cursor = m_font->getFormattedTextExtent(outtext.substr(0, shownCaret()), Rect(), m_format);
 		float width = m_area.getWidth() - 6.f;
 		// the caret right of the box: scroll the text left until it shows
 		if(cursor + m_editOffset > width)
@@ -780,6 +1343,11 @@ namespace gui
 	{
 		clearSelection();
 		m_maxLength = l;
+		if (m_editText.length() > m_maxLength)
+		{
+			m_undo.clear();
+			m_redo.clear();
+		}
 		cutText(m_editText, m_maxLength);
 		// through setCaretPos, so a shorter text scrolls back into view
 		setCaretPos((std::min)(m_caretPos, m_editText.length()));
@@ -795,6 +1363,9 @@ namespace gui
 		Size imgSize;
 
 		Renderer& r = m_system.getRenderer();
+		// a frame of three images side by side is drawn for one line: a box
+		// of several keeps its top and bottom edges and grows in between
+		const bool tall = multi() && (m_leftImg || m_rightImg);
 
 		// left image
 		if (m_leftImg)
@@ -806,7 +1377,10 @@ namespace gui
 			left  = imgSize.width;
 
 			// draw this element.
-			r.draw(*m_leftImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			if (tall)
+				drawTall(r, *m_leftImg, componentRect, finalClip, m_backColor, ImageOps::Stretch);
+			else
+				r.draw(*m_leftImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		// right image
 		if (m_rightImg)
@@ -817,7 +1391,10 @@ namespace gui
 			right = imgSize.width;
 
 			// draw this element.
-			r.draw(*m_rightImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			if (tall)
+				drawTall(r, *m_rightImg, componentRect, finalClip, m_backColor, ImageOps::Stretch);
+			else
+				r.draw(*m_rightImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
 		// center image
 		if (m_backImg)
@@ -827,10 +1404,19 @@ namespace gui
 			componentRect.m_right -= right;
 	        
 			// draw this element.
-			r.drawBlend(shownFrom() ? m_focusImg : m_backImg, shownTo() ? m_focusImg : m_backImg, shownWeight(), componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+			if (tall)
+				drawTall(r, *m_backImg, componentRect, finalClip, m_backColor, ImageOps::Tile);
+			else
+				r.drawBlend(shownFrom() ? m_focusImg : m_backImg, shownTo() ? m_focusImg : m_backImg, shownWeight(), componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 		}
 
 		if(!m_font) return;
+
+		if (multi())
+		{
+			renderLines(finalRect, finalClip);
+			return;
+		}
 
 		//TODO: draw separately selected and unselected text
 		Rect dest(finalRect);
@@ -887,6 +1473,16 @@ namespace gui
 
 			m_font->drawText(outtext, rc, 1.0f, clip, m_format, m_foreColor, 1.f, 1.f, textEffects());
 
+			// text being composed is underlined
+			if (!m_composition.empty() && !m_password && m_caretImg)
+			{
+				const size_t from = shownPos(m_caretPos);
+				const float x0 = m_font->getFormattedTextExtent(outtext.substr(0, from), Rect(), m_format);
+				const float x1 = m_font->getFormattedTextExtent(outtext.substr(0, from + m_composition.length()), Rect(), m_format);
+				const float y = rc.m_top + m_font->getBaseline() + 1.f;
+				r.draw(*m_caretImg, Rect(dest.m_left + x0, y, dest.m_left + x1, y + 1.f), 1.f, clip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+			}
+
 			// an empty box says what belongs in it
 			if (outtext.empty() && !m_placeholder.empty())
 			{
@@ -904,9 +1500,9 @@ namespace gui
 		if(m_caretImg && m_focus && !m_readOnly && m_caretShown)
 		{
 			float x = 0.f;
-			if(m_caretPos)
+			if(shownCaret())
 			{
-				std::wstring tmp = outtext.substr(0, shownPos(m_caretPos));
+				std::wstring tmp = outtext.substr(0, shownCaret());
 				x = m_font->getFormattedTextExtent(tmp, Rect(), m_format);
 			}
 			imgSize = m_caretImg->size();
@@ -923,11 +1519,96 @@ namespace gui
 		}
 	}
 
+	void Editbox::renderLines(const Rect& finalRect, const Rect& finalClip)
+	{
+		Renderer& r = m_system.getRenderer();
+		const std::vector<Line>& all = lines();
+		const std::wstring& text = m_linesText;
+		const float h = m_font->getLineSpacing();
+		const float view = viewHeight();
+		const float left = finalRect.m_left + 4.f;
+		const float top = finalRect.m_top + LinesMargin - m_scrollY;
+		const float width = wrapWidth();
+		const Rect clip = finalClip.getIntersection(
+			Rect(left, finalRect.m_top + LinesMargin, left + width + 2.f, finalRect.m_top + LinesMargin + view));
+		if (h <= 0.f || clip.getWidth() <= 0.f || clip.getHeight() <= 0.f)
+			return;
+
+		const size_t first = (size_t)(m_scrollY / h);
+		const size_t last = (std::min)(all.size(), (size_t)((m_scrollY + view) / h) + 1);
+		const size_t selected = m_selectionEnd != m_selectionStart ? shownPos(m_selectionStart) : 0;
+		const size_t selectedEnd = m_selectionEnd != m_selectionStart ? shownPos(m_selectionEnd) : 0;
+		const size_t composed = m_composition.empty() ? 0 : shownPos(m_caretPos);
+		const size_t composedEnd = composed + m_composition.length();
+
+		for (size_t i = first; i < last; ++i)
+		{
+			const Line& line = all[i];
+			const float y = top + i * h;
+			// where the next line starts: the break between the two belongs to this one
+			const size_t next = i + 1 < all.size() ? all[i + 1].begin : text.length() + 1;
+
+			if (m_selectImg && selectedEnd > selected && selected < next && selectedEnd > line.begin)
+			{
+				const float x0 = lineX(line, selected);
+				float x1 = lineX(line, selectedEnd);
+				// a selected line break shows as a little room after the line
+				if (selectedEnd >= next && i + 1 < all.size())
+					x1 += h * 0.3f;
+				if (x1 > x0)
+					r.draw(*m_selectImg, Rect(left + x0, y, left + x1, y + h), 1.f, clip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+			}
+
+			if (line.end > line.begin)
+			{
+				const std::wstring part = text.substr(line.begin, line.end - line.begin);
+				const Rect rc(left, y, left + width, y + h);
+				m_font->drawText(part, rc, 1.0f, clip, LeftAligned, m_foreColor, 1.f, 1.f, textEffects());
+			}
+
+			// text being composed is underlined
+			if (m_caretImg && composedEnd > composed && composed < line.end && composedEnd > line.begin)
+			{
+				const float x0 = lineX(line, composed);
+				const float x1 = lineX(line, composedEnd);
+				const float under = y + m_font->getBaseline() + 1.f;
+				r.draw(*m_caretImg, Rect(left + x0, under, left + x1, under + 1.f), 1.f, clip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+			}
+		}
+
+		// an empty box says what belongs in it
+		if (text.empty() && !m_placeholder.empty())
+		{
+			Color muted = m_foreColor;
+			muted.setAlpha(muted.getAlpha() * 0.5f);
+			const Rect place(left, finalRect.m_top + LinesMargin, left + width, finalRect.m_top + LinesMargin + view);
+			m_font->drawText(UTF8ToUTF16(m_placeholder), place, 1.0f, clip, WordWrapLeftAligned,
+				m_system.getSchemeColor("placeholderText", muted), 1.f, 1.f);
+		}
+
+		if (m_caretImg && m_focus && !m_readOnly && m_caretShown)
+		{
+			const size_t caret = shownCaret();
+			const size_t row = lineAt(caret);
+			const Size size = m_caretImg->size();
+			const float x = left + lineX(all[row], caret);
+			const float y = top + row * h + (h - size.height) / 2.f;
+			r.draw(*m_caretImg, Rect(x, y, x + size.width, y + size.height), 1.f, clip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		}
+	}
+
 	void Editbox::init(xml::node& node)
 	{
 		Label::init(node);
 		
 		m_format = LeftAligned; // override static text settings (required)
+
+		// before the text: a box with lines keeps its line breaks
+		xml::node lined = node("MultiLine");
+		if(!lined.empty())
+		{
+			m_multiLine = StringToBool(lined.first_child().value());
+		}
 
 		xml::node setting = node("ReadOnly");
 		if(!setting.empty())

@@ -264,6 +264,7 @@
         "ReadOnly",
         "CaretBlink",
         "Placeholder",
+        "MultiLine",
         "FrameImagery"
       ],
       "events": [],
@@ -664,6 +665,7 @@
         "ReadOnly",
         "CaretBlink",
         "Placeholder",
+        "MultiLine",
         "FrameImagery"
       ],
       "events": [],

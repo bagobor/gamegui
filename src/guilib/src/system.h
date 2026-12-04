@@ -269,6 +269,24 @@ namespace gui
 		std::vector<WindowBase*> tabOrder(WindowBase* from) const;
 		bool			isFocusMarkShown() const { return m_focusMark; }
 		void			showFocusMark(bool show);
+
+		/// Text an input method is composing (UTF-8), for the window with
+		/// the input focus to show at its caret; 'caret' is the caret
+		/// inside it, counted in characters, or -1 for its end. The text
+		/// replaces what was composed before. Once it is final the host
+		/// ends the composing and sends the text as characters. Returns
+		/// false when no window shows composed text: the host can then
+		/// keep the input method off.
+		bool			handleComposition(const std::string& text, int caret = -1);
+		/// Ends the composing: what was composed is no longer shown.
+		bool			handleCompositionEnd() { return handleComposition(std::string(), 0); }
+		/// Where the focused window's caret is, in GUI units from the top
+		/// left of the screen: where the host puts the input method's
+		/// candidate window. False when the focus is on no text.
+		bool			getTextInputRect(Rect& out);
+		/// True while the focus is on a window the user types text into:
+		/// a host with an on-screen keyboard shows it then.
+		bool			wantsTextInput() const;
 		WindowBase*	getCaptureWindow() const { return m_captureWindow; }
 		bool			queryInputFocus(WindowBase* wnd);
 		void			queryCaptureInput(WindowBase* wnd);

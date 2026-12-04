@@ -615,7 +615,8 @@ A check box handles mouse buttons, mouse enter and mouse leave itself, so its `O
 
 ## Editbox
 
-A single line of editable text with a caret and a selection. Template: `base\editbox.xml`.
+Editable text with a caret and a selection: one line from `base\editbox.xml`, or several with a
+scroll bar from `base\textbox.xml` (see [Text box](#text-box) below).
 
 | Property | Value | Meaning |
 | --- | --- | --- |
@@ -626,6 +627,7 @@ A single line of editable text with a caret and a selection. Template: `base\edi
 | `ReadOnly` | bool | Refuses typing and deleting; the caret still moves and text can be selected |
 | `Placeholder` | text | Shown in an empty box in a muted colour (the scheme's `placeholderText`, or `Forecolor` at half strength), to say what belongs in it. It is not the box's text |
 | `CaretBlink` | seconds | While the box has the keyboard focus, the caret shows and hides every this many seconds; `0` (the default) keeps it shown |
+| `MultiLine` | bool | The text wraps to the width of the box, Return starts a line and the box scrolls up and down. A password or a numeric box stays on one line |
 
 The text is always left aligned: `Formatting` is ignored.
 
@@ -646,11 +648,27 @@ Apple systems and Control elsewhere; see [Host input](host-input.md#shortcut-key
 | command key + C, X, V | Copy, cut, paste through the [clipboard](host-input.md#clipboard). Where the command key is Control, also Control+Insert, Shift+Delete and Shift+Insert |
 | Backspace, Delete | Remove the selection, or the character before or after the caret |
 | word key + Backspace, Delete | Remove the word before or after the caret |
+| command key + Z | Undo. Typing goes back a word at a time, a run of Backspace or Delete as one change, a paste or a cut as one. The box keeps the last 100 changes |
+| command key + Shift + Z | Redo. Where the command key is Control, also Control+Y |
 | Return | Send `TextAcceptedEvent` to C++ listeners (the property inspector applies the value on it) |
+
+The box reports the keys above as used, so no window around it acts on them: a scroll pane does
+not scroll while Home moves the caret. Return in a one-line box and keys the box has no use for
+go on to the windows around it.
+
+Text set by the program (`Text`, `setText`) starts the undo history afresh, and a read-only box
+undoes nothing.
 
 Pasted text becomes one line: line breaks and tabs turn into spaces. Text past `MaxLength` is cut
 off at a character, and a numeric box refuses a paste that is not all digits. A password box copies
 and cuts nothing; a read-only box copies and neither cuts nor pastes.
+
+**Input methods.** While an input method composes text (Japanese, Chinese, Korean, dead keys on
+some platforms), the host passes the unfinished text to `System::handleComposition`. The box shows
+it at the caret with a line under it; it is no part of `Text`, and the keys stay with the input
+method until the host ends the composing and sends the final text as characters. A password, a
+numeric and a read-only box take no composed text. [Host input](host-input.md#input-methods) has
+the host's side.
 
 With the mouse: a press puts the caret, a drag selects, Shift and a press select from the caret
 (or from where the selection started) to the cursor, and a double click selects the word under the
@@ -673,6 +691,44 @@ An edit box raises no events of its own. To react to typing, handle the common `
 	</Children>
 </root>
 ```
+
+### Text box
+
+`base\textbox.xml` is an `Editbox` with `MultiLine` on, a `MaxLength` of 65535 and a `ScrollBar`
+child named `scrollbar` down its right edge. Any multi-line box with such a child keeps the bar in
+step with the text; one without scrolls by the caret and the wheel alone.
+
+In a multi-line box:
+
+| Key | Does |
+| --- | --- |
+| Return | Starts a new line. With the command key it sends `TextAcceptedEvent` |
+| Up, Down | Move the caret a line, keeping its column across shorter lines. On the first line Up goes to the start of the text, on the last Down to its end |
+| Page Up, Page Down | Move the caret and the view by one page less a line |
+| Home, End | Move to the start or the end of the line; with the command key, of the text. Where the command key is not the word key, the command key with Left and Right is Home and End, and with Up and Down the start and the end of the text |
+| Shift + any of the above | Extend the selection |
+
+Lines break at spaces, and a word wider than the box is cut between characters. A line feed in
+`Text` starts a line; `\r\n` and a lone `\r` count as one. Pasted text keeps its line breaks. The
+wheel scrolls three lines. A script reads `lineCount` and `firstLine` (the first line shown, from
+0). Turning `MultiLine` off puts a space in place of every line break.
+
+```xml
+<root>
+	<Children>
+		<Editbox name="Notes" file="base\textbox.xml">
+			<Properties>
+				<Area>16 16 392 136</Area>
+				<Placeholder>Notes go here</Placeholder>
+			</Properties>
+		</Editbox>
+	</Children>
+</root>
+```
+
+The frame of the classic skin is three images drawn for one line. A taller box keeps their top and
+bottom halves at their height and fills the room between with the row under their middle, so the
+frame's lines stay as thin as they were drawn.
 
 ## KeyBinder
 

@@ -43,6 +43,28 @@ returns true for a Tab that moved it. With no focused window Tab is the game's.
 A key press also turns the [focus mark](window-types.md#keyboard-focus) on and a mouse press turns
 it off. A game played with a gamepad alone calls `System::showFocusMark(true)` once it knows.
 
+An edit box uses the keys that move its caret or change its text, and reports them as used.
+
+## Input methods
+
+An input method composes text in steps before it is final: kana that become kanji, a dead key that
+waits for its letter. The host shows the unfinished text in the focused box by passing it on:
+
+| Call | When |
+| --- | --- |
+| `System::handleComposition(text, caret)` | The composed text changed. `text` is UTF-8 and replaces what was composed before; `caret` is the caret inside it, counted in characters, or -1 for its end. Returns false when the focused window shows no composed text (no focus, a password box): keep the input method off then |
+| `System::handleCompositionEnd()` | The composing ended. Send the final text, if any, as `event_char` events |
+| `System::getTextInputRect(rect)` | Before the input method shows its candidate window: the focused caret, in GUI units from the top left of the screen. False when the focus is on no text |
+| `System::wantsTextInput()` | True while the focus is on a box the user can type in: show an on-screen keyboard, or start the platform's text input, then |
+
+While text is composed the box ignores key events: the input method has the keys. A click in the
+box and a loss of focus drop the composed text, so end the platform's composing then too.
+
+SDL maps onto this one to one (`SDL_EVENT_TEXT_EDITING`, `SDL_EVENT_TEXT_INPUT`,
+`SDL_SetTextInputArea`, `SDL_StartTextInput`). A browser page forwards `compositionupdate` and
+`compositionend`. GLFW 3.4 reports no composed text, so the `guitest` sample shows only the final
+characters; its replay scripts feed composed text with a `compose` line.
+
 ## Shortcut keys
 
 Controls ask the system for two modifiers by role:
