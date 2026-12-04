@@ -48,13 +48,13 @@ namespace gui
 		/// The caption's width plus padding on both sides; the height stays.
 		Size getPreferredSize() override;
 
-		States getState() const { return m_state; }
+		States getState() const { return m_buttonState; }
 
 	protected:
 		States getStateByString(const std::string& type);
 		/// Moves to st; the window animates the change (see visualState).
 		void setState(States st);
-		int visualState() override { return m_state; }
+		int visualState() override { return m_buttonState; }
 		const StateImagery& imagery(int st) const;
 
 	protected:
@@ -62,7 +62,7 @@ namespace gui
 
 		StateMap m_states;		
 		ImagesetPtr m_imgset;
-		States m_state;
+		States m_buttonState;
 	};
 
 	class  ImageButton : public Button

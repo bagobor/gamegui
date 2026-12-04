@@ -234,10 +234,10 @@ namespace gui
 		if(!frame.empty())
 		{
 			std::string setname = frame["imageset"].value();
-			m_imgset = m_system.getWindowManager().loadImageset(setname);
-			if(m_imgset)
+			m_captionImgset = m_system.getWindowManager().loadImageset(setname);
+			if(m_captionImgset)
 			{
-				const Imageset& set = *m_imgset;
+				const Imageset& set = *m_captionImgset;
 				m_captionBackImg = set[frame("Background")["Image"].value()];
 				m_captionLeftImg = set[frame("Left")["Image"].value()];
 				m_captionRightImg = set[frame("Right")["Image"].value()];

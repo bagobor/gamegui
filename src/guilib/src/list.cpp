@@ -275,10 +275,10 @@ namespace gui
 		xml::node frame = node("SelectImagery");
 		if(!frame.empty())
 		{
-			m_imgset = m_system.getWindowManager().loadImageset(frame["imageset"].value());
-			if(m_imgset)
+			m_listImgset = m_system.getWindowManager().loadImageset(frame["imageset"].value());
+			if(m_listImgset)
 			{
-				const Imageset& set = *m_imgset;
+				const Imageset& set = *m_listImgset;
 				m_selection = set[frame["Image"].value()];
 			}
 		}
@@ -399,10 +399,10 @@ namespace gui
 		if(!frame.empty())
 		{
 			std::string setname = frame["imageset"].value();
-			m_imgset = m_system.getWindowManager().loadImageset(setname);
-			if(m_imgset)
+			m_categoryImgset = m_system.getWindowManager().loadImageset(setname);
+			if(m_categoryImgset)
 			{
-				const Imageset& set = *m_imgset;
+				const Imageset& set = *m_categoryImgset;
 				m_folded = set[frame("Folded")["Image"].value()];
 				m_unfolded = set[frame("Unfolded")["Image"].value()];
 			}

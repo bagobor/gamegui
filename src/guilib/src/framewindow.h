@@ -64,7 +64,7 @@ namespace gui
 		Rect getLayoutInsets() const override { return Rect(0.f, getCaptionHeight(), 0.f, 0.f); }
 
 	protected:
-		ImagesetPtr m_imgset;
+		ImagesetPtr m_captionImgset;
 		FontPtr m_font;
 		std::string m_text;
 		TextFormatting m_format;

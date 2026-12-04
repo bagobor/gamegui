@@ -305,7 +305,7 @@ To get a Visual Studio solution, pick the generator:
 | `GAMEGUI_RENDERER_METAL` | `ON` on Apple platforms | Build the Metal render device (`guiplatform_metal`) |
 | `GAMEGUI_RENDERER_VULKAN` | `AUTO` | Build the Vulkan render device (`guiplatform_vulkan`): `ON`, `OFF`, or `AUTO` to build it when CMake finds the Vulkan headers and loader |
 | `GAMEGUI_RENDERER_SOFTWARE` | `ON` | Build the software render device (`guiplatform_software`) |
-| `GAMEGUI_WARNINGS_AS_ERRORS` | `ON` with Clang or MSVC when gamegui is the top project, else `OFF` | Fail the build on a compiler warning in gamegui's own code |
+| `GAMEGUI_WARNINGS_AS_ERRORS` | `ON` when gamegui is the top project, else `OFF` | Fail the build on a compiler warning in gamegui's own code |
 | `GAMEGUI_SANITIZERS` | empty | Sanitizers to build every target with (Clang or GCC), such as `address,undefined` |
 
 For Vulkan, install the [Vulkan SDK](https://vulkan.lunarg.com), or on Debian or Ubuntu
@@ -464,8 +464,8 @@ AddressSanitizer and UndefinedBehaviorSanitizer and runs them; build the same wa
 `-DGAMEGUI_SANITIZERS=address,undefined`.
 
 gamegui's own code builds with a strict warning set (`gamegui_warnings()` in `CMakeLists.txt`;
-`/W4` with MSVC), and the headers of the fetched libraries count as system headers. With Clang and
-MSVC a warning fails the build; GCC prints its warnings. To build past one, configure with
+`/W4` with MSVC), and the headers of the fetched libraries count as system headers. A warning
+fails the build. To build past one, configure with
 `-DGAMEGUI_WARNINGS_AS_ERRORS=OFF` or `--compile-no-warning-as-error`.
 
 ## Scripting notes

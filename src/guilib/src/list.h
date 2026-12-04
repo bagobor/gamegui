@@ -72,7 +72,7 @@ namespace gui
 
 	protected:
 		FontPtr m_font;
-		ImagesetPtr m_imgset;
+		ImagesetPtr m_listImgset;
 		const Image* m_selection;
 		window_ptr m_selectedItem;
 	};
@@ -142,7 +142,7 @@ namespace gui
 	protected:
 		FontPtr m_font;
 		float m_indent;
-		ImagesetPtr m_imgset;
+		ImagesetPtr m_categoryImgset;
 		const Image* m_folded;
 		const Image* m_unfolded;
 

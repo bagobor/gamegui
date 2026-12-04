@@ -33,14 +33,8 @@ option(GAMEGUI_RENDERER_SOFTWARE "Build the software (CPU) render device" ON)
 # A warning in gamegui's own code fails the build when gamegui is the project
 # being built. Inside another project (add_subdirectory, FetchContent) it only
 # prints: a compiler newer than the ones CI has must not break that build.
-# GCC only prints too: -Wall -Wextra is clean there, and no CI run has shown
-# the rest of the set yet.
 # cmake --compile-no-warning-as-error turns it off for one build tree.
-set(GAMEGUI_WARNINGS_AS_ERRORS_DEFAULT OFF)
-if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-	set(GAMEGUI_WARNINGS_AS_ERRORS_DEFAULT ON)
-endif()
-option(GAMEGUI_WARNINGS_AS_ERRORS "Fail the build on a warning in gamegui's own code" ${GAMEGUI_WARNINGS_AS_ERRORS_DEFAULT})
+option(GAMEGUI_WARNINGS_AS_ERRORS "Fail the build on a warning in gamegui's own code" ${PROJECT_IS_TOP_LEVEL})
 # Sanitizers, for Clang and GCC: -DGAMEGUI_SANITIZERS=address,undefined. Every
 # target is built with them, the fetched libraries included, so no container
 # crosses from checked code into unchecked code. A report ends the program,
@@ -298,10 +292,11 @@ else()
 		list(APPEND GAMEGUI_WARNING_FLAGS $<$<COMPILE_LANGUAGE:CXX,OBJCXX>:${flag}>)
 	endforeach()
 	if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+		# -Wshadow-all brings Clang's -Wshadow level with GCC's.
 		# -Wnull-dereference is here because GCC's reports paths that
 		# cannot happen; the conversions are the ones MSVC's /W4 reports
 		list(APPEND GAMEGUI_WARNING_FLAGS
-			-Wnull-dereference -Wunreachable-code -Wmissing-prototypes
+			-Wshadow-all -Wnull-dereference -Wunreachable-code -Wmissing-prototypes
 			-Wcomma -Wrange-loop-analysis -Wheader-hygiene
 			-Wunused-member-function -Wdeprecated
 			-Wshorten-64-to-32 -Wimplicit-int-conversion -Wfloat-conversion)

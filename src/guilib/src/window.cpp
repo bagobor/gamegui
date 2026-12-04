@@ -1290,7 +1290,7 @@ point WindowBase::transformToRootCoord(const point& local)
 	return out;
 }
 
-void WindowBase::subscribeNamedEvent(std::string name, WindowBase* sender, luabridge::LuaRef script_callback)
+void WindowBase::subscribeNamedEvent(std::string name, WindowBase* source, luabridge::LuaRef script_callback)
 {
 	//if (!script_callback) return;
 	//luabind::call_function<void>(std::ref(script_callback));
@@ -1299,18 +1299,18 @@ void WindowBase::subscribeNamedEvent(std::string name, WindowBase* sender, luabr
 	if (name.empty()) return;
 
 	// subscribing a name again replaces its handler
-	NamedEventEntry entry = std::make_pair(name, sender);
+	NamedEventEntry entry = std::make_pair(name, source);
 	m_scriptevents.insert_or_assign(entry, script_callback);
 
 	// support for a script events
-	subscribe<events::NamedEvent, WindowBase> (&WindowBase::onNamedEvent, sender);
+	subscribe<events::NamedEvent, WindowBase> (&WindowBase::onNamedEvent, source);
 }
 
-void WindowBase::unsubscribeNamedEvent(std::string name, WindowBase* sender)
+void WindowBase::unsubscribeNamedEvent(std::string name, WindowBase* source)
 {
 	if (name.empty()) return;
 
-	NamedEventEntry entry = std::make_pair(name, sender);
+	NamedEventEntry entry = std::make_pair(name, source);
 	NamedEventsMap::iterator it = m_scriptevents.find(entry);
 	if (it == m_scriptevents.end()) return;
 
@@ -1319,9 +1319,9 @@ void WindowBase::unsubscribeNamedEvent(std::string name, WindowBase* sender)
 	// One subscription carries every name from a sender (nullptr: from any
 	// sender): it goes with the last of them.
 	for (const auto& left : m_scriptevents)
-		if (left.first.second == sender)
+		if (left.first.second == source)
 			return;
-	unsubscribe<events::NamedEvent>(sender);
+	unsubscribe<events::NamedEvent>(source);
 }
 
 void WindowBase::sendNamedEvent(std::string name)

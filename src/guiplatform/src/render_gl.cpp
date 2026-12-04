@@ -283,11 +283,11 @@ gpu_buffer::~gpu_buffer() {
 }
 
 
-vb_ptr vertex_buffer::create(size_t size, void* data, bool is_dynamic) {
-	return vb_ptr(new vertex_buffer(size, data, is_dynamic));
+vb_ptr vertex_buffer::create(size_t bytes, void* data, bool is_dynamic) {
+	return vb_ptr(new vertex_buffer(bytes, data, is_dynamic));
 }
-ib_ptr index_buffer::create(size_t size, void* data) {
-	return ib_ptr(new index_buffer(size, data));
+ib_ptr index_buffer::create(size_t bytes, void* data) {
+	return ib_ptr(new index_buffer(bytes, data));
 }
 
 gpu_program_ptr gpu_program::create(const char* vs, const char* fs) {

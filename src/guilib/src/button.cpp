@@ -15,13 +15,13 @@ namespace gui
 
 Button::Button(System& sys, const std::string& name) :
 	Label(sys, name),
-	m_state(Normal)
+	m_buttonState(Normal)
 {
 }
 
 void Button::setState(States st)
 {
-	m_state = st;
+	m_buttonState = st;
 	syncVisualState();
 	invalidate();
 }
@@ -61,7 +61,7 @@ bool Button::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState s
 			setState(Pushed);
 			invalidate();
 		}
-		else if (m_state == Pushed)
+		else if (m_buttonState == Pushed)
 		{
 			m_system.queryCaptureInput(nullptr);
 			setState(Hovered);
@@ -306,7 +306,7 @@ Thumb::~Thumb(void)
 
 bool Thumb::onMouseMove(void)
 {
-	if(m_state == Pushed)
+	if(m_buttonState == Pushed)
 	{
 		point pt = transformToWndCoord(m_system.getCursor().getPosition());
 		point newpos = pt - m_offset;
@@ -348,7 +348,7 @@ bool Thumb::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState st
 		}
 		else
 		{
-			if(m_state == Pushed)
+			if(m_buttonState == Pushed)
 				m_system.queryCaptureInput(nullptr);
 
 			setState(Hovered);

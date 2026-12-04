@@ -261,8 +261,8 @@ namespace gui
 
 		bool pushSelf(lua_State* state) override;
 
-		void subscribeNamedEvent(std::string name, WindowBase* sender, luabridge::LuaRef script_callback);
-		void unsubscribeNamedEvent(std::string name, WindowBase* sender);
+		void subscribeNamedEvent(std::string name, WindowBase* source, luabridge::LuaRef script_callback);
+		void unsubscribeNamedEvent(std::string name, WindowBase* source);
 		void sendNamedEvent(std::string name);
 		void onNamedEvent(events::NamedEvent& e);
 
