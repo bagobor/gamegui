@@ -53,6 +53,9 @@ public:
 	/// off, and one edit box focused with a blinking caret, the only thing
 	/// that changes (see --still).
 	void setStill(bool still) { m_still = still; }
+	/// --still without the caret: the slider, its progress bar and its label
+	/// change every frame, the change lvgl_bench and cegui_bench time (see --moving-slider).
+	void setMovingSlider(bool moving) { m_movingSlider = moving; if (moving) m_still = true; }
 
 	/// Frames whose GUI draw changed nothing (System::lastDrawChanged).
 	size_t unchangedFrames() const { return m_unchangedFrames; }
@@ -101,6 +104,7 @@ protected:
 	bool frameUnchanged() const override;
 	void benchmarkStarted() override;
 	void applyStill();
+	void moveSlider();
 	void onScreenshot(const std::string& filename, bool ok) override;
 	bool wantsLastFrame() const override { return m_checkFormats; }
 	void onLastFrame(const std::vector<unsigned char>& pixels, int width, int height) override;
@@ -161,6 +165,11 @@ protected:
 	bool m_checkFormats = false;
 	bool m_skipUnchanged = false;
 	bool m_still = false;
+	bool m_movingSlider = false;
+	unsigned m_sliderStep = 0;
+	gui::Slider* m_benchSlider = nullptr;
+	gui::Progress* m_benchProgress = nullptr;
+	gui::Label* m_benchLabel = nullptr;
 	size_t m_unchangedFrames = 0;
 	size_t m_drawnFrames = 0;
 	size_t m_reuseStart = 0;

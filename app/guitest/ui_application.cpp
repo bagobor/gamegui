@@ -118,6 +118,7 @@ void ApplicationGUI::update()
 	{
 		if (m_replaying)
 			stepScript();
+		moveSlider();
 
 		// A replayed script counts frames, so the GUI clock follows them.
 		m_system->tick(m_replaying ? 1.f / 60.f : (float)frameDt());
@@ -161,11 +162,31 @@ void ApplicationGUI::applyStill()
 	m_system->getScriptSystem().ExecuteString("if Gallery then Gallery.showWindowNames = false end", "--still");
 	if (gui::WindowBase* fx = findAny(root, "FxScript"))
 		fx->setVisible(false);
+	m_benchSlider = dynamic_cast<gui::Slider*>(findAny(root, "TestSlider"));
+	m_benchProgress = dynamic_cast<gui::Progress*>(findAny(root, "TestProgress"));
+	m_benchLabel = dynamic_cast<gui::Label*>(findAny(root, "SliderValue"));
+	if (m_movingSlider)
+		return;
 	if (gui::Editbox* edit = dynamic_cast<gui::Editbox*>(findAny(root, "TestSubEditWindow")))
 	{
 		edit->setCaretBlink(0.5f);
 		edit->setInputFocus(true);
 	}
+}
+
+// The change lvgl_bench and cegui_bench time in their slider mode: one step of a 0-100% sweep.
+void ApplicationGUI::moveSlider()
+{
+	if (!m_movingSlider)
+		return;
+	m_sliderStep = (m_sliderStep + 1) % 101;
+	const float value = m_sliderStep / 100.f;
+	if (m_benchSlider)
+		m_benchSlider->setScrollPosition(value);
+	if (m_benchProgress)
+		m_benchProgress->setProgress(value);
+	if (m_benchLabel)
+		m_benchLabel->setText(std::to_string(m_sliderStep) + "%");
 }
 
 void ApplicationGUI::render()

@@ -1,0 +1,221 @@
+# Performance
+
+How fast gamegui draws compared with [LVGL](https://github.com/lvgl/lvgl) and
+[CEGUI](https://github.com/cegui/cegui), what was measured, and how to measure it again.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/performance-dark.svg">
+  <img alt="Bar charts of milliseconds per frame for gamegui, LVGL and CEGUI in three cases: whole frame redrawn, a slider moved, nothing changed" src="images/performance.svg">
+</picture>
+
+In short, on one thread at 2048x1536:
+
+- **Whole frame in software**: LVGL takes 2.36 ms, gamegui 3.63 ms with its default (Material) skin,
+  1.54x LVGL. On a GPU gamegui rebuilds every window and draws the frame for 0.26–0.29 ms of the
+  app's time.
+- **A slider moved**: LVGL 0.09 ms, gamegui 0.17 ms on Metal and 0.30 ms in software (it repaints
+  2.7% of the pixels), CEGUI 1.80 ms.
+- **Nothing changed**: LVGL draws nothing, gamegui 0.06 ms on Metal and 0.08 ms in software (a caret
+  blinks), CEGUI 0.91 ms.
+- **CEGUI** builds its geometry quickly (0.16 ms for every window with its Null renderer), but its
+  OpenGL 3 renderer uploads each piece of geometry separately: 24 ms to regenerate every window,
+  1.8 ms for a slider.
+
+## What was compared
+
+| | Version | Drawing |
+| --- | --- | --- |
+| gamegui | master 6a418b79 (3 Dec 2026), after [#38](https://github.com/bagobor/gamegui/pull/38), [#41](https://github.com/bagobor/gamegui/pull/41) and [#42](https://github.com/bagobor/gamegui/pull/42) | software device; Metal, OpenGL 3.3, Vulkan (MoltenVK) |
+| LVGL | 9.6.0 (80ca777), the latest release | its software renderer (`LV_DRAW_SW`), with and without NEON |
+| CEGUI | 0.8.7, the latest release | OpenGL 3.2 core renderer, TaharezLook skin; Null renderer |
+
+[#38](https://github.com/bagobor/gamegui/pull/38) made the software device fast (solid distance field fills, uniform skin texels, field tiles,
+hidden pixels, a glyph coverage cache, NEON loops), and [#41](https://github.com/bagobor/gamegui/pull/41) added the window draw cache and
+unchanged frames (see [Draw caches](../README.md#draw-caches) and
+[Unchanged frames](../README.md#unchanged-frames)).
+
+LVGL's GPU backends (NanoVG, OpenGL ES, VG-Lite and vendor 2D units) target embedded GPUs and were
+not measured. CEGUI's master branch (the unreleased 1.0) has a different renderer and was not
+measured either.
+
+## The scene
+
+All three draw the same scene: the guitest gallery without its `SkinFields` strip and `Layouts`
+window, which the other two do not rebuild. `tools/compare/same_data.py` cuts them from
+`bin/data`. That leaves three windows of controls (labels, buttons, check boxes, edit boxes, a
+combo box, a slider, progress bars, a scroll bar and scroll pane, list boxes, markup text), a
+context-menu hint and large text with outline, glow and shadow, in a 1024x768 window at 2x:
+2048x1536 pixels.
+
+<table>
+  <tr>
+    <td><img src="images/compare-gamegui.png" alt="The scene drawn by gamegui" width="270"></td>
+    <td><img src="images/compare-lvgl.png" alt="The scene rebuilt with LVGL" width="270"></td>
+    <td><img src="images/compare-cegui.png" alt="The scene rebuilt with CEGUI" width="270"></td>
+  </tr>
+  <tr>
+    <td align="center">gamegui, Material skin</td>
+    <td align="center">LVGL, default theme</td>
+    <td align="center">CEGUI, TaharezLook</td>
+  </tr>
+</table>
+
+`tools/compare/lvgl_bench.c` and `tools/compare/cegui_bench.cpp` rebuild it widget for widget, at
+the same places and sizes, with each library's own look. The pictures differ, the work is
+comparable:
+
+- LVGL's bitmap fonts cannot outline text, so the glow and shadow are blurred copies of the label;
+  gamegui draws real outline, glow and shadow. LVGL draws its theme's rounded corners and shadows
+  with its own code and a shadow cache (`LV_DRAW_SW_SHADOW_CACHE_SIZE 64`).
+- gamegui's default skin draws every control from distance field layers. Its classic skin is a
+  bitmap skin, closer to TaharezLook; both are measured.
+- CEGUI has no outline, glow or shadow text, shows the numeric field as a plain edit box (its
+  Spinner needs a PCRE build), and its markup text has colours and an image but no bold, italic or
+  links. TaharezLook draws each frame window through a texture of its own.
+
+## How it was measured
+
+On an Apple M5 MacBook Air (10 cores, 24 GB) with nothing else running (load average 3 before and
+after). Release builds: gamegui with its CMake Release flags, LVGL with `-O3`, CEGUI with its own
+Release build and the bench at `-O2`, all Apple clang for arm64.
+
+`tools/compare/compare.sh` runs everything three times, taking turns so that background load hits
+every program alike. Each run draws warm-up frames, then 150 timed frames (whole software frames)
+or 300–500 (everything else). A number in the tables is the median frame of a run, and the lowest
+of the three runs' medians.
+
+The times are wall-clock time on the app's thread for the calls that make a frame, without the
+present (the buffer swap, or copying a software frame to the window), which none of the libraries
+controls:
+
+- **gamegui**: `guitest --bench`; GUI update (`System::tick` and `System::draw`, which builds the
+  quads) plus device draw (`RenderDevice::render()`: rasterising, or encoding the GPU commands).
+- **LVGL**: `lv_timer_handler()` plus `lv_refr_now()` into an XRGB8888 frame buffer, `DIRECT`
+  render mode, with a flush callback that does nothing.
+- **CEGUI**: `injectTimePulse` plus the change, then `renderAllGUIContexts()`. The tables also give
+  the thread's CPU time, as CEGUI's OpenGL calls spend some of the wall time waiting.
+
+GPU time comes from timer queries (OpenGL), command buffer times (Metal) and timestamps (Vulkan).
+
+### The three cases
+
+| Case | gamegui | LVGL | CEGUI |
+| --- | --- | --- | --- |
+| Whole frame redrawn | software: every pixel painted (`GAMEGUI_SOFTWARE_KEEP=0`); GPU: every window rebuilt (`GAMEGUI_DRAW_CACHE=0`) | `lv_obj_invalidate(screen)` | `root->invalidate(true)`: every window's geometry regenerated |
+| A slider moved | `guitest --moving-slider`: the slider, a progress bar and the percentage label change every frame | the same three widgets, `--mode slider` | the same, `--mode slider` |
+| Nothing changed | `guitest --still`: nothing but a caret that blinks every half second | `--mode idle` | `--mode static` |
+
+In the slider case LVGL and gamegui step through 0–100%, CEGUI alternates between 25% and 75%.
+In every case gamegui still draws and presents each frame; an application that skips the frames
+`System::draw()` reports unchanged spends only the GUI update on them.
+
+## Results
+
+Milliseconds per frame. "Same scene" unless it says "full gallery".
+
+### Whole frame in software
+
+| | 1 thread | 2 threads | 8 threads |
+| --- | ---: | ---: | ---: |
+| LVGL | 2.36 | | 0.89 (4.13 CPU) |
+| LVGL with NEON | 2.13 | | 0.84 (3.80 CPU) |
+| gamegui, Material skin | 3.63 | 1.99 | 1.11 |
+| gamegui, classic skin | 4.01 | 2.42 | 1.57 |
+| gamegui, Material skin, full gallery | 4.81 | | 1.35 |
+| gamegui, classic skin, full gallery | 5.29 | | 1.88 |
+
+On 8 threads the times are wall time; LVGL's draw units spend 3.8–4.1 ms of CPU among them for
+their 0.9 ms. The software device's present (copying the frame into an OpenGL texture) took another
+1.5 ms and is left out.
+
+### Whole frame on a GPU
+
+| | App's thread | GPU |
+| --- | ---: | ---: |
+| gamegui Metal, every window rebuilt, Material / classic | 0.29 / 0.47 | 1.07 / 0.74 |
+| gamegui OpenGL, every window rebuilt, Material / classic | 0.26 / 0.41 | 0.98 / 1.00 |
+| gamegui Vulkan, every window rebuilt, Material / classic | 0.26 / 0.50 | 1.07 / 0.70 |
+| CEGUI OpenGL 3, every window regenerated | 24.42 (20.90 CPU) | 19.89 |
+| same, frame windows drawn without textures (`--no-surfaces`) | 24.46 (20.78 CPU) | 0.18 |
+| CEGUI Null renderer, every window regenerated | 0.16 | |
+
+### A slider moved
+
+| | App's thread | Repainted |
+| --- | ---: | ---: |
+| LVGL | 0.09 | |
+| LVGL with NEON | 0.08 | |
+| gamegui software, 1 thread, Material / classic | 0.30 / 0.33 | 2.73% / 2.12% |
+| gamegui software, 8 threads, Material / classic | 0.22 / 0.30 | |
+| gamegui Metal, Material / classic | 0.17 / 0.29 | |
+| gamegui OpenGL, Material / classic | 0.23 / 0.30 | |
+| gamegui Vulkan, Material / classic | 0.16 / 0.31 | |
+| CEGUI OpenGL 3 | 1.80 (1.34 CPU) | |
+| CEGUI Null renderer | 0.006 | |
+
+### Nothing changed
+
+| | App's thread | |
+| --- | ---: | --- |
+| LVGL | < 0.001 | nothing drawn |
+| gamegui software, 1 thread, Material / classic | 0.08 / 0.19 | 0.10% of the pixels repainted |
+| gamegui Metal, Material / classic | 0.06 / 0.14 | 98.8% of frames from kept vertices |
+| gamegui OpenGL, Material / classic | 0.18 / 0.21 | 99.2–99.4% |
+| gamegui Vulkan, Material / classic | 0.08 / 0.14 | 99.2% |
+| CEGUI OpenGL 3 | 0.91 (0.10 CPU) | cached geometry and textures drawn again |
+| CEGUI Null renderer | 0.002 | |
+
+## Reading it
+
+- **gamegui's software device is within 1.5x of LVGL on one thread** (3.63 against 2.36 ms, 1.7x
+  LVGL's NEON build). Two threads are faster than LVGL's one; on eight it takes 1.25x LVGL's wall time.
+- **On a GPU gamegui rebuilds and draws everything for 0.26–0.5 ms of the app's time**, less than a
+  tenth of LVGL's software frame. The GPU then takes 0.7–1.1 ms for 2048x1536. The window cache
+  pays off when windows do not change.
+- **Small changes**: LVGL's dirty rectangles make a slider move cost 0.09 ms. gamegui's software
+  device repaints the 32-pixel tiles the change touches (2.7% of the frame), and its GPU devices
+  rebuild only the changed windows: 2x LVGL's time on Metal, 3.5x in software.
+- **Nothing changed**: LVGL does nothing at all. gamegui repaints the caret's two tiles in software
+  and draws kept vertices on a GPU, 0.06–0.2 ms; with frames skipped (`System::draw()` returning
+  false) it spends only the update, 0.01–0.06 ms.
+- **CEGUI's own work is fast** (0.16 ms to regenerate every window, 0.006 ms for the slider with
+  the Null renderer). Its OpenGL 3 renderer is what costs: `OpenGL3GeometryBuffer` uploads its
+  buffer on every `appendGeometry` (each image and text run), and on macOS, where OpenGL runs on
+  Metal, each `glBufferSubData` flushes a command buffer. A profile puts 97% of the full-regeneration
+  time there. Other platforms' drivers would pay less per upload, but it stays one upload per
+  piece. TaharezLook's frame windows draw through textures, which costs 20 ms of GPU when they all
+  change.
+
+## Measuring it again
+
+You need the gamegui build, Git and a C compiler for LVGL; CEGUI is optional (the script skips what
+it does not find).
+
+```sh
+cmake -S . -B build/rel -DCMAKE_BUILD_TYPE=Release && cmake --build build/rel
+tools/compare/build_lvgl.sh                     # clones LVGL v9.6.0 into build/compare/lvgl
+tools/compare/compare.sh > build/compare/raw.txt
+tools/compare/results.py build/compare/raw.txt build/compare/results.json
+tools/compare/chart.py build/compare/results.json docs/images --machine "your machine"
+```
+
+`lvgl_bench` and `cegui_bench` also take `--shot out.ppm` to save their
+frame.
+
+CEGUI 0.8.7 needs some help with today's tools. The published numbers used the `v0-8-7` tag with
+two changes so CMake 4 configures it: the `cmake_policy(SET CMP0017/CMP0045 OLD)` lines in
+`CMakeLists.txt` commented out, and the six `get_target_property(... TYPE)` existence checks in
+`cmake/CEGUIMacros.cmake` turned into `if (TARGET ...)`. It was configured with
+`-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_STANDARD=11
+-DGLM_H_PATH=<glm 0.9.9.8>`, the OpenGL 3 and Null renderers, Expat and STB, and no samples, PCRE,
+Lua or Python, and installed with GLEW 2.2.0 into one prefix. Then:
+
+```sh
+CEGUI_PREFIX=<prefix> CEGUI_SRC=<cegui source> GLM=<glm> tools/compare/build_cegui.sh
+```
+
+On macOS CEGUI's libraries look for `@executable_path/../Frameworks`, so the script links
+`build/Frameworks` to `<prefix>/lib`.
+
+gamegui's own `tools/benchmark.py` times every renderer of a build on the whole gallery; the
+[README](../README.md#performance) has its tables.

@@ -38,6 +38,8 @@ namespace
 			"  --no-vsync           do not wait for the display's refresh\n"
 			"  --still              a GUI where almost nothing changes: the gallery's\n"
 			"                       per-frame overlay off, one edit box with a blinking caret\n"
+			"  --moving-slider      --still without the caret: the slider, its progress bar\n"
+			"                       and its label change every frame\n"
 			"  --every-frame        draw and present every frame, even when nothing changed\n"
 			"                       (frames are skipped then, unless --frames, --bench or\n"
 			"                       --script is given)\n"
@@ -129,6 +131,7 @@ int main(int argc, char** argv)
 	GraphicsAPI api = GraphicsAPI::OpenGL;
 	bool checkFormats = false;
 	bool still = false;
+	bool movingSlider = false;
 	bool everyFrame = false;
 
 	for (int i = 1; i < argc; ++i)
@@ -178,6 +181,9 @@ int main(int argc, char** argv)
 		else if (arg == "--still") {
 			still = true;
 		}
+		else if (arg == "--moving-slider") {
+			movingSlider = true;
+		}
 		else if (arg == "--every-frame") {
 			everyFrame = true;
 		}
@@ -222,6 +228,8 @@ int main(int argc, char** argv)
 			sample.setExitScreenshot(screenshot);
 		sample.setFormatCheck(checkFormats);
 		sample.setStill(still);
+		if (movingSlider)
+			sample.setMovingSlider(true);
 		sample.setSkipUnchanged(!everyFrame && !frames && script.empty());
 		sample.run(frames);
 		if (bench)
