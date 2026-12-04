@@ -36,6 +36,7 @@ namespace gui
 		virtual bool keyScroll(EventArgs::Keys key, EventArgs::ButtonState state);
 		// the thumb and a scroll bar's buttons are the control's own
 		bool tabsInside() const override { return false; }
+		bool dragsWithPointer() const override { return true; }
 		/// What one arrow key moves the thumb by, 0 to 1.
 		virtual float keyStep() const { return m_step > 0.f ? m_step : 0.05f; }
 		/// What Page Up and Page Down move it by.

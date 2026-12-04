@@ -983,6 +983,12 @@ edit box keeps Home and End for its caret. A pane of plain text has no such wind
 it takes none. `showRect(rect)` scrolls as little as it takes to bring a part of the target into
 sight, the rectangle being in the target's own coordinates; the lists use it to follow their
 selection.
+
+**Touch.** A finger that drags up or down over the pane scrolls it, also when it went down on a
+button or a label inside, and a flick leaves the content coasting to a stop. A slider, a scroll
+bar and an edit box inside the pane keep the finger for themselves. The host sends the touches:
+see [Touch](host-input.md#touch).
+
 A target that is a [layout](xml-reference.md#layouts) column with `<Height>fit</Height>` grows
 with its children, and the pane's scroll range follows it.
 

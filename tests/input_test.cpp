@@ -1365,9 +1365,6 @@ namespace
 		CHECK(fx.system.getClipboardText() == "ne\nt", "lines: the copy has the line break");
 
 		// Return breaks the line; the command key with it accepts
-		int accepted = 0;
-		struct Counter { int* n; void on(const gui::events::TextAcceptedEvent&) { ++*n; } } counter = { &accepted };
-		(void)counter;
 		fx.chord(K::K_CONTROL, K::K_END);
 		fx.key(K::K_RETURN);
 		CHECK(edit.getText() == "one\ntwo\nthree\n" && edit.getLineCount() == 4 && edit.caret() == 14, "lines: Return starts a new line");
@@ -1497,6 +1494,238 @@ namespace
 		box->setEnabled(false);
 		CHECK(!fx.system.wantsTextInput(), "textbox: a disabled box wants no text");
 	}
+
+	void test_touch()
+	{
+		Fixture fx;
+		gui::System& sys = fx.system;
+		gui::WindowBase& root = sys.getRootWindow();
+
+		gui::Button* lone = make<gui::Button>(fx, root, "base\\button.xml", "Lone", 300.f, 10.f, 100.f, 30.f);
+		if (!CHECK(lone != nullptr, "touch: makes a button")) return;
+		int loneClicks = 0;
+		struct : gui::events::listener {} l;
+		l.subscribe<gui::events::ClickEvent>([&](gui::events::ClickEvent) { ++loneClicks; }, lone);
+
+		// a tap is a click, and nothing stays under the finger once it lifts
+		CHECK(sys.handleTouch(1, gui::touch_began, 350.f, 25.f), "touch: a finger down on a button is used");
+		CHECK(lone->getState() == gui::Button::Pushed, "touch: the button is pressed");
+		sys.handleTouch(1, gui::touch_ended, 350.f, 25.f);
+		CHECK(loneClicks == 1, "touch: a tap clicks");
+		CHECK(lone->getState() == gui::Button::Normal, "touch: the button is not left hovered");
+
+		// through handle_event, as the other input goes
+		gui::event e = { 0 };
+		e.type = gui::event_touch;
+		e.touch.id = 4;
+		e.touch.phase = gui::touch_began;
+		e.touch.x = 350.f;
+		e.touch.y = 25.f;
+		sys.handle_event(e);
+		e.touch.phase = gui::touch_ended;
+		sys.handle_event(e);
+		CHECK(loneClicks == 2, "touch: the touch event does the same");
+
+		// a second finger does nothing while the first is down
+		sys.handleTouch(1, gui::touch_began, 350.f, 25.f);
+		CHECK(!sys.handleTouch(2, gui::touch_began, 600.f, 400.f), "touch: a second finger is ignored");
+		CHECK(!sys.handleTouch(2, gui::touch_moved, 610.f, 300.f) && !sys.handleTouch(2, gui::touch_ended, 610.f, 300.f), "touch: all the way");
+		sys.handleTouch(1, gui::touch_ended, 350.f, 25.f);
+		CHECK(loneClicks == 3, "touch: and the first still clicks");
+
+		// a finger the platform took away clicks nothing
+		sys.handleTouch(1, gui::touch_began, 350.f, 25.f);
+		sys.handleTouch(1, gui::touch_cancelled, 350.f, 25.f);
+		CHECK(loneClicks == 3 && lone->getState() == gui::Button::Normal, "touch: a cancelled touch clicks nothing");
+
+		// a drag with nothing to scroll is a drag of the pointer: off the button, no click
+		sys.handleTouch(1, gui::touch_began, 350.f, 25.f);
+		sys.handleTouch(1, gui::touch_moved, 350.f, 200.f);
+		CHECK(!sys.isTouchScrolling(), "touch: nothing scrolls outside a scroll pane");
+		sys.handleTouch(1, gui::touch_ended, 350.f, 200.f);
+		CHECK(loneClicks == 3, "touch: a finger that left the button clicks nothing");
+
+		// a scroll pane with a button and a slider on a tall page
+		gui::ScrollPane* pane = make<gui::ScrollPane>(fx, root, "base\\scrollpane.xml", "Pane", 10.f, 10.f, 200.f, 100.f);
+		if (!CHECK(pane != nullptr, "touch: makes a scroll pane")) return;
+		gui::ScrollBar* bar = dynamic_cast<gui::ScrollBar*>(pane->child("scrollbar").get());
+		auto page = std::make_shared<gui::WindowBase>(sys, "Page");
+		page->setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(180.f, 500.f)));
+		page->setVisible(true);
+		root.add(page);
+		pane->setTarget(page.get());
+		gui::Button* button = make<gui::Button>(fx, *page, "base\\button.xml", "Button", 10.f, 40.f, 80.f, 30.f);
+		gui::Slider* slider = make<gui::Slider>(fx, *page, "base\\slider.xml", "Slider", 10.f, 80.f, 150.f, 16.f);
+		if (!CHECK(bar && button && slider, "touch: fills the pane")) return;
+		int clicks = 0;
+		l.subscribe<gui::events::ClickEvent>([&](gui::events::ClickEvent) { ++clicks; }, button);
+		const float range = 400.f;	// 500 of page in 100 of pane
+
+		// a tap on the button in the pane still clicks
+		sys.handleTouch(1, gui::touch_began, 60.f, 65.f);
+		sys.handleTouch(1, gui::touch_moved, 61.f, 62.f);
+		sys.handleTouch(1, gui::touch_ended, 61.f, 62.f);
+		CHECK(clicks == 1 && near(bar->getScrollPosition(), 0.f), "touch: a tap in a pane clicks, a small move scrolls nothing");
+
+		// dragged up past the slop the press is taken back and the page follows the finger
+		sys.handleTouch(1, gui::touch_began, 60.f, 65.f);
+		CHECK(button->getState() == gui::Button::Pushed, "touch: the button under the finger is pressed");
+		sys.handleTouch(1, gui::touch_moved, 60.f, 59.f);
+		CHECK(!sys.isTouchScrolling() && button->getState() == gui::Button::Pushed, "touch: within the slop nothing scrolls");
+		CHECK(sys.handleTouch(1, gui::touch_moved, 60.f, 50.f), "touch: past it the drag is used");
+		CHECK(sys.isTouchScrolling() && button->getState() != gui::Button::Pushed, "touch: the scroll begins and the press is taken back");
+		CHECK(near(bar->getScrollPosition(), 0.f), "touch: it begins where the finger is");
+		sys.tick(0.016f);
+		sys.handleTouch(1, gui::touch_moved, 60.f, 30.f);
+		CHECK(near(bar->getScrollPosition(), 20.f / range), "touch: the page follows the finger");
+		CHECK(near(page->getArea().m_top, -20.f, 0.1f), "touch: by as much as it moved");
+		sys.tick(0.016f);
+		sys.handleTouch(1, gui::touch_moved, 60.f, 40.f);
+		CHECK(near(bar->getScrollPosition(), 10.f / range), "touch: and back down with it");
+		// the finger rests, then lifts: the page stays
+		for (int i = 0; i < 20; ++i)
+			sys.tick(0.016f);
+		sys.handleTouch(1, gui::touch_ended, 60.f, 40.f);
+		CHECK(clicks == 1, "touch: a scroll clicks nothing");
+		CHECK(!sys.isTouchScrolling(), "touch: a finger that rested leaves the page where it is");
+		const float rested = bar->getScrollPosition();
+		sys.tick(0.1f);
+		CHECK(near(bar->getScrollPosition(), rested), "touch: it does not coast");
+
+		// lifted while moving, the page coasts on and comes to rest
+		sys.handleTouch(1, gui::touch_began, 180.f, 90.f);
+		float y = 90.f;
+		for (int i = 0; i < 6; ++i)
+		{
+			y -= 10.f;
+			sys.handleTouch(1, gui::touch_moved, 180.f, y);
+			sys.tick(0.016f);
+		}
+		sys.handleTouch(1, gui::touch_ended, 180.f, y);
+		const float lifted = bar->getScrollPosition();
+		CHECK(sys.isTouchScrolling(), "touch: lifted in motion, the page coasts");
+		sys.tick(0.016f);
+		const float after = bar->getScrollPosition();
+		CHECK(after > lifted + 0.01f, "touch: on in the direction it went");
+		sys.tick(0.016f);
+		CHECK(bar->getScrollPosition() - after < after - lifted, "touch: slower each frame");
+		int frames = 0;
+		while (sys.isTouchScrolling() && frames < 2000)
+		{
+			sys.tick(0.016f);
+			++frames;
+		}
+		CHECK(frames > 5 && frames < 600 && bar->getScrollPosition() <= 1.f, "touch: and comes to rest");
+
+		// a finger down stops the coasting
+		pane->onTouchScroll(0.f, 1000.f);
+		sys.handleTouch(1, gui::touch_began, 180.f, 90.f);
+		y = 90.f;
+		for (int i = 0; i < 6; ++i)
+		{
+			y -= 10.f;
+			sys.handleTouch(1, gui::touch_moved, 180.f, y);
+			sys.tick(0.016f);
+		}
+		sys.handleTouch(1, gui::touch_ended, 180.f, y);
+		sys.handleTouch(3, gui::touch_began, 150.f, 50.f);
+		CHECK(!sys.isTouchScrolling(), "touch: a finger down stops the coasting");
+		const float held = bar->getScrollPosition();
+		sys.tick(0.05f);
+		CHECK(near(bar->getScrollPosition(), held), "touch: the page stays under it");
+		sys.handleTouch(3, gui::touch_ended, 150.f, 50.f);
+
+		// the coasting stops at the end of the page
+		sys.handleTouch(1, gui::touch_began, 180.f, 95.f);
+		y = 95.f;
+		for (int i = 0; i < 9; ++i)
+		{
+			y -= 10.f;
+			sys.handleTouch(1, gui::touch_moved, 180.f, y);
+			sys.tick(0.004f);
+		}
+		sys.handleTouch(1, gui::touch_ended, 180.f, y);
+		frames = 0;
+		while (sys.isTouchScrolling() && frames < 2000)
+		{
+			sys.tick(0.016f);
+			++frames;
+		}
+		CHECK(near(bar->getScrollPosition(), 1.f) && frames < 200, "touch: a fast flick ends at the end of the page");
+
+		// sideways the finger scrolls nothing
+		pane->onTouchScroll(0.f, 1000.f);
+		sys.handleTouch(1, gui::touch_began, 100.f, 20.f);
+		sys.handleTouch(1, gui::touch_moved, 160.f, 24.f);
+		CHECK(!sys.isTouchScrolling() && near(bar->getScrollPosition(), 0.f), "touch: a sideways drag scrolls nothing");
+		sys.handleTouch(1, gui::touch_ended, 160.f, 24.f);
+
+		// a slider in the pane keeps the finger: its thumb moves, the page does not
+		slider->setScrollPosition(0.f);
+		const gui::point thumb = slider->child("thumb")->transformToRootCoord(slider->child("thumb")->getArea().getPosition());
+		const float before = slider->getScrollPosition();
+		sys.handleTouch(1, gui::touch_began, thumb.x + 3.f, thumb.y + 5.f);
+		sys.handleTouch(1, gui::touch_moved, thumb.x + 40.f, thumb.y + 25.f);
+		sys.handleTouch(1, gui::touch_moved, thumb.x + 60.f, thumb.y + 45.f);
+		CHECK(!sys.isTouchScrolling() && near(bar->getScrollPosition(), 0.f), "touch: a finger on a slider scrolls nothing");
+		CHECK(slider->getScrollPosition() > before + 0.2f, "touch: it drags the thumb");
+		sys.handleTouch(1, gui::touch_ended, thumb.x + 60.f, thumb.y + 45.f);
+
+		// a larger slop takes a longer drag
+		sys.setTouchSlop(30.f);
+		sys.handleTouch(1, gui::touch_began, 150.f, 60.f);
+		sys.handleTouch(1, gui::touch_moved, 150.f, 40.f);
+		CHECK(!sys.isTouchScrolling(), "touch: the slop can be set");
+		sys.handleTouch(1, gui::touch_moved, 150.f, 20.f);
+		CHECK(sys.isTouchScrolling(), "touch: past the new slop it scrolls");
+		sys.handleTouch(1, gui::touch_cancelled, 150.f, 20.f);
+		CHECK(!sys.isTouchScrolling(), "touch: a cancelled scroll does not coast");
+		sys.setTouchSlop(8.f);
+
+		// a pane in a window the pointer moves: up and down the finger scrolls
+		// the pane and the window stays, sideways it moves the window
+		gui::FrameWindow* frame = make<gui::FrameWindow>(fx, root, "base\\framewindow.xml", "Frame", 300.f, 200.f, 300.f, 250.f);
+		gui::ScrollPane* inner = frame ? make<gui::ScrollPane>(fx, *frame, "base\\scrollpane.xml", "Inner", 10.f, 40.f, 200.f, 100.f) : nullptr;
+		if (!CHECK(frame && inner, "touch: makes a window with a pane")) return;
+		frame->setMovable(true);
+		gui::ScrollBar* innerBar = dynamic_cast<gui::ScrollBar*>(inner->child("scrollbar").get());
+		auto sheet = std::make_shared<gui::WindowBase>(sys, "Sheet");
+		sheet->setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(180.f, 500.f)));
+		sheet->setVisible(true);
+		inner->add(sheet);
+		inner->setTarget(sheet.get());
+		const gui::point home = frame->getArea().getPosition();
+		const gui::point in = inner->transformToRootCoord(inner->getArea().getPosition());
+		sys.handleTouch(1, gui::touch_began, in.x + 50.f, in.y + 80.f);
+		sys.handleTouch(1, gui::touch_moved, in.x + 50.f, in.y + 74.f);
+		CHECK(near(frame->getArea().m_top, home.y), "touch: within the slop the window stays under the finger");
+		sys.handleTouch(1, gui::touch_moved, in.x + 50.f, in.y + 60.f);
+		sys.handleTouch(1, gui::touch_moved, in.x + 50.f, in.y + 30.f);
+		CHECK(sys.isTouchScrolling() && near(innerBar->getScrollPosition(), 30.f / range), "touch: a pane in a movable window scrolls");
+		CHECK(near(frame->getArea().m_top, home.y) && near(frame->getArea().m_left, home.x), "touch: and the window stays");
+		sys.handleTouch(1, gui::touch_cancelled, in.x + 50.f, in.y + 30.f);
+		sys.handleTouch(1, gui::touch_began, in.x + 50.f, in.y + 80.f);
+		sys.handleTouch(1, gui::touch_moved, in.x + 90.f, in.y + 84.f);
+		CHECK(!sys.isTouchScrolling() && near(frame->getArea().m_left, home.x + 40.f, 1.f), "touch: sideways the finger moves the window");
+		sys.handleTouch(1, gui::touch_ended, in.x + 90.f, in.y + 84.f);
+		root.remove(root.child("Frame"));
+
+		// the pane goes while it coasts: nothing is left to scroll
+		sys.handleTouch(1, gui::touch_began, 180.f, 90.f);
+		y = 90.f;
+		for (int i = 0; i < 6; ++i)
+		{
+			y -= 10.f;
+			sys.handleTouch(1, gui::touch_moved, 180.f, y);
+			sys.tick(0.016f);
+		}
+		sys.handleTouch(1, gui::touch_ended, 180.f, y);
+		CHECK(sys.isTouchScrolling(), "touch: coasting again");
+		l.unsubscribe<gui::events::ClickEvent>();
+		root.remove(root.child("Pane"));
+		CHECK(!sys.isTouchScrolling(), "touch: a pane that is gone coasts no more");
+		sys.tick(0.016f);
+	}
 }
 
 int main(int argc, char** argv)
@@ -1519,6 +1748,7 @@ int main(int argc, char** argv)
 	test_editbox_undo();
 	test_editbox_composition();
 	test_editbox_multiline();
+	test_touch();
 	test_disabled();
 	test_slider_keys();
 	test_scrollpane_keys();

@@ -272,6 +272,15 @@ namespace gui
 		virtual bool getTextInputRect(Rect& /*out*/) { return false; }
 		/// True from a window the user types text into.
 		virtual bool wantsTextInput() const { return false; }
+		/// True from a window that scrolls what it shows when a finger
+		/// drags over it or over a window inside it.
+		virtual bool scrollsByTouch() const { return false; }
+		/// A finger dragged this far, in GUI units. True if the window
+		/// scrolled by it; false at the end of what it shows.
+		virtual bool onTouchScroll(float /*dx*/, float /*dy*/) { return false; }
+		/// True from a control that a pressed pointer drags (a thumb, text
+		/// being selected): a finger that starts on it scrolls nothing.
+		virtual bool dragsWithPointer() const { return false; }
 		virtual bool onUnusedKey(EventArgs::Keys key, EventArgs::ButtonState state) { return false; }
 		virtual bool onCaptureGained(void);
 		virtual bool onCaptureLost(void);

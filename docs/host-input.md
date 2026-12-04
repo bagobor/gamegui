@@ -15,6 +15,7 @@ library expects and the settings that depend on the platform. The `guitest` samp
 | `event_mouse \| mouse_wheel` | `mouse.delta` | The wheel turns |
 | `event_keyboard \| event_key_down` or `event_key_up` | `keyboard.key` | A key goes down or up. Keys are named by Windows virtual-key code (`EventArgs::Keys`). A held key repeats as more key-down events |
 | `event_char` | `text.code` | Typed text, one Unicode code point per event |
+| `event_touch` | `touch.id`, `touch.phase`, `touch.x`, `touch.y` | A finger went down, moved, lifted or was taken away (see [Touch](#touch)) |
 | `event_focus` | | The host window lost the keyboard. The library drops its focus, its mouse capture and every held modifier |
 | `event_viewport_resize` | | The render device's viewport changed |
 
@@ -64,6 +65,40 @@ SDL maps onto this one to one (`SDL_EVENT_TEXT_EDITING`, `SDL_EVENT_TEXT_INPUT`,
 `SDL_SetTextInputArea`, `SDL_StartTextInput`). A browser page forwards `compositionupdate` and
 `compositionend`. GLFW 3.4 reports no composed text, so the `guitest` sample shows only the final
 characters; its replay scripts feed composed text with a `compose` line.
+
+## Touch
+
+A finger is sent as `event_touch`, or straight to `System::handleTouch(id, phase, x, y)`. `id`
+tells the fingers apart, `phase` is `touch_began`, `touch_moved`, `touch_ended` or
+`touch_cancelled`, and the position is in window pixels as the mouse position is. Send
+`touch_cancelled` when the platform takes the finger away (a system gesture, a call coming in):
+it clicks nothing.
+
+The first finger down works the pointer. It presses what is under it as the left mouse button
+does, and when it lifts the button comes up and the pointer leaves, so no window is left looking
+hovered. A second finger does nothing while the first is down. Send either touch events or the
+mouse events a platform makes up from touches, not both.
+
+A finger that drags up or down over a [scroll pane](window-types.md#scrollpane) scrolls it:
+
+- Until the finger has gone 8 units from where it went down (`System::setTouchSlop`) the pointer
+  stays put, and a finger that lifts inside that distance is a tap.
+- Past it, going up or down, the press is taken back: the button under the finger springs up and
+  is not clicked, and the pane's content follows the finger. A finger going sideways drags the
+  pointer as a mouse would.
+- Lifted while it moves, the content coasts on and slows to a stop; a finger down stops it.
+  `System::isTouchScrolling()` tells whether a pane is following a finger or coasting.
+
+The coasting runs in `System::tick`, so keep ticking and drawing while `isTouchScrolling()` is
+true. A slider's thumb, a scroll bar and an edit box keep the finger to themselves: the thumb is
+dragged and the text selected, also inside a pane. A window being dragged to be dropped elsewhere
+goes with the finger too.
+
+A window of your own scrolls under a finger when it overrides `scrollsByTouch()` and
+`onTouchScroll(dx, dy)`, and keeps a drag to itself when `dragsWithPointer()` returns true.
+
+GLFW 3.4 reports no touches, so the `guitest` sample is fed them by `touch` lines in its replay
+scripts. The web playground sends a finger on the preview as touch events.
 
 ## Shortcut keys
 

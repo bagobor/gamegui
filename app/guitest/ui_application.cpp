@@ -526,6 +526,28 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 		return true;
 	}
 
+	if (cmd == "touch")
+	{
+		// a finger: down, move, up or cancel, at a window or at x y
+		std::string what;
+		args >> what;
+		gui::touch_phase phase;
+		if (what == "down") phase = gui::touch_began;
+		else if (what == "move") phase = gui::touch_moved;
+		else if (what == "up") phase = gui::touch_ended;
+		else if (what == "cancel") phase = gui::touch_cancelled;
+		else
+		{
+			error = "touch needs down, move, up or cancel";
+			return false;
+		}
+		gui::point pt;
+		if (!scriptTarget(args, pt, error))
+			return false;
+		m_system->handleTouch(0, phase, pt.x, pt.y);
+		return true;
+	}
+
 	error = "unknown command " + cmd;
 	return false;
 }

@@ -343,6 +343,24 @@ EMSCRIPTEN_KEEPALIVE void gg_mouse_button(int button, int down)
 	});
 }
 
+/// A finger on the view. phase: 0 down, 1 moved, 2 lifted, 3 taken away
+/// by the browser. The first finger down works the pointer, and scrolls
+/// what scrolls under it when it drags up or down.
+EMSCRIPTEN_KEEPALIVE void gg_touch(int id, int phase, int x, int y)
+{
+	if (!g.system || phase < 0 || phase > 3)
+		return;
+	guarded("touch", [&] {
+		gui::event e = { 0 };
+		e.type = gui::event_touch;
+		e.touch.id = id;
+		e.touch.phase = phase;
+		e.touch.x = (float)x;
+		e.touch.y = (float)y;
+		g.send(e);
+	});
+}
+
 EMSCRIPTEN_KEEPALIVE void gg_mouse_wheel(int delta)
 {
 	guarded("mouse wheel", [&] {

@@ -61,6 +61,8 @@ namespace gui
 		virtual bool onComposition(const std::wstring& text, size_t caret);
 		virtual bool getTextInputRect(Rect& out);
 		virtual bool wantsTextInput() const { return !m_readOnly; }
+		/// A drag over a box selects its text.
+		virtual bool dragsWithPointer() const { return true; }
 
 		/// Takes the last change back: typed characters go a word at a
 		/// time, a paste or a cut as one. Nothing in a read-only box.

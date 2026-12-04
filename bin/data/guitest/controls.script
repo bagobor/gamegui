@@ -299,6 +299,36 @@ wheel -1
 lua Gallery.paneY = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(Gallery.paneY < 0, "pane did not scroll: " .. Gallery.paneY)
 click TestWindow2.TestPane.scrollbar.inc
 lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(y < Gallery.paneY, "pane arrow did not scroll: " .. y)
+
+# A finger on the text drags it up, and a flick leaves it coasting
+lua Gallery.paneY = gui:find("TestWindow2.TestPane.PaneText").area.position.y Gallery.frameY = gui:find("TestWindow2").area.position.y
+touch down TestWindow2.TestPane 60 150
+touch move TestWindow2.TestPane 60 145
+lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(y == Gallery.paneY, "a finger within the slop scrolled: " .. y)
+touch move TestWindow2.TestPane 60 135
+touch move TestWindow2.TestPane 60 125
+frames 1
+touch move TestWindow2.TestPane 60 115
+frames 1
+touch move TestWindow2.TestPane 60 105
+frames 1
+lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(math.abs(y - (Gallery.paneY - 30)) < 1, "the text did not follow the finger: " .. y)
+touch up TestWindow2.TestPane 60 105
+lua local y = gui:find("TestWindow2").area.position.y assert(y == Gallery.frameY, "the window went with the scrolling finger: " .. y)
+lua Gallery.paneY = gui:find("TestWindow2.TestPane.PaneText").area.position.y
+frames 20
+lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(y < Gallery.paneY - 20, "the text did not coast: " .. y) Gallery.paneY = y
+frames 240
+lua Gallery.paneY = gui:find("TestWindow2.TestPane.PaneText").area.position.y
+frames 10
+lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(y == Gallery.paneY, "the text did not come to rest: " .. y)
+# a tap on a button is a click
+touch down TestWindow.MoreButton
+touch up TestWindow.MoreButton
+lua assert(gui:find("TestWindow5").visible, "a tap did not click")
+touch down TestWindow.MoreButton
+touch up TestWindow.MoreButton
+lua assert(not gui:find("TestWindow5").visible, "a second tap did not click")
 #shot values
 
 # List box and categorized list

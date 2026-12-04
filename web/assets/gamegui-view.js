@@ -312,8 +312,18 @@ export class GameGuiView {
 	listen() {
 		const c = this.canvas;
 
+		// A finger is sent as a touch: the GUI clicks with it and scrolls what
+		// scrolls under it. A mouse or a pen is the pointer.
+		const TOUCH_DOWN = 0, TOUCH_MOVE = 1, TOUCH_UP = 2, TOUCH_CANCEL = 3;
+		const finger = (e, phase) =>
+			this.send({ op: "touch", id: e.pointerId, phase, ...this.point(e) });
+
 		c.addEventListener("pointermove", (e) => {
 			this.touch();
+			if (e.pointerType === "touch") {
+				finger(e, TOUCH_MOVE);
+				return;
+			}
 			this.hovered = true;
 			this.send({ op: "mouseMove", ...this.point(e) });
 		});
@@ -321,19 +331,35 @@ export class GameGuiView {
 			this.touch();
 			c.focus({ preventScroll: true });
 			c.setPointerCapture(e.pointerId);
-			this.send({ op: "mouseMove", ...this.point(e) });
-			this.send({ op: "mouseButton", button: e.button, down: 1 });
+			if (e.pointerType === "touch") {
+				finger(e, TOUCH_DOWN);
+			} else {
+				this.send({ op: "mouseMove", ...this.point(e) });
+				this.send({ op: "mouseButton", button: e.button, down: 1 });
+			}
 			e.preventDefault();
 		});
 		c.addEventListener("pointerup", (e) => {
 			this.touch();
+			if (e.pointerType === "touch") {
+				// A finger leaves no cursor behind to hover with: the GUI
+				// takes the pointer away itself.
+				finger(e, TOUCH_UP);
+				this.hovered = false;
+				return;
+			}
 			this.send({ op: "mouseMove", ...this.point(e) });
 			this.send({ op: "mouseButton", button: e.button, down: 0 });
-			// A finger leaves no cursor behind to hover with.
 			if (e.pointerType !== "mouse")
 				this.leave();
 		});
-		c.addEventListener("pointercancel", () => {
+		c.addEventListener("pointercancel", (e) => {
+			if (e.pointerType === "touch") {
+				// the browser took the finger to scroll or zoom the page
+				finger(e, TOUCH_CANCEL);
+				this.hovered = false;
+				return;
+			}
 			this.send({ op: "mouseButton", button: 0, down: 0 });
 			this.leave();
 		});

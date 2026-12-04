@@ -110,6 +110,12 @@ void System::onWindowDestroyed(WindowBase* wnd)
 		m_activateTooltip = false;
 	}
 	if (m_exclusiveInputWindow == wnd) m_exclusiveInputWindow = 0;
+	if (m_touchScroller == wnd)
+	{
+		m_touchScroller = 0;
+		m_touchDragging = false;
+	}
+	if (m_touchCandidate == wnd) m_touchCandidate = 0;
 	if (m_dragWindow == wnd)
 	{
 		m_dragWindow = 0;
@@ -165,6 +171,10 @@ void System::reset(bool resources, bool scripts)
 	m_focusWindow = 0;
 	m_exclusiveInputWindow = 0;
 	m_captureWindow = 0;
+	m_touchScroller = 0;
+	m_touchCandidate = 0;
+	m_touchDragging = false;
+	m_touchId = -1;
 	m_dragging = false;
 	m_dragfired = false;
 	m_dragfreeze = false;
@@ -336,6 +346,9 @@ bool System::handle_event(event e)
 		break;
 	case event_char:
 		return handleChar(e.text.code);
+		break;
+	case event_touch:
+		return handleTouch(e.touch.id, (touch_phase)e.touch.phase, e.touch.x, e.touch.y);
 		break;
 	case event_focus:
 		handleFocusLost();
@@ -706,6 +719,161 @@ bool System::handleChar(unsigned int code)
 	return m_focusWindow->onChar(text);
 }
 
+namespace
+{
+	// Where the pointer goes when no finger is down: over no window.
+	const int NoPointer = -100000;
+}
+
+// The window a finger on the one under it scrolls, if any: the nearest
+// around it that scrolls, unless a control on the way keeps the drag.
+// A window further out that took the press, as a frame window does to be
+// moved, comes after the scroller inside it.
+WindowBase* System::touchScroller() const
+{
+	// a window picked up to be dropped elsewhere goes with the finger
+	if (m_dragging || m_dragfired)
+		return 0;
+	for (WindowBase* wnd = m_containsMouse; wnd; wnd = wnd->getParentConst())
+	{
+		if (wnd->dragsWithPointer())
+			return 0;
+		if (wnd->scrollsByTouch())
+		{
+			// behind a window that takes all the input nothing scrolls
+			if (m_exclusiveInputWindow)
+			{
+				const WindowBase* in = wnd;
+				while (in && in != m_exclusiveInputWindow)
+					in = in->getParentConst();
+				if (!in)
+					return 0;
+			}
+			return wnd;
+		}
+	}
+	return 0;
+}
+
+bool System::handleTouch(int id, touch_phase phase, float x, float y)
+{
+	const point at(x, y);
+	if (phase == touch_began)
+	{
+		// one finger works the pointer: a second one does nothing
+		if (m_touchId != -1)
+			return false;
+		m_touchId = id;
+		// a finger down stops what was coasting
+		m_touchScroller = 0;
+		m_touchDragging = false;
+		m_touchVelocity = m_touchMoved = point(0.f, 0.f);
+		m_touchStart = m_touchLast = at;
+		handleMouseMove((int)x, (int)y);
+		const bool used = handleMouseButton(EventArgs::Left, EventArgs::Down);
+		m_touchCandidate = touchScroller();
+		return used || m_touchCandidate;
+	}
+	if (id != m_touchId)
+		return false;
+
+	if (phase == touch_moved)
+	{
+		if (m_touchCandidate)
+		{
+			// Until the finger has gone far enough to tell a scroll from a
+			// drag, the pointer stays where it went down: a window that
+			// moves with the pointer does not creep under a scrolling finger.
+			const point moved = at - m_touchStart;
+			if (fabsf(moved.x) <= m_touchSlop && fabsf(moved.y) <= m_touchSlop)
+				return true;
+			WindowBase* scroller = m_touchCandidate;
+			m_touchCandidate = 0;
+			if (fabsf(moved.y) > fabsf(moved.x))
+			{
+				// The press is taken back: whoever held it lets go, and the
+				// button comes up over no window, where it clicks nothing.
+				queryCaptureInput(0);
+				handleMouseMove(NoPointer, NoPointer);
+				handleMouseButton(EventArgs::Left, EventArgs::Up);
+				m_touchScroller = scroller;
+				m_touchDragging = true;
+				// from here on: what the finger moved before is not scrolled
+				m_touchLast = at;
+				return true;
+			}
+			// sideways it is a drag of the pointer from here on
+		}
+		if (m_touchDragging)
+		{
+			const point moved = at - m_touchLast;
+			m_touchLast = at;
+			if (m_touchScroller)
+				m_touchScroller->onTouchScroll(moved.x, moved.y);
+			m_touchMoved += moved;
+			return true;
+		}
+		m_touchLast = at;
+		return handleMouseMove((int)x, (int)y);
+	}
+
+	// lifted, or taken away
+	m_touchId = -1;
+	m_touchCandidate = 0;
+	if (m_touchDragging)
+	{
+		m_touchDragging = false;
+		// a finger that was taken away, or rested before it lifted, leaves the window where it is
+		const float speed = fabsf(m_touchVelocity.y);
+		if (phase == touch_cancelled || speed < 30.f)
+		{
+			m_touchScroller = 0;
+			m_touchVelocity = point(0.f, 0.f);
+		}
+		return true;
+	}
+
+	bool used = false;
+	if (phase == touch_ended)
+	{
+		handleMouseMove((int)x, (int)y);
+		used = handleMouseButton(EventArgs::Left, EventArgs::Up);
+		// the finger is gone: nothing is under it
+		handleMouseMove(NoPointer, NoPointer);
+	}
+	else
+	{
+		handleMouseMove(NoPointer, NoPointer);
+		used = handleMouseButton(EventArgs::Left, EventArgs::Up);
+	}
+	return used;
+}
+
+// The speed of a scrolling finger, measured once a frame, and the
+// coasting after it lifted: the speed falls to a fifth in half a second.
+void System::tickTouch(float delta)
+{
+	if (delta <= 0.f)
+		return;
+	if (m_touchDragging)
+	{
+		const point speed(m_touchMoved.x / delta, m_touchMoved.y / delta);
+		m_touchVelocity = point(m_touchVelocity.x * 0.4f + speed.x * 0.6f, m_touchVelocity.y * 0.4f + speed.y * 0.6f);
+		m_touchMoved = point(0.f, 0.f);
+		return;
+	}
+	if (!m_touchScroller)
+		return;
+	const bool scrolled = m_touchScroller->onTouchScroll(m_touchVelocity.x * delta, m_touchVelocity.y * delta);
+	const float keep = expf(-3.2f * delta);
+	m_touchVelocity = point(m_touchVelocity.x * keep, m_touchVelocity.y * keep);
+	if (!scrolled || fabsf(m_touchVelocity.y) < 12.f)
+	{
+		m_touchScroller = 0;
+		m_touchVelocity = point(0.f, 0.f);
+	}
+}
+
 bool System::handleComposition(const std::string& text, int caret)
 {
 	if (!m_focusWindow || !m_focusWindow->isEnabled())
@@ -1034,6 +1202,7 @@ namespace
 void System::tick(float delta)
 {
 	m_clock += delta;
+	tickTouch(delta);
 	m_inTick = true;
 	// While m_inTick is set nothing adds to or erases from m_tickedWnd:
 	// new subscribers wait in m_subscribeTickWnd and destroyed windows only

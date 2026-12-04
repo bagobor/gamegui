@@ -92,7 +92,9 @@ namespace gui
 		event_focus = 8,
 		event_viewport_resize = 16,
 
-		event_type_filter = event_mouse + event_keyboard + event_char + event_focus + event_viewport_resize,
+		event_touch = 128,
+
+		event_type_filter = event_mouse + event_keyboard + event_char + event_focus + event_viewport_resize + event_touch,
 
 		mouse_move = 256, mouse_wheel=512, mouse_button=1024, mouse_dbclick=2048,
 		mouse_event_filter = mouse_move + mouse_wheel + mouse_button + mouse_dbclick,
@@ -101,6 +103,10 @@ namespace gui
 	};
 
 	enum {button_left=0, button_middle=1, button_right=2};
+
+	/// What a finger did: it came down, moved, lifted, or the platform
+	/// took it away (a system gesture, a call coming in).
+	enum touch_phase { touch_began = 0, touch_moved, touch_ended, touch_cancelled };
 
 	union event{
 		//event_type type;
@@ -122,6 +128,12 @@ namespace gui
 		struct {
 			int type;
 		} focus;
+		struct {
+			int type;
+			int id;			// the platform's number for the finger
+			int phase;		// a touch_phase
+			float x, y;		// where it is, as the mouse's position is given
+		} touch;
 	};
 
 	class  System
@@ -270,6 +282,19 @@ namespace gui
 		bool			isFocusMarkShown() const { return m_focusMark; }
 		void			showFocusMark(bool show);
 
+		/// A finger on a touch screen (the event_touch event). The first
+		/// finger down works the interface as the mouse's left button does;
+		/// others are ignored until it lifts. A finger dragged up or down
+		/// over a window that scrolls takes its press back and scrolls
+		/// instead, and what it scrolled coasts on after it lifts.
+		bool			handleTouch(int id, touch_phase phase, float x, float y);
+		/// How far a finger moves, in GUI units, before its press becomes
+		/// a scroll. 8 at first.
+		void			setTouchSlop(float units) { m_touchSlop = units > 0.f ? units : 0.f; }
+		float			getTouchSlop() const { return m_touchSlop; }
+		/// True while a finger scrolls a window or the window coasts on.
+		bool			isTouchScrolling() const { return m_touchScroller != 0; }
+
 		/// Text an input method is composing (UTF-8), for the window with
 		/// the input focus to show at its caret; 'caret' is the caret
 		/// inside it, counted in characters, or -1 for its end. The text
@@ -341,6 +366,8 @@ namespace gui
 	protected:
 		bool		proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state);
 		bool		routeKey(EventArgs::Keys key, EventArgs::ButtonState state);
+		WindowBase*	touchScroller() const;
+		void		tickTouch(float delta);
 		window_ptr	loadXml_(const std::string& filename);
 
 		void		makeLuaBinding(void);
@@ -355,6 +382,17 @@ namespace gui
 		void handleFocusLost(void);
 
 		void handleViewportChange();
+
+	protected:
+		int			m_touchId = -1;			// the finger that works the pointer; -1 for none
+		point		m_touchStart;
+		point		m_touchLast;
+		point		m_touchMoved;			// how far it scrolled since the last tick
+		point		m_touchVelocity;		// GUI units a second
+		bool		m_touchDragging = false;	// the finger scrolls m_touchScroller
+		WindowBase*	m_touchScroller = 0;	// scrolled by the finger, or coasting
+		WindowBase*	m_touchCandidate = 0;	// what the finger scrolls if it goes on up or down
+		float		m_touchSlop = 8.f;
 
 	protected:
 		Renderer&		m_render;

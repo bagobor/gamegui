@@ -120,6 +120,27 @@ bool ScrollPane::onUnusedKey(EventArgs::Keys key, EventArgs::ButtonState state)
 	return m_scroll->keyScroll(key, state);
 }
 
+bool ScrollPane::scrollsByTouch() const
+{
+	return m_scroll && m_target && m_scroll->canScroll();
+}
+
+// The target follows the finger: dragged up, it shows what is further down.
+bool ScrollPane::onTouchScroll(float, float dy)
+{
+	if (!scrollsByTouch())
+		return false;
+	const float range = m_target->getSize().height - m_area.getHeight();
+	if (range <= 0.f)
+		return false;
+	const float shown = m_scroll->getScrollPosition() * range;
+	const float offset = (std::min)((std::max)(shown - dy, 0.f), range);
+	if (offset == shown)
+		return false;
+	m_scroll->setScrollPosition(offset / range);
+	return true;
+}
+
 void ScrollPane::showRect(const Rect& part)
 {
 	if (!m_target || !m_scroll)

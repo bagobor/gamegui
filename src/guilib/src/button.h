@@ -121,6 +121,7 @@ namespace gui
 
 		/// The axis it is dragged along.
 		bool isHorizontal() const { return m_horiz; }
+		virtual bool dragsWithPointer() const { return true; }
 
 		virtual bool onMouseMove();
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);

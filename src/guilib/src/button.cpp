@@ -64,9 +64,9 @@ bool Button::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState s
 		else if (m_state == Pushed)
 		{
 			m_system.queryCaptureInput(0);
-			setState(Hovered);
+			// released off the button, it is not left looking hovered
+			setState(isCursorInside() ? Hovered : Normal);
 			
-			//point pt = transformToWndCoord(m_system.getCursor().getPosition());
 			if(isCursorInside())
 			{
 				MouseEventArgs m;
@@ -350,7 +350,7 @@ bool Thumb::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState st
 			if(m_state == Pushed)
 				m_system.queryCaptureInput(0);
 
-			setState(Hovered);
+			setState(isCursorInside() ? Hovered : Normal);
 		}
 		invalidate();
 	}
