@@ -334,6 +334,12 @@ namespace gui
 		/// True for a control that draws its disabled state itself: the
 		/// window is then not drawn fainter as well.
 		virtual bool drawsDisabledLook() const { return false; }
+		/// Whether the window shows that it has the focus itself (an edit
+		/// box's frame does): it then gets no focus mark from the scheme.
+		virtual bool drawsFocusLook() const { return false; }
+		/// The part of the window the focus mark goes round, given where
+		/// the window is drawn: all of it unless a control says otherwise.
+		virtual Rect focusMarkArea(const Rect& dest) const { return dest; }
 		/// Starts a transition when visualState() has changed. draw() calls
 		/// it; a control may call it on an event, so the change shows in
 		/// isTransitioning() before the next frame.
@@ -413,6 +419,7 @@ namespace gui
 		// 0 enabled, 1 disabled: the window fades between the two
 		StateTransition	m_enabledFade;
 		float			shownOpacity() const;
+		void			renderWithMark(const Rect& dest, const Rect& clip);
 		bool			m_customDuration = false;	// set here, not by the scheme
 		bool			m_customEasing = false;
 		size_t			m_lastDrawn = 0;	// System::getDrawCount() when last drawn

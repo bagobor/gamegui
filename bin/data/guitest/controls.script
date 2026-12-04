@@ -180,7 +180,10 @@ lua local p = to_progress(gui:find("TestWindow2.TestImageBar")).progress assert(
 wheel 1
 lua Gallery.expectBetween("TestWindow2.SliderValue", 67, 73)
 # the press on the thumb gave the slider the focus: the keys move it
+lua assert(not gui.focusMarkShown, "the focus mark shows after a mouse press")
 key HOME
+lua assert(gui.focusMarkShown, "no focus mark after a key")
+lua assert(gui:getWindowWithFocus().name == "TestSlider", "the focus is on " .. gui:getWindowWithFocus().name)
 lua Gallery.expect("TestWindow2.SliderValue", "0%")
 key RIGHT
 key RIGHT

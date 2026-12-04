@@ -660,6 +660,16 @@ namespace gui
 		return true;
 	}
 
+	// the mark goes round the current heading, or the whole list without one
+	Rect CategorizedList::focusMarkArea(const Rect& dest) const
+	{
+		if (m_current < 0 || m_current >= (int)m_categories.size())
+			return dest;
+		Rect heading(m_categories[m_current]->clickable);
+		heading.offset(dest.getPosition());
+		return heading;
+	}
+
 	void CategorizedList::setCurrentCategory(int index)
 	{
 		if (index < 0 || index >= (int)m_categories.size())

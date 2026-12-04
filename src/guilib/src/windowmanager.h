@@ -54,6 +54,18 @@ namespace gui
 		/// How opaque a disabled window is drawn, 0 to 1
 		/// (<Disabled opacity="..."> in the .scheme file; 0.38 without it).
 		float getDisabledOpacity() const { return m_disabledOpacity; }
+
+		/// The scheme's mark of the keyboard focus: an image drawn round the
+		/// focused window. With a spacing it is repeated along the rectangle
+		/// that far apart (a dotted line); without, stretched over it once.
+		struct FocusMark
+		{
+			ImagesetPtr imageset;
+			const Image* image = nullptr;
+			float outset = 0.f;		//!< how far outside the window, in GUI units
+			float spacing = 0.f;
+		};
+		const FocusMark& getFocusMark() const { return m_focusMark; }
 		float getTransitionDuration() const { return m_transitionDuration; }
 		const Easing& getTransitionEasing() const { return m_transitionEasing; }
 
@@ -90,6 +102,7 @@ namespace gui
 		std::map<std::string, Color> m_schemeColors;
 		float m_transitionDuration = 0.f;
 		float m_disabledOpacity = 0.38f;
+		FocusMark m_focusMark;
 		Easing m_transitionEasing = Easing::standard();
 		typedef std::list<std::string> TypesList;
 		TypesList m_registredTypes;

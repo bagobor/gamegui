@@ -502,6 +502,10 @@ bool System::routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonStat
 	if(!target)
 		target = m_rootWindow.get();
 
+	// the mouse is in use: the focus mark is the keyboard's
+	if (state == EventArgs::Down)
+		showFocusMark(false);
+
 	// a press on a disabled window goes nowhere: not to the window, not to
 	// the one behind it, and the focus stays where it is
 	if (!target->isEnabled())
@@ -616,6 +620,23 @@ WindowBase* getTabstopWindow(WindowBase::children_t& children)
 bool System::handleKeyboard(EventArgs::Keys key, EventArgs::ButtonState state)
 {
 	proceedSystemKey(key, state);
+
+	// whoever presses a key is shown where the keys go; a modifier alone
+	// (Shift held for a click) is no such sign
+	if (state == EventArgs::Down)
+	{
+		switch (key)
+		{
+		case EventArgs::K_SHIFT: case EventArgs::K_LSHIFT: case EventArgs::K_RSHIFT:
+		case EventArgs::K_CONTROL: case EventArgs::K_LCONTROL: case EventArgs::K_RCONTROL:
+		case EventArgs::K_MENU: case EventArgs::K_LMENU: case EventArgs::K_RMENU:
+		case EventArgs::K_LWIN: case EventArgs::K_RWIN:
+			break;
+		default:
+			showFocusMark(true);
+			break;
+		}
+	}
 
 	if(m_exclusiveInputWindow)
 		return m_exclusiveInputWindow->onKeyboardButton(key, state);	
@@ -794,6 +815,15 @@ WindowBase* System::find(const std::string& name)
 		return m_rootWindow->findChildWindow(name);
 
 	return 0;
+}
+
+void System::showFocusMark(bool show)
+{
+	if (show == m_focusMark)
+		return;
+	m_focusMark = show;
+	if (m_focusWindow)
+		m_focusWindow->invalidate();
 }
 
 bool System::queryInputFocus(WindowBase* wnd)

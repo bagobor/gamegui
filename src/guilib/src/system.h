@@ -254,6 +254,12 @@ namespace gui
 		window_ptr		getRootPtr();
 
 		WindowBase*	getWindowWithFocus() const { return m_focusWindow; }
+		/// Whether the focused window is drawn with the scheme's focus mark.
+		/// A key press turns it on and a mouse press off, so the mark shows
+		/// to those who are using the keyboard. A host that is driven by a
+		/// gamepad alone turns it on once.
+		bool			isFocusMarkShown() const { return m_focusMark; }
+		void			showFocusMark(bool show);
 		WindowBase*	getCaptureWindow() const { return m_captureWindow; }
 		bool			queryInputFocus(WindowBase* wnd);
 		void			queryCaptureInput(WindowBase* wnd);
@@ -347,6 +353,7 @@ namespace gui
 		window_ptr		m_menuWindow;
 
 		bool			m_isContextMenu;
+		bool			m_focusMark = false;
 		
 		float			m_ttdelay;
 		float			m_ttlifetime;

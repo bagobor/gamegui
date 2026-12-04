@@ -494,6 +494,29 @@ retraces its way from what is on screen. The controls that animate are `Button`,
 `Checkbox`, and the focus frame of `Editbox` and `KeyBinder`; see
 [Window types](window-types.md#windowbase) for adding it to a control of your own.
 
+### Focus mark
+
+The window with the keyboard focus gets a mark round it while the keyboard is in use (see
+[Keyboard focus](window-types.md#keyboard-focus)). The scheme names the image:
+
+```xml
+<!-- default.scheme: one image stretched round the control, 3 units outside it -->
+<FocusMark Image="FocusMark" outset="3" />
+<!-- classic.scheme: a dot repeated every 2 units, 2 outside: a dotted line -->
+<FocusMark Image="FocusDot" outset="2" spacing="2" />
+```
+
+| Attribute | Meaning |
+| --- | --- |
+| `Image` | The image, from the scheme's default imageset |
+| `imageset` | Another imageset to take it from |
+| `outset` | How far outside the control the mark is drawn, in GUI units. 0 when left out |
+| `spacing` | Left out or 0, the image is stretched once over the control's rectangle grown by `outset`: give it a [sliced](#sliced-layers) hollow layer. Above 0, the image is drawn at its own size every `spacing` units along the four sides |
+
+The material skin's `FocusMark` is the `frame` shape sliced by 12: a line 2 thick with corners of
+8, which shrink round a control lower than 16. A scheme without `<FocusMark>` draws none, and an
+image the imageset lacks is logged as a warning.
+
 ### Disabled windows
 
 A disabled window is drawn at 38 percent of its opacity, Material's value. The scheme changes it:

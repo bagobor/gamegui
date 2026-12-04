@@ -10,6 +10,12 @@
       <Rect left="52" top="27" right="82" bottom="47"/>
     </Image>
 
+    <!-- One dot of the line round the control that has the keyboard focus
+         (scheme/classic.scheme repeats it along the control's sides). -->
+    <Image id="FocusDot" width="1" height="1">
+      <Rect texture="field" left="0" top="0" right="48" bottom="48" field="8" x="0" y="0" width="1" height="1" color="0.1 0.1 0.1 1" />
+    </Image>
+
     <!-- The check box as distance field layers: a rounded box and a tick,
          coloured here. They stay sharp at any size and pixel density. -->
     <Image id="CheckboxChecked" width="13" height="13">

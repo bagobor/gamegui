@@ -1266,6 +1266,47 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	m_system.getRenderer().setBleedClip(outerBleedClip);
 }
 
+// What the window draws, and round it the scheme's focus mark while it has
+// the keyboard focus and the keyboard is in use. The mark lies outside the
+// window, so it is let past the window's clip the way a skin's shadow is.
+void WindowBase::renderWithMark(const Rect& dest, const Rect& clip)
+{
+	render(dest, clip);
+
+	if (!m_focus || !m_system.isFocusMarkShown() || m_system.getWindowWithFocus() != this || drawsFocusLook())
+		return;
+	const WindowManager::FocusMark& mark = m_system.getWindowManager().getFocusMark();
+	if (!mark.image)
+		return;
+
+	Renderer& r = m_system.getRenderer();
+	const float out = mark.outset;
+	const Rect area = focusMarkArea(dest);
+	const Rect box(area.m_left - out, area.m_top - out, area.m_right + out, area.m_bottom + out);
+	const Rect markClip = out > 0.f ? r.applyBleed(Rect(out, out, out, out), dest, clip) : clip;
+	const Color white(1.f, 1.f, 1.f, 1.f);
+	if (mark.spacing <= 0.f)
+	{
+		r.draw(*mark.image, box, 1.f, markClip, white, ImageOps::Stretch, ImageOps::Stretch);
+		return;
+	}
+
+	// a dotted line: the image at its own size, along the four sides
+	const Size dot = mark.image->size();
+	const float right = box.m_right - dot.width;
+	const float bottom = box.m_bottom - dot.height;
+	for (float x = box.m_left; x <= right; x += mark.spacing)
+	{
+		r.draw(*mark.image, Rect(point(x, box.m_top), dot), 1.f, markClip, white, ImageOps::Stretch, ImageOps::Stretch);
+		r.draw(*mark.image, Rect(point(x, bottom), dot), 1.f, markClip, white, ImageOps::Stretch, ImageOps::Stretch);
+	}
+	for (float y = box.m_top + mark.spacing; y < bottom; y += mark.spacing)
+	{
+		r.draw(*mark.image, Rect(point(box.m_left, y), dot), 1.f, markClip, white, ImageOps::Stretch, ImageOps::Stretch);
+		r.draw(*mark.image, Rect(point(right, y), dot), 1.f, markClip, white, ImageOps::Stretch, ImageOps::Stretch);
+	}
+}
+
 void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 {
 	Renderer& renderer = m_system.getRenderer();
@@ -1273,7 +1314,7 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 	if (mode == System::DrawCacheOff || !renderer.isQueueingEnabled())
 	{
 		m_system.countDrawnWindow(false);
-		render(destrect, cliprect);
+		renderWithMark(destrect, cliprect);
 		return;
 	}
 
@@ -1306,7 +1347,7 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 		fresh.bounds = m_drawCache.bounds;
 		fresh.valid = true;
 		const Renderer::Capture outer = renderer.beginCapture(fresh);
-		render(destrect, cliprect);
+		renderWithMark(destrect, cliprect);
 		if (renderer.endCapture(outer))
 		{
 			m_system.reportDrawCacheMismatch(*this, m_drawCache.count, fresh.count);
@@ -1324,7 +1365,7 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 	{
 		m_system.countDrawnWindow(false);
 		const Renderer::Capture outer = renderer.beginCapture(m_drawCache);
-		render(destrect, cliprect);
+		renderWithMark(destrect, cliprect);
 		renderer.endCapture(outer);
 		m_drawCache.key = key;
 	}

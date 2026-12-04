@@ -38,10 +38,10 @@ namespace
 		gui::Renderer renderer;
 		gui::System system;
 
-		Fixture()
+		explicit Fixture(const char* scheme = "default")
 			: fs(std::make_shared<DiskFilesystem>(g_root))
 			, renderer(device, fs)
-			, system(renderer, "default", nullptr, log)
+			, system(renderer, scheme, nullptr, log)
 		{
 			// cursor positions in the units the windows are laid out in
 			renderer.setOriginalSize(renderer.getViewportSize());
@@ -927,6 +927,90 @@ namespace
 		fx.key(K::K_ESCAPE);
 		CHECK(!menu->getVisible(), "menu: Escape closes it");
 	}
+
+	bool at(float a, float b) { return a > b - 0.1f && a < b + 0.1f; }
+
+	/// The box round every quad of the last frame.
+	gui::Rect frameBounds(Fixture& fx)
+	{
+		fx.system.draw();
+		fx.system.render();
+		gui::Rect box(1.0e9f, 1.0e9f, -1.0e9f, -1.0e9f);
+		for (const gui::QuadInfo& q : fx.device.drawn)
+		{
+			for (const gui::QuadInfo::vec2& p : q.positions)
+			{
+				box.m_left = (std::min)(box.m_left, p.x);
+				box.m_top = (std::min)(box.m_top, p.y);
+				box.m_right = (std::max)(box.m_right, p.x);
+				box.m_bottom = (std::max)(box.m_bottom, p.y);
+			}
+		}
+		return box;
+	}
+
+	void test_focus_mark()
+	{
+		{
+			Fixture fx;
+			gui::WindowBase& root = fx.system.getRootWindow();
+			gui::Slider* slider = make<gui::Slider>(fx, root, "base\\slider.xml", "Slider", 100.f, 100.f, 200.f, 16.f);
+			gui::Editbox* edit = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Edit", 100.f, 200.f, 200.f, 24.f);
+			if (!CHECK(slider && edit, "focus mark: makes the controls")) return;
+			edit->setVisible(false);
+
+			CHECK(!fx.system.isFocusMarkShown(), "focus mark: not shown to start with");
+			fx.click(104.f, 108.f);
+			CHECK(fx.system.getWindowWithFocus() == slider, "focus mark: the click focuses the slider");
+			CHECK(!fx.system.isFocusMarkShown(), "focus mark: a click shows none");
+			const gui::Rect plain = frameBounds(fx);
+			const size_t plainQuads = fx.device.drawn.size();
+
+			fx.key(K::K_SHIFT);
+			CHECK(!fx.system.isFocusMarkShown(), "focus mark: a modifier alone shows none");
+			fx.key(K::K_RIGHT);
+			CHECK(fx.system.isFocusMarkShown(), "focus mark: a key shows it");
+			fx.key(K::K_HOME);
+			const gui::Rect marked = frameBounds(fx);
+			CHECK(fx.device.drawn.size() > plainQuads, "focus mark: it is drawn");
+			CHECK(at(marked.m_left, 97.f) && at(marked.m_top, 97.f) && at(marked.m_right, 303.f) && at(marked.m_bottom, 119.f),
+				"focus mark: 3 units outside the control");
+			CHECK(at(plain.m_left, 100.f) && at(plain.m_bottom, 116.f), "focus mark: without it the control draws inside itself");
+
+			fx.mouseMove(500.f, 500.f);
+			fx.mouseButton(true);
+			fx.mouseButton(false);
+			CHECK(!fx.system.isFocusMarkShown(), "focus mark: a mouse press hides it");
+
+			// the host can show it without a key, for a gamepad
+			fx.system.queryInputFocus(slider);
+			fx.system.showFocusMark(true);
+			const gui::Rect forced = frameBounds(fx);
+			CHECK(at(forced.m_left, 97.f) && at(forced.m_right, 303.f), "focus mark: the host can turn it on");
+
+			// it goes with the focus, and an edit box shows the focus its own way
+			edit->setVisible(true);
+			fx.system.queryInputFocus(edit);
+			const gui::Rect both = frameBounds(fx);
+			CHECK(at(both.m_left, 100.f) && at(both.m_top, 100.f), "focus mark: gone from the slider that lost the focus");
+			CHECK(at(both.m_bottom, 224.f), "focus mark: none round an edit box with a focus frame of its own");
+		}
+		{
+			// the classic scheme's is a dotted line 2 outside
+			Fixture fx("classic");
+			gui::WindowBase& root = fx.system.getRootWindow();
+			gui::Checkbox* check = make<gui::Checkbox>(fx, root, "base\\checkbox.xml", "Check", 100.f, 100.f, 120.f, 16.f);
+			if (!CHECK(check != nullptr, "focus mark: makes a classic check box")) return;
+			fx.system.queryInputFocus(check);
+			frameBounds(fx);
+			const size_t plainQuads = fx.device.drawn.size();
+			fx.system.showFocusMark(true);
+			const gui::Rect marked = frameBounds(fx);
+			CHECK(fx.device.drawn.size() > plainQuads + 100, "focus mark: classic draws a line of dots");
+			CHECK(at(marked.m_left, 98.f) && at(marked.m_top, 98.f) && at(marked.m_right, 222.f) && at(marked.m_bottom, 118.f),
+				"focus mark: classic 2 units outside the control");
+		}
+	}
 }
 
 int main(int argc, char** argv)
@@ -952,6 +1036,7 @@ int main(int argc, char** argv)
 	test_list_keys();
 	test_combobox_keys();
 	test_menu_keys();
+	test_focus_mark();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

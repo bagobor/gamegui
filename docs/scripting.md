@@ -269,6 +269,7 @@ The global `gui` is the system (class `System`).
 | `getWindowManager()` | The [window manager](#fonts-and-images), for fonts and imagesets |
 | `getRenderer()` | The renderer. None of its members are bound |
 | `getWindowWithFocus()` | The window that has the keyboard focus, or `nil` |
+| `focusMarkShown` | Read/write: whether the focused window is drawn with the scheme's focus mark. A key press sets it and a mouse press clears it |
 | `getTargetWindow(point)` | The window under a point given in root coordinates |
 | `queryCaptureInput(window)` | Sends all mouse input to one window until the capture ends |
 | `setShowCursor(bool)` | Shows or hides the cursor |

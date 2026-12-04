@@ -150,6 +150,7 @@ namespace gui
 		/// The category the keys act on, from 0, or -1 for none: the one
 		/// last clicked or moved to with the arrows.
 		int getCurrentCategory() const { return m_current; }
+		Rect focusMarkArea(const Rect& dest) const override;
 		void setCurrentCategory(int index);
 
 	protected:

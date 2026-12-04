@@ -178,6 +178,22 @@ void WindowManager::loadScheme(const std::string& scheme)
 			m_disabledOpacity = value;
 	}
 
+	// the mark of the keyboard focus
+	m_focusMark = FocusMark();
+	xml::node focus = schemenode("FocusMark");
+	if (!focus.empty())
+	{
+		const std::string image = focus["Image"].value();
+		m_focusMark.imageset = loadImageset(focus["imageset"].value());
+		if (m_focusMark.imageset)
+			m_focusMark.image = (*m_focusMark.imageset)[image];
+		if (!m_focusMark.image)
+			m_system.logEvent(log::warning, "The scheme " + scheme + " names a focus mark its imageset does not have: \""
+				+ image + "\". The focused window gets no mark.");
+		m_focusMark.outset = (float)atof(focus["outset"].value());
+		m_focusMark.spacing = (float)atof(focus["spacing"].value());
+	}
+
 	// how controls animate a change of state
 	m_transitionDuration = 0.f;
 	m_transitionEasing = Easing::standard();

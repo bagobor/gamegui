@@ -165,6 +165,22 @@ imagery node, and `syncVisualState()` from an event handler starts the change at
 `isTransitioning()` is true before the next frame; without it the change starts when the window
 next draws. `Renderer::blendSize` gives the size of a part, such as an end cap, part way through.
 
+### Keyboard focus
+
+One window at a time has the keyboard focus and gets the keys. A window takes it when it is
+pressed and is a tab stop (`<TabStop>true</TabStop>`; a press on a window that is none gives it to
+the nearest tab stop around it), when Tab or Shift+Tab reaches it, or from `setInputFocus(true)`.
+
+The focused window is marked with the scheme's [focus mark](xml-reference.md#focus-mark) while the
+keyboard is in use: a key press shows the mark and a mouse press hides it, so a player who only
+clicks never sees it. Shift, Control, Alt and Command alone do not count. A host driven by a
+gamepad shows it for good with `System::showFocusMark(true)`, a script with
+`gui.focusMarkShown = true`.
+
+An `Editbox`, `Combobox` or `KeyBinder` whose skin has a `<Focused>` frame shows the focus with
+that, mouse or keyboard, and gets no mark. A `CategorizedList` puts the mark round its current
+heading. A control of your own does either with `drawsFocusLook()` and `focusMarkArea()`.
+
 ### Disabled windows
 
 `Enabled` set to `false` in a layout, `setEnabled(false)` in C++ or `enabled = false` in a script
