@@ -111,11 +111,7 @@ namespace test_support
 			if (!read(filename, bytes) || bytes.empty())
 				return gui::data_ptr();
 
-			gui::data_ptr out(new gui::data);
-			out->ptr = new char[bytes.size()];
-			out->size = bytes.size();
-			memcpy(out->ptr, bytes.data(), bytes.size());
-			return out;
+			return std::make_shared<gui::data>(bytes.data(), bytes.size());
 		}
 	};
 

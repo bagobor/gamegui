@@ -48,6 +48,9 @@ namespace gui
 		void sandbox();
 		bool isSandboxed() const { return m_sandboxed; }
 		bool ownsState() const { return !m_ext; }
+		/// The host's state while the host keeps it open; nullptr once it is
+		/// closed, and for a state the script system created itself.
+		lua_State* hostState() const { return m_ext && hostStateOpen() ? m_state : nullptr; }
 
 		bool ExecuteString(const std::string& script, ScriptObjectBase* obj, const std::string& filename = "unknown event");
 		bool ExecuteString(const std::string& script, const std::string& filename = "mem buffer");

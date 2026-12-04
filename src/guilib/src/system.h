@@ -7,6 +7,7 @@
 #include "memorystats.h"
 #include "renderer.h"
 
+#include <cstring>
 #include <unordered_set>
 
 namespace gui
@@ -39,8 +40,10 @@ namespace gui
 			log_levels_num = 5
 		};
 
+		virtual ~log() {}
+
 		void wrn(const std::string& text) { write(warning, text); }
-		void msg(const std::string& text) { write(warning, text); }
+		void msg(const std::string& text) { write(message, text); }
 		void err(const std::string& text) { write(error, text); }
 		void crit(const std::string& text) { write(critical, text); }
 
@@ -49,11 +52,24 @@ namespace gui
 
 	extern log s_null_log;
 
+	/// A block of bytes a filesystem read. It owns ptr, which must come
+	/// from new char[], as the copying constructor allocates it.
 	struct data {
-		void* ptr;
-		size_t size;
+		void* ptr = nullptr;
+		size_t size = 0;
 
-		~data() {delete [] ptr; ptr = 0;}
+		data() = default;
+		/// Copies count bytes; none make an empty block.
+		data(const void* bytes, size_t count)
+		{
+			if (!bytes || !count) return;
+			ptr = new char[count];
+			size = count;
+			memcpy(ptr, bytes, count);
+		}
+		data(const data&) = delete;
+		data& operator=(const data&) = delete;
+		~data() { delete [] static_cast<char*>(ptr); }
 	};
 
 	typedef std::shared_ptr<data> data_ptr;
@@ -249,7 +265,6 @@ namespace gui
 		// A colour named by the scheme; see WindowManager::getSchemeColor.
 		Color			getSchemeColor(const std::string& name, const Color& fallback) const;
 
-		void setAutoScale(bool status);
 
 		void			executeScript(const std::string& filename);	
 		void			executeScript(const std::string& filename, WindowBase* wnd);
@@ -295,7 +310,6 @@ namespace gui
 
 		ScriptSystem	m_scriptSys;
 
-		bool m_autoScale;
 
 		Cursor		m_cursor;
 		WindowBase*	m_exclusiveInputWindow;
