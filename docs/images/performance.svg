@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="884" height="602" viewBox="-12 0 884 602" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"><rect x="-12" y="0" width="884" height="602" rx="8" fill="#ffffff"/><text x="0" y="28" font-size="17" font-weight="600" fill="#191919">Milliseconds per frame on the app's thread, lower is better</text>
+<text x="0" y="48" font-size="12.5" fill="#666666">Same scene, 2048×1536 pixels, Apple M5 MacBook Air, one rendering thread. Each panel has its own scale.</text>
+<rect x="0" y="62" width="12" height="12" rx="3" fill="#257de0"/>
+<text x="17" y="72" font-size="12.5" fill="#666666">gamegui</text>
+<rect x="89" y="62" width="12" height="12" rx="3" fill="#f47230"/>
+<text x="106" y="72" font-size="12.5" fill="#666666">LVGL</text>
+<rect x="157" y="62" width="12" height="12" rx="3" fill="#00b894"/>
+<text x="174" y="72" font-size="12.5" fill="#666666">CEGUI</text>
+<text x="0" y="116" font-size="14.5" fill="#191919"><tspan font-weight="600">Whole frame redrawn</tspan><tspan dx="8" font-size="12.5" fill="#666666">— every widget drawn again</tspan></text>
+<line x1="452.7" y1="128" x2="452.7" y2="252" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="621.3" y1="128" x2="621.3" y2="252" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="790.0" y1="128" x2="790.0" y2="252" stroke="#e7e7e7" stroke-width="1"/>
+<text x="268" y="140.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">LVGL 9.6, software</text>
+<path d="M284.0,133.0 H319.8 Q323.8,133.0 323.8,137.0 V143.0 Q323.8,147.0 319.8,147.0 H284.0 Z" fill="#f47230"><title>LVGL 9.6, software: 2.36 ms</title></path>
+<text x="329.8" y="140.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">2.36</text>
+<text x="268" y="164.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">gamegui, software, Material skin</text>
+<path d="M284.0,157.0 H341.3 Q345.3,157.0 345.3,161.0 V167.0 Q345.3,171.0 341.3,171.0 H284.0 Z" fill="#257de0"><title>gamegui, software, Material skin: 3.63 ms</title></path>
+<text x="351.3" y="164.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">3.63</text>
+<text x="268" y="188.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">gamegui, software, classic skin</text>
+<path d="M284.0,181.0 H347.6 Q351.6,181.0 351.6,185.0 V191.0 Q351.6,195.0 347.6,195.0 H284.0 Z" fill="#257de0"><title>gamegui, software, classic skin: 4.01 ms</title></path>
+<text x="357.6" y="188.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">4.01</text>
+<text x="268" y="212.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">gamegui, Metal, every window rebuilt</text>
+<path d="M284.0,205.0 H284.9 Q288.9,205.0 288.9,209.0 V215.0 Q288.9,219.0 284.9,219.0 H284.0 Z" fill="#257de0"><title>gamegui, Metal, every window rebuilt: 0.29 ms</title></path>
+<text x="294.9" y="212.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">0.29</text>
+<text x="268" y="236.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">CEGUI 0.8.7, OpenGL 3, every window</text>
+<path d="M284.0,229.0 H691.9 Q695.9,229.0 695.9,233.0 V239.0 Q695.9,243.0 691.9,243.0 H284.0 Z" fill="#00b894"><title>CEGUI 0.8.7, OpenGL 3, every window: 24.4 ms</title></path>
+<text x="701.9" y="236.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">24.4</text>
+<line x1="284" y1="128" x2="284" y2="252" stroke="#c2c2c2" stroke-width="1"/>
+<text x="284.0" y="266" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">0</text>
+<text x="452.7" y="266" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">10.0</text>
+<text x="621.3" y="266" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">20.0</text>
+<text x="790.0" y="266" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">30.0</text>
+<text x="0" y="300" font-size="14.5" fill="#191919"><tspan font-weight="600">A slider moved</tspan><tspan dx="8" font-size="12.5" fill="#666666">— the slider, a progress bar and a percentage label change</tspan></text>
+<line x1="410.5" y1="312" x2="410.5" y2="412" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="537.0" y1="312" x2="537.0" y2="412" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="663.5" y1="312" x2="663.5" y2="412" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="790.0" y1="312" x2="790.0" y2="412" stroke="#e7e7e7" stroke-width="1"/>
+<text x="268" y="324.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">LVGL 9.6, software</text>
+<path d="M284.0,317.0 H301.8 Q305.8,317.0 305.8,321.0 V327.0 Q305.8,331.0 301.8,331.0 H284.0 Z" fill="#f47230"><title>LVGL 9.6, software: 0.09 ms</title></path>
+<text x="311.8" y="324.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">0.09</text>
+<text x="268" y="348.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">gamegui, software, Material skin</text>
+<path d="M284.0,341.0 H356.7 Q360.7,341.0 360.7,345.0 V351.0 Q360.7,355.0 356.7,355.0 H284.0 Z" fill="#257de0"><title>gamegui, software, Material skin: 0.30 ms</title></path>
+<text x="366.7" y="348.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">0.30</text>
+<text x="268" y="372.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">gamegui, Metal</text>
+<path d="M284.0,365.0 H323.8 Q327.8,365.0 327.8,369.0 V375.0 Q327.8,379.0 323.8,379.0 H284.0 Z" fill="#257de0"><title>gamegui, Metal: 0.17 ms</title></path>
+<text x="333.8" y="372.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">0.17</text>
+<text x="268" y="396.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">CEGUI 0.8.7, OpenGL 3</text>
+<path d="M284.0,389.0 H736.2 Q740.2,389.0 740.2,393.0 V399.0 Q740.2,403.0 736.2,403.0 H284.0 Z" fill="#00b894"><title>CEGUI 0.8.7, OpenGL 3: 1.80 ms</title></path>
+<text x="746.2" y="396.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">1.80</text>
+<line x1="284" y1="312" x2="284" y2="412" stroke="#c2c2c2" stroke-width="1"/>
+<text x="284.0" y="426" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">0</text>
+<text x="410.5" y="426" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">0.50</text>
+<text x="537.0" y="426" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">1.00</text>
+<text x="663.5" y="426" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">1.50</text>
+<text x="790.0" y="426" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">2.00</text>
+<text x="0" y="460" font-size="14.5" fill="#191919"><tspan font-weight="600">Nothing changed</tspan><tspan dx="8" font-size="12.5" fill="#666666">— gamegui: one caret blinks every half second</tspan></text>
+<line x1="410.5" y1="472" x2="410.5" y2="572" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="537.0" y1="472" x2="537.0" y2="572" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="663.5" y1="472" x2="663.5" y2="572" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="790.0" y1="472" x2="790.0" y2="572" stroke="#e7e7e7" stroke-width="1"/>
+<text x="268" y="484.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">LVGL 9.6, software</text>
+<text x="290.0" y="484.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">&lt; 0.001</text>
+<text x="268" y="508.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">gamegui, software, Material skin</text>
+<path d="M284.0,501.0 H318.5 Q322.5,501.0 322.5,505.0 V511.0 Q322.5,515.0 318.5,515.0 H284.0 Z" fill="#257de0"><title>gamegui, software, Material skin: 0.08 ms</title></path>
+<text x="328.5" y="508.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">0.08</text>
+<text x="268" y="532.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">gamegui, Metal</text>
+<path d="M284.0,525.0 H312.4 Q316.4,525.0 316.4,529.0 V535.0 Q316.4,539.0 312.4,539.0 H284.0 Z" fill="#257de0"><title>gamegui, Metal: 0.06 ms</title></path>
+<text x="322.4" y="532.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">0.06</text>
+<text x="268" y="556.0" font-size="13" text-anchor="end" dominant-baseline="central" fill="#191919">CEGUI 0.8.7, OpenGL 3</text>
+<path d="M284.0,549.0 H741.5 Q745.5,549.0 745.5,553.0 V559.0 Q745.5,563.0 741.5,563.0 H284.0 Z" fill="#00b894"><title>CEGUI 0.8.7, OpenGL 3: 0.91 ms</title></path>
+<text x="751.5" y="556.0" font-size="12.5" dominant-baseline="central" fill="#666666" style="font-variant-numeric: tabular-nums">0.91</text>
+<line x1="284" y1="472" x2="284" y2="572" stroke="#c2c2c2" stroke-width="1"/>
+<text x="284.0" y="586" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">0</text>
+<text x="410.5" y="586" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">0.25</text>
+<text x="537.0" y="586" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">0.50</text>
+<text x="663.5" y="586" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">0.75</text>
+<text x="790.0" y="586" font-size="11" text-anchor="middle" fill="#666666" style="font-variant-numeric: tabular-nums">1.00</text></svg>
