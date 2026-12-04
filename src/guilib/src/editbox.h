@@ -38,6 +38,8 @@ namespace gui
 
 		virtual bool onMouseMove();
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
+		/// Selects the word under the cursor (the whole text in a password box).
+		virtual bool onMouseDouble(EventArgs::MouseButtons btn);
 		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
 		virtual bool onChar(const wchar_t* text);
 		virtual bool onFocusLost(WindowBase* newFocus);
@@ -49,6 +51,13 @@ namespace gui
 		void clearSelection();
 		void setSelection(size_t start, size_t end);
 		void setCaretPos(size_t offset);
+		/// Selects the whole text and puts the caret at its end.
+		void selectAll();
+
+		/// A read-only box shows, selects and scrolls its text; the user
+		/// cannot change it.
+		void setReadOnly(bool readOnly) { if (m_readOnly != readOnly) invalidate(); m_readOnly = readOnly; }
+		bool getReadOnly() const { return m_readOnly; }
 
 		bool isNumeric() const { return m_numeric; }
 		void setNumeric(bool status);
@@ -72,6 +81,13 @@ namespace gui
 
 		size_t	getTextIndexAtPoint(const point& pt);	
 		void	clampCaret();
+		/// Moves the caret; with extend the selection follows it from the
+		/// end it was not at, without it the selection is dropped.
+		void	moveCaret(size_t to, bool extend);
+		/// The selection's end the caret is not at; the caret with none.
+		size_t	selectionAnchor() const;
+		/// Where the word key and an arrow take the caret.
+		size_t	wordTarget(bool forward) const;
 		void	handleDelete();
 		void	handleBackspace();
 

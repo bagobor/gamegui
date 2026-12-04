@@ -32,6 +32,39 @@ click TestWindow.TestSubWindow.TestSubEditWindow 200 12
 text x
 lua Gallery.expect("TestWindow.TestSubWindow.TestSubEditWindow", "secretx")
 
+# Edit box keys: Shift and the arrows select, the word key jumps by words,
+# the command key and A select all, a double click selects a word
+click TestWindow.TestEdit 200 12
+lua to_editbox(gui:find("TestWindow.TestEdit")).text = "one two three"
+keydown SHIFT
+key LEFT
+key LEFT
+keyup SHIFT
+text X
+lua Gallery.expect("TestWindow.TestEdit", "one two thrX")
+keydown WORD
+key LEFT
+key LEFT
+keyup WORD
+text _
+lua Gallery.expect("TestWindow.TestEdit", "one _two thrX")
+keydown WORD
+keydown SHIFT
+key RIGHT
+keyup SHIFT
+keyup WORD
+key DELETE
+lua Gallery.expect("TestWindow.TestEdit", "one _ thrX")
+dblclick TestWindow.TestEdit 12 12
+text 1
+lua Gallery.expect("TestWindow.TestEdit", "1 _ thrX")
+keydown COMMAND
+key A
+keyup COMMAND
+text Z
+lua Gallery.expect("TestWindow.TestEdit", "Z")
+lua to_editbox(gui:find("TestWindow.TestEdit")).text = "Edit me 😀12"
+
 # Key binder
 click TestWindow.TestBinder
 key K

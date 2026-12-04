@@ -481,7 +481,9 @@ bar:updateLayout()
 | | `password`, `numeric` | read/write | The `Password` and `Numeric` properties of the layout |
 | | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted, in UTF-16 units (an emoji counts 2 or more); `setText` cuts longer text, never inside a character |
 | | `setSelection(start, end)`, `clearSelection()` | methods | Selects by position in UTF-16 units; a selection takes every character it touches whole (an emoji sequence, a flag, a letter with its accents) and stops at the end of the text; clears the selection |
+| | `selectAll()` | method | Selects the whole text and puts the caret at its end |
 | | `setCaretPos(position)` | method | Moves the caret, kept inside the text; a position inside a character moves to its start |
+| | `readOnly` | read/write | The `ReadOnly` property: the user can select and scroll the text and not change it |
 | | `caretBlink` | read/write | Seconds the caret shows and hides for while focused; 0 keeps it shown |
 | | `getText()`, `setText(text)`, `getPassword()`, `setPassword(bool)`, `isNumeric()`, `setNumeric(bool)` | methods | The properties as methods |
 | `Combobox` | `AddItem(text)` | method | Adds a row to the drop-down list |

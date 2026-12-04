@@ -42,6 +42,7 @@ PAGES = [
     ("xml-reference", "docs/xml-reference.md", "XML layouts", None),
     ("window-types", "docs/window-types.md", "Window types", None),
     ("scripting", "docs/scripting.md", "Scripting", None),
+    ("host-input", "docs/host-input.md", "Host input", None),
     ("web-playground", "docs/web-playground.md", "In the browser", None),
 ]
 

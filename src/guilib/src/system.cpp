@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <cmath>
 #include <stdexcept>
 #include <cstdlib>
 #include "system.h"
@@ -462,6 +463,29 @@ bool System::handleMouseWheel(int diff)
 
 bool System::handleMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
 {
+	// the second press of a pair is a double click as well
+	bool second = false;
+	if (state == EventArgs::Down && m_doubleClickTime > 0.f)
+	{
+		const point pos = m_cursor.getPosition();
+		const float reach = 4.f;
+		second = m_lastPressTime >= 0. && btn == m_lastPressButton
+			&& m_clock - m_lastPressTime <= m_doubleClickTime
+			&& fabsf(pos.x - m_lastPressPos.x) <= reach && fabsf(pos.y - m_lastPressPos.y) <= reach;
+		// a third press starts over: it is not a second double click
+		m_lastPressTime = second ? -1. : m_clock;
+		m_lastPressPos = pos;
+		m_lastPressButton = btn;
+	}
+
+	bool handled = routeMouseButton(btn, state);
+	if (second)
+		handled = handleMouseDouble(btn) || handled;
+	return handled;
+}
+
+bool System::routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
+{
 	if(m_exclusiveInputWindow)
 		return m_exclusiveInputWindow->onMouseButton(btn, state);
 
@@ -627,6 +651,8 @@ void System::handleViewportChange()
 
 void System::handleFocusLost()
 {
+	// the releases of keys held now go to another window
+	m_sytemkeys = 0;
 	queryCaptureInput(0);
 	queryInputFocus(0);
 }
@@ -690,6 +716,10 @@ bool System::proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state)
 		case EventArgs::K_LMENU:
 		case EventArgs::K_RMENU:
 			state == EventArgs::Down ? m_sytemkeys |= MENU : m_sytemkeys &= ~MENU;
+			break;
+		case EventArgs::K_LWIN:
+		case EventArgs::K_RWIN:
+			state == EventArgs::Down ? m_sytemkeys |= WIN : m_sytemkeys &= ~WIN;
 			break;
 		case EventArgs::K_ESCAPE:
 		case EventArgs::K_RETURN:
@@ -829,6 +859,7 @@ namespace
 }
 void System::tick(float delta)
 {
+	m_clock += delta;
 	m_inTick = true;
 	// While m_inTick is set nothing adds to or erases from m_tickedWnd:
 	// new subscribers wait in m_subscribeTickWnd and destroyed windows only

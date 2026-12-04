@@ -14,7 +14,10 @@
 #include <algorithm>
 #include <vector>
 
+#include <cctype>
+
 #include "graphemebreak.h"
+#include "wordbreak.h"
 
 namespace gui
 {
@@ -76,6 +79,92 @@ namespace gui
 			const std::vector<bool> bounds = clusterBounds(text);
 			while (!bounds[pos]) ++pos;
 			return pos;
+		}
+
+		/// One flag per offset 0..length: true where a word, a run of
+		/// spaces or a punctuation mark starts or the text ends (Unicode's
+		/// word boundaries).
+		std::vector<bool> wordBounds(const std::wstring& text)
+		{
+			const size_t len = text.length();
+			std::vector<bool> bounds(len + 1, false);
+			bounds[0] = bounds[len] = true;
+			if (len < 2)
+				return bounds;
+			std::vector<utf16_t> units(text.begin(), text.end());
+			std::vector<char> brks(len);
+			set_wordbreaks_utf16(units.data(), len, nullptr, brks.data());
+			// brks[i] is the break after unit i
+			for (size_t i = 0; i + 1 < len; ++i)
+				bounds[i + 1] = brks[i] == WORDBREAK_BREAK;
+			return bounds;
+		}
+
+		/// False for spaces and punctuation: a stretch between two word
+		/// boundaries made of these alone is not a word to stop at.
+		bool isWordUnit(wchar_t c)
+		{
+			const unsigned u = (unsigned)c;
+			if (u < 0x80)
+				return isalnum((int)u) || u == '_';
+			// no-break space, general punctuation, CJK symbols and punctuation
+			return !(u == 0xA0 || (u >= 0x2000 && u <= 0x206F) || (u >= 0x3000 && u <= 0x303F));
+		}
+
+		bool hasWordUnit(const std::wstring& text, size_t from, size_t to)
+		{
+			for (size_t i = from; i < to; ++i)
+				if (isWordUnit(text[i]))
+					return true;
+			return false;
+		}
+
+		/// The end of the word at or after pos.
+		size_t nextWordPos(const std::wstring& text, size_t pos)
+		{
+			const size_t len = text.length();
+			if (pos >= len) return len;
+			const std::vector<bool> bounds = wordBounds(text);
+			while (pos < len)
+			{
+				size_t end = pos + 1;
+				while (!bounds[end]) ++end;
+				const bool word = hasWordUnit(text, pos, end);
+				pos = end;
+				if (word) break;
+			}
+			return pos;
+		}
+
+		/// The start of the word at or before pos.
+		size_t prevWordPos(const std::wstring& text, size_t pos)
+		{
+			pos = (std::min)(pos, text.length());
+			const std::vector<bool> bounds = wordBounds(text);
+			while (pos > 0)
+			{
+				size_t start = pos - 1;
+				while (!bounds[start]) --start;
+				const bool word = hasWordUnit(text, start, pos);
+				pos = start;
+				if (word) break;
+			}
+			return pos;
+		}
+
+		/// The stretch between two word boundaries that holds pos (the last
+		/// one for a pos at the end of the text).
+		void wordAt(const std::wstring& text, size_t pos, size_t& start, size_t& end)
+		{
+			const size_t len = text.length();
+			start = end = 0;
+			if (!len) return;
+			const std::vector<bool> bounds = wordBounds(text);
+			pos = (std::min)(pos, len - 1);
+			start = pos;
+			while (!bounds[start]) --start;
+			end = pos + 1;
+			while (!bounds[end]) ++end;
 		}
 
 		/// Typed text as the UTF-16 units the box stores: a code point past
@@ -180,10 +269,16 @@ namespace gui
 		{
 			setInputFocus(true);
 			m_system.queryCaptureInput(this);
+			// with Shift the selection reaches from where it started (or from
+			// the caret) to the click
+			const bool extend = m_system.isSysKeyPressed(SHIFT);
+			m_dragPos = extend ? selectionAnchor() : getTextIndexAtPoint(m_system.getCursor().getPosition());
 			clearSelection();
 			m_selecting = true;
-			m_dragPos = getTextIndexAtPoint(m_system.getCursor().getPosition());
-			setCaretPos(m_dragPos);
+			const size_t at = getTextIndexAtPoint(m_system.getCursor().getPosition());
+			setCaretPos(at);
+			if (extend)
+				setSelection(m_dragPos, at);
 			invalidate();
 		}
 		else
@@ -202,6 +297,30 @@ namespace gui
 		return true;
 	}
 
+	bool Editbox::onMouseDouble(EventArgs::MouseButtons btn)
+	{
+		if (btn != EventArgs::Left)
+			return Label::onMouseDouble(btn);
+
+		// the press before it started a drag selection: the release that
+		// follows must not put it back
+		if (m_selecting)
+		{
+			m_selecting = false;
+			m_system.queryCaptureInput(0);
+		}
+
+		size_t start = 0;
+		size_t end = m_editText.length();
+		// a password box gives no word boundaries away
+		if (!m_password)
+			wordAt(m_editText, getTextIndexAtPoint(m_system.getCursor().getPosition()), start, end);
+		setCaretPos(end);
+		setSelection(start, end);
+		Label::onMouseDouble(btn);
+		return true;
+	}
+
 	bool Editbox::onCaptureLost(void)
 	{
 		if(m_selecting)
@@ -215,43 +334,116 @@ namespace gui
 		return true;
 	}
 
+	size_t Editbox::selectionAnchor() const
+	{
+		if (m_selectionStart == m_selectionEnd)
+			return m_caretPos;
+		return m_caretPos == m_selectionStart ? m_selectionEnd : m_selectionStart;
+	}
+
+	void Editbox::moveCaret(size_t to, bool extend)
+	{
+		if (extend)
+		{
+			const size_t anchor = selectionAnchor();
+			setCaretPos(to);
+			setSelection(anchor, m_caretPos);
+		}
+		else
+		{
+			clearSelection();
+			setCaretPos(to);
+		}
+	}
+
+	size_t Editbox::wordTarget(bool forward) const
+	{
+		// a password box gives no word boundaries away
+		if (m_password)
+			return forward ? m_editText.length() : 0;
+		return forward ? nextWordPos(m_editText, m_caretPos) : prevWordPos(m_editText, m_caretPos);
+	}
+
+	void Editbox::selectAll()
+	{
+		setCaretPos(m_editText.length());
+		setSelection(0, m_editText.length());
+	}
+
 	bool Editbox::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 	{
 		if(state == EventArgs::Down)
 		{
+			const bool shift = m_system.isSysKeyPressed(SHIFT);
+			const bool command = m_system.isCommandKeyPressed();
+			const bool word = m_system.isWordKeyPressed();
+			// where the command key is not the word key (Apple keyboards),
+			// the command key and an arrow are Home and End
+			const bool toEdge = command && m_system.getCommandKey() != m_system.getWordKey();
+			const bool selected = m_selectionStart != m_selectionEnd;
+
 			switch(key)
 			{
 			case EventArgs::K_LEFT:
-				setCaretPos(prevPos(m_editText, m_caretPos));
+				if (toEdge)
+					moveCaret(0, shift);
+				else if (word)
+					moveCaret(wordTarget(false), shift);
+				// a plain arrow leaves the caret at the selection's edge
+				else if (selected && !shift)
+					moveCaret(m_selectionStart, false);
+				else
+					moveCaret(prevPos(m_editText, m_caretPos), shift);
 				break;
 			case EventArgs::K_RIGHT:
-				setCaretPos(nextPos(m_editText, m_caretPos));
+				if (toEdge)
+					moveCaret(m_editText.length(), shift);
+				else if (word)
+					moveCaret(wordTarget(true), shift);
+				else if (selected && !shift)
+					moveCaret(m_selectionEnd, false);
+				else
+					moveCaret(nextPos(m_editText, m_caretPos), shift);
 				break;
 			case EventArgs::K_HOME:
-				setCaretPos(0);
+				moveCaret(0, shift);
 				break;
 			case EventArgs::K_END:
-				setCaretPos(m_editText.length());
+				moveCaret(m_editText.length(), shift);
+				break;
+			case EventArgs::K_A:
+				if (command)
+					selectAll();
 				break;
 			case EventArgs::K_DELETE:
 				if (!m_readOnly)
-					handleDelete();		
+				{
+					// with the word key, up to the end of the word
+					if (word && !selected)
+						setSelection(m_caretPos, wordTarget(true));
+					handleDelete();
+					clampCaret();
+					clearSelection();
+				}
 				break;
 			case EventArgs::K_BACK:
 				if (!m_readOnly)
+				{
+					if (word && !selected)
+						setSelection(wordTarget(false), m_caretPos);
 					handleBackspace();
+					clampCaret();
+					clearSelection();
+				}
 				break;
 			case EventArgs::K_RETURN:
 				// a read-only box has nothing the user could accept
 				if (!m_readOnly)
 					send(events::TextAcceptedEvent());
-				return Label::onKeyboardButton(key, state);
+				break;
 			default:
-				return Label::onKeyboardButton(key, state);
+				break;
 			};
-
-			clampCaret();
-			clearSelection();
 		}
 		return Label::onKeyboardButton(key, state);
 	}

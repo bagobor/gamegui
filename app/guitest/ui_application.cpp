@@ -80,6 +80,8 @@ void ApplicationGUI::createGUISystem()
 		m_system.reset();
 	
 	m_system = std::make_shared<System>(*m_render, m_scheme, nullptr, *m_log);
+	// GLFW reports presses only: the library pairs them into double clicks
+	m_system->setDoubleClickTime(0.4f);
 
 	if(m_system)
 	{
@@ -402,7 +404,24 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 		m_system->handle_event(e);
 		return true;
 	}
-	if (cmd == "key")
+	if (cmd == "dblclick")
+	{
+		// what a host with double clicks of its own sends: press, release,
+		// double click, release
+		gui::point pt;
+		if (!scriptTarget(args, pt, error))
+			return false;
+		sendMouseMove(pt);
+		sendMouseButton(gui::button_left, true);
+		sendMouseButton(gui::button_left, false);
+		gui::event e = {0};
+		e.type = gui::event_mouse | gui::mouse_dbclick;
+		e.mouse.button = gui::button_left;
+		m_system->handle_event(e);
+		sendMouseButton(gui::button_left, false);
+		return true;
+	}
+	if (cmd == "key" || cmd == "keydown" || cmd == "keyup")
 	{
 		// a letter or digit, one of the names below, or a key code
 		static const struct { const char* name; int key; } names[] = {
@@ -412,12 +431,15 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 			{ "LEFT", gui::EventArgs::K_LEFT }, { "RIGHT", gui::EventArgs::K_RIGHT },
 			{ "UP", gui::EventArgs::K_UP }, { "DOWN", gui::EventArgs::K_DOWN },
 			{ "HOME", gui::EventArgs::K_HOME }, { "END", gui::EventArgs::K_END },
+			{ "PAGEUP", gui::EventArgs::K_PRIOR }, { "PAGEDOWN", gui::EventArgs::K_NEXT },
+			{ "SHIFT", gui::EventArgs::K_SHIFT }, { "CONTROL", gui::EventArgs::K_CONTROL },
+			{ "ALT", gui::EventArgs::K_MENU }, { "WIN", gui::EventArgs::K_LWIN },
 		};
 
 		std::string name;
 		if (!(args >> name))
 		{
-			error = "key needs a key";
+			error = cmd + " needs a key";
 			return false;
 		}
 
@@ -425,6 +447,13 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
 			if (name == names[i].name)
 				key = names[i].key;
+		// the shortcut and the word modifier of the platform the script runs on
+		if (name == "COMMAND" || name == "WORD")
+		{
+			const unsigned int mod = name == "COMMAND" ? m_system->getCommandKey() : m_system->getWordKey();
+			key = mod == gui::WIN ? gui::EventArgs::K_LWIN
+				: mod == gui::MENU ? gui::EventArgs::K_MENU : gui::EventArgs::K_CONTROL;
+		}
 		if (!key && name.size() == 1 && isalnum((unsigned char)name[0]))
 			key = toupper((unsigned char)name[0]);
 		if (!key)
@@ -436,11 +465,17 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 		}
 
 		gui::event e = {0};
-		e.type = gui::event_keyboard | gui::event_key_down;
 		e.keyboard.key = (gui::EventArgs::Keys)key;
-		m_system->handle_event(e);
-		e.type = gui::event_keyboard | gui::event_key_up;
-		m_system->handle_event(e);
+		if (cmd != "keyup")
+		{
+			e.type = gui::event_keyboard | gui::event_key_down;
+			m_system->handle_event(e);
+		}
+		if (cmd != "keydown")
+		{
+			e.type = gui::event_keyboard | gui::event_key_up;
+			m_system->handle_event(e);
+		}
 		return true;
 	}
 	if (cmd == "text")

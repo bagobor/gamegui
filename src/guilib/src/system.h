@@ -26,7 +26,9 @@ namespace gui
 		CONTROL	=	4,
 		RCONTROL =	8,
 		MENU	=	16,
-		RMENU	=	32
+		RMENU	=	32,
+		/// the Command key on Apple keyboards, the Windows key elsewhere
+		WIN		=	64
 	};
 
 	struct log {
@@ -134,6 +136,23 @@ namespace gui
 
 		bool isSysKeyPressed(unsigned int key);
 		size_t GetSystemKeys() { return m_sytemkeys; }
+
+		/// The modifier that makes a shortcut (select all, copy, paste) and
+		/// the one that moves the caret by words, each one of sys_keys.
+		/// Command and Option on Apple systems, Control for both elsewhere:
+		/// a host that knows better (a browser on a Mac) sets them.
+		void setShortcutKeys(unsigned int command, unsigned int word) { m_commandKey = command; m_wordKey = word; }
+		unsigned int getCommandKey() const { return m_commandKey; }
+		unsigned int getWordKey() const { return m_wordKey; }
+		bool isCommandKeyPressed() const { return (m_sytemkeys & m_commandKey) != 0; }
+		bool isWordKeyPressed() const { return (m_sytemkeys & m_wordKey) != 0; }
+
+		/// Seconds within which a second press of the same button, no more
+		/// than a few units from the first, is also reported as a double
+		/// click (onMouseDouble after the press). 0, the default, leaves
+		/// double clicks to a host that sends mouse_dbclick itself.
+		void setDoubleClickTime(float seconds) { m_doubleClickTime = seconds > 0.f ? seconds : 0.f; }
+		float getDoubleClickTime() const { return m_doubleClickTime; }
 
 		bool isInputCaptured() { return m_captureWindow != 0; }
 
@@ -322,7 +341,22 @@ namespace gui
 		float	m_dragThreshold;
 		WindowBase*	m_dragWindow;
 
+		bool routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
+
+		float			m_doubleClickTime = 0.f;
+		double			m_clock = 0.;			// seconds ticked so far
+		double			m_lastPressTime = -1.;	// of a press that could start a double click
+		point			m_lastPressPos;
+		EventArgs::MouseButtons m_lastPressButton = EventArgs::Left;
+
 		size_t			m_sytemkeys;
+#ifdef __APPLE__
+		unsigned int	m_commandKey = WIN;
+		unsigned int	m_wordKey = MENU;
+#else
+		unsigned int	m_commandKey = CONTROL;
+		unsigned int	m_wordKey = CONTROL;
+#endif
 
 		log&	m_logger;
 

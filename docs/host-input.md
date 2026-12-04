@@ -1,0 +1,44 @@
+# Host input
+
+The library reads no keyboard or mouse itself. The application that hosts it turns its platform's
+input into `gui::event` values and passes them to `System::handle_event`. This page lists what the
+library expects and the settings that depend on the platform. The `guitest` sample
+(`app/guitest/ui_application.cpp`) shows every one of them with GLFW.
+
+## Events
+
+| Event | Fields | Sent when |
+| --- | --- | --- |
+| `event_mouse \| mouse_move` | `mouse.x`, `mouse.y` | The cursor moves; positions are in window pixels |
+| `event_mouse \| mouse_button \| event_key_down` or `event_key_up` | `mouse.button` | A button goes down or up |
+| `event_mouse \| mouse_dbclick` | `mouse.button` | A double click, from a platform that reports them (see below) |
+| `event_mouse \| mouse_wheel` | `mouse.delta` | The wheel turns |
+| `event_keyboard \| event_key_down` or `event_key_up` | `keyboard.key` | A key goes down or up. Keys are named by Windows virtual-key code (`EventArgs::Keys`). A held key repeats as more key-down events |
+| `event_char` | `text.code` | Typed text, one Unicode code point per event |
+| `event_focus` | | The host window lost the keyboard. The library drops its focus, its mouse capture and every held modifier |
+| `event_viewport_resize` | | The render device's viewport changed |
+
+Send the modifier keys too (`K_SHIFT`, `K_CONTROL`, `K_MENU` for Alt or Option, `K_LWIN` or `K_RWIN`
+for Command or the Windows key): the library tracks which are held from their key-down and key-up
+events.
+
+## Shortcut keys
+
+Controls ask the system for two modifiers by role:
+
+| Role | Used for | Apple systems | Elsewhere |
+| --- | --- | --- | --- |
+| command | Select all, and other shortcuts | Command (`gui::WIN`) | Control (`gui::CONTROL`) |
+| word | Moving and deleting by words | Option (`gui::MENU`) | Control (`gui::CONTROL`) |
+
+The defaults follow the platform the library was compiled for. A host that knows better, such as a
+browser page that runs on a Mac, calls `System::setShortcutKeys(command, word)`. Where the two
+differ, the command key with Left or Right acts as Home or End, as it does in macOS text fields.
+
+## Double clicks
+
+Windows reports a double click as its own message; GLFW, SDL and browsers report presses. For the
+second kind call `System::setDoubleClickTime(seconds)`, 0.4 in the sample. The library then treats a
+second press of the same button within that time and within 4 units of the first as a double click
+too: the control gets `onMouseButton` and then `onMouseDouble`. A third press starts a new pair.
+With the default of 0 only a `mouse_dbclick` event makes a double click.

@@ -1,0 +1,387 @@
+// Keyboard, clipboard and focus behaviour of the controls, driven through
+// System the way a host drives it: keys with their modifiers held, clicks at
+// cursor positions.
+// Argument: the bin/data directory.
+
+#include "guilib.h"
+#include "src/editbox.h"
+#include "src/label.h"
+#include "src/utils.h"
+#include "test_support.h"
+
+#include <cstdio>
+#include <memory>
+#include <string>
+
+using namespace test_support;
+
+namespace
+{
+	std::string g_root;
+
+	typedef gui::EventArgs K;
+
+	struct Fixture
+	{
+		CollectingLog log;
+		NullDevice device;
+		gui::filesystem_ptr fs;
+		gui::Renderer renderer;
+		gui::System system;
+
+		Fixture()
+			: fs(std::make_shared<DiskFilesystem>(g_root))
+			, renderer(device, fs)
+			, system(renderer, "default", nullptr, log)
+		{
+			// cursor positions in the units the windows are laid out in
+			renderer.setOriginalSize(renderer.getViewportSize());
+			gui::event resized = { 0 };
+			resized.type = gui::event_viewport_resize;
+			system.handle_event(resized);
+			// the same shortcuts on every platform the test runs on
+			system.setShortcutKeys(gui::CONTROL, gui::CONTROL);
+		}
+
+		~Fixture()
+		{
+			if (!log.errors.empty())
+				CHECK(false, "no errors logged");
+		}
+
+		// what a host sends
+		void hold(K::Keys k)
+		{
+			gui::event e = { 0 };
+			e.type = gui::event_keyboard | gui::event_key_down;
+			e.keyboard.key = k;
+			system.handle_event(e);
+		}
+		void release(K::Keys k)
+		{
+			gui::event e = { 0 };
+			e.type = gui::event_keyboard | gui::event_key_up;
+			e.keyboard.key = k;
+			system.handle_event(e);
+		}
+		void character(unsigned int code)
+		{
+			gui::event e = { 0 };
+			e.type = gui::event_char;
+			e.text.code = code;
+			system.handle_event(e);
+		}
+		void mouseMove(float x, float y)
+		{
+			gui::event e = { 0 };
+			e.type = gui::event_mouse | gui::mouse_move;
+			e.mouse.x = (int)x;
+			e.mouse.y = (int)y;
+			system.handle_event(e);
+		}
+		void mouseButton(bool down, int button = gui::button_left)
+		{
+			gui::event e = { 0 };
+			e.type = gui::event_mouse | gui::mouse_button | (down ? gui::event_key_down : gui::event_key_up);
+			e.mouse.button = button;
+			system.handle_event(e);
+		}
+		void mouseDouble(int button = gui::button_left)
+		{
+			gui::event e = { 0 };
+			e.type = gui::event_mouse | gui::mouse_dbclick;
+			e.mouse.button = button;
+			system.handle_event(e);
+		}
+		void mouseWheel(int delta)
+		{
+			gui::event e = { 0 };
+			e.type = gui::event_mouse | gui::mouse_wheel;
+			e.mouse.delta = delta;
+			system.handle_event(e);
+		}
+		void click(float x, float y)
+		{
+			mouseMove(x, y);
+			mouseButton(true);
+			mouseButton(false);
+		}
+		void focusLost()
+		{
+			gui::event e = { 0 };
+			e.type = gui::event_focus;
+			system.handle_event(e);
+		}
+
+		void key(K::Keys k)
+		{
+			hold(k);
+			release(k);
+		}
+		void key(K::Keys k, int times)
+		{
+			for (int i = 0; i < times; ++i)
+				key(k);
+		}
+		/// One key with modifiers held around it.
+		void chord(K::Keys mod, K::Keys k)
+		{
+			hold(mod); key(k); release(mod);
+		}
+		void chord(K::Keys mod1, K::Keys mod2, K::Keys k)
+		{
+			hold(mod1); hold(mod2); key(k); release(mod2); release(mod1);
+		}
+	};
+
+	struct ProbeEdit : gui::Editbox
+	{
+		using gui::Editbox::Editbox;
+		float extent(const std::string& t) const { return m_font->getFormattedTextExtent(gui::UTF8ToUTF16(t), gui::Rect(), m_format); }
+		size_t caret() const { return m_caretPos; }
+		size_t selStart() const { return m_selectionStart; }
+		size_t selEnd() const { return m_selectionEnd; }
+		/// The cursor position over the text, x from its left edge.
+		gui::point textPoint(float x) const { return m_area.getPosition() + gui::point(x + m_editOffset, 4.f); }
+	};
+
+	/// A focused edit box 300 wide at the top left of the root window.
+	struct EditFixture : Fixture
+	{
+		std::shared_ptr<ProbeEdit> edit;
+
+		EditFixture() : edit(std::make_shared<ProbeEdit>(system, "Edit"))
+		{
+			system.getRootWindow().addChildWindow(edit.get());
+			edit->setFont("Default");
+			edit->setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(300.f, 24.f)));
+			edit->setMaxLength(100);
+			system.queryInputFocus(edit.get());
+		}
+
+		void type(const wchar_t* text) { edit->onChar(text); }
+	};
+
+	void test_editbox_shift_selection()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+
+		edit.setText("hello world");
+		fx.hold(K::K_SHIFT);
+		fx.key(K::K_LEFT, 5);
+		fx.release(K::K_SHIFT);
+		CHECK(edit.selStart() == 6 && edit.selEnd() == 11, "shift: Shift+Left extends the selection");
+		fx.type(L"X");
+		CHECK(edit.getText() == "hello X", "shift: typing replaces what Shift selected");
+
+		edit.setText("abcd");
+		fx.hold(K::K_SHIFT);
+		fx.key(K::K_LEFT, 2);
+		fx.key(K::K_RIGHT);
+		fx.release(K::K_SHIFT);
+		CHECK(edit.selStart() == 3 && edit.selEnd() == 4, "shift: Shift+Right shrinks a selection made leftwards");
+		fx.type(L"z");
+		CHECK(edit.getText() == "abcz", "shift: the anchor stays where the selection started");
+
+		edit.setText("abc");
+		fx.chord(K::K_SHIFT, K::K_HOME);
+		CHECK(edit.selStart() == 0 && edit.selEnd() == 3, "shift: Shift+Home selects to the start");
+		fx.key(K::K_DELETE);
+		CHECK(edit.getText().empty(), "shift: Delete removes it");
+
+		edit.setText("abc");
+		fx.key(K::K_HOME);
+		fx.chord(K::K_SHIFT, K::K_END);
+		CHECK(edit.selStart() == 0 && edit.selEnd() == 3, "shift: Shift+End selects to the end");
+
+		// a plain arrow drops the selection and leaves the caret at its edge
+		edit.setText("abcd");
+		edit.setSelection(1, 3);
+		fx.key(K::K_LEFT);
+		CHECK(edit.selStart() == edit.selEnd(), "arrows: Left drops the selection");
+		fx.type(L"z");
+		CHECK(edit.getText() == "azbcd", "arrows: Left puts the caret at the selection's start");
+		edit.setText("abcd");
+		edit.setSelection(1, 3);
+		fx.key(K::K_RIGHT);
+		fx.type(L"z");
+		CHECK(edit.getText() == "abczd", "arrows: Right puts the caret at the selection's end");
+
+		// a surrogate pair is one step
+		const std::string face = "\xF0\x9F\x98\x80";
+		edit.setText("a" + face);
+		fx.chord(K::K_SHIFT, K::K_LEFT);
+		CHECK(edit.selStart() == 1 && edit.selEnd() == 3, "shift: one step selects a whole surrogate pair");
+	}
+
+	void test_editbox_words()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+
+		edit.setText("one two  three");
+		fx.key(K::K_HOME);
+		fx.chord(K::K_CONTROL, K::K_RIGHT);
+		CHECK(edit.caret() == 3, "words: the word key and Right stop after the word");
+		fx.chord(K::K_CONTROL, K::K_RIGHT);
+		CHECK(edit.caret() == 7, "words: and after the next one");
+		fx.chord(K::K_CONTROL, K::K_RIGHT);
+		CHECK(edit.caret() == 14, "words: spaces are skipped on the way");
+		fx.chord(K::K_CONTROL, K::K_RIGHT);
+		CHECK(edit.caret() == 14, "words: the end of the text stops it");
+		fx.chord(K::K_CONTROL, K::K_LEFT);
+		CHECK(edit.caret() == 9, "words: Left stops before the word");
+		fx.chord(K::K_CONTROL, K::K_LEFT);
+		CHECK(edit.caret() == 4, "words: and before the one in front of it");
+
+		edit.setText("one two");
+		fx.chord(K::K_CONTROL, K::K_SHIFT, K::K_LEFT);
+		CHECK(edit.selStart() == 4 && edit.selEnd() == 7, "words: with Shift a word is selected");
+		fx.key(K::K_BACK);
+		CHECK(edit.getText() == "one ", "words: and Backspace removes it");
+
+		edit.setText("one two");
+		fx.chord(K::K_CONTROL, K::K_BACK);
+		CHECK(edit.getText() == "one ", "words: the word key and Backspace remove the word before the caret");
+		fx.key(K::K_HOME);
+		fx.chord(K::K_CONTROL, K::K_DELETE);
+		CHECK(edit.getText() == " ", "words: the word key and Delete remove the word after it");
+
+		// punctuation is not a word
+		edit.setText("a, b");
+		fx.key(K::K_HOME);
+		fx.chord(K::K_CONTROL, K::K_RIGHT);
+		fx.chord(K::K_CONTROL, K::K_RIGHT);
+		CHECK(edit.caret() == 4, "words: punctuation is stepped over");
+
+		// a password box gives no word boundaries away
+		edit.setText("one two");
+		edit.setPassword(true);
+		fx.chord(K::K_CONTROL, K::K_LEFT);
+		CHECK(edit.caret() == 0, "words: a password box moves to the start");
+		fx.chord(K::K_CONTROL, K::K_RIGHT);
+		CHECK(edit.caret() == 7, "words: and to the end");
+		edit.setPassword(false);
+
+		// a read-only box moves its caret and deletes nothing
+		edit.setText("one two");
+		edit.setReadOnly(true);
+		fx.chord(K::K_CONTROL, K::K_BACK);
+		CHECK(edit.getText() == "one two", "words: a read-only box keeps its text");
+		edit.setReadOnly(false);
+	}
+
+	void test_editbox_select_all()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+
+		edit.setText("abc");
+		fx.chord(K::K_CONTROL, K::K_A);
+		CHECK(edit.selStart() == 0 && edit.selEnd() == 3, "select all: the command key and A select the text");
+		fx.type(L"x");
+		CHECK(edit.getText() == "x", "select all: typing replaces it");
+
+		// A alone selects nothing
+		edit.setText("abc");
+		fx.key(K::K_A);
+		CHECK(edit.selStart() == edit.selEnd(), "select all: A without the command key selects nothing");
+
+		// the keys a Mac host reports
+		fx.system.setShortcutKeys(gui::WIN, gui::MENU);
+		edit.setText("one two");
+		fx.chord(K::K_CONTROL, K::K_A);
+		CHECK(edit.selStart() == edit.selEnd(), "mac keys: Control is not the command key");
+		fx.chord(K::K_LWIN, K::K_A);
+		CHECK(edit.selStart() == 0 && edit.selEnd() == 7, "mac keys: Command and A select the text");
+		fx.key(K::K_END);
+		fx.chord(K::K_MENU, K::K_LEFT);
+		CHECK(edit.caret() == 4, "mac keys: Option and Left move by a word");
+		fx.chord(K::K_LWIN, K::K_LEFT);
+		CHECK(edit.caret() == 0, "mac keys: Command and Left move to the start");
+		fx.chord(K::K_LWIN, K::K_SHIFT, K::K_RIGHT);
+		CHECK(edit.selStart() == 0 && edit.selEnd() == 7, "mac keys: with Shift, Command and Right select to the end");
+
+		// a window that loses the host's focus forgets the held keys
+		fx.hold(K::K_LWIN);
+		fx.focusLost();
+		CHECK(!fx.system.isCommandKeyPressed(), "focus lost: no modifier stays held");
+	}
+
+	void test_editbox_mouse()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+
+		auto click = [&](float x)
+		{
+			const gui::point pt = edit.textPoint(x);
+			fx.click(pt.x, pt.y);
+		};
+
+		edit.setText("one two three");
+		const float inTwo = 4.f + edit.extent("one t") + 1.f;
+		click(inTwo);
+		fx.mouseDouble();
+		CHECK(edit.selStart() == 4 && edit.selEnd() == 7, "mouse: a double click selects the word under the cursor");
+		// the release that ends the double click keeps it
+		fx.mouseButton(false);
+		CHECK(edit.selStart() == 4 && edit.selEnd() == 7, "mouse: and the button's release keeps it");
+		fx.type(L"2");
+		CHECK(edit.getText() == "one 2 three", "mouse: typing replaces the word");
+
+		// Shift and a click select from the caret to the click
+		edit.setText("one two three");
+		fx.key(K::K_HOME);
+		fx.hold(K::K_SHIFT);
+		click(4.f + edit.extent("one two") + 1.f);
+		fx.release(K::K_SHIFT);
+		CHECK(edit.selStart() == 0 && edit.selEnd() >= 7 && edit.selEnd() <= 8, "mouse: Shift and a click select from the caret");
+
+		// a host that sends no double clicks leaves finding them to the system
+		edit.setText("one two three");
+		fx.system.setDoubleClickTime(0.4f);
+		click(inTwo);
+		CHECK(edit.selStart() == edit.selEnd(), "mouse: one click selects nothing");
+		fx.system.tick(0.1f);
+		click(inTwo);
+		CHECK(edit.selStart() == 4 && edit.selEnd() == 7, "mouse: two quick clicks are a double click");
+		fx.system.tick(0.1f);
+		click(inTwo);
+		CHECK(edit.selStart() == edit.selEnd(), "mouse: a third click is a click");
+		fx.system.tick(1.f);
+		click(inTwo);
+		CHECK(edit.selStart() == edit.selEnd(), "mouse: two slow clicks are two clicks");
+		fx.system.tick(1.f);
+		fx.system.setDoubleClickTime(0.f);
+
+		// a password box selects everything
+		edit.setText("one two");
+		edit.setPassword(true);
+		click(8.f);
+		fx.mouseDouble();
+		CHECK(edit.selStart() == 0 && edit.selEnd() == 7, "mouse: a double click in a password box selects it all");
+	}
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2)
+	{
+		printf("usage: input_test <bin/data directory>\n");
+		return 1;
+	}
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	g_root = argv[1];
+	if (g_root.empty() || g_root[g_root.size() - 1] != '/')
+		g_root += '/';
+
+	test_editbox_shift_selection();
+	test_editbox_words();
+	test_editbox_select_all();
+	test_editbox_mouse();
+
+	printf("%d checks, %d failures\n", g_checks, g_failures);
+	return g_failures ? 1 : 0;
+}

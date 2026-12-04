@@ -528,7 +528,7 @@ A single line of editable text with a caret and a selection. Template: `base\edi
 | `MaxLength` | whole number | The longest text it accepts, in UTF-16 units: an emoji counts 2 or more. The template sets `1024` |
 | `Password` | bool | Shows `*` in place of every character: an emoji sequence or a letter with its accents is one |
 | `Numeric` | bool | Accepts digits only (the gallery test types `a1b2` and gets `12`) |
-| `ReadOnly` | bool | Refuses typing |
+| `ReadOnly` | bool | Refuses typing and deleting; the caret still moves and text can be selected |
 | `CaretBlink` | seconds | While the box has the keyboard focus, the caret shows and hides every this many seconds; `0` (the default) keeps it shown |
 
 The text is always left aligned: `Formatting` is ignored.
@@ -536,6 +536,24 @@ The text is always left aligned: `Formatting` is ignored.
 The imagery section is `<FrameImagery imageset="...">` with five children, each with an `Image`
 attribute: `<Left>`, `<Right>` and `<Background>` for the frame, `<Caret>` and `<Selection>`. An
 optional `<Focused>` image takes the place of `<Background>` while the box has the keyboard focus.
+
+Keys, while the box has the keyboard focus. The command and word keys are Command and Option on
+Apple systems and Control elsewhere; see [Host input](host-input.md#shortcut-keys).
+
+| Key | Does |
+| --- | --- |
+| Left, Right | Move the caret one character: an emoji sequence or a letter with its accents is one. With a selection, drop it and stop at its edge |
+| Home, End | Move to the start or the end. Where the command key is not the word key, the command key with Left or Right does the same |
+| word key + Left, Right | Move to the start of the word before the caret or the end of the word after it. Spaces and punctuation are stepped over. A password box moves to the start or the end |
+| Shift + any of the above | Extend the selection from where it started |
+| command key + A | Select all |
+| Backspace, Delete | Remove the selection, or the character before or after the caret |
+| word key + Backspace, Delete | Remove the word before or after the caret |
+| Return | Send `TextAcceptedEvent` to C++ listeners (the property inspector applies the value on it) |
+
+With the mouse: a press puts the caret, a drag selects, Shift and a press select from the caret
+(or from where the selection started) to the cursor, and a double click selects the word under the
+cursor, or all of a password box.
 
 An edit box raises no events of its own. To react to typing, handle the common `On_Char` or
 `On_KeyboardButton` event.
