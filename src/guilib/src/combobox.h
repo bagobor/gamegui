@@ -26,6 +26,8 @@ namespace gui
 		void AddItem(const std::string& name);
 
 		bool isListShown() const { return m_list && m_list->getVisible(); }
+		// the button and the list are the box's own: Tab passes them by
+		bool tabsInside() const override { return false; }
 		void showList();
 		void hideList();
 

@@ -37,6 +37,9 @@ the mouse gives the focus to the window pressed if it is a tab stop, and otherwi
 tab stop around it: the thumb of a slider gives it to the slider. Each control's keys are listed
 with the control in [Window types](window-types.md).
 
+Tab and Shift+Tab move the focus between tab stops when a window has it, and `handle_event`
+returns true for a Tab that moved it. With no focused window Tab is the game's.
+
 A key press also turns the [focus mark](window-types.md#keyboard-focus) on and a mouse press turns
 it off. A game played with a gamepad alone calls `System::showFocusMark(true)` once it knows.
 

@@ -258,6 +258,15 @@ namespace gui
 		/// A key press turns it on and a mouse press off, so the mark shows
 		/// to those who are using the keyboard. A host that is driven by a
 		/// gamepad alone turns it on once.
+		/// Moves the focus as Tab does (backward as Shift+Tab does): to the
+		/// next tab stop of the frame window the focus is in, or of the
+		/// windows outside every frame, round from the last to the first.
+		/// With no focus it goes to the first tab stop (the last, backward)
+		/// of the frame window in front, or of the root without one.
+		/// Returns whether the focus moved.
+		bool			focusNext(bool backward = false);
+		/// The tab stops Tab goes round from a window, in order.
+		std::vector<WindowBase*> tabOrder(WindowBase* from) const;
 		bool			isFocusMarkShown() const { return m_focusMark; }
 		void			showFocusMark(bool show);
 		WindowBase*	getCaptureWindow() const { return m_captureWindow; }
@@ -313,6 +322,7 @@ namespace gui
 
 	protected:
 		bool		proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state);
+		bool		routeKey(EventArgs::Keys key, EventArgs::ButtonState state);
 		window_ptr	loadXml_(const std::string& filename);
 
 		void		makeLuaBinding(void);

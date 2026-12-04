@@ -197,6 +197,18 @@ namespace gui
 		void resetInputFocus() { if (m_focus) invalidate(); m_focus = false; }
 		bool hasInputFocus() const { return m_focus; }
 		bool isTabStop() const { return m_tabstop; }
+		void setTabStop(bool stop) { m_tabstop = stop; }
+		/// Where Tab reaches the window: those with an index above 0 come
+		/// first, lowest first, and the rest follow in the order of the
+		/// layout.
+		int getTabIndex() const { return m_tabIndex; }
+		void setTabIndex(int index) { m_tabIndex = index; }
+		/// A window Tab stays inside: a frame window. Tab goes round the
+		/// tab stops of the scope the focus is in and enters no other.
+		virtual bool isTabScope() const { return false; }
+		/// Whether Tab looks for tab stops among the window's children. A
+		/// control built of parts (a combo box and its button) says no.
+		virtual bool tabsInside() const { return true; }
 
 		bool hitTest(const point& pt);
 		bool isCursorInside() const;
@@ -405,6 +417,7 @@ namespace gui
 		bool			m_focus;
 		bool			m_ignoreInputEvents;
 		bool			m_tabstop;
+		int				m_tabIndex = 0;
 		bool			m_draggable;
 		bool			m_acceptDrop;
 		bool			m_tooltip;

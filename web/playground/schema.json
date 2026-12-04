@@ -739,6 +739,7 @@
     "Backcolor",
     "Forecolor",
     "TabStop",
+    "TabIndex",
     "Draggable",
     "AcceptDrop",
     "AlwaysOnTop",

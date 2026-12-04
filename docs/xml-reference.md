@@ -60,7 +60,8 @@ their own (`Text`, `Font`, `Formatting`, `Title`, imagery and so on — see the 
 | `StickRect` | `x y width height` | Region the window sticks to |
 | `Backcolor` | `r g b a` | Background colour, components 0–1 |
 | `Forecolor` | `r g b a` | Foreground (content) colour, components 0–1 |
-| `TabStop` | bool | Takes part in focus cycling |
+| `TabStop` | bool | Takes the keyboard focus from a press and from Tab |
+| `TabIndex` | integer | Where Tab reaches the window. Windows with an index above 0 come first, lowest first; the rest (0, the initial value) follow in the order of the layout |
 | `Draggable` | bool | Can be dragged |
 | `AcceptDrop` | bool | Accepts dropped windows |
 | `AlwaysOnTop` | bool | Stays above its siblings |

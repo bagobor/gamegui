@@ -183,6 +183,8 @@ namespace gui
 				.reg("Name", &WindowBase::getName, &WindowBase::setName)
 				.reg("Visible", &WindowBase::getVisible, &WindowBase::setVisible)
 				.reg("Enabled", &WindowBase::getEnabled, &WindowBase::setEnabled)
+				.reg("TabStop", &WindowBase::isTabStop, &WindowBase::setTabStop)
+				.reg("TabIndex", &WindowBase::getTabIndex, &WindowBase::setTabIndex)
 				.reg("Pos", &WindowBase::getPosition, &WindowBase::setPosition, "help=x y")
 				.reg("Size", &WindowBase::getSize, &WindowBase::setSize, "help=width height")
 				.reg("Backcolor", &WindowBase::getBackColor, &WindowBase::setBackColor, "help=red green blue alpha, each 0..1")

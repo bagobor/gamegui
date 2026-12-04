@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <climits>
 #include <cmath>
 #include <stdexcept>
 #include <cstdlib>
@@ -619,7 +620,16 @@ WindowBase* getTabstopWindow(WindowBase::children_t& children)
 
 bool System::handleKeyboard(EventArgs::Keys key, EventArgs::ButtonState state)
 {
+	// a Tab that moved the focus is a key the interface used, whatever
+	// the window it arrived at makes of it
+	const WindowBase* before = m_focusWindow;
 	proceedSystemKey(key, state);
+	const bool moved = key == EventArgs::K_TAB && m_focusWindow != before;
+	return routeKey(key, state) || moved;
+}
+
+bool System::routeKey(EventArgs::Keys key, EventArgs::ButtonState state)
+{
 
 	// whoever presses a key is shown where the keys go; a modifier alone
 	// (Shift held for a click) is no such sign
@@ -714,31 +724,88 @@ void System::handleFocusLost()
 
 namespace
 {
-	// Returns the next (or previous) sibling of 'from' that is a tab stop,
-	// wrapping around the parent's child list. Returns 0 if there is none.
-	WindowBase* findTabStopSibling(WindowBase* from, bool backward)
+	// The tab stops under a window, in the order of the layout. A hidden or
+	// disabled window is passed by with all that is in it, a control built
+	// of parts keeps its parts to itself, and another tab scope (a frame
+	// window) is not entered.
+	void collectTabStops(WindowBase* from, std::vector<WindowBase*>& stops)
 	{
-		WindowBase* parent = from ? from->getParentConst() : 0;
-		if (!parent) return 0;
-
-		WindowBase::children_t& children = parent->getChildren();
-		const size_t count = children.size();
-		size_t index = 0;
-		while (index < count && children[index].get() != from)
-			++index;
-		if (index == count) return 0;
-
-		for (size_t step = 1; step < count; ++step)
+		WindowBase::children_t& children = from->getChildren();
+		for (size_t i = 0; i < children.size(); ++i)
 		{
-			const size_t i = backward
-				? (index + count - step) % count
-				: (index + step) % count;
-			WindowBase* candidate = children[i].get();
-			if (candidate && candidate->isTabStop() && candidate->getVisible() && candidate->isEnabled())
-				return candidate;
+			WindowBase* child = children[i].get();
+			if (!child || !child->getVisible() || !child->getEnabled())
+				continue;
+			if (child->isTabScope())
+				continue;
+			if (child->isTabStop())
+				stops.push_back(child);
+			if (child->tabsInside())
+				collectTabStops(child, stops);
 		}
-		return 0;
 	}
+}
+
+std::vector<WindowBase*> System::tabOrder(WindowBase* from) const
+{
+	std::vector<WindowBase*> stops;
+	if (!m_rootWindow)
+		return stops;
+
+	// the scope: the frame window the window is in, the window that has
+	// all the input, or the root
+	WindowBase* scope = nullptr;
+	for (WindowBase* w = from; w && !scope; w = w->getParentConst())
+	{
+		if (w->isTabScope() || w == m_exclusiveInputWindow)
+			scope = w;
+	}
+	if (!scope && !from)
+	{
+		// no window to start from: the frame window in front
+		WindowBase::children_t& top = m_rootWindow->getChildren();
+		for (size_t i = top.size(); i-- > 0 && !scope;)
+		{
+			WindowBase* w = top[i].get();
+			if (w && w->isTabScope() && w->getVisible() && w->getEnabled() && w != m_menuWindow.get())
+				scope = w;
+		}
+	}
+	if (!scope)
+		scope = m_rootWindow.get();
+	if (!scope->getVisible() || !scope->isEnabled())
+		return stops;
+
+	collectTabStops(scope, stops);
+	// those given a place come first, lowest first; equal ones and the
+	// rest keep the order of the layout
+	std::stable_sort(stops.begin(), stops.end(), [](const WindowBase* a, const WindowBase* b)
+	{
+		const int ia = a->getTabIndex() > 0 ? a->getTabIndex() : INT_MAX;
+		const int ib = b->getTabIndex() > 0 ? b->getTabIndex() : INT_MAX;
+		return ia < ib;
+	});
+	return stops;
+}
+
+bool System::focusNext(bool backward)
+{
+	const std::vector<WindowBase*> stops = tabOrder(m_focusWindow);
+	if (stops.empty())
+		return false;
+
+	const size_t count = stops.size();
+	size_t at = 0;
+	while (at < count && stops[at] != m_focusWindow)
+		++at;
+	WindowBase* next;
+	if (at == count)
+		next = backward ? stops[count - 1] : stops[0];	// the focus is on none of them
+	else
+		next = stops[backward ? (at + count - 1) % count : (at + 1) % count];
+	if (next == m_focusWindow)
+		return false;
+	return queryInputFocus(next) && m_focusWindow == next;
 }
 
 bool System::proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state)
@@ -746,15 +813,11 @@ bool System::proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state)
 	switch(key)
 	{
 		case EventArgs::K_TAB:
+			// Tab goes round the tab stops of the frame window the focus is
+			// in. With no focus it does nothing: a game decides when its
+			// interface takes the keyboard (focusNext, setInputFocus).
 			if(m_focusWindow && state == EventArgs::Down)
-			{
-				// Walk the siblings in tab order, wrapping around at either
-				// end, until the next tab stop is found. The focus stays put
-				// when no other sibling accepts it.
-				const bool backward = (m_sytemkeys & SHIFT) != 0;
-				if (WindowBase* next = findTabStopSibling(m_focusWindow, backward))
-					queryInputFocus(next);
-			}
+				focusNext((m_sytemkeys & SHIFT) != 0);
 
 			break;
 		case EventArgs::K_SHIFT:

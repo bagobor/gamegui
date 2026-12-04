@@ -1027,6 +1027,11 @@ void WindowBase::init(xml::node& node)
 	{
 		m_acceptDrop = StringToBool(setting.first_child().value());
 	}
+	setting = node("TabIndex");
+	if(!setting.empty())
+	{
+		m_tabIndex = atoi(setting.first_child().value());
+	}
 	setting = node("AlwaysOnTop");
 	if(!setting.empty())
 	{

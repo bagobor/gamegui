@@ -269,6 +269,7 @@ The global `gui` is the system (class `System`).
 | `getWindowManager()` | The [window manager](#fonts-and-images), for fonts and imagesets |
 | `getRenderer()` | The renderer. None of its members are bound |
 | `getWindowWithFocus()` | The window that has the keyboard focus, or `nil` |
+| `focusNext()`, `focusPrevious()` | Move the focus as Tab and Shift+Tab do, and return whether it moved. With no focus they start in the frame window in front |
 | `focusMarkShown` | Read/write: whether the focused window is drawn with the scheme's focus mark. A key press sets it and a mouse press clears it |
 | `getTargetWindow(point)` | The window under a point given in root coordinates |
 | `queryCaptureInput(window)` | Sends all mouse input to one window until the capture ends |
@@ -395,6 +396,8 @@ Older scripts in `bin/data` call `to_statictext` and `to_staticimage`. Neither i
 | `parent` | read-only | The parent window, or `nil` |
 | `area` | read/write | Position and size inside the parent, a `Rect` |
 | `visible` | read/write | Whether the window and its children are drawn |
+| `tabStop` | read/write | Whether the window takes the focus from a press and from Tab |
+| `tabIndex` | read/write | Its place in the Tab order: above 0 comes first, lowest first |
 | `enabled` | read/write | The window's own setting: `false` disables it and the windows inside it. `isEnabled()` tells whether it takes input now, which also needs every window around it enabled |
 | `backcolor`, `forecolor` | read/write | The two colours of the window, each a `Color` |
 | `textEffects` | read/write | All text effects at once, a `TextEffects` |

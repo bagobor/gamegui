@@ -171,6 +171,17 @@ One window at a time has the keyboard focus and gets the keys. A window takes it
 pressed and is a tab stop (`<TabStop>true</TabStop>`; a press on a window that is none gives it to
 the nearest tab stop around it), when Tab or Shift+Tab reaches it, or from `setInputFocus(true)`.
 
+**Tab** moves the focus to the next tab stop and Shift+Tab to the one before, round from the last
+to the first. The round is the frame window the focus is in: every tab stop inside it, through
+panels, scroll panes and lists, in the order of the layout, and none in another frame window. The
+tab stops outside every frame window are a round of their own. `TabIndex` above 0 puts a window
+ahead of the layout's order. Hidden and disabled windows are passed by with all that is in them,
+and so are the parts of a control (a combo box's button, a slider's thumb). With no focused window
+Tab does nothing: a game says when its interface takes the keyboard, with `setInputFocus(true)`
+on a window or `System::focusNext()`, which starts at the first tab stop of the frame window in
+front. A control of your own keeps Tab out of its parts with `tabsInside()`, and a container
+other than a frame window becomes a round with `isTabScope()`.
+
 The focused window is marked with the scheme's [focus mark](xml-reference.md#focus-mark) while the
 keyboard is in use: a key press shows the mark and a mouse press hides it, so a player who only
 clicks never sees it. Shift, Control, Alt and Command alone do not count. A host driven by a

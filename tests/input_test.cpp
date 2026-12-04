@@ -13,6 +13,7 @@
 #include "src/slider.h"
 #include "src/editbox.h"
 #include "src/eventtypes.h"
+#include "src/framewindow.h"
 #include "src/panel.h"
 #include "src/label.h"
 #include "src/utils.h"
@@ -1011,6 +1012,103 @@ namespace
 				"focus mark: classic 2 units outside the control");
 		}
 	}
+
+	/// The names Tab visits from the focused window until it is back, joined by spaces.
+	std::string tabRound(Fixture& fx, bool backward = false)
+	{
+		std::string names;
+		gui::WindowBase* start = fx.system.getWindowWithFocus();
+		for (int i = 0; i < 20; ++i)
+		{
+			if (backward) fx.chord(K::K_SHIFT, K::K_TAB); else fx.key(K::K_TAB);
+			gui::WindowBase* now = fx.system.getWindowWithFocus();
+			if (!now || now == start)
+				break;
+			names += (names.empty() ? "" : " ") + now->getName();
+		}
+		return names;
+	}
+
+	void test_tab_order()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::FrameWindow* frame = make<gui::FrameWindow>(fx, root, "base\\framewindow.xml", "Frame", 10.f, 10.f, 400.f, 300.f);
+		gui::FrameWindow* other = make<gui::FrameWindow>(fx, root, "base\\framewindow.xml", "Other", 450.f, 10.f, 300.f, 300.f);
+		if (!CHECK(frame && other, "tab: makes two frame windows")) return;
+
+		gui::Button* a = make<gui::Button>(fx, *frame, "base\\button.xml", "A", 10.f, 40.f, 80.f, 24.f);
+		gui::Panel* panel = make<gui::Panel>(fx, *frame, "base\\panel.xml", "P", 10.f, 80.f, 300.f, 100.f);
+		gui::Button* d = make<gui::Button>(fx, *frame, "base\\button.xml", "D", 10.f, 200.f, 80.f, 24.f);
+		if (!CHECK(a && panel && d, "tab: makes the frame's controls")) return;
+		gui::Editbox* b = make<gui::Editbox>(fx, *panel, "base\\editbox.xml", "B", 10.f, 10.f, 100.f, 24.f);
+		gui::Checkbox* c = make<gui::Checkbox>(fx, *panel, "base\\checkbox.xml", "C", 10.f, 40.f, 100.f, 16.f);
+		gui::Combobox* combo = make<gui::Combobox>(fx, *panel, "base\\combobox.xml", "Combo", 150.f, 10.f, 100.f, 24.f);
+		gui::Button* x = make<gui::Button>(fx, *other, "base\\button.xml", "X", 10.f, 40.f, 80.f, 24.f);
+		gui::Button* r1 = make<gui::Button>(fx, root, "base\\button.xml", "R1", 10.f, 400.f, 80.f, 24.f);
+		gui::Button* r2 = make<gui::Button>(fx, root, "base\\button.xml", "R2", 100.f, 400.f, 80.f, 24.f);
+		if (!CHECK(b && c && combo && x && r1 && r2, "tab: makes the rest")) return;
+
+		// through the panel and out again, round the frame, never into the
+		// other frame, the root's buttons or the combo box's own button
+		fx.system.queryInputFocus(a);
+		CHECK(tabRound(fx) == "B C Combo D", "tab: goes through a panel in the order of the layout");
+		CHECK(fx.system.getWindowWithFocus() == a, "tab: and round to where it started");
+		CHECK(tabRound(fx, true) == "D Combo C B", "tab: Shift+Tab the other way");
+		CHECK(fx.system.isFocusMarkShown(), "tab: shows the focus mark");
+
+		// outside every frame: the root's own tab stops
+		fx.system.queryInputFocus(r1);
+		CHECK(tabRound(fx) == "R2", "tab: the windows outside the frames are a round of their own");
+		fx.system.queryInputFocus(x);
+		CHECK(tabRound(fx).empty() && fx.system.getWindowWithFocus() == x, "tab: a lone tab stop keeps the focus");
+
+		// TabIndex puts windows first
+		d->setTabIndex(1);
+		b->setTabIndex(2);
+		fx.system.queryInputFocus(d);
+		CHECK(tabRound(fx) == "B A C Combo", "tab: TabIndex comes first, lowest first");
+		d->setTabIndex(0);
+		b->setTabIndex(0);
+
+		// hidden and disabled windows are passed by, with what is in them
+		panel->setEnabled(false);
+		fx.system.queryInputFocus(a);
+		CHECK(tabRound(fx) == "D", "tab: passes by a disabled panel and all in it");
+		panel->setEnabled(true);
+		c->setVisible(false);
+		CHECK(tabRound(fx) == "B Combo D", "tab: passes by a hidden window");
+		c->setVisible(true);
+
+		// from a window that is no tab stop, Tab goes to the first
+		a->setTabStop(false);
+		fx.system.queryInputFocus(a);
+		fx.key(K::K_TAB);
+		CHECK(fx.system.getWindowWithFocus() == b, "tab: from a window that is no tab stop to the first one");
+		a->setTabStop(true);
+
+		// with no focus the key does nothing, and focusNext starts in the
+		// frame in front
+		fx.system.queryInputFocus(nullptr);
+		fx.key(K::K_TAB);
+		CHECK(fx.system.getWindowWithFocus() == nullptr, "tab: with no focus the key moves none");
+		other->rise();
+		CHECK(fx.system.focusNext() && fx.system.getWindowWithFocus() == x, "tab: focusNext starts in the frame in front");
+		fx.system.queryInputFocus(nullptr);
+		frame->rise();
+		CHECK(fx.system.focusNext(true) && fx.system.getWindowWithFocus() == d, "tab: backward from the last");
+
+		// a Tab that moves the focus is used; one that cannot is not
+		gui::event e = { 0 };
+		e.type = gui::event_keyboard | gui::event_key_down;
+		e.keyboard.key = K::K_TAB;
+		CHECK(fx.system.handle_event(e), "tab: a Tab that moved the focus is a key the interface used");
+		fx.system.queryInputFocus(x);
+		CHECK(!fx.system.handle_event(e), "tab: one with nowhere to go is not");
+
+		const std::vector<gui::WindowBase*> order = fx.system.tabOrder(a);
+		CHECK(order.size() == 5 && order[0] == a && order[4] == d, "tab: tabOrder lists the round");
+	}
 }
 
 int main(int argc, char** argv)
@@ -1037,6 +1135,7 @@ int main(int argc, char** argv)
 	test_combobox_keys();
 	test_menu_keys();
 	test_focus_mark();
+	test_tab_order();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

@@ -160,6 +160,22 @@ key UP
 key RETURN
 lua Gallery.expect("TestWindow.TestCombo", "Green")
 
+# Tab goes through the panel to the edit box in it, on to the next box, and back
+lua gui:find("TestWindow.TestCheck2"):setInputFocus(true)
+key TAB
+lua assert(gui:getWindowWithFocus().name == "TestSubEditWindow", "Tab went to " .. gui:getWindowWithFocus().name)
+key TAB
+lua assert(gui:getWindowWithFocus().name == "TestEdit", "Tab went to " .. gui:getWindowWithFocus().name)
+keydown SHIFT
+key TAB
+key TAB
+keyup SHIFT
+lua assert(gui:getWindowWithFocus().name == "TestCheck2", "Shift+Tab went to " .. gui:getWindowWithFocus().name)
+# from the last tab stop of the window Tab goes round to the first, never to another window
+lua gui:find("TestWindow.TestCombo"):setInputFocus(true)
+key TAB
+lua assert(gui:getWindowWithFocus().name == "TestButton", "Tab went to " .. gui:getWindowWithFocus().name)
+
 # Tooltip of the button
 move TestWindow.TestButton
 frames 45
