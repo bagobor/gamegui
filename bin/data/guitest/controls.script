@@ -24,7 +24,7 @@ lua assert(to_imagebox(gui:find("SkinFields.ThemeNight")).image == "CheckboxThem
 click TestWindow.TestEdit 200 12
 text 123
 key BACK
-lua Gallery.expect("TestWindow.TestEdit", "Edit me12")
+lua Gallery.expect("TestWindow.TestEdit", "Edit me 😀12")
 click TestWindow.TestNumeric 200 12
 text a1b2
 lua Gallery.expect("TestWindow.TestNumeric", "4212")
@@ -98,7 +98,7 @@ lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(y
 
 # List box and categorized list
 click 750 107
-lua Gallery.expect("TestWindow3.ListStatus", "picked Cherry")
+lua Gallery.expect("TestWindow3.ListStatus", "picked Cherry 😍")
 click 865 77
 frames 2
 

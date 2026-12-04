@@ -50,6 +50,10 @@ jobs:
       - name: Test
         run: ctest --test-dir build/cmake -C Release --output-on-failure
 
+      # says which system emoji font the runner has, or that it has none
+      - name: Emoji test output
+        run: ctest --test-dir build/cmake -C Release -R emoji_test -V
+
       # Mesa's software renderer gives the Linux runner an OpenGL 3.3 core
       # context, so the sample can draw a few frames there, and then replay
       # the input script that exercises every control, with OpenGL, with

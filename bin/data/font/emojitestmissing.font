@@ -1,0 +1,3 @@
+<?xml version="1.0" ?>
+<!-- For the tests: names an emoji font that is not there, so emoji stay DejaVu's and the log says why. -->
+<Font Name="EmojiTestMissing" Filename="DejaVuSans.ttf" Type="FreeType" Emoji="test/no-such-font.ttf" Size="24" />

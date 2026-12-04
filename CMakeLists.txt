@@ -263,7 +263,8 @@ set_source_files_properties(src/guilib/src/clay_shim.c PROPERTIES
 	COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
 set_target_properties(guilib PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_link_libraries(guilib PUBLIC luabridge3 Luau.VM Luau.Compiler freetype props::props)
-target_link_libraries(guilib PRIVATE gamegui_skribidi gamegui_harfbuzz gamegui_unibreak)
+# png_static: the pictures of colour emoji fonts (sbix, CBDT) are PNGs
+target_link_libraries(guilib PRIVATE gamegui_skribidi gamegui_harfbuzz gamegui_unibreak png_static)
 target_precompile_headers(guilib PRIVATE src/guilib/stdafx.h)
 if(MSVC)
 	# The binding file instantiates more templates than a default object file holds.
@@ -463,5 +464,10 @@ if(GAMEGUI_BUILD_TESTS)
 		target_include_directories(frame_damage_test PRIVATE src/guilib src)
 		target_link_libraries(frame_damage_test PRIVATE guiplatform_software)
 		add_test(NAME frame_damage_test COMMAND frame_damage_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+		add_executable(emoji_test tests/emoji_test.cpp)
+		target_include_directories(emoji_test PRIVATE src/guilib src)
+		target_link_libraries(emoji_test PRIVATE guiplatform_software)
+		add_test(NAME emoji_test COMMAND emoji_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 	endif()
 endif()

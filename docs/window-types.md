@@ -72,6 +72,24 @@ and the state elements of an `ImageButton` take a lower-case `image` attribute.
 named, in lower case: `bigdefault`, `bigdefaultuni`, `osddefault`, `smalldefault`,
 `smalldefaultbold`. A file system that ignores case forgives `OSDDefault`; Linux does not.
 
+A font file names the typeface, its size in points and, optionally, a colour font for emoji:
+
+```xml
+<Font Name="Default" Filename="DejaVuSans.ttf" Type="FreeType" Emoji="system" Size="9" />
+```
+
+| `Emoji` | Emoji are drawn by |
+| --- | --- |
+| left out | the font itself, in the text's colour, where it has the glyphs (DejaVu Sans has the faces 😀–🙀) |
+| `system` | the system's colour emoji font: Apple Color Emoji on macOS, Segoe UI Emoji on Windows, Noto Color Emoji on Linux where it is installed. Where there is none (a web page has none), as if left out |
+| a file name | that font, from the `font` directory like `Filename`: ship one to have the same emoji everywhere. A file that cannot be read is logged as a warning, and emoji are drawn as if `Emoji` were left out |
+
+A colour emoji keeps its own colours: the text's colour gives it only its transparency. Text
+effects follow its shape. Fonts with outline layers (COLR, versions 0 and 1) and with PNG pictures
+(sbix, CBDT) are read; a picture is scaled to the text's size. Emoji sequences (a flag, a family, a
+skin tone) are one picture when the emoji font has them. An emoji the emoji font has no glyph
+for is drawn by the font itself, in the text's colour, where the font has one. The fonts in `bin/data/font` all ask for `system`.
+
 **Imagery sections.** Controls that are drawn from images take a section such as `<FrameImagery>`
 or `<States>`. Its `imageset` attribute names an imageset in `bin/data/imageset` (`material`,
 `skin` or `Cursors`); left out or empty, it means the scheme's default imageset: `material` for the

@@ -271,10 +271,20 @@ FontPtr WindowManager::createFont(const std::string& filename)
 		std::string fontfile = fontnode["Filename"].value();
 		std::string fonttype = fontnode["Type"].value();
 		int fontsize = fontnode["Size"].as_int();
+		// the colour font that draws emoji: a file beside this one, or
+		// "system" for the system's emoji font
+		std::string emoji = fontnode["Emoji"].value();
+		if (!emoji.empty() && emoji != "system")
+			emoji = "font\\" + emoji;
 		
 		try
 		{
-			retval = m_system.getRenderer().createFont(fontname, "font\\" + fontfile, fontsize);
+			retval = m_system.getRenderer().createFont(fontname, "font\\" + fontfile, fontsize, emoji);
+			// "system" may find no font and say nothing: a file that was
+			// named and cannot be read is a mistake in the data
+			if (retval && !emoji.empty() && emoji != "system" && !retval->hasEmojiFont())
+				m_system.logEvent(log::warning, "The font " + fontname + " draws its emoji itself: the emoji font "
+					+ emoji + " could not be read.");
 		}
 		catch(std::exception& e)
 		{

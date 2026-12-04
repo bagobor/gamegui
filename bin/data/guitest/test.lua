@@ -97,7 +97,7 @@ end
 -- Lists -----------------------------------------------------------------------
 
 function Gallery.fillList()
-	for _, name in ipairs({ "Apple", "Banana", "Cherry", "Damson", "Elderberry", "Fig" }) do
+	for _, name in ipairs({ "Apple 😋", "Banana 😊", "Cherry 😍", "Damson 😐", "Elderberry 😮", "Fig 🐱" }) do
 		this:addItem(name)
 	end
 end
@@ -137,7 +137,8 @@ function Gallery.fillMarkup()
 		.. "[color=FFC02020]red[/color], [color=FF207020]green[/color] and [color=FF2040C0]blue[/color] words, "
 		.. "[b]bold[/b] and [i]italic[/i] spans, an image [img=skin,PlusNormal][/img] in the line, "
 		.. "a [url=link,1][color=FF2040C0]first link[/color][/url] and a [url=link,2][color=FF2040C0]second link[/color][/url] to click, "
-		.. "and a [tt=1][color=FF806000]word with a tooltip[/color][/tt]."
+		.. "a [tt=1][color=FF806000]word with a tooltip[/color][/tt] "
+		.. "and emoji in the flow: 😀 😂 😍 ❤ ★ ☀ ✈ ✌ 🐱."
 		.. "[*]a list item"
 		.. "[*]another list item"
 end

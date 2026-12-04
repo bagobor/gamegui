@@ -15,7 +15,7 @@
 					<Properties>
 						<Area>16 40 298 16</Area>
 						<Formatting>LeftAligned</Formatting>
-						<Text>Label, left aligned</Text>
+						<Text>Label, left aligned 😀 ★ ❤</Text>
 					</Properties>
 				</Label>
 				<Label name="LabelCentred" file="base\label.xml">
@@ -130,7 +130,7 @@
 				<Editbox name="TestEdit" file="base\editbox.xml">
 					<Properties>
 						<Area>90 270 224 24</Area>
-						<Text>Edit me</Text>
+						<Text>Edit me 😀</Text>
 					</Properties>
 				</Editbox>
 
@@ -521,7 +521,7 @@
 						<Formatting>LeftAligned</Formatting>
 						<Forecolor>1 0.9 0.5 1</Forecolor>
 						<TextShadow offset="3 3" softness="2">0 0 0 0.9</TextShadow>
-						<Text>Soft shadow</Text>
+						<Text>Soft shadow 😎</Text>
 					</Properties>
 				</Label>
 				<Label name="FxAll" file="base\label.xml">
