@@ -112,6 +112,9 @@ public:
 	//TODO: optimize it.
 	node_ptr find(const std::vector<std::string>& nodes_names)
 	{
+		// an empty path, or one of separators only, names nothing
+		if (nodes_names.empty()) return node_ptr();
+
 		node_ptr node = child(*nodes_names.begin());
 
 		if (!node) return node;

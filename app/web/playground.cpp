@@ -70,11 +70,7 @@ namespace
 				return gui::platform::filesystem::load_binary(filename);
 			if (it->second.empty())
 				return gui::data_ptr();
-			gui::data_ptr out(new gui::data);
-			out->ptr = new char[it->second.size()];
-			out->size = it->second.size();
-			memcpy(out->ptr, it->second.data(), it->second.size());
-			return out;
+			return std::make_shared<gui::data>(it->second.data(), it->second.size());
 		}
 
 	private:

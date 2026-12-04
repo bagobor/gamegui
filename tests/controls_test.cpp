@@ -1,7 +1,8 @@
 // Small control fixes: BaseList::clear detaches its items and drops a
 // ListBox's selection; a ScrollBar made without a template is vertical;
 // System::loadXml(filename) turns down a file that is not a <root> layout;
-// CategorizedList::clear drops its categories; Editbox keeps MaxLength in
+// CategorizedList::clear drops its categories and removeCategory takes its
+// items along and ignores an index past the end; Editbox keeps MaxLength in
 // setText and appends to the text it shows, and edits a grapheme cluster
 // (a surrogate pair, an emoji sequence, a letter with its marks) as one
 // character.
@@ -165,6 +166,28 @@ namespace
 		CHECK(list->getChildren().empty(), "categorized clear: no items left");
 		CHECK(list->getCategoryCount() == 0, "categorized clear: no categories left");
 		CHECK(item->getParent() == nullptr, "categorized clear: the item is detached");
+	}
+
+	void test_remove_category()
+	{
+		Fixture fx;
+		gui::WindowBase* w = fx.system.createWindow(&fx.system.getRootWindow(), "Cats", "CategorizedList");
+		gui::CategorizedList* list = dynamic_cast<gui::CategorizedList*>(w);
+		if (!CHECK(list != nullptr, "remove category: makes a list")) return;
+		auto kept = std::make_shared<gui::Label>(fx.system, "Kept");
+		auto dropped = std::make_shared<gui::Label>(fx.system, "Dropped");
+		list->getCategoryByIndex(list->addCategory("A"))->add(kept.get());
+		list->getCategoryByIndex(list->addCategory("B"))->add(dropped.get());
+
+		list->removeCategory(1);
+		CHECK(list->getCategoryCount() == 1, "remove category: the category is gone");
+		CHECK(dropped->getParent() == nullptr, "remove category: its item leaves the list");
+		CHECK(kept->getParent() == list && list->getChildren().size() == 1,
+			"remove category: the other category keeps its item");
+
+		// scripts can pass any index
+		list->removeCategory(5);
+		CHECK(list->getCategoryCount() == 1, "remove category: an index past the end removes nothing");
 	}
 
 	void test_editbox_text()
@@ -385,6 +408,7 @@ int main(int argc, char** argv)
 	test_scrollbar_default();
 	test_load_non_root();
 	test_categorized_clear();
+	test_remove_category();
 	test_editbox_text();
 	test_password_mask();
 	test_password_rescroll();

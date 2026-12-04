@@ -309,7 +309,9 @@ window_ptr WindowManager::loadXml(const std::string& filename)
 		std::for_each(newWindows.rbegin(), newWindows.rend(), std::bind(&WindowBase::onLoad, _1));
 	}
 
-	if (w)
+	// the root window is not new, so it is not in the list; the top window
+	// of any other file is, and has had its onLoad()
+	if (w && std::find(newWindows.begin(), newWindows.end(), w) == newWindows.end())
 		w->onLoad();
 
 	return w;
