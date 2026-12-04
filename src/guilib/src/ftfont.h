@@ -22,8 +22,9 @@ namespace gui
 		/// emoji: the colour font that draws emoji: a file like filename,
 		/// "system" for the system's emoji font, or nothing (emoji then
 		/// come from the font itself, in the text's colour).
+		/// style: FontStyle flags, the bold and slant the font makes itself.
 		FreeTypeFont (const std::string& name, const std::string& filename, unsigned int size, Renderer& r,
-			const std::string& emoji = std::string());
+			const std::string& emoji = std::string(), unsigned int style = FontPlain);
 
 		virtual ~FreeTypeFont();
 
@@ -51,6 +52,7 @@ namespace gui
 		ImagesetVector m_glyphImages;
 
 		float m_ptSize;
+		unsigned int m_style;	// FontStyle flags
 		bool m_antiAliased;
 		// device pixels per GUI unit the glyphs were rasterised at
 		float m_pixelScale;

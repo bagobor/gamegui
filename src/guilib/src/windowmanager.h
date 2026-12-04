@@ -36,6 +36,12 @@ namespace gui
 		// public resource creators:
 		ImagesetPtr loadImageset(const std::string& name);
 		FontPtr loadFont(const std::string& name);
+		/// The face that draws a font's bold or italic text. The font file
+		/// names them (Bold, Italic and BoldItalic beside Filename); a face
+		/// it does not name is made from the nearest one it has, thickened
+		/// or slanted. Returns the font itself for neither, and when no
+		/// face can be made.
+		FontPtr loadFontStyle(const FontPtr& font, bool bold, bool italic);
 
 		Imageset*	getImageset(std::string name);
 		Font*		getFont(std::string name);
@@ -85,6 +91,7 @@ namespace gui
 		
 		ImagesetPtr createImageset(const std::string& filename);
 		FontPtr createFont(const std::string& filename);
+		FontPtr createFont(const std::string& filename, bool bold, bool italic);
 		
 		XmlDocumentPtr loadCachedXml(const std::string& name);
 		bool isWindowNode(xml::node& node) const;
@@ -102,6 +109,7 @@ namespace gui
 		std::map<std::string, Color> m_schemeColors;
 		float m_transitionDuration = 0.f;
 		float m_disabledOpacity = 0.38f;
+		std::map<const Font*, std::string> m_fontSources;	// the .font file each font came from
 		FocusMark m_focusMark;
 		Easing m_transitionEasing = Easing::standard();
 		typedef std::list<std::string> TypesList;

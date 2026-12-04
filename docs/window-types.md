@@ -72,11 +72,18 @@ and the state elements of an `ImageButton` take a lower-case `image` attribute.
 named, in lower case: `bigdefault`, `bigdefaultuni`, `osddefault`, `smalldefault`,
 `smalldefaultbold`. A file system that ignores case forgives `OSDDefault`; Linux does not.
 
-A font file names the typeface, its size in points and, optionally, a colour font for emoji:
+A font file names the typeface, its size in points and, optionally, the files of its bold and
+italic faces and a colour font for emoji:
 
 ```xml
-<Font Name="Default" Filename="DejaVuSans.ttf" Type="FreeType" Emoji="system" Size="9" />
+<Font Name="Default" Filename="DejaVuSans.ttf" Bold="DejaVuSans-Bold.ttf" Type="FreeType" Emoji="system" Size="9" />
 ```
+
+`Bold`, `Italic` and `BoldItalic` name the files that draw `[b]` and `[i]` spans of
+[markup text](#markup-tags). The font makes a face it has no file for: it thickens the outlines
+for a bold and sets the letters a 24th of an em further apart, and it slants them by 12 degrees for
+an italic. With only `Bold` named, a bold italic is the bold file slanted. A file the font names
+but cannot read is logged, and the face is made the same way. A made face needs a scalable font.
 
 | `Emoji` | Emoji are drawn by |
 | --- | --- |
@@ -1307,11 +1314,14 @@ Tags are written in square brackets, BBCode style: `[tag]`, `[tag=parameter]`, `
 | `[url=type,id]…[/url]` | A link. `type` is any word and `id` a number; both arrive in `On_MarkupMouseButton`. The text of a link under the cursor is drawn in its inverse colour |
 | `[tt=id]…[/tt]` | A span with a tooltip. `id` is a number that arrives in `On_MarkupTooltipShow` |
 | `[*]` | Starts a list item on a new line, spaced by `ListSpacing` |
-| `[b]…[/b]`, `[i]…[/i]` | Parsed as bold and italic, but the renderer ignores both: the text looks the same |
+| `[b]…[/b]`, `[i]…[/i]` | Bold and italic text, and both when nested. The faces come from the [font file](#how-values-are-written), which names their files or leaves the font to make them |
 
 A line break in the text starts a new paragraph. Tags may be nested, as in the link above, whose
 colour comes from a `[color]` tag inside the `[url]` tag. A tag the parser does not know has no
 effect.
+
+Lines break at spaces. A word wider than the whole line is cut between characters (never inside
+an accented letter or an emoji sequence) and goes on in the next line.
 
 This is the text the gallery sets from `test.lua`:
 

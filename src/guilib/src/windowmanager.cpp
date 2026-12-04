@@ -82,6 +82,7 @@ void WindowManager::reset(bool complete)
 		m_defaultFont.reset();
 		m_imagesetRegistry.clear();
 		m_fontRegistry.clear();
+		m_fontSources.clear();
 		m_imagesetsManager.reset();
 	}
 	m_docCache.clear();
@@ -283,11 +284,32 @@ FontPtr WindowManager::loadFont(const std::string& name)
 	return FontPtr();
 }
 
+FontPtr WindowManager::loadFontStyle(const FontPtr& font, bool bold, bool italic)
+{
+	if (!font || (!bold && !italic))
+		return font;
+
+	const std::string name = font->getName() + (bold ? "#bold" : "") + (italic ? "#italic" : "");
+	FontIt it = m_fontRegistry.find(name);
+	if (it != m_fontRegistry.end())
+		return it->second;
+
+	std::map<const Font*, std::string>::const_iterator source = m_fontSources.find(font.get());
+	FontPtr styled = source != m_fontSources.end() ? createFont(source->second, bold, italic) : FontPtr();
+	// a font that cannot be made (logged by createFont) draws as the plain
+	// one from now on, without another try
+	m_fontRegistry[name] = styled ? styled : font;
+	return styled ? styled : font;
+}
+
 FontPtr WindowManager::createFont(const std::string& filename)
 {
+	return createFont(filename, false, false);
+}
+
+FontPtr WindowManager::createFont(const std::string& filename, bool bold, bool italic)
+{
 	FontPtr retval;
-	//std::string path = m_system.getRenderer().getResourcePath();
-	//path += "font\\";
 
 	std::string file = "font/"+ filename;
 
@@ -307,24 +329,58 @@ FontPtr WindowManager::createFont(const std::string& filename)
 		std::string emoji = fontnode["Emoji"].value();
 		if (!emoji.empty() && emoji != "system")
 			emoji = "font\\" + emoji;
-		
-		try
-		{
-			retval = m_system.getRenderer().createFont(fontname, "font\\" + fontfile, fontsize, emoji);
-			// "system" may find no font and say nothing: a file that was
-			// named and cannot be read is a mistake in the data
-			if (retval && !emoji.empty() && emoji != "system" && !retval->hasEmojiFont())
-				m_system.logEvent(log::warning, "The font " + fontname + " draws its emoji itself: the emoji font "
-					+ emoji + " could not be read.");
-		}
-		catch(std::exception& e)
-		{
-			retval.reset();
 
-			m_system.logEvent(log::error, e.what());
+		// A bold or italic face: the file the font names for it, or the
+		// nearest one it names with the rest made by the font (a Bold
+		// file slanted, an Italic file thickened, the plain file both).
+		unsigned int style = FontPlain;
+		std::string named;
+		if (bold || italic)
+		{
+			fontname += std::string(bold ? "#bold" : "") + (italic ? "#italic" : "");
+			const std::string boldFile = fontnode["Bold"].value();
+			const std::string italicFile = fontnode["Italic"].value();
+			const std::string bothFile = fontnode["BoldItalic"].value();
+			if (bold && italic && !bothFile.empty())
+				named = bothFile;
+			else if (bold && !boldFile.empty())
+				named = boldFile, style = italic ? FontSynthItalic : FontPlain;
+			else if (italic && !italicFile.empty())
+				named = italicFile, style = bold ? FontSynthBold : FontPlain;
+			else
+				style = (bold ? FontSynthBold : 0) | (italic ? FontSynthItalic : 0);
+		}
+
+		for (int attempt = 0; attempt < 2 && !retval; ++attempt)
+		{
+			try
+			{
+				retval = m_system.getRenderer().createFont(fontname, "font\\" + (named.empty() ? fontfile : named), fontsize, emoji, style);
+				// "system" may find no font and say nothing: a file that was
+				// named and cannot be read is a mistake in the data
+				if (retval && !emoji.empty() && emoji != "system" && !retval->hasEmojiFont())
+					m_system.logEvent(log::warning, "The font " + fontname + " draws its emoji itself: the emoji font "
+						+ emoji + " could not be read.");
+			}
+			catch(std::exception& e)
+			{
+				retval.reset();
+				if (named.empty())
+				{
+					m_system.logEvent(log::error, e.what());
+					break;
+				}
+				// the face's own file cannot be read: make it from the plain one
+				m_system.logEvent(log::warning, "The font " + fontname + " is made from " + fontfile + ": its file "
+					+ named + " cannot be read (" + e.what() + ").");
+				named.clear();
+				style = (bold ? FontSynthBold : 0) | (italic ? FontSynthItalic : 0);
+			}
 		}
 	}
-	
+
+	if (retval)
+		m_fontSources[retval.get()] = filename;
 	return retval;
 }
 

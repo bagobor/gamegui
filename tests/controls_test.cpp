@@ -8,6 +8,7 @@
 // Argument: the bin/data directory.
 
 #include "guilib.h"
+#include "src/markuptext.h"
 #include "src/editbox.h"
 #include "src/label.h"
 #include "src/list.h"
@@ -474,6 +475,149 @@ namespace
 		CHECK(w != nullptr && w->getParent() == &fx.system.getRootWindow(),
 			"load non-root: loads into a parent");
 	}
+
+	struct ProbeMarkup : gui::MarkupText
+	{
+		using gui::MarkupText::MarkupText;
+		struct Line { float right; std::string text; };
+		/// every line: where its last chunk ends, measured as it is drawn,
+		/// and its text
+		std::vector<Line> lines()
+		{
+			std::vector<Line> out;
+			for (const PTextLine& line : m_textlines)
+			{
+				Line l = { 0.f, std::string() };
+				for (const TextPtr& chunk : line->children)
+				{
+					const std::string part = m_text.substr(chunk->start + line->start, chunk->len);
+					l.text += part;
+					l.right = (std::max)(l.right, chunk->area.m_left + chunk->font->getTextExtent(part));
+				}
+				out.push_back(l);
+			}
+			return out;
+		}
+		float width() const { return m_viewport.getWidth(); }
+		std::vector<gui::FontPtr> fonts() const
+		{
+			std::vector<gui::FontPtr> out;
+			for (const PTextLine& line : m_textlines)
+				for (const TextPtr& chunk : line->children)
+					out.push_back(chunk->font);
+			return out;
+		}
+	};
+
+	void test_markup_styles()
+	{
+		Fixture fx;
+		gui::WindowManager& wm = fx.system.getWindowManager();
+		gui::FontPtr plain = wm.loadFont("Default");
+		if (!CHECK(plain != nullptr, "styles: the default font loads")) return;
+
+		gui::FontPtr bold = wm.loadFontStyle(plain, true, false);
+		gui::FontPtr italic = wm.loadFontStyle(plain, false, true);
+		gui::FontPtr both = wm.loadFontStyle(plain, true, true);
+		CHECK(wm.loadFontStyle(plain, false, false) == plain, "styles: neither bold nor italic is the font itself");
+		CHECK(bold && bold != plain && italic && italic != plain && both && both != bold && both != italic,
+			"styles: bold, italic and both are fonts of their own");
+		CHECK(wm.loadFontStyle(plain, true, false) == bold, "styles: asked again, the same font comes back");
+		CHECK(bold->getName() == plain->getName() + "#bold" && both->getName() == plain->getName() + "#bold#italic",
+			"styles: named after the font and the style");
+
+		// the default font names a bold file: wider letters. Its slant is
+		// made from the plain file and moves no letter.
+		const std::string word = "Wide words weigh more";
+		const float w = plain->getTextExtent(word);
+		CHECK(bold->getTextExtent(word) > w + 5.f, "styles: bold text is wider");
+		// (the width is of the ink: the last letter leans a little past its place)
+		CHECK(italic->getTextExtent(word) > w - 0.01f && italic->getTextExtent(word) < w + 3.f, "styles: italic text about as wide as plain");
+		CHECK(bold->getLineSpacing() == plain->getLineSpacing(), "styles: the lines are as high");
+
+		// a font that names no bold file makes one: each letter a 24th of an em further on
+		gui::FontPtr made = wm.loadFont("emojitest");
+		if (CHECK(made != nullptr, "styles: the test font loads"))
+		{
+			gui::FontPtr madeBold = wm.loadFontStyle(made, true, false);
+			const float plainWidth = made->getTextExtent(word);
+			const float boldWidth = madeBold->getTextExtent(word);
+			CHECK(madeBold != made, "styles: a bold is made without a bold file");
+			CHECK(boldWidth > plainWidth + 20.f * 0.9f && boldWidth < plainWidth + 21.f * 1.5f,
+				"styles: a made bold is wider by its letter spacing");
+		}
+
+		// markup chunks take the styled fonts, and their widths
+		ProbeMarkup markup(fx.system, "Markup");
+		markup.setFont("Default");
+		markup.setArea(gui::Rect(gui::point(10.f, 10.f), gui::Size(600.f, 20.f)));
+		markup.setText("plain [b]bold[/b] [i]slanted[/i] [b][i]both[/i][/b] plain");
+		const std::vector<gui::FontPtr> fonts = markup.fonts();
+		CHECK(fonts.size() >= 4, "styles: the markup has its chunks");
+		bool hasBold = false, hasItalic = false, hasBoth = false;
+		for (const gui::FontPtr& f : fonts)
+		{
+			hasBold = hasBold || f == bold;
+			hasItalic = hasItalic || f == italic;
+			hasBoth = hasBoth || f == both;
+		}
+		CHECK(hasBold && hasItalic && hasBoth, "styles: [b], [i] and the two together pick their fonts");
+
+		// and they draw: the bold word covers more of the atlas than the plain one would
+		fx.system.getRootWindow().add(std::make_shared<ProbeMarkup>(fx.system, "Shown"));
+		ProbeMarkup* shown = dynamic_cast<ProbeMarkup*>(fx.system.getRootWindow().child("Shown").get());
+		if (!CHECK(shown != nullptr, "styles: adds a markup window")) return;
+		shown->setFont("Default");
+		shown->setVisible(true);
+		shown->setArea(gui::Rect(gui::point(10.f, 10.f), gui::Size(600.f, 20.f)));
+		shown->setText("[b]bold[/b] and [i]slanted[/i]");
+		fx.system.draw();
+		fx.system.render();
+		CHECK(fx.device.drawn.size() >= 14, "styles: styled chunks are drawn");
+	}
+
+	void test_markup_wrap()
+	{
+		Fixture fx;
+		const std::string text = "The quick brown fox jumps over a lazy dog and I saw a cat sit on a mat by a "
+			"river in May, then a [color=FF2040C0]coloured span of several words[/color] and a few more "
+			"words to fill a line or two, i o u a e, x y z. Then one word that no line holds: "
+			"Pneumonoultramicroscopicsilicovolcanoconiosis\xC3\xA9\xCC\x81 and the end.";
+		std::string plain;	// the text without its tags
+		for (size_t i = 0; i < text.size(); ++i)
+		{
+			if (text[i] == '[') { i = text.find(']', i); continue; }
+			plain += text[i];
+		}
+
+		for (float width = 90.f; width <= 330.f; width += 17.f)
+		{
+			ProbeMarkup markup(fx.system, "Markup");
+			markup.setFont("Default");
+			markup.setArea(gui::Rect(gui::point(10.f, 10.f), gui::Size(width, 20.f)));
+			markup.setText(text);
+			const std::vector<ProbeMarkup::Line> lines = markup.lines();
+			if (width == 90.f)
+				CHECK(lines.size() > 12, "markup: narrow text takes many lines");
+			float worst = 0.f;
+			std::string joined;
+			for (const ProbeMarkup::Line& line : lines)
+			{
+				worst = (std::max)(worst, line.right - markup.width());
+				joined += line.text;
+			}
+			char label[96];
+			snprintf(label, sizeof(label), "markup: no line runs past the right edge at width %g (by %g)", width, worst);
+			CHECK(worst <= 0.01f, label);
+			// every word is on some line: only the spaces lines broke at are gone
+			std::string a, b;
+			for (char c : joined) if (c != ' ') a += c;
+			for (char c : plain) if (c != ' ') b += c;
+			snprintf(label, sizeof(label), "markup: no word is lost at width %g", width);
+			if (!CHECK(a == b, label))
+				printf("  got: %s\n", joined.c_str());
+		}
+	}
 }
 
 int main(int argc, char** argv)
@@ -498,6 +642,8 @@ int main(int argc, char** argv)
 	test_editbox_clusters();
 	test_label_ellipsis();
 	test_editbox_placeholder();
+	test_markup_wrap();
+	test_markup_styles();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

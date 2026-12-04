@@ -14,6 +14,15 @@ namespace gui
 
 	typedef unsigned int utf32;
 
+	/// What a font adds to the shapes in its file, as flags: a bolder
+	/// outline, a slant. For a family with no bold or italic file.
+	enum FontStyle
+	{
+		FontPlain = 0,
+		FontSynthBold = 1,
+		FontSynthItalic = 2
+	};
+
 	class FontGlyph
 	{
 	public:

@@ -91,6 +91,8 @@ namespace gui
 				chunk->font = m_font;
 
 				applyFormatting(chunk, node.get());
+				if (chunk->isBold || chunk->isItalic)
+					chunk->font = m_sys.getWindowManager().loadFontStyle(m_font, chunk->isBold, chunk->isItalic);
 				chunk->start = view;		
 
 				pos = text.find_first_of("[", pos);
