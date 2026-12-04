@@ -857,7 +857,7 @@ Six rows have no XML element. `Modulate` (`r g b a`), `Opacity`, `Translate` (`x
 change how the window and everything in it draws, and nothing else: the area stays, no layout
 runs, and input follows the layout rectangle unless `TransformInput` is set. They are set from
 code (`WindowBase::setTranslate` and the rest) and are what an animation moves, scales and fades
-a window with.
+a window with: see [Render-only properties](animation.md#render-only-properties).
 
 | Property | Value | Meaning |
 | --- | --- | --- |

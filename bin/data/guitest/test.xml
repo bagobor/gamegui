@@ -486,6 +486,54 @@
 			</Children>
 		</WindowBase>
 
+		<!-- Animation: each button starts one animation on the sample panel
+		     (Gallery.onPop and the others in test.lua). Nothing moves before
+		     a click. See docs/animation.md. -->
+		<WindowBase name="Animation">
+			<Properties>
+				<Area>344 486 440 30</Area>
+			</Properties>
+			<Children>
+				<Label name="Title" file="base\label.xml">
+					<Properties>
+						<Area>0 6 64 18</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>Animation</Text>
+					</Properties>
+				</Label>
+				<Button name="Pop" file="base\button.xml">
+					<Properties><Area>66 1 50 28</Area><Text>Pop</Text></Properties>
+					<Events><On_Clicked>Gallery.onPop()</On_Clicked></Events>
+				</Button>
+				<Button name="Fade" file="base\button.xml">
+					<Properties><Area>118 1 50 28</Area><Text>Fade</Text></Properties>
+					<Events><On_Clicked>Gallery.onFade()</On_Clicked></Events>
+				</Button>
+				<Button name="Slide" file="base\button.xml">
+					<Properties><Area>170 1 50 28</Area><Text>Slide</Text></Properties>
+					<Events><On_Clicked>Gallery.onSlide()</On_Clicked></Events>
+				</Button>
+				<Button name="Colour" file="base\button.xml">
+					<Properties><Area>222 1 58 28</Area><Text>Colour</Text></Properties>
+					<Events><On_Clicked>Gallery.onColour()</On_Clicked></Events>
+				</Button>
+				<Panel name="Sample" file="base\panel.xml">
+					<Properties>
+						<Area>288 1 40 28</Area>
+					</Properties>
+				</Panel>
+				<Label name="Status" file="base\label.xml">
+					<Properties>
+						<Area>360 6 80 18</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 0.9 0.5 1</Forecolor>
+						<Text></Text>
+					</Properties>
+				</Label>
+			</Children>
+		</WindowBase>
+
 		<!-- Text effects, drawn from the fonts' distance fields -->
 		<WindowBase name="TextEffects">
 			<Properties>

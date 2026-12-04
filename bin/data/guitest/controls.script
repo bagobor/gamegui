@@ -11,6 +11,35 @@ lua Gallery.expect("TestWindow.ButtonStatus", "clicked 2 time(s)")
 click TestWindow.TestImageButton
 lua Gallery.expect("TestWindow.ImageButtonStatus", "image: clicked 1 time(s)")
 
+# Animation: nothing runs before a click; each button starts one animation on
+# the sample panel. A frame is 1/60 s here, so 30 frames pass every end.
+lua assert(gui:animationStats().tracks == 0, "an animation runs before a click")
+click Animation.Pop
+frames 2
+lua assert(gui:animationStats().tracks == 1, "the pop does not run")
+frames 30
+lua Gallery.expect("Animation.Status", "pop: done")
+lua Gallery.expectProperty("Animation.Sample", "Scale", "1 1")
+click Animation.Fade
+frames 30
+lua Gallery.expect("Animation.Status", "fade: done")
+lua Gallery.expectProperty("Animation.Sample", "Opacity", "0.25")
+click Animation.Slide
+frames 30
+lua Gallery.expect("Animation.Status", "slide: done")
+lua Gallery.expectProperty("Animation.Sample", "Translate", "24 0")
+click Animation.Colour
+frames 30
+lua Gallery.expect("Animation.Status", "colour: done")
+lua Gallery.expectProperty("Animation.Sample", "Backcolor", "0.5 0.75 1 1")
+# a second click plays each one back; the fade and the slide stay for the pictures
+click Animation.Colour
+frames 30
+lua Gallery.expectProperty("Animation.Sample", "Backcolor", "1 1 1 1")
+click Animation.Colour
+frames 30
+lua assert(gui:animationStats().tracks == 0, "an animation still runs")
+
 # Check boxes
 click TestWindow.TestCheck 6 6
 lua Gallery.expect("TestWindow.CheckStatus", "checked: both")

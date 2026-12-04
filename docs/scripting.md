@@ -739,6 +739,8 @@ over a duration. A key that is not one of the options below names a property, as
 [PropertyList](window-types.md#propertylist) shows them: `Backcolor`, `Pos`, `Opacity`, `Scale`.
 Its value is the property's script type (a number, a boolean, `Color`, `Point`, `Size`, `Rect`)
 or its text form (`"1 0 0 1"`). One number sets both axes of `Scale`.
+[docs/animation.md](animation.md) has the rules in full, the render-only properties and the C++
+calls.
 
 ```lua
 -- a press: shrink, then spring back
