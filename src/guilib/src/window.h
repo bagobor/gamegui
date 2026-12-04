@@ -247,6 +247,10 @@ namespace gui
 		virtual bool onMouseDouble(EventArgs::MouseButtons btn);
 		virtual bool onChar(const wchar_t* text);
 		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
+		/// A key the focused window inside this one made no use of. The
+		/// windows around the focus are asked from the inside out, so a
+		/// scroll pane pages while a button in it has the focus.
+		virtual bool onUnusedKey(EventArgs::Keys key, EventArgs::ButtonState state) { return false; }
 		virtual bool onCaptureGained(void);
 		virtual bool onCaptureLost(void);
 		virtual bool onLoad(void);

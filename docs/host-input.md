@@ -22,6 +22,21 @@ Send the modifier keys too (`K_SHIFT`, `K_CONTROL`, `K_MENU` for Alt or Option, 
 for Command or the Windows key): the library tracks which are held from their key-down and key-up
 events.
 
+## Where a key goes
+
+`handle_event` returns whether a window used the event, so the host knows which keys are left for
+the game. A key is offered in this order, and stops at the first window that uses it:
+
+1. the context menu while it is shown (the arrows, Home, End, Return, Space and Escape);
+2. the window with the keyboard focus, unless it is disabled;
+3. the windows around the focused one, from the inside out, through `onUnusedKey`. A
+   `ScrollPane` scrolls this way while a button inside it has the focus.
+
+With no focused window the key goes to the root window's `On_KeyboardButton` handler. A press of
+the mouse gives the focus to the window pressed if it is a tab stop, and otherwise to the nearest
+tab stop around it: the thumb of a slider gives it to the slider. Each control's keys are listed
+with the control in [Window types](window-types.md).
+
 ## Shortcut keys
 
 Controls ask the system for two modifiers by role:

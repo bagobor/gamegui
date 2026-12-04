@@ -5,6 +5,7 @@
 #include "system.h"
 #include "list.h"
 #include "eventtypes.h"
+#include "label.h"
 
 namespace gui
 {
@@ -55,20 +56,103 @@ namespace gui
 		if(m_list)
 		{
 			if (m_list->getVisible())
-			{
 				hideList();
-			}
 			else
+				showList();
+		}
+	}
+
+	void Combobox::showList()
+	{
+		if (!m_list || m_list->getVisible())
+			return;
+		m_system.getRootWindow().addChildWindow(m_list.get());
+		m_list->setSize(Size(m_area.getSize().width, m_list->getSize().height));
+		m_list->setVisible(true);
+		m_list->moveToFront();
+		point pt = transformToRootCoord(point(m_area.m_left, m_area.m_bottom));
+		m_list->setPosition(pt);
+		setInputFocus(true);
+	}
+
+	// Down or Up opens the list. While it is open the arrows, Page Up, Page
+	// Down, Home and End move in it, Return takes the selected item and
+	// Escape closes it; the box goes on taking the typing.
+	bool Combobox::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
+	{
+		ListBox* list = static_cast<ListBox*>(m_list.get());
+		const bool down = state == EventArgs::Down;
+		if (list)
+		{
+			const bool open = list->getVisible();
+			switch (key)
 			{
-				m_system.getRootWindow().addChildWindow(m_list.get());
-				m_list->setSize(Size(m_area.getSize().width, m_list->getSize().height));
-				m_list->setVisible(true);
-				m_list->moveToFront();
-				point pt = transformToRootCoord(point(m_area.m_left, m_area.m_bottom));
-				m_list->setPosition(pt);
-				setInputFocus(true);
+			case EventArgs::K_UP:
+			case EventArgs::K_DOWN:
+				if (!open)
+				{
+					if (down)
+					{
+						showList();
+						// start from the item the box shows
+						int shown = -1;
+						for (unsigned int i = 0; i < list->getItemCount(); ++i)
+						{
+							Label* item = dynamic_cast<Label*>(list->getChildren()[i].get());
+							if (item && item->getText() == getText())
+							{
+								shown = (int)i;
+								break;
+							}
+						}
+						list->setSelectedIndex(shown);
+					}
+					return true;
+				}
+				return list->keySelect(key, state);
+			case EventArgs::K_PRIOR:
+			case EventArgs::K_NEXT:
+			case EventArgs::K_HOME:
+			case EventArgs::K_END:
+				if (open)
+					return list->keySelect(key, state);
+				break;
+			case EventArgs::K_RETURN:
+			case EventArgs::K_EXECUTE:
+				if (open)
+				{
+					if (down)
+					{
+						if (list->getSelectedItem())
+							onListClick(events::ClickEvent());
+						else
+							hideList();
+					}
+					return true;
+				}
+				break;
+			case EventArgs::K_SPACE:
+				// a box that takes no typing opens on Space as a button would
+				if (!open && getReadOnly())
+				{
+					if (down)
+						showList();
+					return true;
+				}
+				break;
+			case EventArgs::K_ESCAPE:
+				if (open)
+				{
+					if (down)
+						hideList();
+					return true;
+				}
+				break;
+			default:
+				break;
 			}
 		}
+		return Editbox::onKeyboardButton(key, state);
 	}
 
 	void Combobox::onListClick(const events::ClickEvent& e) 

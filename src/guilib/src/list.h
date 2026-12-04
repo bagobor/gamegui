@@ -61,14 +61,26 @@ namespace gui
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
 		virtual bool onMouseEnter(void);
 		virtual bool onMouseLeave(void);
+		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
 
 		virtual void render(const Rect& finalRect, const Rect& finalClip);
 		virtual void init(xml::node& node);
 
 		Label* getSelectedItem() const;
+		/// The selected item's place in the list, from 0, or -1 for none.
+		int getSelectedIndex() const;
+		/// Selects an item and scrolls it into sight; out of range selects none.
+		void setSelectedIndex(int index);
+		unsigned int getItemCount() const { return (unsigned int)m_children.size(); }
+
+		/// Moves the selection for an arrow, Page Up, Page Down, Home or End
+		/// and clicks the selected item for Return or Space. Returns whether
+		/// the key is one of those. A Combobox drives its list with it.
+		bool keySelect(EventArgs::Keys key, EventArgs::ButtonState state);
 
 	protected:
 		virtual void onChildRemove(window_ptr& node);
+		void clickSelected(EventArgs::MouseButtons btn);
 
 	protected:
 		FontPtr m_font;
@@ -130,9 +142,15 @@ namespace gui
 		FontPtr getFont() const { return m_font; }
 
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
+		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
 
 		virtual void render(const Rect& finalRect, const Rect& finalClip);
 		virtual void init(xml::node& node);
+
+		/// The category the keys act on, from 0, or -1 for none: the one
+		/// last clicked or moved to with the arrows.
+		int getCurrentCategory() const { return m_current; }
+		void setCurrentCategory(int index);
 
 	protected:
 		virtual void layoutItems();
@@ -140,6 +158,7 @@ namespace gui
 		virtual void onChildRemove(window_ptr& node);
 
 	protected:
+		int m_current = -1;
 		FontPtr m_font;
 		float m_indent;
 		ImagesetPtr m_imgset;

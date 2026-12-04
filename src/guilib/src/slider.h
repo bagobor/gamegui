@@ -25,10 +25,19 @@ namespace gui
 
 		virtual bool onLoad();
 		virtual bool onSized(bool update = true);
+		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
 		virtual void init(xml::node& node);
 		virtual void render(const Rect& finalRect, const Rect& finalClip);
 
 		void onTrack(const events::TrackEvent& e);
+
+		/// Moves the thumb for an arrow, Page Up, Page Down, Home or End.
+		/// Returns whether the key is one of those the control uses.
+		virtual bool keyScroll(EventArgs::Keys key, EventArgs::ButtonState state);
+		/// What one arrow key moves the thumb by, 0 to 1.
+		virtual float keyStep() const { return m_step > 0.f ? m_step : 0.05f; }
+		/// What Page Up and Page Down move it by.
+		virtual float pageStep() const { return keyStep() * 5.f; }
 
 	protected:
 		virtual void updateThumb();
@@ -59,6 +68,13 @@ namespace gui
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
 		virtual bool onMouseWheel(int delta);
 		virtual void init(xml::node& node);
+
+		virtual bool keyScroll(EventArgs::Keys key, EventArgs::ButtonState state);
+		virtual float keyStep() const { return m_step > 0.f ? m_step : 0.1f; }
+		virtual float pageStep() const;
+		bool isHorizontal() const { return m_horiz; }
+		/// Whether the document is longer than the bar: there is somewhere to scroll.
+		bool canScroll() const;
 
 		virtual void render(const Rect& finalRect, const Rect& finalClip);
 

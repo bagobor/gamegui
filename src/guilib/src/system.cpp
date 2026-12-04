@@ -510,10 +510,16 @@ bool System::routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonStat
 		return true;
 	}
 		
+	// The focus goes to the window pressed or, when that takes none, to
+	// the nearest one around it that does: a slider's thumb gives it to
+	// the slider.
 	if(m_focusWindow != target)
 	{
-		auto focusWnd = target->isTabStop() ? target : NULL;
-		queryInputFocus(focusWnd);
+		WindowBase* focusWnd = target;
+		while (focusWnd && !focusWnd->isTabStop())
+			focusWnd = focusWnd->getParentConst();
+		if(m_focusWindow != focusWnd)
+			queryInputFocus(focusWnd);
 	}
 
 	// Drag'n'Drop support
@@ -617,9 +623,23 @@ bool System::handleKeyboard(EventArgs::Keys key, EventArgs::ButtonState state)
 	//if(!m_focusWindow)
 	//	queryInputFocus(getTabstopWindow(m_rootWindow->getChildren()));
 
+	// an open context menu takes the keys that move in it and close it
+	if (m_isContextMenu && m_menuWindow && m_menuWindow->getVisible()
+		&& m_menuWindow->onKeyboardButton(key, state))
+		return true;
+
 	if(m_focusWindow && m_focusWindow->isEnabled())
 	{
-		return m_focusWindow->onKeyboardButton(key, state);
+		if (m_focusWindow->onKeyboardButton(key, state))
+			return true;
+		// what the focused window has no use for is offered to the
+		// windows around it
+		for (WindowBase* outer = m_focusWindow->getParentConst(); outer; outer = outer->getParentConst())
+		{
+			if (outer->isEnabled() && outer->onUnusedKey(key, state))
+				return true;
+		}
+		return false;
 	}
 	else
 		return m_rootWindow->onKeyboardButton(key, state);

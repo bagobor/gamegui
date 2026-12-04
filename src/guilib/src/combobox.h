@@ -18,14 +18,18 @@ namespace gui
 		virtual bool onLoad();
 		virtual bool onSized(bool update = true);
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
+		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
 		virtual bool onFocusLost(WindowBase* newFocus);
 		void onBtnClick(const events::ClickEvent& e);
 		void onListClick(const events::ClickEvent& e);
 
 		void AddItem(const std::string& name);
 
-	private:
+		bool isListShown() const { return m_list && m_list->getVisible(); }
+		void showList();
 		void hideList();
+
+	private:
 		void placeButton();
 
 	protected:

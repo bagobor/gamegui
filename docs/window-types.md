@@ -415,10 +415,25 @@ The excerpt is from `base\scrollbar.xml`.
 
 ## Slider
 
-A value between 0 and 1, set by dragging a thumb. Template: `base\slider.xml`, which contains the
-thumb and an `On_MouseWheel` handler that moves the value by 0.01 per notch.
+A value between 0 and 1, set by dragging a thumb or with the keys. Template: `base\slider.xml`,
+which contains the thumb, makes the slider a tab stop, and has an `On_MouseWheel` handler that
+moves the value by a fifth of `Step` per notch (0.01 without a `Step`).
 
-A slider reads no properties of its own. It needs a child named `thumb` that is a `Thumb`.
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Step` | number | How far one arrow key moves the value. 0.05 when left out or 0 |
+
+It needs a child named `thumb` that is a `Thumb`. A press on the thumb gives the slider the
+keyboard focus.
+
+| Key | A slider along x | A slider down y |
+| --- | --- | --- |
+| Right | one step up | one step down the slider |
+| Left | one step down | one step up the slider |
+| Up | one step up | one step up the slider |
+| Down | one step down | one step down the slider |
+| Page Up, Page Down | five steps up, five down | five steps up the slider, five down it |
+| Home, End | 0 and 1 | 0 (the top) and 1 |
 
 It draws its own track from a `<Track imageset="..." Active="..." Inactive="..." Stop="...">`
 element, whose attributes name images: `Active` fills the track up to the thumb, `Inactive` the
@@ -489,6 +504,10 @@ attribute: `<Background>`, `<Left>` and `<Right>` (the top and bottom ends of a 
 
 The bar expects three named children: `thumb` (a `ScrollThumb`), `dec` and `inc` (buttons that
 step towards 0 and towards 1). The template provides all three.
+
+The template's bar is no tab stop. One that is made a tab stop takes the two arrows along its own
+direction (a `Step` each), Page Up and Page Down (nine tenths of what the bar's length shows of the
+document), Home and End. The arrows across it are left to other windows.
 
 It raises `On_Tracked` as a `Slider` does.
 
@@ -864,7 +883,16 @@ A window that shows a taller window through itself and moves it with a scroll ba
 
 A scroll pane reads no properties of its own and raises no events of its own. What it scrolls is
 set from script with `setTarget`, usually in `On_Load`; the pane scrolls vertically and passes the
-mouse wheel on to its bar. It draws no frame, so the gallery puts a `Panel` behind it.
+mouse wheel on to its bar. It draws no frame, so the gallery puts a `Panel` behind it. The bar runs
+the height of the pane and follows it when the pane is resized.
+
+**Keys.** Up, Down, Page Up, Page Down, Home and End scroll the pane when a window inside it has
+the keyboard focus and makes no use of the key: a page of buttons scrolls under the arrows, and an
+edit box keeps Home and End for its caret. A pane of plain text has no such window; give the pane
+`<TabStop>true</TabStop>` and it takes the focus and the keys itself. A pane whose target fits in
+it takes none. `showRect(rect)` scrolls as little as it takes to bring a part of the target into
+sight, the rectangle being in the target's own coordinates; the lists use it to follow their
+selection.
 A target that is a [layout](xml-reference.md#layouts) column with `<Height>fit</Height>` grows
 with its children, and the pane's scroll range follows it.
 
@@ -1005,9 +1033,9 @@ The gallery layout has no plain `BaseList`; this example follows the source:
 
 ## ListBox
 
-A list of text rows; the row under the cursor is highlighted. Template: `base\listbox.xml`, which
-turns the frame on and keeps the rows inside it with `<Borders>8 6 8 6</Borders>`, clear of the
-frame's rounded corners.
+A list of text rows; the row under the cursor is highlighted, and so is the one the keys move to.
+Template: `base\listbox.xml`, which turns the frame on, makes the list a tab stop and keeps the
+rows inside it with `<Borders>8 6 8 6</Borders>`, clear of the frame's rounded corners.
 
 It reads the `BaseList` properties and:
 
@@ -1020,7 +1048,15 @@ Rows are added from script with `addItem(text)`; each row is a `Label`.
 
 | Event | Raised when |
 | --- | --- |
-| `On_Clicked` | A mouse button is released over the list. `getSelectedItem()` returns the row under the cursor, or `nil` |
+| `On_Clicked` | A mouse button is released over the list, or Return or Space is released with a row selected. `getSelectedItem()` returns the highlighted row, or `nil` |
+
+**Keys.** With the keyboard focus (a click on the list gives it): Up and Down move the highlight
+and stop at either end, Home and End go to the first and last row, Return and Space click the
+highlighted row. Page Up and Page Down move by what the scroll pane around the list shows, and to
+either end in a list shown whole. In a list of several columns Left and Right go along the row. A
+list in a scroll pane keeps the highlighted row in sight. A focused list keeps its highlight when
+the cursor leaves it; one without the focus drops it, as before. In script `selectedIndex` reads
+and sets the highlighted row, from 0, with -1 for none, and `itemCount` counts the rows.
 
 ```xml
 <root>
@@ -1073,6 +1109,11 @@ The imagery section is `<Folding imageset="...">` with `<Folded>` and `<Unfolded
 It raises no events of its own. Categories and their items are added from script; an item is any
 window, created with `gui:createWindow`. A new category starts folded.
 
+**Keys.** The template makes the list a tab stop. With the focus, Up and Down go from heading to
+heading, Home and End to the first and last, Right unfolds the current category and Left folds it,
+Return and Space do whichever applies. A click on a heading makes it the current one. In script
+`currentCategory` reads and sets it, from 0, with -1 for none.
+
 ```xml
 <root>
 	<Children>
@@ -1110,6 +1151,13 @@ Template: `base\combobox.xml`, which is read-only and contains the two children 
 It reads the [`Editbox`](#editbox) properties and nothing more, and raises no events of its own.
 Its `<FrameImagery>` takes the edit box's optional `<Focused>` image too.
 Rows are added from script with `AddItem(text)`; note the capital `A`.
+
+**Keys.** Down or Up opens the list on the row the box shows; a read-only box, as the template
+makes it, opens on Space too. While the list is open the arrows, Page Up, Page Down, Home and End
+move in it, Return takes the highlighted row and closes the list, and Escape closes it and takes
+nothing. The box keeps the focus throughout, and with the list closed its other keys are the edit
+box's. In script `showList()` and `hideList()` open and close the list and `listShown` tells
+which it is.
 
 The template's `On_Load` handler assigns the box its own area again. A layout that gives the box
 an `On_Load` handler of its own replaces that one, so the gallery repeats the two lines:
@@ -1318,10 +1366,15 @@ imagery and:
 
 | Event | Raised when |
 | --- | --- |
-| `On_MenuClicked` | A mouse button is pressed or released over an item. The arguments are a `MenuEventArgs`; `id` is the index of the item |
+| `On_MenuClicked` | A mouse button is pressed or released over an item, or Return or Space is with an item selected: the keys come as the left button. The arguments are a `MenuEventArgs`; `id` is the index of the item |
 
 A menu has no items of its own. A script fills it and shows it at the cursor, and installs the
 handler that reacts to a choice. A click anywhere outside the menu hides it.
+
+**Keys.** While the menu is shown it gets these keys before the focused window: Up and Down go
+round the items, Home and End to the first and last, Return and Space choose the selected item as
+a click does, Escape hides the menu. Other keys go where they went. In script `selected` is the
+index of the item the cursor or the arrows are on, -1 for none, and `itemCount` counts the items.
 
 ```xml
 <root>

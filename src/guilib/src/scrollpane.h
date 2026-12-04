@@ -20,9 +20,16 @@ namespace gui
 		virtual bool onLoad();
 		virtual bool onSized(bool update = true);
 		virtual bool onMouseWheel(int delta);
+		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
+		virtual bool onUnusedKey(EventArgs::Keys key, EventArgs::ButtonState state);
 		virtual void init(xml::node& node);
 
 		void setTarget(WindowBase* target);
+		WindowBase* getTarget() const { return m_target; }
+
+		/// Scrolls as little as it takes to show a part of the target,
+		/// given in the target's own coordinates.
+		void showRect(const Rect& part);
 
 		void onTrack(const events::TrackEvent& e);
 		void onTargetSized(const events::SizedEvent& e);

@@ -268,5 +268,49 @@ bool Menu::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState sta
 	return true;
 }
 
+// The keys of an open menu: Up and Down go round its items, Home and End
+// to the first and last, Return and Space choose as a click does, Escape
+// closes it. The system offers them to the menu before the focused window.
+bool Menu::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
+{
+	const size_t count = m_items.size();
+	const bool down = state == EventArgs::Down;
+	const bool none = m_selected >= count;
+	switch (key)
+	{
+	case EventArgs::K_ESCAPE:
+		if (down)
+			reset();
+		return true;
+	case EventArgs::K_UP:
+		if (down && count)
+			m_selected = none || m_selected == 0 ? count - 1 : m_selected - 1;
+		break;
+	case EventArgs::K_DOWN:
+		if (down && count)
+			m_selected = none || m_selected + 1 >= count ? 0 : m_selected + 1;
+		break;
+	case EventArgs::K_HOME:
+		if (down && count)
+			m_selected = 0;
+		break;
+	case EventArgs::K_END:
+		if (down && count)
+			m_selected = count - 1;
+		break;
+	case EventArgs::K_RETURN:
+	case EventArgs::K_EXECUTE:
+	case EventArgs::K_SPACE:
+		if (none)
+			return false;
+		// the press and the release, as a click on the item sends them
+		onMouseButton(EventArgs::Left, state);
+		return true;
+	default:
+		return false;
+	}
+	invalidate();
+	return true;
+}
 
 }

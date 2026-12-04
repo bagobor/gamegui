@@ -138,6 +138,27 @@ click TestWindow.LabelLeft
 frames 2
 lua Gallery.expect("TestWindow.TestCombo", "Green")
 #shot combo-closed
+# by the keyboard: Down opens the list on the shown item, Down and Return take the next
+click TestWindow.TestCombo 40 12
+key DOWN
+frames 2
+lua assert(to_combobox(gui:find("TestWindow.TestCombo")).listShown, "Down did not open the list")
+key DOWN
+key RETURN
+frames 2
+lua Gallery.expect("TestWindow.TestCombo", "Blue")
+lua assert(not to_combobox(gui:find("TestWindow.TestCombo")).listShown, "Return left the list open")
+# Up opens it too, Escape closes it and takes nothing
+key UP
+key UP
+key ESCAPE
+frames 2
+lua Gallery.expect("TestWindow.TestCombo", "Blue")
+lua assert(not to_combobox(gui:find("TestWindow.TestCombo")).listShown, "Escape left the list open")
+key UP
+key UP
+key RETURN
+lua Gallery.expect("TestWindow.TestCombo", "Green")
 
 # Tooltip of the button
 move TestWindow.TestButton
@@ -158,6 +179,23 @@ lua local p = to_progress(gui:find("TestWindow2.TestSigned")).progress assert(p 
 lua local p = to_progress(gui:find("TestWindow2.TestImageBar")).progress assert(p > 0.67 and p < 0.75, "image bar at " .. p)
 wheel 1
 lua Gallery.expectBetween("TestWindow2.SliderValue", 67, 73)
+# the press on the thumb gave the slider the focus: the keys move it
+key HOME
+lua Gallery.expect("TestWindow2.SliderValue", "0%")
+key RIGHT
+key RIGHT
+lua Gallery.expect("TestWindow2.SliderValue", "10%")
+key PAGEUP
+lua Gallery.expect("TestWindow2.SliderValue", "35%")
+key END
+lua Gallery.expect("TestWindow2.SliderValue", "100%")
+key LEFT
+key LEFT
+key LEFT
+key LEFT
+key LEFT
+key LEFT
+lua Gallery.expect("TestWindow2.SliderValue", "70%")
 
 # Scroll bar: arrow buttons, thumb drag, wheel
 click TestWindow2.TestScroll.inc
@@ -186,6 +224,15 @@ lua local y = gui:find("TestWindow2.TestPane.PaneText").area.position.y assert(y
 # List box and categorized list
 click 750 107
 lua Gallery.expect("TestWindow3.ListStatus", "picked Cherry 😍")
+# the click gave the list the focus: the arrows move the selection, Return picks
+key HOME
+key RETURN
+lua local first = to_listbox(gui:find("TestWindow3.TestList")):getSelectedItem().text Gallery.expect("TestWindow3.ListStatus", "picked " .. first)
+key END
+key UP
+key SPACE
+lua local list = to_listbox(gui:find("TestWindow3.TestList")) assert(list.selectedIndex == list.itemCount - 2, "selected " .. list.selectedIndex)
+lua local item = to_listbox(gui:find("TestWindow3.TestList")):getSelectedItem().text Gallery.expect("TestWindow3.ListStatus", "picked " .. item)
 click 865 77
 frames 2
 
@@ -208,6 +255,23 @@ click 555 626
 frames 2
 lua Gallery.expect("Notes.MenuStatus", "Context menu: chose \"Second item\"")
 lua assert(not gui.menu.visible, "menu still visible")
+# by the keyboard: Down, Down, Down is the third item, Return chooses it
+rclick 500 600
+frames 2
+key DOWN
+key DOWN
+key DOWN
+lua assert(gui.menu.selected == 2, "menu on item " .. gui.menu.selected)
+key RETURN
+frames 2
+lua assert(not gui.menu.visible, "Return left the menu open")
+lua local chosen = to_label(gui:find("Notes.MenuStatus")).text assert(chosen ~= "Context menu: chose \"Second item\"", "Return chose nothing")
+# Escape closes it
+rclick 500 600
+frames 2
+key ESCAPE
+frames 2
+lua assert(not gui.menu.visible, "Escape left the menu open")
 
 # Frame window: drag by the title, resize by the grip, close
 move 850 24

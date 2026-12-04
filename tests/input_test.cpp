@@ -6,7 +6,13 @@
 #include "guilib.h"
 #include "src/button.h"
 #include "src/checkbox.h"
+#include "src/combobox.h"
+#include "src/list.h"
+#include "src/menu.h"
+#include "src/scrollpane.h"
+#include "src/slider.h"
 #include "src/editbox.h"
+#include "src/eventtypes.h"
 #include "src/panel.h"
 #include "src/label.h"
 #include "src/utils.h"
@@ -616,6 +622,311 @@ namespace
 		fx.system.tick(2.f);
 		CHECK(frameAlpha(fx) == 255, "disabled: and opaque again when enabled");
 	}
+
+	bool near(float a, float b) { return a > b - 0.011f && a < b + 0.011f; }
+
+	void test_slider_keys()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::Slider* slider = make<gui::Slider>(fx, root, "base\\slider.xml", "Slider", 10.f, 10.f, 210.f, 16.f);
+		if (!CHECK(slider != nullptr, "slider: makes one")) return;
+
+		// a press on the thumb gives the slider the focus
+		fx.click(14.f, 18.f);
+		CHECK(fx.system.getWindowWithFocus() == slider, "slider: a press on its thumb focuses it");
+		slider->setScrollPosition(0.f);
+
+		fx.key(K::K_RIGHT);
+		CHECK(near(slider->getScrollPosition(), 0.05f), "slider: Right is one step");
+		fx.key(K::K_UP);
+		CHECK(near(slider->getScrollPosition(), 0.10f), "slider: Up grows it too");
+		fx.key(K::K_LEFT);
+		fx.key(K::K_DOWN);
+		CHECK(near(slider->getScrollPosition(), 0.f), "slider: Left and Down take it back");
+		fx.key(K::K_LEFT);
+		CHECK(near(slider->getScrollPosition(), 0.f), "slider: and stop at the start");
+		fx.key(K::K_PRIOR);
+		CHECK(near(slider->getScrollPosition(), 0.25f), "slider: Page Up is five steps");
+		fx.key(K::K_NEXT);
+		CHECK(near(slider->getScrollPosition(), 0.f), "slider: Page Down five back");
+		fx.key(K::K_END);
+		CHECK(near(slider->getScrollPosition(), 1.f), "slider: End is the far end");
+		fx.key(K::K_RIGHT);
+		CHECK(near(slider->getScrollPosition(), 1.f), "slider: where Right stops");
+		fx.key(K::K_HOME);
+		CHECK(near(slider->getScrollPosition(), 0.f), "slider: Home is the start");
+
+		slider->setStepSize(0.2f);
+		fx.key(K::K_RIGHT);
+		CHECK(near(slider->getScrollPosition(), 0.2f), "slider: the step is the slider's own");
+
+		// a key it has no use for is not taken
+		gui::event e = { 0 };
+		e.type = gui::event_keyboard | gui::event_key_down;
+		e.keyboard.key = K::K_F4;
+		CHECK(!fx.system.handle_event(e), "slider: other keys are left alone");
+	}
+
+	void test_scrollpane_keys()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::ScrollPane* pane = make<gui::ScrollPane>(fx, root, "base\\scrollpane.xml", "Pane", 10.f, 10.f, 200.f, 100.f);
+		if (!CHECK(pane != nullptr, "scroll pane: makes one")) return;
+		gui::ScrollBar* bar = dynamic_cast<gui::ScrollBar*>(pane->child("scrollbar").get());
+		if (!CHECK(bar != nullptr, "scroll pane: has its bar")) return;
+
+		auto page = std::make_shared<gui::WindowBase>(fx.system, "Page");
+		page->setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(180.f, 500.f)));
+		page->setVisible(true);
+		root.add(page);
+		pane->setTarget(page.get());
+		gui::Button* button = make<gui::Button>(fx, *page, "base\\button.xml", "Button", 10.f, 10.f, 80.f, 24.f);
+		if (!CHECK(button != nullptr, "scroll pane: makes a button in it")) return;
+
+		// the keys a focused window inside has no use for scroll the pane
+		fx.system.queryInputFocus(button);
+		fx.key(K::K_DOWN);
+		CHECK(near(bar->getScrollPosition(), 0.1f), "scroll pane: Down from a button inside is one step");
+		fx.key(K::K_UP);
+		CHECK(near(bar->getScrollPosition(), 0.f), "scroll pane: Up is one back");
+		fx.key(K::K_NEXT);
+		// 100 of 500 in sight: a page is 90 of the 400 to scroll
+		CHECK(near(bar->getScrollPosition(), 0.225f), "scroll pane: Page Down is nine tenths of what is in sight");
+		CHECK(near(page->getArea().m_top, -90.f) || (page->getArea().m_top < -89.f && page->getArea().m_top > -91.f),
+			"scroll pane: and the page moves with it");
+		fx.key(K::K_END);
+		CHECK(near(bar->getScrollPosition(), 1.f), "scroll pane: End is the bottom");
+		fx.key(K::K_PRIOR);
+		CHECK(near(bar->getScrollPosition(), 0.775f), "scroll pane: Page Up a page back");
+		fx.key(K::K_HOME);
+		CHECK(near(bar->getScrollPosition(), 0.f), "scroll pane: Home is the top");
+
+		// the button still gets its own keys
+		fx.key(K::K_SPACE);
+		CHECK(near(bar->getScrollPosition(), 0.f), "scroll pane: the button's own keys do not scroll");
+
+		// Left and Right are not a bar's that runs down
+		gui::event e = { 0 };
+		e.type = gui::event_keyboard | gui::event_key_down;
+		e.keyboard.key = K::K_RIGHT;
+		CHECK(!fx.system.handle_event(e), "scroll pane: Right is left alone");
+
+		// showRect scrolls as little as it takes
+		pane->showRect(gui::Rect(0.f, 300.f, 100.f, 320.f));
+		CHECK(near(bar->getScrollPosition(), 220.f / 400.f), "scroll pane: a part below comes to the bottom edge");
+		pane->showRect(gui::Rect(0.f, 250.f, 100.f, 270.f));
+		CHECK(near(bar->getScrollPosition(), 220.f / 400.f), "scroll pane: a part in sight moves nothing");
+		pane->showRect(gui::Rect(0.f, 40.f, 100.f, 60.f));
+		CHECK(near(bar->getScrollPosition(), 40.f / 400.f), "scroll pane: a part above comes to the top edge");
+
+		// a page that fits takes no keys
+		page->setSize(gui::Size(180.f, 80.f));
+		e.keyboard.key = K::K_NEXT;
+		CHECK(!fx.system.handle_event(e), "scroll pane: nothing to scroll, nothing taken");
+	}
+
+	void test_list_keys()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::ListBox* list = make<gui::ListBox>(fx, root, "base\\listbox.xml", "List", 10.f, 10.f, 150.f, 10.f);
+		if (!CHECK(list != nullptr, "list: makes one")) return;
+		const char* names[] = { "one", "two", "three", "four", "five" };
+		for (const char* name : names)
+			list->addItem(name);
+		int clicks = 0;
+		struct : gui::events::listener {} l;
+		l.subscribe<gui::events::ClickEvent>([&](gui::events::ClickEvent) { ++clicks; }, list);
+
+		CHECK(list->isTabStop(), "list: is a tab stop");
+		fx.system.queryInputFocus(list);
+		CHECK(list->getSelectedIndex() == -1, "list: starts with nothing selected");
+		fx.key(K::K_DOWN);
+		CHECK(list->getSelectedIndex() == 0, "list: Down selects the first item");
+		fx.key(K::K_DOWN, 2);
+		CHECK(list->getSelectedIndex() == 2 && list->getSelectedItem()->getText() == "three", "list: Down goes down");
+		fx.key(K::K_UP);
+		CHECK(list->getSelectedIndex() == 1, "list: Up goes up");
+		fx.key(K::K_END);
+		CHECK(list->getSelectedIndex() == 4, "list: End is the last item");
+		fx.key(K::K_DOWN);
+		CHECK(list->getSelectedIndex() == 4, "list: where Down stops");
+		fx.key(K::K_HOME);
+		CHECK(list->getSelectedIndex() == 0, "list: Home is the first");
+		fx.key(K::K_UP);
+		CHECK(list->getSelectedIndex() == 0, "list: where Up stops");
+		fx.key(K::K_NEXT);
+		CHECK(list->getSelectedIndex() == 4, "list: Page Down in a list shown whole is its end");
+		fx.key(K::K_PRIOR);
+		CHECK(list->getSelectedIndex() == 0, "list: Page Up its start");
+
+		fx.key(K::K_DOWN);
+		fx.key(K::K_RETURN);
+		CHECK(clicks == 1, "list: Return clicks the selected item");
+		fx.key(K::K_SPACE);
+		CHECK(clicks == 2, "list: Space too");
+
+		// the cursor leaving a focused list leaves the selection
+		const gui::Rect area = list->getArea();
+		fx.mouseMove(area.m_left + 20.f, area.m_top + 10.f);
+		fx.mouseMove(600.f, 600.f);
+		CHECK(list->getSelectedIndex() >= 0, "list: a focused list keeps its selection when the cursor leaves");
+		fx.system.queryInputFocus(nullptr);
+		fx.mouseMove(area.m_left + 20.f, area.m_top + 10.f);
+		fx.mouseMove(600.f, 600.f);
+		CHECK(list->getSelectedIndex() == -1, "list: one without the focus drops it");
+
+		// in a scroll pane the selection stays in sight
+		gui::ScrollPane* pane = make<gui::ScrollPane>(fx, root, "base\\scrollpane.xml", "Pane", 300.f, 10.f, 170.f, 60.f);
+		gui::ListBox* tall = make<gui::ListBox>(fx, root, "base\\listbox.xml", "Tall", 0.f, 0.f, 150.f, 10.f);
+		if (!CHECK(pane && tall, "list: makes a list in a pane")) return;
+		for (int i = 0; i < 30; ++i)
+			tall->addItem("item " + std::to_string(i));
+		pane->setTarget(tall);
+		gui::ScrollBar* bar = dynamic_cast<gui::ScrollBar*>(pane->child("scrollbar").get());
+		if (!CHECK(bar != nullptr, "list: the pane has its bar")) return;
+		fx.system.queryInputFocus(tall);
+		fx.key(K::K_END);
+		CHECK(tall->getSelectedIndex() == 29, "list: End in a pane selects the last item");
+		CHECK(bar->getScrollPosition() > 0.9f, "list: and scrolls to it");
+		fx.key(K::K_HOME);
+		CHECK(bar->getScrollPosition() < 0.03f, "list: Home scrolls back");
+		fx.key(K::K_NEXT);
+		const int paged = tall->getSelectedIndex();
+		CHECK(paged > 0 && paged < 10, "list: Page Down in a pane is a page of rows");
+		fx.key(K::K_NEXT);
+		CHECK(tall->getSelectedIndex() == 2 * paged, "list: and the same again");
+
+		// the categories of a categorized list
+		gui::CategorizedList* cats = make<gui::CategorizedList>(fx, root, "base\\categorizedlist.xml", "Cats", 10.f, 300.f, 150.f, 10.f);
+		if (!CHECK(cats != nullptr, "categories: makes a list")) return;
+		cats->addCategory("A");
+		cats->addCategory("B");
+		cats->addCategory("C");
+		CHECK(cats->isTabStop(), "categories: is a tab stop");
+		fx.system.queryInputFocus(cats);
+		CHECK(cats->getCurrentCategory() == -1, "categories: starts on none");
+		fx.key(K::K_DOWN);
+		CHECK(cats->getCurrentCategory() == 0, "categories: Down goes to the first");
+		fx.key(K::K_RIGHT);
+		CHECK(!cats->getCategoryByIndex(0)->isCollapsed(), "categories: Right opens it");
+		fx.key(K::K_LEFT);
+		CHECK(cats->getCategoryByIndex(0)->isCollapsed(), "categories: Left closes it");
+		fx.key(K::K_SPACE);
+		CHECK(!cats->getCategoryByIndex(0)->isCollapsed(), "categories: Space opens a closed one");
+		fx.key(K::K_RETURN);
+		CHECK(cats->getCategoryByIndex(0)->isCollapsed(), "categories: Return closes an open one");
+		fx.key(K::K_END);
+		CHECK(cats->getCurrentCategory() == 2, "categories: End is the last");
+		fx.key(K::K_UP);
+		CHECK(cats->getCurrentCategory() == 1, "categories: Up goes up");
+		cats->removeCategory(0);
+		CHECK(cats->getCurrentCategory() == 0, "categories: the current one follows a removal before it");
+	}
+
+	void test_combobox_keys()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::Combobox* combo = make<gui::Combobox>(fx, root, "base\\combobox.xml", "Combo", 10.f, 10.f, 150.f, 24.f);
+		if (!CHECK(combo != nullptr, "combo: makes one")) return;
+		combo->AddItem("red");
+		combo->AddItem("green");
+		combo->AddItem("blue");
+		combo->setText("");
+
+		fx.system.queryInputFocus(combo);
+		CHECK(!combo->isListShown(), "combo: the list starts closed");
+		fx.key(K::K_DOWN);
+		CHECK(combo->isListShown(), "combo: Down opens it");
+		CHECK(fx.system.getWindowWithFocus() == combo, "combo: the box keeps the focus");
+		fx.key(K::K_DOWN, 2);
+		fx.key(K::K_RETURN);
+		CHECK(!combo->isListShown() && combo->getText() == "green", "combo: Return takes the selected item");
+
+		fx.key(K::K_UP);
+		CHECK(combo->isListShown(), "combo: Up opens it too");
+		fx.key(K::K_DOWN);
+		fx.key(K::K_ESCAPE);
+		CHECK(!combo->isListShown() && combo->getText() == "green", "combo: Escape closes it and takes nothing");
+
+		// opened again it starts from the item the box shows
+		fx.key(K::K_DOWN);
+		fx.key(K::K_UP);
+		fx.key(K::K_RETURN);
+		CHECK(combo->getText() == "red", "combo: the arrows start from the shown item");
+		fx.key(K::K_DOWN);
+		fx.key(K::K_END);
+		fx.key(K::K_RETURN);
+		CHECK(combo->getText() == "blue", "combo: End in the open list is its last item");
+
+		// the template's box takes no typing, and opens on Space
+		fx.character('x');
+		CHECK(combo->getText() == "blue", "combo: the box is read-only as the template makes it");
+		fx.key(K::K_SPACE);
+		CHECK(combo->isListShown(), "combo: Space opens a read-only box");
+		fx.key(K::K_ESCAPE);
+
+		// one that does keeps the edit box's keys while the list is closed
+		combo->setReadOnly(false);
+		fx.key(K::K_SPACE);
+		CHECK(!combo->isListShown(), "combo: Space in a box that takes typing is a space");
+		fx.key(K::K_HOME);
+		fx.character('x');
+		CHECK(combo->getText() == "xblue", "combo: Home with the list closed moves the caret");
+
+		// Return with nothing selected closes the list and keeps the text
+		fx.key(K::K_DOWN);
+		fx.key(K::K_RETURN);
+		CHECK(!combo->isListShown() && combo->getText() == "xblue", "combo: Return on no item keeps the text");
+	}
+
+	void test_menu_keys()
+	{
+		Fixture fx;
+		gui::Menu* menu = fx.system.getMenu();
+		if (!CHECK(menu != nullptr, "menu: the system has one")) return;
+		const char* names[] = { "Cut", "Copy", "Paste" };
+		for (const char* name : names)
+		{
+			gui::MenuItem item;
+			item.text = name;
+			menu->addItem(item);
+		}
+		// a script that closes the menu on the release, as base/menu.lua does
+		fx.system.getScriptSystem().ExecuteString("function onMenu() local a = to_menuargs(eventArgs) "
+			"if a.mstate == EventArgs.Up then gui.menu:hide() end a.handled = true end", "input_test");
+		menu->addScriptEventHandler("On_MenuClicked", "onMenu()");
+
+		gui::event e = { 0 };
+		e.type = gui::event_keyboard | gui::event_key_down;
+		e.keyboard.key = K::K_DOWN;
+		CHECK(!fx.system.handle_event(e), "menu: a closed menu takes no keys");
+
+		fx.mouseMove(300.f, 300.f);
+		gui::point at(0.f, 0.f);
+		menu->show(at);
+		CHECK(menu->getVisible() && menu->getSelected() == -1, "menu: opens with nothing selected");
+		fx.key(K::K_DOWN);
+		CHECK(menu->getSelected() == 0, "menu: Down selects the first item");
+		fx.key(K::K_UP);
+		CHECK(menu->getSelected() == 2, "menu: Up from the first goes round to the last");
+		fx.key(K::K_DOWN);
+		CHECK(menu->getSelected() == 0, "menu: Down from the last goes round to the first");
+		fx.key(K::K_END);
+		CHECK(menu->getSelected() == 2, "menu: End is the last");
+		fx.key(K::K_HOME);
+		fx.key(K::K_DOWN);
+		CHECK(menu->getSelected() == 1, "menu: Home then Down is the second");
+		fx.key(K::K_RETURN);
+		CHECK(!menu->getVisible(), "menu: Return chooses and the handler closes the menu");
+
+		menu->show(at);
+		fx.key(K::K_ESCAPE);
+		CHECK(!menu->getVisible(), "menu: Escape closes it");
+	}
 }
 
 int main(int argc, char** argv)
@@ -636,6 +947,11 @@ int main(int argc, char** argv)
 	test_editbox_mouse();
 	test_editbox_clipboard();
 	test_disabled();
+	test_slider_keys();
+	test_scrollpane_keys();
+	test_list_keys();
+	test_combobox_keys();
+	test_menu_keys();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

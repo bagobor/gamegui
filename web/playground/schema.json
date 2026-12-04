@@ -178,6 +178,7 @@
       "extends": "WindowBase",
       "template": "base\\slider.xml",
       "properties": [
+        "Step",
         "Track"
       ],
       "events": [

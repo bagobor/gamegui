@@ -490,6 +490,8 @@ bar:updateLayout()
 | | `caretBlink` | read/write | Seconds the caret shows and hides for while focused; 0 keeps it shown |
 | | `getText()`, `setText(text)`, `getPassword()`, `setPassword(bool)`, `isNumeric()`, `setNumeric(bool)` | methods | The properties as methods |
 | `Combobox` | `AddItem(text)` | method | Adds a row to the drop-down list |
+| | `showList()`, `hideList()` | methods | Open and close the list |
+| | `listShown` | read-only | Whether the list is open |
 | `Progress` | `progress` | read/write | The value |
 | | `getProgress()`, `setProgress(number)` | methods | The same |
 | `Thumb` | `progress` | read/write | Position along the track, 0–1 |
@@ -533,6 +535,7 @@ fw.movable = not fw.movable
 | | `getScroll()`, `setScroll(number)`, `getStepSize()`, `setStepSize(number)`, `getDocumentSize()`, `setDocumentSize(number)` | methods | The properties as methods |
 | `ScrollBar` | | | No members of its own |
 | `ScrollPane` | `setTarget(window)` | method | The child window the pane scrolls |
+| | `showRect(rect)` | method | Scrolls as little as it takes to show a part of the target, a `Rect` in the target's coordinates |
 | `PropertyList` | `target` | read/write | The window whose properties the list shows, or `nil` |
 | | `labelwidth` | read/write | Width of the name column |
 | | `setTarget(window)`, `getTarget()` | methods | The target as methods |
@@ -563,10 +566,13 @@ raises `On_Tracked`, just as dragging does.
 | | `clear()` | method | Removes every item |
 | | `getColumns()`, `setColumns(number)`, `getColumnWidth()`, `setColumnWidth(number)` | methods | The properties as methods |
 | `ListBox` | `addItem(text)` | method | Adds a row |
-| | `getSelectedItem()` | method | The row under the cursor, a `StaticText`, or `nil` |
+| | `getSelectedItem()` | method | The highlighted row (under the cursor, or moved to with the keys), a `StaticText`, or `nil` |
+| | `selectedIndex` | read/write | Its place in the list from 0, -1 for none. Setting it scrolls the row into sight in a scroll pane |
+| | `itemCount` | read-only | How many rows there are |
 | `CategorizedList` | `addCategory(name)` | method | Adds a category and returns its index |
 | | `getCategoryByIndex(index)` | method | A `Category` |
 | | `getCategoryCount()`, `removeCategory(index)` | methods | Counts and removes categories |
+| | `currentCategory` | read/write | The category the keys act on, from 0, -1 for none |
 | `Category` | `add(window)` | method | Adds a window as an item and returns its index |
 | | `remove(index)`, `getWndByIndex(index)`, `getChildrenCount()` | methods | Removes, reads and counts items |
 | | `rename(name)` | method | Changes the heading |
@@ -595,6 +601,8 @@ end
 | | `clear()` | method | Removes every item |
 | | `getItem(index)` | method | The item at an index (the `id` of a `MenuEventArgs`), or `nil` |
 | | `getItemById(text)` | method | Despite its name, the item with this text |
+| | `selected` | read-only | The index of the item the cursor or the arrows are on, -1 for none |
+| | `itemCount` | read-only | How many items there are |
 | | `show(point)` | method | Shows the menu at the cursor, moved up and left by the point |
 | | `hide()` | method | Hides the menu |
 | | `fadein`, `fadeout` | read/write | Fade times |

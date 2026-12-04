@@ -44,12 +44,16 @@ namespace gui
 		MenuItem*	getItem(std::string text);
 		MenuItem*	getItem(size_t id);
 		void		clear();
+		size_t		getItemCount() const { return m_items.size(); }
+		/// The item the cursor or the arrows are on, or -1 for none.
+		int			getSelected() const { return m_selected < m_items.size() ? (int)m_selected : -1; }
 
 		virtual void init(xml::node& node);
 		virtual void render(const Rect& finalRect, const Rect& finalClip);
 
 		virtual bool onMouseMove(void);
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
+		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
 		virtual bool onMouseEnter(void);
 		virtual bool onMouseLeave(void);
 
