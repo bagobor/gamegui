@@ -280,6 +280,11 @@ FontPtr WindowManager::createFont(const std::string& filename)
 		try
 		{
 			retval = m_system.getRenderer().createFont(fontname, "font\\" + fontfile, fontsize, emoji);
+			// "system" may find no font and say nothing: a file that was
+			// named and cannot be read is a mistake in the data
+			if (retval && !emoji.empty() && emoji != "system" && !retval->hasEmojiFont())
+				m_system.logEvent(log::warning, "The font " + fontname + " draws its emoji itself: the emoji font "
+					+ emoji + " could not be read.");
 		}
 		catch(std::exception& e)
 		{

@@ -37,6 +37,9 @@ namespace gui
 			return c == ' ' || c == '\t' || c == 0x3000;
 		}
 
+		// No picture font has a size past this many pixels an em.
+		const unsigned int kMaxPicturePpem = 512;
+
 		// A PNG held in memory as RGBA, alpha not multiplied in.
 		bool decodePng(const void* data, size_t size, std::vector<uint8_t>& rgba, int& width, int& height)
 		{
@@ -229,21 +232,37 @@ namespace gui
 
 		// A picture font (sbix, CBDT) holds PNGs at a few sizes: take the
 		// one HarfBuzz picks for this size and scale it to the glyph's box.
+		// A font may leave a glyph out of some sizes (Apple Color Emoji
+		// does, for a few hundred glyphs): then the nearest size that has
+		// it, larger ones first.
 		if (hb_ot_color_has_png(face))
 		{
 			hb_font_t* sized = hb_font_create(face);
-			const unsigned int ppem = (unsigned int)std::ceil(pixels_per_em);
-			hb_font_set_ppem(sized, ppem, ppem);
-			hb_blob_t* blob = hb_ot_color_glyph_reference_png(sized, glyph);
-			hb_font_destroy(sized);
-			unsigned int length = 0;
-			const char* png = hb_blob_get_data(blob, &length);
 			std::vector<uint8_t> picture;
 			int pw = 0, ph = 0;
-			const bool decoded = png && length && decodePng(png, length, picture, pw, ph);
-			hb_blob_destroy(blob);
+			auto read = [&](unsigned int size)
+			{
+				hb_font_set_ppem(sized, size, size);
+				hb_blob_t* blob = hb_ot_color_glyph_reference_png(sized, glyph);
+				unsigned int length = 0;
+				const char* png = hb_blob_get_data(blob, &length);
+				const bool ok = png && length && decodePng(png, length, picture, pw, ph);
+				hb_blob_destroy(blob);
+				return ok;
+			};
+			// HarfBuzz gives the smallest size that is no smaller than the
+			// one asked for, or the largest: every size is met on the way
+			const unsigned int ppem = std::min((unsigned int)std::ceil(pixels_per_em), kMaxPicturePpem);
+			bool decoded = read(ppem);
+			for (unsigned int size = ppem + 1; !decoded && size <= kMaxPicturePpem; ++size)
+				decoded = read(size);
+			for (unsigned int size = ppem; !decoded && size > 1; --size)
+				decoded = read(size - 1);
+			// the box of the picture that was read: 'sized' still asks for it
 			hb_glyph_extents_t extents;
-			if (decoded && hb_font_get_glyph_extents(font, glyph, &extents))
+			const bool boxed = decoded && hb_font_get_glyph_extents(sized, glyph, &extents);
+			hb_font_destroy(sized);
+			if (boxed)
 			{
 				const float scale = pixels_per_em / (float)hb_face_get_upem(face);
 				// Apple Color Emoji's pictures stand on the baseline as the
@@ -298,17 +317,21 @@ namespace gui
 		const bool drawn = skb_rasterizer_draw_color_glyph(m_rasterizer, m_temp, glyph, sfont, pixels_per_em,
 			SKB_RASTERIZE_ALPHA_MASK, -box.x, -box.y, &target);
 		skb_temp_alloc_reset(m_temp);
-		if (!drawn)
-			return false;
 		// Skribidi's picture has alpha multiplied in; the GUI's textures do not
-		for (size_t i = 0; i < out.rgba.size(); i += 4)
+		bool any = false;
+		for (size_t i = 0; drawn && i < out.rgba.size(); i += 4)
 		{
 			const unsigned int a = out.rgba[i + 3];
+			any = any || a;
 			if (a && a < 255)
 				for (int c = 0; c < 3; ++c)
 					out.rgba[i + c] = (uint8_t)std::min((out.rgba[i + c] * 255u + a / 2) / a, 255u);
 		}
-		return true;
+		// a glyph with a box and nothing in it (a picture font's glyph that
+		// has no picture) draws nothing
+		if (!any)
+			out = ColorGlyphImage();
+		return any;
 	}
 
 	size_t TextShaper::memoryUsage() const

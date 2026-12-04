@@ -115,6 +115,70 @@ namespace
 		}
 	}
 
+	// The sbix test font has a second, smaller size without the emoji, as
+	// Apple Color Emoji leaves glyphs out of some sizes: small text takes
+	// the picture of the size that has it.
+	void test_missing_size(const std::string& root)
+	{
+		const std::vector<char> font = readFile(root + "font/DejaVuSans.ttf");
+		const std::vector<char> emoji = readFile(root + "font/test/emoji-sbix.ttf");
+		gui::TextShaper shaper;
+		if (font.empty() || !shaper.setFont(font.data(), font.size(), 16.f)
+			|| !shaper.setEmojiFont(emoji.data(), emoji.size(), nullptr, kBase))
+		{
+			check(false, "the fonts load");
+			return;
+		}
+		const wchar_t text[] = { (wchar_t)0xD83D, (wchar_t)0xDE00 };
+		gui::ShapedTextPtr shaped = shaper.shape(text, 2, 0.f);
+		check(shaped->glyphs.size() == 1 && shaped->glyphs[0].glyph > kBase, "the emoji is a glyph of the emoji font");
+		if (shaped->glyphs.size() != 1 || shaped->glyphs[0].glyph <= kBase)
+			return;
+		const uint32_t glyph = shaped->glyphs[0].glyph - kBase;
+		// 16 pixels an em asks for the 20 pixel size, which has no picture
+		for (float pixels : { 16.f, 20.f })
+		{
+			gui::ColorGlyphImage image;
+			check(shaper.drawEmojiGlyph(glyph, pixels, image), "an emoji missing from the nearest size still draws");
+			printf("sbix at %.0f pixels an em: %dx%d\n", pixels, image.width, image.height);
+			const int side = (int)(0.8f * pixels);
+			check(image.coloured && image.width >= side && image.width <= side + 3
+				&& image.height >= side && image.height <= side + 3, "it is 0.8 em of the size asked for");
+			if (image.width < 8 || image.height < 8)
+				continue;
+			const int mid = image.height / 2;
+			check(isRed(at(image, image.width / 4, mid)) && isBlue(at(image, image.width * 3 / 4, mid)),
+				"it is the picture of the other size");
+		}
+	}
+
+	// A font file that names an emoji font which is not there: the font
+	// works, draws emoji itself, and the log says so once.
+	void test_missing_file(const std::string& root)
+	{
+		CollectingLog log;
+		log.quiet = true;
+		gui::filesystem_ptr fs = std::make_shared<DiskFilesystem>(root);
+		RenderDeviceSoftware device(fs);
+		gui::Renderer renderer(device, fs);
+		gui::System system(renderer, "default", nullptr, log);
+		auto warned = [&]
+		{
+			size_t n = 0;
+			for (const std::string& w : log.warnings)
+				if (w.find("could not be read") != std::string::npos)
+					++n;
+			return n;
+		};
+		gui::Font* with = system.getWindowManager().getFont("emojitest");
+		check(with && with->hasEmojiFont(), "a font with an emoji font says so");
+		check(warned() == 0, "an emoji font that loads is not warned about");
+		gui::Font* without = system.getWindowManager().getFont("emojitestmissing");
+		check(without && !without->hasEmojiFont(), "a font whose emoji font is missing still loads");
+		check(warned() == 1, "the missing emoji font is warned about");
+		check(log.errors.empty(), "and is not an error");
+	}
+
 	struct Counts
 	{
 		size_t red = 0, blue = 0, green = 0, white = 0;
@@ -241,6 +305,8 @@ int main(int argc, char** argv)
 	test_shaper(root, "emoji-sbix.ttf", false);
 	test_shaper(root, "emoji-sbix.ttf", true);
 	test_plain_glyph(root);
+	test_missing_size(root);
+	test_missing_file(root);
 	test_drawn(root, 1.f);
 	test_drawn(root, 2.f);
 

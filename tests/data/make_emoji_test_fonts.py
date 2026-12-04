@@ -9,7 +9,9 @@ right half is blue, 800 units wide, standing on the baseline.
 
   emoji-colr.ttf  COLR version 0: two outline layers with palette colours.
                   It also has a plain letter A, which has no colours.
-  emoji-sbix.ttf  sbix: a 32 by 32 PNG picture for 40 pixels an em.
+  emoji-sbix.ttf  sbix: a 32 by 32 PNG picture for 40 pixels an em, and a
+                  second size, 20 pixels an em, that leaves the emoji out
+                  (as Apple Color Emoji leaves glyphs out of some sizes).
 """
 import os
 import struct
@@ -97,10 +99,15 @@ def sbix():
     strike.glyphs[".notdef"] = sbixGlyph.Glyph(glyphName=".notdef")
     strike.glyphs["emoji"] = sbixGlyph.Glyph(
         glyphName="emoji", graphicType="png ", imageData=picture, originOffsetX=4, originOffsetY=0)
+    # a smaller size with no picture for the emoji: text of 20 pixels an em
+    # or less has to take the picture of the larger size
+    small = sbixStrike.Strike(ppem=20, resolution=72)
+    small.glyphs[".notdef"] = sbixGlyph.Glyph(glyphName=".notdef")
+    small.glyphs["emoji"] = sbixGlyph.Glyph(glyphName="emoji")
     table = newTable("sbix")
     table.version = 1
     table.flags = 1
-    table.strikes = {40: strike}
+    table.strikes = {20: small, 40: strike}
     fb.font["sbix"] = table
     fb.save(os.path.join(OUT, "emoji-sbix.ttf"))
 

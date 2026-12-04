@@ -240,32 +240,64 @@ namespace
     void alphaToField (const std::vector<uint8_t>& rgba, int w, int h, int spread, std::vector<uint8_t>& field)
     {
         const int fw = w + 2 * spread, fh = h + 2 * spread;
-        auto inside = [&] (int x, int y)
+        // further than the search for the outline reaches
+        const int far = spread + 1;
+
+        // Which texels of the field are inside the shape, and how far along
+        // its row each one is from the nearest texel inside and the nearest
+        // outside. Everything beyond the field is outside.
+        std::vector<uint8_t> in ((size_t)fw * fh, 0);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                in [(size_t)(y + spread) * fw + x + spread] = rgba [((size_t)y * w + x) * 4 + 3] >= 128;
+        std::vector<int> to_in ((size_t)fw * fh), to_out ((size_t)fw * fh);
+        for (int y = 0; y < fh; ++y)
         {
-            x -= spread; y -= spread;
-            return x >= 0 && y >= 0 && x < w && y < h && rgba [((size_t)y * w + x) * 4 + 3] >= 128;
-        };
+            const uint8_t* row = &in [(size_t)y * fw];
+            int* ri = &to_in [(size_t)y * fw];
+            int* ro = &to_out [(size_t)y * fw];
+            int li = far, lo = 0;
+            for (int x = 0; x < fw; ++x)
+            {
+                li = std::min (li + 1, far);
+                lo = std::min (lo + 1, far);
+                (row [x] ? li : lo) = 0;
+                ri [x] = li;
+                ro [x] = lo;
+            }
+            li = far; lo = 0;
+            for (int x = fw - 1; x >= 0; --x)
+            {
+                li = std::min (li + 1, far);
+                lo = std::min (lo + 1, far);
+                (row [x] ? li : lo) = 0;
+                ri [x] = std::min (ri [x], li);
+                ro [x] = std::min (ro [x], lo);
+            }
+        }
+
         field.assign ((size_t)fw * fh, 0);
         for (int y = 0; y < fh; ++y)
             for (int x = 0; x < fw; ++x)
             {
-                // the nearest texel on the other side of the outline
-                const bool in = inside (x, y);
-                int best = (spread + 1) * (spread + 1);
+                // the nearest texel on the other side of the outline: the
+                // nearest of each row above and below, no further than the spread
+                const bool inside = in [(size_t)y * fw + x] != 0;
+                const std::vector<int>& other = inside ? to_out : to_in;
+                int best = far * far;
                 for (int dy = -spread; dy <= spread; ++dy)
                 {
                     if (dy * dy >= best)
                         continue;
-                    for (int dx = -spread; dx <= spread; ++dx)
-                    {
-                        const int d = dx * dx + dy * dy;
-                        if (d < best && inside (x + dx, y + dy) != in)
-                            best = d;
-                    }
+                    const int yy = y + dy;
+                    const int along = (yy < 0 || yy >= fh) ? (inside ? 0 : far) : other [(size_t)yy * fw + x];
+                    if (along > spread)
+                        continue;
+                    best = std::min (best, dy * dy + along * along);
                 }
                 // the outline runs half a texel before that texel's centre
                 const float dist = std::min (sqrtf ((float)best) - 0.5f, (float)spread);
-                const float value = 128.f + (in ? dist : -dist) * 128.f / (float)spread;
+                const float value = 128.f + (inside ? dist : -dist) * 128.f / (float)spread;
                 field [(size_t)y * fw + x] = (uint8_t)std::max (0.f, std::min (255.f, value + 0.5f));
             }
     }

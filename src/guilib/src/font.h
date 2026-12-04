@@ -90,6 +90,9 @@ namespace gui
 		/// Whether the font has a glyph for the character.
 		bool isCodepointAvailable (utf32 cp) const { return getCodepointGlyph(cp) != 0; }
 
+		/// True when a second, colour font draws this font's emoji.
+		bool hasEmojiFont () const { return m_emojiBase != 0xFFFFFFFFu; }
+
 		/// Draws text; with effects, their layers go under all of its glyphs.
 		size_t drawText (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, 
 						TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f,
