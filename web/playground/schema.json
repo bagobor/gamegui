@@ -14,6 +14,7 @@
         "Font",
         "Formatting",
         "Spacing",
+        "Overflow",
         "Centred"
       ],
       "events": []
@@ -260,6 +261,8 @@
         "Password",
         "Numeric",
         "ReadOnly",
+        "CaretBlink",
+        "Placeholder",
         "FrameImagery"
       ],
       "events": [],
@@ -658,6 +661,8 @@
         "Password",
         "Numeric",
         "ReadOnly",
+        "CaretBlink",
+        "Placeholder",
         "FrameImagery"
       ],
       "events": [],
@@ -995,6 +1000,10 @@
     "LayoutIgnore": [
       "true",
       "false"
+    ],
+    "Overflow": [
+      "clip",
+      "ellipsis"
     ]
   },
   "propertyAttributes": {

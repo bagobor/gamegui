@@ -25,24 +25,10 @@ namespace gui
 	{
 		bool isLead(wchar_t c) { return (unsigned)c >= 0xD800 && (unsigned)c <= 0xDBFF; }
 
-		/// One flag per offset 0..length: true where a grapheme cluster
-		/// starts or the text ends (Unicode's extended grapheme clusters, so
-		/// a surrogate pair, a letter with its combining marks, a flag, an
-		/// emoji with its skin tone or a ZWJ sequence is one character).
+		/// Where the characters (grapheme clusters) of the text start.
 		std::vector<bool> clusterBounds(const std::wstring& text)
 		{
-			const size_t len = text.length();
-			std::vector<bool> bounds(len + 1, false);
-			bounds[0] = bounds[len] = true;
-			if (len < 2)
-				return bounds;
-			std::vector<utf16_t> units(text.begin(), text.end());
-			std::vector<char> brks(len);
-			set_graphemebreaks_utf16(units.data(), len, nullptr, brks.data());
-			// brks[i] is the break after unit i
-			for (size_t i = 0; i + 1 < len; ++i)
-				bounds[i + 1] = brks[i] == GRAPHEMEBREAK_BREAK;
-			return bounds;
+			return graphemeBounds(text);
 		}
 
 		/// The caret position one character (grapheme cluster) before pos.
@@ -900,6 +886,19 @@ namespace gui
 			rc.offset(point(0.f, offset));
 
 			m_font->drawText(outtext, rc, 1.0f, clip, m_format, m_foreColor, 1.f, 1.f, textEffects());
+
+			// an empty box says what belongs in it
+			if (outtext.empty() && !m_placeholder.empty())
+			{
+				Color muted = m_foreColor;
+				muted.setAlpha(muted.getAlpha() * 0.5f);
+				const std::wstring hint = UTF8ToUTF16(m_placeholder);
+				Rect place(rc);
+				place.setWidth(m_font->getFormattedTextExtent(hint, Rect(), m_format));
+				place.setPosition(point(finalRect.m_left + 4.f, place.m_top));
+				m_font->drawText(hint, place, 1.0f, clip, m_format,
+					m_system.getSchemeColor("placeholderText", muted), 1.f, 1.f);
+			}
 		}	
 
 		if(m_caretImg && m_focus && !m_readOnly && m_caretShown)
@@ -949,6 +948,11 @@ namespace gui
 		if(!setting.empty())
 		{
 			setCaretBlink((float)atof(setting.first_child().value()));
+		}
+		setting = node("Placeholder");
+		if(!setting.empty())
+		{
+			m_placeholder = setting.first_child().value();
 		}
 		setting = node("MaxLength");
 		if(!setting.empty())

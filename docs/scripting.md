@@ -467,6 +467,8 @@ bar:updateLayout()
 | Class | Member | Access | Meaning |
 | --- | --- | --- | --- |
 | `StaticText` | `text` | read/write | The text |
+| | `overflow` | read/write | `"clip"` or `"ellipsis"`: the `Overflow` property |
+| | `textCut` | read | Whether a label with `overflow` `"ellipsis"` shows less than its text at its size now |
 | | `font` | read/write | Name of the font |
 | | `formatting` | read/write | One of the `Font.*` [constants](#constants) |
 | | `spacing` | read/write | The font spacing; the font is shared between windows |
@@ -484,6 +486,7 @@ bar:updateLayout()
 | | `selectAll()` | method | Selects the whole text and puts the caret at its end |
 | | `setCaretPos(position)` | method | Moves the caret, kept inside the text; a position inside a character moves to its start |
 | | `readOnly` | read/write | The `ReadOnly` property: the user can select and scroll the text and not change it |
+| | `placeholder` | read/write | The `Placeholder` property: text an empty box shows |
 | | `caretBlink` | read/write | Seconds the caret shows and hides for while focused; 0 keeps it shown |
 | | `getText()`, `setText(text)`, `getPassword()`, `setPassword(bool)`, `isNumeric()`, `setNumeric(bool)` | methods | The properties as methods |
 | `Combobox` | `AddItem(text)` | method | Adds a row to the drop-down list |

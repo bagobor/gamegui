@@ -352,6 +352,113 @@ namespace
 		edit.setPassword(false);
 	}
 
+	struct ProbeLabel : gui::Label
+	{
+		using gui::Label::Label;
+		/// what the label draws in an area of this size
+		std::wstring shown(float w, float h)
+		{
+			gui::Font::SpacingScope spacing(m_font.get(), m_spacing);
+			return fittedText(gui::Size(w, h));
+		}
+		float extent(const std::wstring& t) { return m_font->getTextExtent(t); }
+		size_t lines(const std::wstring& t, float w) { return m_font->getFormattedLineCount(t, gui::Rect(0.f, 0.f, w, 0.f), m_format); }
+		float lineHeight() { return m_font->getLineSpacing(); }
+	};
+
+	void test_label_ellipsis()
+	{
+		Fixture fx;
+		ProbeLabel label(fx.system, "Cut");
+		label.setFont("Default");
+		const std::wstring dots = L"\x2026";
+		const std::string text = "Hello wonderful world";
+		const std::wstring wide = gui::UTF8ToUTF16(text);
+		label.setText(text);
+		const float full = label.extent(wide);
+		const float line = label.lineHeight();
+
+		// clipped, as before, unless asked
+		CHECK(label.shown(full / 2, line) == wide, "ellipsis: a label clips its text by default");
+		label.setOverflow(gui::OverflowEllipsis);
+		CHECK(label.shown(full + 1.f, line) == wide, "ellipsis: text that fits is drawn whole");
+		label.setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(full + 1.f, line)));
+		CHECK(!label.isTextCut(), "ellipsis: and is not reported as cut");
+
+		const std::wstring half = label.shown(full / 2, line);
+		CHECK(half.size() > 1 && half.size() < wide.size() && half.back() == dots[0], "ellipsis: text too wide ends in an ellipsis");
+		CHECK(wide.compare(0, half.size() - 1, half, 0, half.size() - 1) == 0, "ellipsis: before it comes the start of the text");
+		CHECK(label.extent(half) <= full / 2, "ellipsis: and the whole fits the label");
+		CHECK(half.size() < 2 || half[half.size() - 2] != L' ', "ellipsis: no space is left before it");
+		label.setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(full / 2, line)));
+		CHECK(label.isTextCut(), "ellipsis: a cut text is reported");
+		CHECK(label.getText() == text, "ellipsis: the label still holds the whole text");
+
+		// the cut comes after "Hello " at this width: the space goes
+		const std::wstring hello = label.shown(label.extent(L"Hello w") + label.extent(dots) - 1.f, line);
+		CHECK(hello == L"Hello" + dots, "ellipsis: a cut after a space drops the space");
+
+		// no room for anything: the ellipsis alone
+		CHECK(label.shown(1.f, line) == dots, "ellipsis: with no room the ellipsis is all there is");
+
+		// each line of a text with line breaks is cut on its own
+		label.setText("short\nA line much too long to fit");
+		const std::wstring two = label.shown(label.extent(L"A line much"), line * 2);
+		CHECK(two.compare(0, 6, L"short\n") == 0 && two.back() == dots[0], "ellipsis: only the line that is too long is cut");
+
+		// never inside a character: a family of four people is 11 units
+		const std::string family = "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7\xE2\x80\x8D\xF0\x9F\x91\xA6";
+		label.setText(family + family + family);
+		const std::wstring three = gui::UTF8ToUTF16(family + family + family);
+		bool whole = true;
+		for (float w = 1.f; w < label.extent(three); w += 1.f)
+		{
+			const std::wstring cut = label.shown(w, line);
+			whole = whole && (cut.size() - 1) % 11 == 0;
+		}
+		CHECK(whole, "ellipsis: a cut never falls inside a character");
+
+		// wrapped text: the last line that fits ends in the ellipsis
+		label.setTextFormatting(gui::WordWrapLeftAligned);
+		const std::string para = "one two three four five six seven eight nine ten eleven twelve";
+		label.setText(para);
+		const float narrow = label.extent(L"one two three");
+		const size_t needed = label.lines(gui::UTF8ToUTF16(para), narrow);
+		if (!CHECK(needed > 2, "ellipsis: the paragraph wraps into more than two lines")) return;
+		const std::wstring wrapped = label.shown(narrow, line * 2);
+		CHECK(wrapped.back() == dots[0] && label.lines(wrapped, narrow) <= 2, "ellipsis: wrapped text is cut to the lines that fit");
+		CHECK(wrapped.size() > 10, "ellipsis: and keeps what fits before the cut");
+		CHECK(label.shown(narrow, line * (float)needed) == gui::UTF8ToUTF16(para), "ellipsis: wrapped text that fits is drawn whole");
+	}
+
+	void test_editbox_placeholder()
+	{
+		Fixture fx;
+		gui::Editbox* edit = dynamic_cast<gui::Editbox*>(
+			fx.system.loadXml(fx.system.getRootWindow(), "base\\editbox.xml"));
+		if (!CHECK(edit != nullptr, "placeholder: makes an editbox")) return;
+		edit->setArea(gui::Rect(gui::point(10.f, 10.f), gui::Size(200.f, 24.f)));
+		edit->setText("");
+
+		auto quads = [&]()
+		{
+			edit->invalidate();
+			fx.system.draw();
+			fx.system.render();
+			return fx.device.quadsDrawn;
+		};
+		const size_t empty = quads();
+		edit->setPlaceholder("abc");
+
+		CHECK(edit->getPlaceholder() == "abc", "placeholder: the text is kept");
+		CHECK(quads() == empty + 3, "placeholder: an empty box draws its placeholder");
+		CHECK(edit->getText().empty(), "placeholder: which is not the box's text");
+		edit->onChar(L"x");
+		CHECK(quads() == empty + 1, "placeholder: typed text takes its place");
+		edit->setText("");
+		CHECK(quads() == empty + 3, "placeholder: and it is back when the box is empty again");
+	}
+
 	void test_load_non_root()
 	{
 		Fixture fx;
@@ -389,6 +496,8 @@ int main(int argc, char** argv)
 	test_password_mask();
 	test_password_rescroll();
 	test_editbox_clusters();
+	test_label_ellipsis();
+	test_editbox_placeholder();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

@@ -15,6 +15,7 @@
 	     Windows and scripts ask for them by name (gui:schemeColor). -->
 	<Colors>
 		<Color name="text" value="0.110 0.110 0.110 1" />
+		<Color name="placeholderText" value="0.110 0.110 0.110 0.5" />
 		<Color name="captionText" value="1 1 1 1" />
 		<Color name="menuText" value="0.110 0.110 0.110 1" />
 		<Color name="menuSelectedText" value="0.110 0.110 0.110 1" />

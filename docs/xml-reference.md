@@ -465,7 +465,8 @@ names.
 `<Colors>` names the text colours that go with the skin, since text is not in the imageset. `text`
 is the colour a window starts with (black without it) and `captionText` the colour of a frame
 window's title (black without it, or the window's own `CaptionColor`); the context menu asks for `menuText` and
-`menuSelectedText`. A script reads any of them with `gui:schemeColor("tooltipText", Color(0, 0, 0,
+`menuSelectedText`, and an empty edit box draws its `Placeholder` in `placeholderText` (its own
+colour at half strength without it). A script reads any of them with `gui:schemeColor("tooltipText", Color(0, 0, 0,
 1))`, the second argument being what it gets from a scheme that has no such colour, and C++ with
 `System::getSchemeColor`.
 

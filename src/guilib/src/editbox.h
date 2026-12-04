@@ -66,6 +66,11 @@ namespace gui
 		/// at a character. Nothing in a read-only box.
 		void paste();
 
+		/// Text an empty box shows in a muted colour, to say what belongs in
+		/// it. It is no part of the box's text.
+		void setPlaceholder(const std::string& text) { m_placeholder = text; invalidate(); }
+		const std::string& getPlaceholder() const { return m_placeholder; }
+
 		/// A read-only box shows, selects and scrolls its text; the user
 		/// cannot change it.
 		void setReadOnly(bool readOnly) { if (m_readOnly != readOnly) invalidate(); m_readOnly = readOnly; }
@@ -136,6 +141,7 @@ namespace gui
 		float	m_caretBlink = 0.f;
 		float	m_caretTime = 0.f;
 		bool	m_caretShown = true;
+		std::string m_placeholder;
 	};
 
 	class  KeyBinder : public Label

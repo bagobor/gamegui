@@ -211,7 +211,8 @@ namespace gui
 				.reg("Text", &Label::getText, &Label::setText)
 				.reg("Font", &Label::getFontName, setFontName)
 				.reg("Formatting", &Label::getTextFormatting, &Label::setTextFormatting)
-				.reg("Spacing", &Label::getSpacing, &Label::setSpacing);
+				.reg("Spacing", &Label::getSpacing, &Label::setSpacing)
+				.reg("Overflow", &Label::getOverflowName, &Label::setOverflowName);
 
 			registry::class_<Button>("Button").base<Label>();
 			registry::class_<ImageButton>("ImageButton").base<Button>();
@@ -224,6 +225,7 @@ namespace gui
 				.reg("Password", &Editbox::getPassword, &Editbox::setPassword)
 				.reg("Numeric", &Editbox::isNumeric, &Editbox::setNumeric)
 				.reg("ReadOnly", &Editbox::getReadOnly, &Editbox::setReadOnly)
+				.reg("Placeholder", &Editbox::getPlaceholder, &Editbox::setPlaceholder)
 				.reg("CaretBlink", &Editbox::getCaretBlink, &Editbox::setCaretBlink);
 			registry::class_<Combobox>("Combobox").base<Editbox>();
 			registry::class_<KeyBinder>("KeyBinder").base<Label>();

@@ -94,6 +94,17 @@ keyup COMMAND
 lua Gallery.expect("TestWindow.TestNumeric", "4212")
 lua to_editbox(gui:find("TestWindow.TestEdit")).text = "Edit me 😀12"
 
+# Placeholder: an empty box shows it and still reads as empty
+lua local e = to_editbox(gui:find("TestWindow.TestNumeric")); e.placeholder = "digits"; e.text = ""
+lua Gallery.expect("TestWindow.TestNumeric", "")
+lua assert(to_editbox(gui:find("TestWindow.TestNumeric")).placeholder == "digits")
+lua to_editbox(gui:find("TestWindow.TestNumeric")).text = "4212"
+
+# Ellipsis: a label too narrow for its text cuts it and says so
+lua local l = to_label(gui:find("TestWindow.NumericLabel")); assert(not l.textCut); l.overflow = "ellipsis"; l.text = "Numeric, a label far too long"
+lua assert(to_label(gui:find("TestWindow.NumericLabel")).textCut, "the label does not report its cut text")
+lua local l = to_label(gui:find("TestWindow.NumericLabel")); l.text = "Numeric"; assert(not l.textCut); l.overflow = "clip"
+
 # Key binder
 click TestWindow.TestBinder
 key K

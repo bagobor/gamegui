@@ -178,6 +178,7 @@ wide as its widest line and as tall as its lines.
 | `Font` | font | The font; see the attributes below |
 | `Formatting` | formatting | Horizontal alignment and word wrap. The template sets `Centred` |
 | `Spacing` | number | Spacing between letters, as a factor. Only this window's text uses it, not the font's other users |
+| `Overflow` | `clip` or `ellipsis` | What happens to text that does not fit. `clip`, the default, draws what fits. `ellipsis` ends a line that is too wide with `…`, and wrapped text with more lines than the label is high ends its last line that fits with it. The cut never falls inside a character, and a space before it is dropped. Plain labels only: buttons and boxes ignore it |
 | `Centred` | bool | `true` (the initial value) centres the text block vertically in the area. With `false` the label changes its own height to fit the lines whenever its text is set from script |
 
 `<Font>` takes three optional attributes for a plain drop shadow, which is the text drawn once
@@ -190,6 +191,23 @@ shadow.
 | `shadow` | `true` or `1` | Draws the shadow |
 | `shadow_scale` | `width height` | Scale of the shadow text |
 | `shadow_offset` | `x y`, whole numbers | Offset of the shadow text |
+
+A label with `Overflow` `ellipsis` still holds its whole text. A script asks `textCut` whether the
+label shows less than that, for instance to give it a tooltip with all of it:
+
+```xml
+<Label name="Title" file="base\label.xml">
+	<Properties>
+		<Area>16 16 120 16</Area>
+		<Formatting>LeftAligned</Formatting>
+		<Overflow>ellipsis</Overflow>
+		<Text>A title too long for its place</Text>
+	</Properties>
+	<Events>
+		<On_TooltipShow>if this.textCut then gui.tooltip.text = this.text end</On_TooltipShow>
+	</Events>
+</Label>
+```
 
 A label raises no events of its own.
 
@@ -529,6 +547,7 @@ A single line of editable text with a caret and a selection. Template: `base\edi
 | `Password` | bool | Shows `*` in place of every character: an emoji sequence or a letter with its accents is one |
 | `Numeric` | bool | Accepts digits only (the gallery test types `a1b2` and gets `12`) |
 | `ReadOnly` | bool | Refuses typing and deleting; the caret still moves and text can be selected |
+| `Placeholder` | text | Shown in an empty box in a muted colour (the scheme's `placeholderText`, or `Forecolor` at half strength), to say what belongs in it. It is not the box's text |
 | `CaretBlink` | seconds | While the box has the keyboard focus, the caret shows and hides every this many seconds; `0` (the default) keeps it shown |
 
 The text is always left aligned: `Formatting` is ignored.
