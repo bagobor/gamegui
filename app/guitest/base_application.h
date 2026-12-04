@@ -108,7 +108,10 @@ private:
 	bool writeScreenshot(const std::string& filename, const std::vector<unsigned char>& pixels);
 
 	std::unique_ptr<Graphics> m_graphics;
+protected:
+	/// The application reads and sets the system clipboard through it.
 	GLFWwindow* window;
+private:
 	std::vector<std::string> m_shots;
 	std::string m_exitShot;
 	bool m_exitShotSaved = false;

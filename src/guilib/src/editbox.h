@@ -54,6 +54,18 @@ namespace gui
 		/// Selects the whole text and puts the caret at its end.
 		void selectAll();
 
+		/// Puts the selected text on the system's clipboard. A password box
+		/// copies nothing, and neither does a box with no selection.
+		void copy();
+		/// copy(), then removes the selection. Nothing in a read-only or a
+		/// password box.
+		void cut();
+		/// Puts the clipboard's text in place of the selection, or at the
+		/// caret. Line breaks and tabs become spaces, a numeric box refuses
+		/// text that is not all digits, and text past MaxLength is cut off
+		/// at a character. Nothing in a read-only box.
+		void paste();
+
 		/// A read-only box shows, selects and scrolls its text; the user
 		/// cannot change it.
 		void setReadOnly(bool readOnly) { if (m_readOnly != readOnly) invalidate(); m_readOnly = readOnly; }
@@ -90,6 +102,9 @@ namespace gui
 		size_t	wordTarget(bool forward) const;
 		void	handleDelete();
 		void	handleBackspace();
+		/// Puts units in place of the selection, or at the caret, and the
+		/// caret after them. The caller has checked that they fit.
+		void	replaceSelection(const std::wstring& units);
 
 		/// The text as drawn: in a password box one mask per character (a
 		/// grapheme cluster, such as an emoji sequence, is one).

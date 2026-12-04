@@ -16,6 +16,23 @@
 
 using namespace gui;
 
+namespace
+{
+	/// The system clipboard, through GLFW.
+	struct GlfwClipboard : gui::clipboard
+	{
+		explicit GlfwClipboard(GLFWwindow* w) : window(w) {}
+		std::string getText() override
+		{
+			// GLFW reports "no text on the clipboard" as an error: not one of the GUI's
+			const char* text = glfwGetClipboardString(window);
+			return text ? text : "";
+		}
+		void setText(const std::string& text) override { glfwSetClipboardString(window, text.c_str()); }
+		GLFWwindow* window;
+	};
+}
+
 ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api, bool vsync, const std::string& scheme)
 	: BaseApplicationGLFW(w, h, title, api, vsync)
 	, m_data_dir(data_dir)
@@ -82,6 +99,10 @@ void ApplicationGUI::createGUISystem()
 	m_system = std::make_shared<System>(*m_render, m_scheme, nullptr, *m_log);
 	// GLFW reports presses only: the library pairs them into double clicks
 	m_system->setDoubleClickTime(0.4f);
+	// A replay keeps the library's own clipboard: a test must not replace
+	// what the user has copied.
+	if (!m_replaying)
+		m_system->setClipboard(std::make_shared<GlfwClipboard>(window));
 
 	if(m_system)
 	{
@@ -244,6 +265,9 @@ bool ApplicationGUI::loadInputScript(const std::string& filename)
 	m_scriptLine = 0;
 	m_scriptWait = 0;
 	m_replaying = true;
+	// a replay must not replace what the user has copied
+	if (m_system)
+		m_system->setClipboard(nullptr);
 	return true;
 }
 

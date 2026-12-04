@@ -363,6 +363,141 @@ namespace
 		fx.mouseDouble();
 		CHECK(edit.selStart() == 0 && edit.selEnd() == 7, "mouse: a double click in a password box selects it all");
 	}
+
+	struct TestClipboard : gui::clipboard
+	{
+		std::string text;
+		int sets = 0;
+		std::string getText() override { return text; }
+		void setText(const std::string& t) override { text = t; ++sets; }
+	};
+
+	void test_editbox_clipboard()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+
+		// with no host clipboard the system keeps the text
+		edit.setText("hello world");
+		edit.setSelection(0, 5);
+		fx.chord(K::K_CONTROL, K::K_C);
+		CHECK(fx.system.getClipboardText() == "hello", "clipboard: the command key and C copy the selection");
+		CHECK(edit.getText() == "hello world", "clipboard: copying changes nothing");
+		fx.key(K::K_END);
+		fx.chord(K::K_CONTROL, K::K_V);
+		CHECK(edit.getText() == "hello worldhello", "clipboard: the command key and V paste at the caret");
+		edit.setSelection(0, 6);
+		fx.chord(K::K_CONTROL, K::K_X);
+		CHECK(edit.getText() == "worldhello" && fx.system.getClipboardText() == "hello ",
+			"clipboard: the command key and X cut the selection");
+		fx.type(L"_");
+		CHECK(edit.getText() == "_worldhello", "clipboard: the caret is where the cut text was");
+		edit.selectAll();
+		fx.chord(K::K_CONTROL, K::K_V);
+		CHECK(edit.getText() == "hello ", "clipboard: pasting replaces the selection");
+		fx.type(L"!");
+		CHECK(edit.getText() == "hello !", "clipboard: the caret is after the pasted text");
+
+		// a host clipboard takes over
+		std::shared_ptr<TestClipboard> clip = std::make_shared<TestClipboard>();
+		fx.system.setClipboard(clip);
+		clip->text = "from host";
+		edit.setText("");
+		fx.chord(K::K_CONTROL, K::K_V);
+		CHECK(edit.getText() == "from host", "clipboard: text comes from the host's clipboard");
+		edit.setSelection(0, 4);
+		fx.chord(K::K_CONTROL, K::K_C);
+		CHECK(clip->text == "from" && clip->sets == 1, "clipboard: and goes to it");
+
+		// nothing selected: the clipboard is left alone
+		edit.clearSelection();
+		fx.chord(K::K_CONTROL, K::K_C);
+		fx.chord(K::K_CONTROL, K::K_X);
+		CHECK(clip->text == "from" && clip->sets == 1, "clipboard: copying no selection keeps the clipboard");
+
+		// the older shortcuts
+		edit.setText("abc");
+		edit.selectAll();
+		fx.chord(K::K_CONTROL, K::K_INSERT);
+		CHECK(clip->text == "abc", "clipboard: Control and Insert copy");
+		fx.key(K::K_END);
+		fx.chord(K::K_SHIFT, K::K_INSERT);
+		CHECK(edit.getText() == "abcabc", "clipboard: Shift and Insert paste");
+		edit.setSelection(0, 2);
+		fx.chord(K::K_SHIFT, K::K_DELETE);
+		CHECK(edit.getText() == "cabc" && clip->text == "ab", "clipboard: Shift and Delete cut");
+
+		// one line only
+		clip->text = "a\r\nb\tc\x01" "d";
+		edit.setText("");
+		edit.paste();
+		CHECK(edit.getText() == "a b cd", "clipboard: line breaks and tabs paste as spaces, control characters not at all");
+
+		// MaxLength cuts the pasted text, never inside a character
+		const std::string face = "\xF0\x9F\x98\x80";
+		edit.setMaxLength(5);
+		edit.setText("abc");
+		clip->text = "defgh";
+		edit.paste();
+		CHECK(edit.getText() == "abcde", "clipboard: pasted text is cut at MaxLength");
+		edit.setMaxLength(4);
+		edit.setText("abc");
+		clip->text = face + "x";
+		edit.paste();
+		CHECK(edit.getText() == "abc", "clipboard: a pair that does not fit is not pasted by half");
+		edit.selectAll();
+		clip->text = "wxyz12";
+		edit.paste();
+		CHECK(edit.getText() == "wxyz", "clipboard: the selection it replaces makes room");
+		edit.setMaxLength(100);
+
+		// a numeric box takes digits only
+		edit.setText("");
+		edit.setNumeric(true);
+		fx.type(L"12");
+		clip->text = "3a";
+		edit.paste();
+		CHECK(edit.getText() == "12", "clipboard: a numeric box refuses text that is not all digits");
+		clip->text = "34";
+		edit.paste();
+		CHECK(edit.getText() == "1234", "clipboard: and takes digits");
+		edit.setNumeric(false);
+
+		// a password box gives nothing to the clipboard
+		edit.setText("secret");
+		edit.setPassword(true);
+		clip->text = "kept";
+		edit.selectAll();
+		fx.chord(K::K_CONTROL, K::K_C);
+		fx.chord(K::K_CONTROL, K::K_X);
+		CHECK(clip->text == "kept" && edit.getText() == "secret", "clipboard: a password box copies and cuts nothing");
+		fx.key(K::K_END);
+		fx.chord(K::K_CONTROL, K::K_V);
+		CHECK(edit.getText() == "secretkept", "clipboard: it still takes pasted text");
+		edit.setPassword(false);
+
+		// a read-only box copies, and neither cuts nor pastes
+		edit.setText("fixed");
+		edit.setReadOnly(true);
+		edit.selectAll();
+		fx.chord(K::K_CONTROL, K::K_C);
+		CHECK(clip->text == "fixed", "clipboard: a read-only box copies");
+		clip->text = "new";
+		fx.chord(K::K_CONTROL, K::K_X);
+		fx.chord(K::K_CONTROL, K::K_V);
+		CHECK(edit.getText() == "fixed" && clip->text == "new", "clipboard: and neither cuts nor pastes");
+		edit.setReadOnly(false);
+
+		// the letter alone does none of this
+		edit.setText("abc");
+		edit.selectAll();
+		fx.key(K::K_X);
+		fx.key(K::K_V);
+		CHECK(edit.getText() == "abc", "clipboard: X and V without the command key do nothing");
+
+		fx.system.setClipboard(nullptr);
+		CHECK(fx.system.getClipboardText() == "hello ", "clipboard: without the host's the system's own text is back");
+	}
 }
 
 int main(int argc, char** argv)
@@ -381,6 +516,7 @@ int main(int argc, char** argv)
 	test_editbox_words();
 	test_editbox_select_all();
 	test_editbox_mouse();
+	test_editbox_clipboard();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

@@ -93,6 +93,17 @@ namespace
 		unsigned errors = 0;
 	};
 
+	/// The page's clipboard, as far as the worker sees it: the page hands
+	/// over the text of a paste event before the paste key, and collects
+	/// copied text after each key (gg_take_clipboard).
+	struct PageClipboard : gui::clipboard
+	{
+		std::string text;
+		bool changed = false;
+		std::string getText() override { return text; }
+		void setText(const std::string& t) override { text = t; changed = true; }
+	};
+
 	struct Playground
 	{
 		std::shared_ptr<OverlayFilesystem> fs;
@@ -100,6 +111,18 @@ namespace
 		std::shared_ptr<RenderDeviceSoftware> device;
 		std::shared_ptr<gui::Renderer> renderer;
 		std::shared_ptr<gui::System> system;
+		std::shared_ptr<PageClipboard> clipboard = std::make_shared<PageClipboard>();
+		bool macKeys = false;		// Command and Option, not Control
+
+		void applyKeys()
+		{
+			if (!system)
+				return;
+			if (macKeys)
+				system->setShortcutKeys(gui::WIN, gui::MENU);
+			else
+				system->setShortcutKeys(gui::CONTROL, gui::CONTROL);
+		}
 
 		int width = 0, height = 0;	// GUI units (CSS pixels)
 		float scale = 1.f;			// buffer pixels per GUI unit
@@ -181,6 +204,10 @@ EMSCRIPTEN_KEEPALIVE int gg_init(int width, int height, float scale)
 		g.renderer->setPixelScale(g.scale);
 
 		g.system = std::make_shared<gui::System>(*g.renderer, "default", nullptr, g.log);
+		g.system->setClipboard(g.clipboard);
+		// the browser reports presses only
+		g.system->setDoubleClickTime(0.4f);
+		g.applyKeys();
 		g.showCursor();
 	}) ? 1 : 0;
 }
@@ -346,6 +373,47 @@ EMSCRIPTEN_KEEPALIVE void gg_char(unsigned int codepoint)
 		e.text.code = codepoint;
 		g.send(e);
 	});
+}
+
+/// mac: the page runs on an Apple system, where shortcuts take Command and
+/// words take Option.
+EMSCRIPTEN_KEEPALIVE void gg_set_keys(int mac)
+{
+	g.macKeys = mac != 0;
+	g.applyKeys();
+}
+
+/// The text of a paste event: put on the GUI's clipboard, then pasted with
+/// the command key and V, as if typed.
+EMSCRIPTEN_KEEPALIVE void gg_paste(const char* text)
+{
+	if (!g.system)
+		return;
+	guarded("paste", [&] {
+		g.clipboard->text = text ? text : "";
+		const gui::EventArgs::Keys command = g.macKeys ? gui::EventArgs::K_LWIN : gui::EventArgs::K_CONTROL;
+		// the page may have sent the command key down already: once more does no harm
+		const gui::EventArgs::Keys keys[] = { command, gui::EventArgs::K_V };
+		for (int down = 1; down >= 0; --down)
+			for (int i = 0; i < 2; ++i)
+			{
+				gui::event e = { 0 };
+				e.type = gui::event_keyboard | (down ? gui::event_key_down : gui::event_key_up);
+				// released in the opposite order
+				e.keyboard.key = keys[down ? i : 1 - i];
+				g.send(e);
+			}
+	});
+}
+
+/// The text the GUI copied since the last call, or null when it copied
+/// nothing. The page writes it to the real clipboard.
+EMSCRIPTEN_KEEPALIVE const char* gg_take_clipboard()
+{
+	if (!g.clipboard->changed)
+		return nullptr;
+	g.clipboard->changed = false;
+	return g.clipboard->text.c_str();
 }
 
 /// The canvas lost the keyboard.

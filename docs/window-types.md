@@ -547,9 +547,14 @@ Apple systems and Control elsewhere; see [Host input](host-input.md#shortcut-key
 | word key + Left, Right | Move to the start of the word before the caret or the end of the word after it. Spaces and punctuation are stepped over. A password box moves to the start or the end |
 | Shift + any of the above | Extend the selection from where it started |
 | command key + A | Select all |
+| command key + C, X, V | Copy, cut, paste through the [clipboard](host-input.md#clipboard). Where the command key is Control, also Control+Insert, Shift+Delete and Shift+Insert |
 | Backspace, Delete | Remove the selection, or the character before or after the caret |
 | word key + Backspace, Delete | Remove the word before or after the caret |
 | Return | Send `TextAcceptedEvent` to C++ listeners (the property inspector applies the value on it) |
+
+Pasted text becomes one line: line breaks and tabs turn into spaces. Text past `MaxLength` is cut
+off at a character, and a numeric box refuses a paste that is not all digits. A password box copies
+and cuts nothing; a read-only box copies and neither cuts nor pastes.
 
 With the mouse: a press puts the caret, a drag selects, Shift and a press select from the caret
 (or from where the selection started) to the cursor, and a double click selects the word under the

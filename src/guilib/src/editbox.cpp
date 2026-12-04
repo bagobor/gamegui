@@ -381,6 +381,7 @@ namespace gui
 			// the command key and an arrow are Home and End
 			const bool toEdge = command && m_system.getCommandKey() != m_system.getWordKey();
 			const bool selected = m_selectionStart != m_selectionEnd;
+			const bool classic = m_system.getCommandKey() == CONTROL;
 
 			switch(key)
 			{
@@ -415,8 +416,29 @@ namespace gui
 				if (command)
 					selectAll();
 				break;
+			case EventArgs::K_C:
+				if (command)
+					copy();
+				break;
+			case EventArgs::K_X:
+				if (command)
+					cut();
+				break;
+			case EventArgs::K_V:
+				if (command)
+					paste();
+				break;
+			case EventArgs::K_INSERT:
+				// the older shortcuts of keyboards whose command key is Control
+				if (classic && command)
+					copy();
+				else if (classic && shift)
+					paste();
+				break;
 			case EventArgs::K_DELETE:
-				if (!m_readOnly)
+				if (classic && shift && selected)
+					cut();
+				else if (!m_readOnly)
 				{
 					// with the word key, up to the end of the word
 					if (word && !selected)
@@ -530,6 +552,14 @@ namespace gui
 			invalidate();
 			return Label::onChar(text);
 		}
+		replaceSelection(units);
+		invalidate();
+		return Label::onChar(text);
+	}
+
+	void Editbox::replaceSelection(const std::wstring& units)
+	{
+		const size_t len = m_selectionEnd - m_selectionStart;
 		// where the selection was: removing it can join its neighbours into
 		// one character (two lone flag letters), and the caret would snap
 		// to the start of that
@@ -544,8 +574,57 @@ namespace gui
 		// after what was typed, even when it joins the next character (a
 		// ZWJ between two emoji): setCaretPos alone would move to its start
 		setCaretPos(ceilPos(m_editText, at + units.length()));
+	}
+
+	void Editbox::copy()
+	{
+		// a password box would hand its text to anything that reads the clipboard
+		if (m_password || m_selectionStart == m_selectionEnd)
+			return;
+		m_system.setClipboardText(UTF16ToUTF8(m_editText.substr(m_selectionStart, m_selectionEnd - m_selectionStart)));
+	}
+
+	void Editbox::cut()
+	{
+		if (m_readOnly || m_password || m_selectionStart == m_selectionEnd)
+			return;
+		copy();
+		handleDelete();
+		clampCaret();
+		clearSelection();
+	}
+
+	void Editbox::paste()
+	{
+		if (m_readOnly)
+			return;
+
+		// one line: a line break or a tab becomes a space, other control
+		// characters are dropped
+		std::wstring units;
+		for (wchar_t c : UTF8ToUTF16(m_system.getClipboardText()))
+		{
+			if (c == L'\r')
+				continue;
+			if (c == L'\n' || c == L'\t' || c == 0x2028 || c == 0x2029)
+				units += L' ';
+			else if ((unsigned)c >= 0x20 && c != 0x7F)
+				units += c;
+		}
+		if (units.empty() || (m_numeric && !ValidateNumeric(units)))
+			return;
+
+		// what fits is pasted, cut at a character
+		const size_t kept = m_editText.length() - (m_selectionEnd - m_selectionStart);
+		if (kept >= m_maxLength)
+			return;
+		cutText(units, m_maxLength - kept);
+		if (units.empty())
+			return;
+
+		replaceSelection(units);
 		invalidate();
-		return Label::onChar(text);
+		Label::onChar(L"");
 	}
 
 	bool Editbox::onSized(bool update)

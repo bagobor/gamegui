@@ -272,7 +272,7 @@ The global `gui` is the system (class `System`).
 | `getTargetWindow(point)` | The window under a point given in root coordinates |
 | `queryCaptureInput(window)` | Sends all mouse input to one window until the capture ends |
 | `setShowCursor(bool)` | Shows or hides the cursor |
-| `isSysKeyPressed(flag)` | Whether a modifier key is down. The flags are numbers and have no named constants in script: 1 Shift, 2 right Shift, 4 Ctrl, 8 right Ctrl, 16 Alt, 32 right Alt |
+| `isSysKeyPressed(flag)` | Whether a modifier key is down. The flags are numbers and have no named constants in script: 1 Shift, 2 right Shift, 4 Ctrl, 8 right Ctrl, 16 Alt, 32 right Alt, 64 Command or the Windows key |
 | `startDrag(window, offset)` | Starts dragging a window that is `Draggable`; see [Drag and drop](#drag-and-drop) |
 | `stopDrag()` | Asks for the drag to end; returns whether it did |
 | `freezeDrag()`, `unfreezeDrag()` | While frozen, `stopDrag` does nothing |

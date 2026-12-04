@@ -730,6 +730,19 @@ bool System::proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state)
 	return true;
 }
 
+std::string System::getClipboardText()
+{
+	return m_clipboard ? m_clipboard->getText() : m_clipboardText;
+}
+
+void System::setClipboardText(const std::string& text)
+{
+	if (m_clipboard)
+		m_clipboard->setText(text);
+	else
+		m_clipboardText = text;
+}
+
 bool System::isSysKeyPressed(unsigned int key)
 {
 	return (m_sytemkeys & key) > 0;

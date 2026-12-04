@@ -75,6 +75,15 @@ namespace gui
 	};
 	typedef std::shared_ptr<filesystem> filesystem_ptr;
 
+	/// The host's clipboard, as UTF-8 text. A System that is given none
+	/// keeps the text itself: copy and paste then work inside the GUI only.
+	struct clipboard {
+		virtual ~clipboard() {}
+		virtual std::string getText() = 0;
+		virtual void setText(const std::string& text) = 0;
+	};
+	typedef std::shared_ptr<clipboard> clipboard_ptr;
+
 	/// event type flags
 	enum event_type {
 		event_mouse = 0,
@@ -146,6 +155,14 @@ namespace gui
 		unsigned int getWordKey() const { return m_wordKey; }
 		bool isCommandKeyPressed() const { return (m_sytemkeys & m_commandKey) != 0; }
 		bool isWordKeyPressed() const { return (m_sytemkeys & m_wordKey) != 0; }
+
+		/// Where copied text goes and pasted text comes from. Without one
+		/// (the default, or after setClipboard(nullptr)) the system keeps the
+		/// text itself.
+		void setClipboard(clipboard_ptr clip) { m_clipboard = clip; }
+		clipboard_ptr getClipboard() const { return m_clipboard; }
+		std::string getClipboardText();
+		void setClipboardText(const std::string& text);
 
 		/// Seconds within which a second press of the same button, no more
 		/// than a few units from the first, is also reported as a double
@@ -311,6 +328,8 @@ namespace gui
 		std::unique_ptr<RenderHelper>	m_renderHelper;
 
 		filesystem_ptr m_filesystem;
+		clipboard_ptr m_clipboard;
+		std::string m_clipboardText;	// the clipboard of a system with no host one
 
 		ScriptSystem	m_scriptSys;
 

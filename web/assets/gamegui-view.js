@@ -7,9 +7,22 @@
 //   const { ok } = await view.load("playground/layout.xml");
 
 const KEYS_LEFT_TO_THE_PAGE = new Set(["F5", "F11", "F12"]);
+// Shortcuts the GUI takes while the preview has the keyboard: editing and
+// moving in a text box. Every other one stays the browser's. Paste is not
+// here: the browser's paste event brings the text.
+const SHORTCUTS_FOR_THE_GUI = new Set(["a", "c", "x", "z", "y", "insert",
+	"arrowleft", "arrowright", "arrowup", "arrowdown", "home", "end", "backspace", "delete"]);
+const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta"]);
 
 // What a question gets when the engine has stopped or was started again.
 const NO_ANSWER = Object.freeze({ ok: false, errors: 1, text: "", has: false, stopped: true });
+
+/// The key as the engine names it: a Windows virtual-key code, which is what
+/// keyCode holds, but for the right Command key, which reports the code of
+/// the menu key.
+function keyCodeOf(e) {
+	return e.key === "Meta" ? 91 : e.keyCode;
+}
 
 export class GameGuiView {
 	/// options.engine: URL of the directory with playground.js/.wasm/.data.
@@ -145,6 +158,15 @@ export class GameGuiView {
 				resolve(m);
 			break;
 		}
+		case "clipboard":
+			// The GUI copied text. Outside a secure page, or without the
+			// user's leave, the browser refuses: the GUI's own copy still
+			// pastes inside the preview.
+			if (performance.now() <= (this.copyUntil || 0)
+				&& navigator.clipboard && navigator.clipboard.writeText)
+				navigator.clipboard.writeText(m.text).catch(() => {});
+			this.copyUntil = 0;
+			break;
 		case "frame":
 			this.show(m);
 			break;
@@ -338,18 +360,33 @@ export class GameGuiView {
 				c.blur();
 				return;
 			}
-			// Shortcuts are the browser's. AltGr types characters, and Windows
-			// reports it as Ctrl+Alt.
-			const shortcut = (e.metaKey || e.ctrlKey) && !e.getModifierState("AltGraph");
-			if (shortcut || KEYS_LEFT_TO_THE_PAGE.has(e.key))
+			if (KEYS_LEFT_TO_THE_PAGE.has(e.key))
 				return;
-			this.send({ op: "key", key: e.keyCode, down: 1 });
-			if ([...e.key].length === 1)
+			// AltGr types characters, and Windows reports it as Ctrl+Alt.
+			const shortcut = (e.metaKey || e.ctrlKey) && !e.getModifierState("AltGraph")
+				&& !MODIFIERS.has(e.key);
+			if (shortcut && !SHORTCUTS_FOR_THE_GUI.has(e.key.toLowerCase()))
+				return;
+			// a copy or cut shortcut: what the GUI copies on this key press
+			// may go to the browser's clipboard, and nothing else may
+			const k = e.key.toLowerCase();
+			const copies = (shortcut && (k === "c" || k === "x" || k === "insert"))
+				|| (e.shiftKey && k === "delete");
+			if (copies)
+				this.copyUntil = performance.now() + 1000;
+			this.send({ op: "key", key: keyCodeOf(e), down: 1, copies });
+			if (!shortcut && [...e.key].length === 1)
 				this.send({ op: "char", code: e.key.codePointAt(0) });
 			e.preventDefault();
 		});
+		c.addEventListener("paste", (e) => {
+			const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+			if (text)
+				this.send({ op: "paste", text });
+			e.preventDefault();
+		});
 		c.addEventListener("keyup", (e) => {
-			this.send({ op: "key", key: e.keyCode, down: 0 });
+			this.send({ op: "key", key: keyCodeOf(e), down: 0 });
 		});
 		// A finger scrolls the page until the preview is tapped, as the wheel
 		// does; from then on it drags what is under it. Pinching still zooms.

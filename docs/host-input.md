@@ -42,3 +42,30 @@ second kind call `System::setDoubleClickTime(seconds)`, 0.4 in the sample. The l
 second press of the same button within that time and within 4 units of the first as a double click
 too: the control gets `onMouseButton` and then `onMouseDouble`. A third press starts a new pair.
 With the default of 0 only a `mouse_dbclick` event makes a double click.
+
+## Clipboard
+
+Copy, cut and paste go through `gui::clipboard`, two functions over UTF-8 text:
+
+```cpp
+struct MyClipboard : gui::clipboard
+{
+	std::string getText() override;                  // what a paste inserts
+	void setText(const std::string& text) override;  // what a copy or a cut put there
+};
+
+system.setClipboard(std::make_shared<MyClipboard>());
+```
+
+A system that is given none keeps the copied text itself, so copy and paste still work between the
+boxes of one GUI. The sample uses `glfwGetClipboardString` and `glfwSetClipboardString`, and leaves
+the system clipboard alone while it replays a script.
+
+Scripts have no access to the clipboard: a layout from an untrusted source could otherwise read
+whatever the user last copied, or replace it with text of its own. Only the user's copy, cut and
+paste keys reach it. A host that trusts its scripts can bind `System::setClipboardText` and
+`Editbox::copy`, `cut` and `paste` itself.
+
+In the browser the page owns the clipboard. The playground passes the text of the browser's `paste`
+event to the engine, and writes what the GUI copies with `navigator.clipboard.writeText`, and only
+right after a copy or cut key press in the preview.

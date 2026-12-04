@@ -63,6 +63,35 @@ key A
 keyup COMMAND
 text Z
 lua Gallery.expect("TestWindow.TestEdit", "Z")
+# copy, cut and paste (the replay uses the library's own clipboard, not the system's)
+text ab
+keydown SHIFT
+key LEFT
+keyup SHIFT
+keydown COMMAND
+key C
+keyup COMMAND
+key END
+keydown COMMAND
+key V
+key V
+keyup COMMAND
+lua Gallery.expect("TestWindow.TestEdit", "Zabbb")
+keydown COMMAND
+key A
+key X
+keyup COMMAND
+lua Gallery.expect("TestWindow.TestEdit", "")
+keydown COMMAND
+key V
+keyup COMMAND
+lua Gallery.expect("TestWindow.TestEdit", "Zabbb")
+# the numeric box refuses it, the password box takes it and copies nothing back
+click TestWindow.TestNumeric 200 12
+keydown COMMAND
+key V
+keyup COMMAND
+lua Gallery.expect("TestWindow.TestNumeric", "4212")
 lua to_editbox(gui:find("TestWindow.TestEdit")).text = "Edit me 😀12"
 
 # Key binder
