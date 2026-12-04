@@ -190,6 +190,7 @@ namespace gui
 		t.time = 0.0;
 		t.start = now;
 		// the value now counts as written: a first key that holds it writes nothing
+		t.asked = now;
 		t.last = now;
 		t.born = m_serial;
 		t.live = true;
@@ -245,7 +246,7 @@ namespace gui
 				: locate(t).backwards;
 			v = valueAt(t, backwards ? 0.f : t.duration);
 		}
-		if (write(h.index, v))
+		if (write(h.index, v, true))
 			end(h.index, true);
 	}
 
@@ -254,7 +255,7 @@ namespace gui
 		if (!running(h)) return;
 
 		const StyleValue v = m_tracks[h.index].start;
-		if (write(h.index, v))
+		if (write(h.index, v, true))
 			end(h.index, false);
 	}
 
@@ -409,24 +410,62 @@ namespace gui
 		return interpolate(a.value, b.value, eased);
 	}
 
-	bool Animator::write(unsigned index, const StyleValue& value)
+	bool Animator::write(unsigned index, const StyleValue& value, bool command)
 	{
 		Track& t = m_tracks[index];
 		// nothing that is not finite reaches a setter
 		if (!value.finite()) return true;
-		const StyleValue v = withinLimits(value, PropertyTable::instance().entry(t.prop.id));
-		if (v == t.last) return true;
+		const PropertyTable& table = PropertyTable::instance();
+		const PropertyEntry& entry = table.entry(t.prop.id);
+		const StyleValue v = withinLimits(value, entry);
 
 		const BoundProp prop = t.prop;
 		const unsigned generation = t.generation;
-		// before the setter: its handlers may come back in here
+		StyleValue seen;
+		if (command)
+		{
+			if (table.get(prop, seen) && seen == v) return true;
+		}
+		else
+		{
+			if (v == t.asked) return true;
+			// someone else set the property since this track wrote it: the
+			// last writer wins, and that value stays
+			if (table.get(prop, seen) && seen != t.last)
+			{
+				end(index, false);
+				return false;
+			}
+		}
+
+		// the setter's handlers may remove the window, which stays until
+		// the setter has returned, and may come back in here
+		const window_ptr keep = t.target->ptr();
+		WindowBase* const target = t.target;
+		t.asked = v;
 		t.last = v;
 		++m_stats.writes;
 		if (t.layout) ++m_stats.layoutWrites;
 
-		PropertyTable::instance().set(prop, v);
+		table.set(prop, v);
 
-		return m_tracks[index].live && m_tracks[index].generation == generation;
+		if (!m_tracks[index].live || m_tracks[index].generation != generation) return false;
+		if (command || !table.get(prop, seen)) return true;
+		if (entry.kind >= ValueKind::Enum)
+		{
+			// a text kind has many spellings for one value: the one the
+			// property gives back is the one to compare with next time
+			m_tracks[index].last = seen;
+			return true;
+		}
+		if (seen != v)
+		{
+			m_system.logEvent(log::warning, "Animation stopped on window '" + target->getName() + "', property '" + entry.name
+				+ "': the setter did not take the value");
+			end(index, false);
+			return false;
+		}
+		return true;
 	}
 
 	void Animator::advance(unsigned index, float delta)
@@ -441,7 +480,7 @@ namespace gui
 		if (place.before) return;
 
 		const StyleValue v = place.ended && t.options.end == AnimOptions::Restore ? t.start : valueAt(t, place.local);
-		if (!write(index, v)) return;
+		if (!write(index, v, false)) return;
 		if (place.ended)
 			end(index, true);
 	}

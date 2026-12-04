@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -324,6 +325,36 @@ namespace
 
 	float notANumber(float) { return std::nanf(""); }
 
+	// a window whose size handler does what the test tells it
+	struct HookWindow : gui::WindowBase
+	{
+		explicit HookWindow(gui::System& sys, const std::string& name = std::string()) : gui::WindowBase(sys, name) {}
+
+		bool onSized(bool update = true) override
+		{
+			const bool handled = gui::WindowBase::onSized(update);
+			++sizedCalls;
+			if (sized)
+			{
+				const std::function<void()> run = sized;
+				run();
+			}
+			return handled;
+		}
+
+		std::function<void()> sized;
+		int sizedCalls = 0;
+	};
+
+	HookWindow* hook(Fixture& f, const char* name, gui::WindowBase* parent = nullptr)
+	{
+		std::shared_ptr<HookWindow> w = std::make_shared<HookWindow>(f.system, name);
+		(parent ? parent : &f.system.getRootWindow())->add(w);
+		w->setArea(gui::Rect(0.f, 0.f, 10.f, 10.f));
+		w->sizedCalls = 0;
+		return w.get();
+	}
+
 	void test_rules()
 	{
 		Fixture f;
@@ -507,6 +538,212 @@ namespace
 			CHECK(probe->level == 10.f && !a.isRunning(odd), "and the track still ends on its end value");
 		}
 	}
+
+	void test_writers()
+	{
+		Fixture f;
+		gui::System& sys = f.system;
+		gui::PropertyTable& table = gui::PropertyTable::instance();
+		gui::Animator& a = sys.animator();
+		const gui::Easing linear = gui::Easing::linear();
+		gui::Panel* p = f.make<gui::Panel>("Panel", "p", gui::Rect(10.f, 10.f, 110.f, 60.f));
+		ProbeWindow* probe = f.probe("probe");
+		if (!p) return;
+		const gui::PropId back = table.find(*p, "Backcolor");
+		const gui::PropId size = table.find(*p, "Size");
+		const gui::Color green(0.f, 1.f, 0.f, 1.f);
+
+		// a direct write ends the track, and the value written stays
+		{
+			int doneFalse = 0, doneTrue = 0;
+			gui::AnimOptions o;
+			o.onDone = [&](bool finished) { if (finished) ++doneTrue; else ++doneFalse; };
+			p->setBackColor(black);
+			gui::AnimHandle h = a.animateTo(*p, back, value(white), 1.f, linear, o);
+			a.step(0.3f);
+			p->setBackColor(green);
+			a.step(0.3f);
+			CHECK(p->getBackColor() == green, "the colour someone else set stays");
+			CHECK(!a.isRunning(h) && !a.hasTracks(), "and the track is gone");
+			CHECK(doneFalse == 1 && doneTrue == 0, "with onDone(false), once");
+
+			// before the first write too
+			p->setBackColor(black);
+			gui::AnimOptions late;
+			late.delay = 0.5f;
+			a.animateTo(*p, back, value(white), 1.f, linear, late);
+			a.step(0.2f);
+			p->setBackColor(green);
+			a.step(0.6f);
+			CHECK(p->getBackColor() == green && !a.hasTracks(), "a write during the delay ends the track as well");
+
+			// finish and restore are commands: they write whatever was set meanwhile
+			p->setBackColor(black);
+			gui::AnimHandle fin = a.animateTo(*p, back, value(white), 1.f, linear);
+			a.step(0.3f);
+			p->setBackColor(green);
+			a.finish(fin);
+			CHECK(p->getBackColor() == white && !a.hasTracks(), "finish writes the end value over a direct write");
+		}
+
+		// a setter that refuses the value
+		{
+			const gui::PropId stubborn = table.find(*probe, "Stubborn");
+			int doneFalse = 0;
+			gui::AnimOptions o;
+			o.onDone = [&](bool finished) { if (!finished) ++doneFalse; };
+			probe->stubbornSets = 0;
+			const size_t warnings = f.log.warnings.size();
+			gui::AnimHandle h = a.animateTo(*probe, stubborn, gui::StyleValue::of(10.f), 1.f, linear, o);
+			CHECK(h && a.isRunning(h), "a stubborn property starts a track");
+			a.step(0.1f);
+			CHECK(!a.isRunning(h) && !a.hasTracks(), "the track is gone after the first step");
+			a.step(0.1f);
+			a.step(0.1f);
+			CHECK(probe->stubbornSets == 1, "the setter ran once");
+			CHECK(f.log.warnings.size() == warnings + 1, "with one warning");
+			CHECK(doneFalse == 1, "and onDone(false)");
+		}
+
+		// a text kind reads back in another spelling: no refusal
+		{
+			gui::Panel* row = f.make<gui::Panel>("Panel", "row", gui::Rect(200.f, 10.f, 500.f, 110.f));
+			if (!row) return;
+			row->setLayoutDirection(gui::LayoutRow);
+			const gui::PropId align = table.find(*row, "ChildAlign");
+			std::vector<gui::AnimKey> keys(2);
+			keys[0].time = 0.2f; keys[0].value = gui::StyleValue::text(gui::ValueKind::Enum, "vcenter | hcenter");
+			keys[1].time = 0.6f; keys[1].value = gui::StyleValue::text(gui::ValueKind::Enum, "right | bottom");
+			const size_t warnings = f.log.warnings.size();
+			gui::AnimHandle h = a.animate(*row, align, keys);
+			a.step(0.3f);
+			CHECK(a.isRunning(h) && row->getChildAlign() == (gui::HCenter | gui::VCenter), "an enum takes its key's value");
+			a.step(0.1f);
+			a.step(0.1f);
+			CHECK(a.isRunning(h), "and its other spelling on the way back is no refusal and no foreign write");
+			a.step(0.2f);
+			CHECK(row->getChildAlign() == (gui::Right | gui::Bottom) && !a.isRunning(h), "the next key follows");
+			CHECK(f.log.warnings.size() == warnings, "without a warning");
+		}
+
+		// "destroy in setter": the size handler destroys the window
+		{
+			HookWindow* doomed = hook(f, "doomed");
+			HookWindow* sibling = hook(f, "sibling");
+			doomed->sized = [&]() { f.destroy(doomed); };
+			int doomedDone = 0;
+			gui::AnimOptions o;
+			o.onDone = [&](bool) { ++doomedDone; };
+			a.animateTo(*doomed, size, gui::StyleValue::of(gui::Size(50.f, 50.f)), 1.f, linear, o);
+			a.animateTo(*sibling, size, gui::StyleValue::of(gui::Size(50.f, 50.f)), 1.f, linear);
+			a.step(0.5f);
+			CHECK(sys.find("doomed") == nullptr, "the handler destroyed the window");
+			CHECK(near(sibling->getSize().width, 30.f) && a.stats().tracks == 1, "its sibling's track wrote in the same step and lives on");
+			CHECK(doomedDone == 0, "no handler runs for the window that went");
+			a.step(1.f);
+			CHECK(!a.hasTracks() && sibling->getSize().width == 50.f, "the step after ends the sibling's track");
+		}
+
+		// the size handler destroys the window's parent
+		{
+			gui::Panel* parent = f.make<gui::Panel>("Panel", "parent", gui::Rect(0.f, 300.f, 100.f, 400.f));
+			if (!parent) return;
+			HookWindow* child = hook(f, "child", parent);
+			HookWindow* other = hook(f, "other");
+			child->sized = [&]() { f.destroy(parent); };
+			a.animateTo(*child, size, gui::StyleValue::of(gui::Size(50.f, 50.f)), 1.f, linear);
+			a.animateTo(*other, size, gui::StyleValue::of(gui::Size(50.f, 50.f)), 1.f, linear);
+			a.step(0.5f);
+			CHECK(sys.find("parent") == nullptr && sys.find("child") == nullptr, "the handler destroyed the parent and the child with it");
+			CHECK(near(other->getSize().width, 30.f) && a.stats().tracks == 1, "another window's track wrote in the same step");
+			a.cancelAll(*other);
+			CHECK(!a.hasTracks(), "and nothing is left of the child's track");
+		}
+
+		// onDone starts a new track on the same property
+		{
+			gui::AnimHandle next;
+			gui::AnimOptions o;
+			o.onDone = [&](bool finished) { if (finished) next = a.animateTo(*p, back, value(black), 1.f, linear); };
+			p->setBackColor(black);
+			a.animateTo(*p, back, value(white), 0.5f, linear, o);
+			a.step(0.75f);
+			CHECK(next && a.isRunning(next) && p->getBackColor() == white, "a track started in onDone waits for the next step");
+			a.step(0.25f);
+			CHECK(near(red(p), 0.75f), "and runs from there");
+			a.cancel(next);
+		}
+
+		// the size handler cancels the running track
+		{
+			HookWindow* w = hook(f, "canceller");
+			gui::AnimHandle h;
+			w->sized = [&]() { a.cancel(h); };
+			h = a.animateTo(*w, size, gui::StyleValue::of(gui::Size(50.f, 50.f)), 1.f, linear);
+			a.step(0.5f);
+			const int calls = w->sizedCalls;
+			CHECK(calls == 1 && !a.isRunning(h) && !a.hasTracks(), "a handler may cancel the track that called it");
+			a.step(0.5f);
+			CHECK(w->sizedCalls == calls && near(w->getSize().width, 30.f), "no further write follows");
+		}
+
+		// the size handler replaces the running track
+		{
+			HookWindow* w = hook(f, "replacer");
+			gui::AnimHandle second;
+			bool once = false;
+			w->sized = [&]() { if (!once) { once = true; second = a.animateTo(*w, size, gui::StyleValue::of(gui::Size(10.f, 10.f)), 1.f, linear); } };
+			gui::AnimHandle first = a.animateTo(*w, size, gui::StyleValue::of(gui::Size(50.f, 50.f)), 1.f, linear);
+			a.step(0.5f);
+			CHECK(!a.isRunning(first) && a.isRunning(second) && a.stats().tracks == 1, "a handler may replace the track that called it");
+			a.step(1.f);
+			CHECK(w->getSize().width == 10.f && !a.hasTracks(), "the new track runs to its end");
+		}
+
+		// "reset with live tracks"
+		{
+			std::vector<gui::Panel*> many;
+			for (int i = 0; i < 100; ++i)
+			{
+				const std::string name = "many" + std::to_string(i);
+				gui::Panel* w = f.make<gui::Panel>("Panel", name.c_str(), gui::Rect(0.f, 0.f, 10.f, 10.f));
+				if (!w) return;
+				gui::AnimOptions o;
+				o.repeats = 0;
+				a.animateTo(*w, back, value(white), 1.f, linear, o);
+			}
+			CHECK(a.stats().tracks == 100, "a hundred tracks run");
+			a.step(0.1f);
+			sys.reset();
+			CHECK(!a.hasTracks() && a.stats().tracks == 0, "reset leaves no track");
+			a.step(0.1f);
+
+			gui::Panel* fresh = f.make<gui::Panel>("Panel", "fresh", gui::Rect(0.f, 0.f, 10.f, 10.f));
+			if (!fresh) return;
+			fresh->setBackColor(black);
+			gui::AnimHandle h = a.animateTo(*fresh, back, value(white), 1.f, linear);
+			a.step(0.5f);
+			CHECK(a.isRunning(h) && near(red(fresh), 0.5f), "a new window animates as before");
+			sys.tick(1.f);
+			CHECK(red(fresh) == 1.f && !a.hasTracks(), "to its end");
+		}
+	}
+
+	void test_two_systems()
+	{
+		Fixture one;
+		Fixture two;
+		gui::Panel* p = one.make<gui::Panel>("Panel", "p", gui::Rect(10.f, 10.f, 110.f, 60.f));
+		gui::Panel* q = two.make<gui::Panel>("Panel", "q", gui::Rect(10.f, 10.f, 110.f, 60.f));
+		if (!p || !q) return;
+		const gui::PropId back = gui::PropertyTable::instance().find(*p, "Backcolor");
+		p->setBackColor(black);
+		one.system.animator().animateTo(*p, back, value(white), 1.f, gui::Easing::linear());
+		two.system.tick(0.5f);
+		CHECK(red(p) == 0.f && !two.system.animator().hasTracks(), "a track does not run when another system ticks");
+		one.system.tick(0.5f);
+		CHECK(near(red(p), 0.5f), "it runs when its own system ticks");
+	}
 }
 
 int main(int argc, char** argv)
@@ -525,6 +762,8 @@ int main(int argc, char** argv)
 
 	test_tracks();
 	test_rules();
+	test_writers();
+	test_two_systems();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

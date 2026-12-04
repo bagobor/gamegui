@@ -103,7 +103,11 @@ namespace gui
 			float duration = 0.f;	// the last key's time
 			double time = 0.0;		// seconds since it was made, at its speed
 			StyleValue start;		// the property when the track was made
-			StyleValue last;		// the value written last; at first, the start value
+			// The value the track asked the setter for last, and the value the
+			// property then held: the same, except for a text kind, which may
+			// read back in another spelling. At first both are the start value.
+			StyleValue asked;
+			StyleValue last;
 			unsigned generation = 1;
 			unsigned born = 0;		// the step during which it was made
 			bool live = false;
@@ -125,9 +129,12 @@ namespace gui
 		Place locate(const Track& t) const;
 		StyleValue valueAt(const Track& t, float local) const;
 		void advance(unsigned index, float delta);
-		/// Writes v unless it is the value written last. False when the
-		/// track did not live through the setter's handlers.
-		bool write(unsigned index, const StyleValue& v);
+		/// Writes v unless it is the value asked for last. A step's write
+		/// ends the track when someone else has set the property since, or
+		/// when the setter does not take the value; a command (finish,
+		/// restore) writes whatever the property holds. False when the track
+		/// is gone afterwards.
+		bool write(unsigned index, const StyleValue& v, bool command);
 		/// Frees the slot, then tells the owner: On_AnimationEnd and onDone.
 		void end(unsigned index, bool finished);
 		void release(unsigned index, bool touchTarget);
