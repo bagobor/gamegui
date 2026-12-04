@@ -185,6 +185,9 @@ namespace script
 	Animation animate(WindowBase& wnd, const luabridge::LuaRef& spec)
 	{
 		System& system = wnd.getSystem();
+		// A track this call replaces tells its owner, and a handler may
+		// remove the window: it lives until the call is over.
+		const window_ptr keep = wnd.ptr();
 		Animation out;
 		out.system = &system;
 		if (!spec.isTable())

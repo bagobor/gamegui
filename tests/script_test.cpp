@@ -1449,6 +1449,36 @@ static int checkAnimation(gui::System& system, CollectingLog& log)
 	if (log.warnings.size() != warnings + 2 || w->getStateMask() != mask)
 		fail("an unknown state name must warn in setState and in hasState, and change nothing");
 
+	// A handler may destroy the window while a call replaces one of its
+	// tracks: the call ends without touching the window again, and no track
+	// is left on it.
+	{
+		gui::WindowBase* doomed = system.createWindow(&system.getRootWindow(), "AnimDoomed", "Panel");
+		const gui::PropId translate = doomed ? gui::PropertyTable::instance().find(*doomed, "Translate") : gui::InvalidProp;
+		if (!doomed || translate == gui::InvalidProp)
+			fail("no window to destroy");
+		else
+		{
+			gui::AnimOptions options;
+			options.onDone = [doomed](bool) {
+				gui::window_ptr keep = doomed->ptr();
+				doomed->getParentConst()->remove(keep);
+			};
+			animator.animateTo(*doomed, translate, gui::StyleValue::of(gui::point(9.f, 9.f)), 5.f, gui::Easing(), options);
+			// Translate is replaced first, then Scale and Opacity start
+			if (!scripts.ExecuteString("AnimDoom = this:animate{ Opacity = 0.2, Scale = 2, Translate = Point(4, 4), duration = 1 }",
+					doomed, "animation_test"))
+				fail(std::string("animate on a window its handler destroys: ") + scripts.GetLastError());
+			if (system.find("AnimDoomed"))
+				fail("the handler did not remove the window");
+			if (animator.stats().tracks != tracksBefore)
+				fail("tracks are left on a window destroyed during animate: " + std::to_string(animator.stats().tracks - tracksBefore));
+			if (!scripts.ExecuteString("assert(not AnimDoom:isRunning())\nAnimDoom:cancel()", "animation_test"))
+				fail(std::string("the Animation of a window destroyed during animate: ") + scripts.GetLastError());
+			animator.step(0.1f);
+		}
+	}
+
 	// an Animation outlives its window
 	run("AnimLast = this:animate{ Opacity = 0.5, duration = 5 }", "a last track starts");
 	{
