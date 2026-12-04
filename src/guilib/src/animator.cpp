@@ -58,6 +58,49 @@ namespace gui
 				return v;
 			}
 		}
+
+		bool about(float a, float b)
+		{
+			const float larger = std::fabs(a) > std::fabs(b) ? std::fabs(a) : std::fabs(b);
+			return std::fabs(a - b) <= 1.0e-2f + 1.0e-3f * larger;
+		}
+
+		/// The value a setter was given, as near as a getter that works its
+		/// answer out can give it back: an area keeps left and right, so a
+		/// width reads back a float step off once the window is away from 0.
+		bool about(const StyleValue& a, const StyleValue& b)
+		{
+			if (a.kind() != b.kind()) return false;
+			switch (a.kind())
+			{
+			case ValueKind::Float:
+				return about(a.asFloat(), b.asFloat());
+			case ValueKind::Color:
+			{
+				const Color x = a.asColor(), y = b.asColor();
+				return about(x.getRed(), y.getRed()) && about(x.getGreen(), y.getGreen())
+					&& about(x.getBlue(), y.getBlue()) && about(x.getAlpha(), y.getAlpha());
+			}
+			case ValueKind::Point:
+				return about(a.asPoint().x, b.asPoint().x) && about(a.asPoint().y, b.asPoint().y);
+			case ValueKind::Size:
+				return about(a.asSize().width, b.asSize().width) && about(a.asSize().height, b.asSize().height);
+			case ValueKind::Rect:
+			{
+				const Rect x = a.asRect(), y = b.asRect();
+				return about(x.m_left, y.m_left) && about(x.m_top, y.m_top) && about(x.m_right, y.m_right) && about(x.m_bottom, y.m_bottom);
+			}
+			default:
+				return a == b;
+			}
+		}
+
+		/// The window, held; null for one in its destructor, which nothing
+		/// can hold any more.
+		window_ptr held(WindowBase& w)
+		{
+			return std::static_pointer_cast<WindowBase>(w.weak_from_this().lock());
+		}
 	}
 
 	Animator::Animator(System& system)
@@ -152,10 +195,17 @@ namespace gui
 			return refuse(target, prop, "the window has no such property");
 
 		// handlers run from here on: the window stays while they do
-		const window_ptr keep = target.ptr();
-		const int old = indexOf(target, prop);
-		if (old >= 0)
+		const window_ptr keep = held(target);
+		if (!keep)
+			return refuse(target, prop, "the window is being destroyed");
+		// The handler of the track this one replaces may start another on
+		// the property: that one is replaced too. One that keeps doing so
+		// is dropped without a word in the end.
+		int old;
+		for (int round = 0; round < 4 && (old = indexOf(target, prop)) >= 0; ++round)
 			end(static_cast<unsigned>(old), false);
+		while ((old = indexOf(target, prop)) >= 0)
+			release(static_cast<unsigned>(old), true);
 
 		StyleValue now;
 		if (!table.get(bound, now))
@@ -249,7 +299,9 @@ namespace gui
 				: locate(t).backwards;
 			v = valueAt(t, backwards ? 0.f : t.duration);
 		}
-		if (write(h.index, v, true))
+		// a handler of the write may have removed the window: its track
+		// went with it when the write let go
+		if (write(h.index, v, true) && running(h))
 			end(h.index, true);
 	}
 
@@ -258,7 +310,7 @@ namespace gui
 		if (!running(h)) return;
 
 		const StyleValue v = m_tracks[h.index].start;
-		if (write(h.index, v, true))
+		if (write(h.index, v, true) && running(h))
 			end(h.index, false);
 	}
 
@@ -339,7 +391,14 @@ namespace gui
 		args.finished = finished;
 
 		// the handlers may remove the window: it stays until both have run
-		const window_ptr keep = target->ptr();
+		const window_ptr keep = held(*target);
+		if (!keep)
+		{
+			// called from the window's own destructor: no handler runs
+			// for a window that is going
+			release(index, false);
+			return;
+		}
 		release(index, true);
 
 		if (onDone)
@@ -433,42 +492,56 @@ namespace gui
 		{
 			if (v == t.asked) return true;
 			// someone else set the property since this track wrote it: the
-			// last writer wins, and that value stays
+			// last writer wins, and that value stays. A float step is no
+			// write: the width of an area moves by one when Pos is set.
 			if (table.get(prop, seen) && seen != t.last)
 			{
-				end(index, false);
-				return false;
+				if (!about(seen, t.last))
+				{
+					end(index, false);
+					return false;
+				}
+				t.last = seen;
 			}
 		}
 
 		// the setter's handlers may remove the window, which stays until
 		// the setter has returned, and may come back in here
-		const window_ptr keep = t.target->ptr();
+		const window_ptr keep = held(*t.target);
+		if (!keep)
+		{
+			release(index, false);
+			return false;
+		}
 		WindowBase* const target = t.target;
 		t.asked = v;
-		t.last = v;
 		++m_stats.writes;
 		if (t.layout) ++m_stats.layoutWrites;
 
 		table.set(prop, v);
 
 		if (!m_tracks[index].live || m_tracks[index].generation != generation) return false;
-		if (command || !table.get(prop, seen)) return true;
-		if (entry.kind >= ValueKind::Enum)
+		if (command) return true;
+		// The value the property gives back is the one to compare with next
+		// time: a text kind has many spellings for one value, and a number
+		// may come back a float step off. A setter has refused when the
+		// property reads what it read before the write (seen, which is the
+		// track's last by now) and that is not the value asked for.
+		StyleValue after;
+		if (!table.get(prop, after))
 		{
-			// a text kind has many spellings for one value: the one the
-			// property gives back is the one to compare with next time
-			m_tracks[index].last = seen;
+			m_tracks[index].last = v;
 			return true;
 		}
-		if (seen != v)
+		if (entry.kind >= ValueKind::Enum || after != seen || about(after, v))
 		{
-			m_system.logEvent(log::warning, "Animation stopped on window '" + target->getName() + "', property '" + entry.name
-				+ "': the setter did not take the value");
-			end(index, false);
-			return false;
+			m_tracks[index].last = after;
+			return true;
 		}
-		return true;
+		m_system.logEvent(log::warning, "Animation stopped on window '" + target->getName() + "', property '" + entry.name
+			+ "': the setter did not take the value");
+		end(index, false);
+		return false;
 	}
 
 	bool Animator::hidden(const WindowBase& target) const
@@ -502,8 +575,11 @@ namespace gui
 		if (place.before) return;
 
 		const StyleValue v = place.ended && t.options.end == AnimOptions::Restore ? t.start : valueAt(t, place.local);
+		const unsigned generation = t.generation;
 		if (!write(index, v, false)) return;
-		if (place.ended)
+		// a handler of the last write may have removed the window: its track
+		// went with it when the write let go
+		if (place.ended && m_tracks[index].live && m_tracks[index].generation == generation)
 			end(index, true);
 	}
 

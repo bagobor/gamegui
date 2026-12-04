@@ -129,9 +129,11 @@ namespace script
 		/// last of them has gone, with true when every one reached its end.
 		struct Done
 		{
-			Done(const luabridge::LuaRef& f, System& s) : fn(f), system(&s) {}
+			Done(const luabridge::LuaRef& f, System& s, WindowBase& w) : fn(f), system(&s), window(&w) {}
 			luabridge::LuaRef fn;
 			System* system;
+			// alive whenever fn runs: no onDone runs for a window that is going
+			WindowBase* window;
 			int left = 0;
 			bool finished = true;
 		};
@@ -259,7 +261,7 @@ namespace script
 		{
 			const luabridge::LuaRef v = spec["onDone"];
 			if (v.isCallable())
-				done = std::make_shared<Done>(v, system);
+				done = std::make_shared<Done>(v, system, wnd);
 			else if (!v.isNil())
 				warn(wnd, "'onDone' is not a function; nothing is called");
 		}
@@ -313,7 +315,11 @@ namespace script
 						done->finished = false;
 					if (--done->left > 0)
 						return;
+					// `this` is the window while the function runs, as in a handler
+					ScriptSystem& scripts = done->system->getScriptSystem();
+					scripts.pushThis(done->window);
 					const auto result = done->fn(done->finished);
+					scripts.popThis();
 					if (!result)
 						done->system->logEvent(log::error, std::string("An animation's onDone failed: ") + result.message());
 				};

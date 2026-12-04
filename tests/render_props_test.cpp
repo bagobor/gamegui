@@ -589,6 +589,12 @@ namespace
 		CHECK(f.system.getTargetWindow(gui::point(205.f, 145.f)) != f.box, "and not in its area");
 		CHECK(f.system.getTargetWindow(gui::point(415.f, 115.f)) == f.tag, "its label follows it");
 		CHECK(f.system.getTargetWindow(gui::point(215.f, 115.f)) != f.tag, "and has left its place");
+		// the box itself gets the pointer in its own coordinates: a control
+		// with the flag on places its caret or its thumb by them
+		const gui::point inBox = f.box->transformToWndCoord(gui::point(410.f, 110.f)) - f.box->getArea().getPosition();
+		CHECK(closeTo(inBox.x, 10.f) && closeTo(inBox.y, 10.f), "transformToWndCoord of the window with the flag maps through its own transform");
+		const gui::point boxOnScreen = f.box->transformToRootCoord(f.box->getArea().getPosition());
+		CHECK(closeTo(boxOnScreen.x, 400.f) && closeTo(boxOnScreen.y, 100.f), "and transformToRootCoord gives where it draws");
 
 		// scaled about the centre 250 125: the box covers 150 75 350 175,
 		// the label 170 95 330 135

@@ -398,6 +398,9 @@ Older scripts in `bin/data` call `to_statictext` and `to_staticimage`. Neither i
 | `visible` | read/write | Whether the window and its children are drawn |
 | `enabled` | read/write | Whether the window is enabled |
 | `backcolor`, `forecolor` | read/write | The two colours of the window, each a `Color` |
+| `opacity`, `modulate` | read/write | The [render-only](animation.md#render-only-properties) fade and tint of the window and what is in it: a number from 0 to 1, and a `Color`. `opacity` is the alpha of `modulate` |
+| `translate`, `scale`, `pivot` | read/write | The render-only move and scale of the drawing, each a `Point`; `pivot` is the point `scale` leaves in place, as a share of the size |
+| `transformInput` | read/write | `true`: the window takes the pointer where it draws |
 | `textEffects` | read/write | All text effects at once, a `TextEffects` |
 | `textOutlineColor`, `textOutlineWidth` | read/write | The outline alone |
 | `textGlowColor`, `textGlowSize` | read/write | The glow alone |
@@ -750,6 +753,8 @@ local pop = this:animate{ Scale = 0.92, duration = 0.08, easing = "quad-out",
 	end }
 
 -- fade and slide in together; the layout does not move
+this.opacity = 0
+this.translate = Point(0, 12)
 this:animate{ Opacity = 1, Translate = Point(0, 0), duration = 0.2 }
 
 -- a pulse until told to stop
@@ -770,7 +775,7 @@ pulse:restore()
 | `restore` | bool | At its end the property goes back to the value it started from |
 | `whenHidden` | `"run"` or `"pause"` | Whether the animation runs while its window is hidden. `"pause"` by default: it waits and carries on when the window shows again |
 | `name` | text | `On_AnimationEnd` carries it in `eventArgs.animation`, once for the call |
-| `onDone` | `function(finished)` | Called once, when every property of the call has stopped: `true` when each reached its end, `false` when one was cancelled, restored or replaced |
+| `onDone` | `function(finished)` | Called once, when every property of the call has stopped: `true` when each reached its end, `false` when one was cancelled, restored or replaced. `this` is the window while it runs, as in a handler |
 
 The `Animation` a call returns covers every property of the call:
 

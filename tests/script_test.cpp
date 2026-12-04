@@ -1348,6 +1348,47 @@ static int checkAnimation(gui::System& system, CollectingLog& log)
 	run("assert(DoneCount == 1 and DoneAll == false, 'onDone ran ' .. tostring(DoneCount) .. ' times with ' .. tostring(DoneAll))",
 		"onDone runs once, with false, when one of its tracks was replaced");
 
+	// onDone runs with `this` set to the window, as its handlers do: the
+	// press of docs/animation.md, as written there
+	run("this.scale = Point(1, 1)\n"
+		"this:animate{ Scale = 0.96, duration = 0.08, easing = 'quad-out',\n"
+		"	onDone = function(finished)\n"
+		"		DoneThis = this:getName()\n"
+		"		if finished then this:animate{ Scale = 1, duration = 0.25, easing = 'back-out' } end\n"
+		"	end }", "the documented press starts");
+	{
+		const size_t errors = log.errors.size();
+		animator.step(0.1f);
+		run("assert(DoneThis == 'AnimProbe', 'this in onDone is ' .. tostring(DoneThis))", "onDone sees the window as this");
+		if (!animator.hasTracks())
+			fail("onDone did not start the way back");
+		animator.step(0.5f);
+		if (!(w->getScale() == gui::point(1.f, 1.f)))
+			fail("the documented press does not come back to 1");
+		if (log.errors.size() != errors)
+			fail("the documented press logs an error");
+	}
+
+	// the render-only properties, set and read at once from a script
+	run("this.opacity = 0.25 assert(this.opacity == 0.25)\n"
+		"this.modulate = Color(1, 0.5, 0.25, 0.5) assert(this.modulate.g == 0.5 and this.opacity == 0.5)\n"
+		"this.translate = Point(5, 6) assert(this.translate.x == 5 and this.translate.y == 6)\n"
+		"this.scale = Point(2, 3) assert(this.scale.x == 2 and this.scale.y == 3)\n"
+		"this.pivot = Point(0, 1) assert(this.pivot.x == 0 and this.pivot.y == 1)\n"
+		"this.transformInput = true assert(this.transformInput == true)", "the render-only properties are script properties");
+	if (!(w->getTranslate() == gui::point(5.f, 6.f)) || !(w->getScale() == gui::point(2.f, 3.f)) || !w->getTransformInput() || !about(w->getOpacity(), 0.5f))
+		fail("the script's render-only values did not reach the window");
+	// a fade in: the start value is there before the first tick
+	run("this.opacity = 0 this:animate{ Opacity = 1, duration = 1, easing = 'linear' }", "a fade in from 0");
+	animator.step(0.5f);
+	if (!about(w->getOpacity(), 0.5f))
+		fail("the fade in did not start from the value the script set");
+	run("this:stopAnimations()\n"
+		"this.modulate = Color(1, 1, 1, 1) this.translate = Point(0, 0) this.scale = Point(1, 1) this.pivot = Point(0.5, 0.5) this.transformInput = false",
+		"back to the defaults");
+	if (w->hasRenderProps())
+		fail("the defaults set from a script do not free the storage");
+
 	// restore, as a call and as an option
 	run("AnimE = this:animate{ Translate = Point(50, 0), duration = 1, easing = 'linear' }", "a Translate track starts");
 	animator.step(0.5f);

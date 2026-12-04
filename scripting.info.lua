@@ -149,6 +149,12 @@ type: BaseWindow derived from ScriptObjectBase
     - enabled : bool
     - backcolor : color
     - forecolor : color
+    - modulate : color - render-only: multiplies the colours of the window and what is in it
+    - opacity : number - render-only: the alpha of modulate, 0 to 1
+    - translate : Point - render-only: moves the drawing
+    - scale : Point - render-only: scales the drawing about the pivot
+    - pivot : Point - render-only: the point scale leaves in place, as a share of the size
+    - transformInput : bool - the window takes the pointer where it draws
     - tag : number
     - alwaysOnTop : bool
     - draggable : bool

@@ -474,10 +474,10 @@ bool WindowBase::hitTest(const point& pt)
 
 GUI_NOINLINE bool WindowBase::hitTestMapped(const point& pt) const
 {
-	point local = mappedToWndCoord(pt);
-	if (m_renderProps && m_renderProps->transformInput && !drawnToLayout(local))
+	// nothing of a window scaled to nothing
+	if (m_renderProps && m_renderProps->transformInput && !(m_renderProps->scale.x > 0.f && m_renderProps->scale.y > 0.f))
 		return false;
-	return m_area.isPointInRect(local);
+	return m_area.isPointInRect(mappedToWndCoord(pt));
 }
 
 namespace
@@ -1519,10 +1519,12 @@ GUI_NOINLINE point WindowBase::mappedToWndCoord(const point& global) const
 	if (const WindowBase* parent = m_parent)
 	{
 		out = parent->mappedToWndCoord(out);
-		if (parent->m_renderProps && parent->m_renderProps->transformInput)
-			parent->drawnToLayout(out);
 		out -= parent->m_area.getPosition();
 	}
+	// its own too: a control with the flag gets the pointer in the
+	// coordinates of its area
+	if (m_renderProps && m_renderProps->transformInput)
+		drawnToLayout(out);
 	return out;
 }
 
@@ -1530,11 +1532,12 @@ point WindowBase::transformToRootCoord(const point& local)
 {
 	WindowBase* parent = m_parent;
 	point out(local);
+	// a window with TransformInput is on screen where it draws
+	if (m_renderProps && m_renderProps->transformInput)
+		layoutToDrawn(out);
 	if(parent)
 	{
 		out += parent->getArea().getPosition();
-		if (parent->m_renderProps && parent->m_renderProps->transformInput)
-			parent->layoutToDrawn(out);
 		out = parent->transformToRootCoord(out);
 	}
 	return out;

@@ -342,7 +342,14 @@ namespace
 			return handled;
 		}
 
+		~HookWindow() override
+		{
+			if (dying) dying(*this);
+		}
+
 		std::function<void()> sized;
+		// runs in the destructor, as a widget's own cleanup would
+		std::function<void(HookWindow&)> dying;
 		int sizedCalls = 0;
 	};
 
@@ -658,6 +665,112 @@ namespace
 			CHECK(near(other->getSize().width, 30.f) && a.stats().tracks == 1, "another window's track wrote in the same step");
 			a.cancelAll(*other);
 			CHECK(!a.hasTracks(), "and nothing is left of the child's track");
+		}
+
+		// the handler destroys the window on the track's last write: the
+		// window goes when the write lets go of it, and its track with it
+		{
+			HookWindow* last = hook(f, "lastWrite");
+			HookWindow* sibling = hook(f, "lastSibling");
+			last->sized = [&]() { f.destroy(last); };
+			int done = 0;
+			gui::AnimOptions o;
+			o.onDone = [&](bool) { ++done; };
+			a.animateTo(*last, size, gui::StyleValue::of(gui::Size(50.f, 50.f)), 1.f, linear, o);
+			a.animateTo(*sibling, size, gui::StyleValue::of(gui::Size(50.f, 50.f)), 1.f, linear);
+			a.step(2.f);
+			CHECK(sys.find("lastWrite") == nullptr, "the handler destroyed the window on the last write");
+			CHECK(done == 0, "no handler runs for it");
+			CHECK(!a.hasTracks() && sibling->getSize().width == 50.f, "the sibling's track ended in the same step");
+			f.destroy(sibling);
+		}
+
+		// the same under finish and under restore
+		{
+			HookWindow* finished = hook(f, "finishDoomed");
+			gui::AnimHandle h = a.animateTo(*finished, size, gui::StyleValue::of(gui::Size(50.f, 50.f)), 1.f, linear);
+			finished->sized = [&]() { f.destroy(finished); };
+			a.finish(h);
+			CHECK(sys.find("finishDoomed") == nullptr && !a.hasTracks(), "finish survives a handler that destroys the window");
+
+			HookWindow* restored = hook(f, "restoreDoomed");
+			h = a.animateTo(*restored, size, gui::StyleValue::of(gui::Size(50.f, 50.f)), 1.f, linear);
+			a.step(0.5f);
+			restored->sized = [&]() { f.destroy(restored); };
+			a.restore(h);
+			CHECK(sys.find("restoreDoomed") == nullptr && !a.hasTracks(), "restore survives it too");
+		}
+
+		// a window that stops its own animations in its destructor, and one
+		// that starts one there
+		{
+			HookWindow* tidy = hook(f, "tidy");
+			int done = 0;
+			gui::AnimOptions o;
+			o.onDone = [&](bool) { ++done; };
+			a.animateTo(*tidy, size, gui::StyleValue::of(gui::Size(50.f, 50.f)), 1.f, linear, o);
+			a.animateTo(*tidy, back, value(black), 1.f, linear);
+			gui::AnimHandle late;
+			size_t warnings = 0;
+			tidy->dying = [&](HookWindow& w)
+			{
+				a.cancelAll(w);
+				warnings = f.log.warnings.size();
+				late = a.animateTo(w, back, value(white), 1.f, linear);
+			};
+			f.destroy(tidy);
+			CHECK(sys.find("tidy") == nullptr && !a.hasTracks(), "cancelAll from a destructor drops the tracks");
+			CHECK(done == 0, "and runs no handler on a window that is going");
+			CHECK(!late && f.log.warnings.size() == warnings + 1, "a track on a window in its destructor is refused with a warning");
+		}
+
+		// Size on a window away from its parent's origin: the area keeps
+		// left and right, so the width reads back a float step off
+		{
+			const float places[][2] = { { 100.f, 100.f }, { 344.f, 486.f }, { 101.3f, 203.7f }, { 12345.f, 6789.f } };
+			const size_t warnings = f.log.warnings.size();
+			for (const float* at : places)
+			{
+				HookWindow* w = hook(f, "away");
+				w->setArea(gui::Rect(at[0], at[1], at[0] + 10.f, at[1] + 10.f));
+				int doneTrue = 0;
+				gui::AnimOptions o;
+				o.onDone = [&](bool finished) { if (finished) ++doneTrue; };
+				gui::AnimHandle h = a.animateTo(*w, size, gui::StyleValue::of(gui::Size(150.f, 90.f)), 1.f, gui::Easing::standard(), o);
+				for (int i = 0; i < 59; ++i)
+					a.step(1.f / 60.f);
+				CHECK(a.isRunning(h), "a Size track away from the origin runs to its last step");
+				a.step(0.1f);
+				CHECK(doneTrue == 1 && near(w->getSize().width, 150.f, 1e-2f) && near(w->getSize().height, 90.f, 1e-2f), "and ends on its value");
+				f.destroy(w);
+			}
+			CHECK(f.log.warnings.size() == warnings, "with no warning of a refused value");
+
+			const gui::PropId pos = table.find(*p, "Pos");
+			HookWindow* both = hook(f, "both");
+			both->setArea(gui::Rect(100.f, 100.f, 132.f, 132.f));
+			a.animateTo(*both, pos, gui::StyleValue::of(gui::point(32.f, 32.f)), 1.f, linear);
+			a.animateTo(*both, size, gui::StyleValue::of(gui::Size(160.f, 160.f)), 1.f, linear);
+			for (int i = 0; i < 61; ++i)
+				a.step(1.f / 60.f);
+			const gui::Rect area = both->getArea();
+			CHECK(!a.hasTracks() && near(area.m_left, 32.f) && near(area.m_top, 32.f) && near(area.getWidth(), 160.f, 1e-2f) && near(area.getHeight(), 160.f, 1e-2f),
+				"Pos and Size animate together");
+			f.destroy(both);
+		}
+
+		// the handler of a replaced track starts a track on the same
+		// property: the caller's track, made last, is the one left
+		{
+			const gui::Color green(0.f, 1.f, 0.f, 1.f), blue(0.f, 0.f, 1.f, 1.f);
+			p->setBackColor(black);
+			gui::AnimOptions o;
+			o.onDone = [&](bool finished) { if (!finished) a.animateTo(*p, back, value(green), 1.f, linear); };
+			a.animateTo(*p, back, value(white), 1.f, linear, o);
+			gui::AnimHandle wanted = a.animateTo(*p, back, value(blue), 1.f, linear);
+			CHECK(a.stats().tracks == 1 && a.isRunning(wanted), "one track on the property after a handler started one in between");
+			a.step(2.f);
+			CHECK(p->getBackColor() == blue && !a.hasTracks(), "and it is the caller's");
 		}
 
 		// onDone starts a new track on the same property

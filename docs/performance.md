@@ -195,7 +195,7 @@ property's setter and read back.
 
 | Scenario | One step or tick | |
 | --- | ---: | --- |
-| `tracks`: 10,000 tracks, linear | 0.37 ms | 37 ns a track |
+| `tracks`: 10,000 tracks, linear | 0.38 ms | 38 ns a track |
 | `tracks-eased`: the same with the standard curve | 2.63 ms | 263 ns a track; the Bezier curve is searched at every step |
 | `idle`: 10,000 windows, no track, `System::tick` | 0.000002 ms | the same 2 ns with and without the animator in the library |
 

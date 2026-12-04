@@ -131,12 +131,13 @@ One track runs on a property of a window at a time, and the last one to write wi
 - **A second track replaces the first.** The first one's `onDone(false)` runs before the new track
   takes its start value, so the new track starts from the value on screen.
 - **A direct write ends the track.** When a script or the application sets the property while its
-  track runs, the track sees at its next step that the value is no longer the one it wrote. It
-  ends with `onDone(false)` and writes nothing more: the value just set stays. This holds during
-  a track's delay too.
-- **A setter that refuses ends the track.** When the property does not take the value the track
-  asked for (an edit box that turns down text, a slider past its range), the track ends the same
-  way.
+  track runs, the track sees before its next write that the value is no longer the one it wrote.
+  It ends with `onDone(false)` and writes nothing more: the value just set stays. This holds
+  during a track's delay too.
+- **A setter that refuses ends the track.** When a number, a colour, a point, a size or a
+  rectangle reads after a write what it read before, and that is not the value the track asked
+  for (a slider past its range), the track ends the same way, with one warning. A value that
+  comes back a float step off is no refusal: `Size` reads the width as right minus left.
 - **`finish` and `restore` are commands.** They write their value whatever the property holds.
 
 Nothing an animation does can leave a property stuck between two owners: every end of a track
@@ -145,10 +146,14 @@ one plain value.
 
 A track's handlers may do anything: start another animation on the same property, hide the
 window, remove it. The animator holds the window for the length of a setter call and checks the
-track again after every call out.
+track again after every call out. A handler that removes the window on a track's last write
+gets no `onDone`: the track goes with the window.
 
 When a window is destroyed its tracks are dropped: nothing is written and neither `onDone` nor
-`On_AnimationEnd` runs. `System::reset` drops every track the same way.
+`On_AnimationEnd` runs. `System::reset` drops every track the same way. A window may stop its
+own animations in its destructor (`cancelAll`, `cancel`, `finish`, `restore`): the tracks are
+dropped there too, with no write and no handler. `animate` on a window in its destructor is
+refused.
 
 ## Events
 
@@ -157,9 +162,11 @@ When a window is destroyed its tracks are dropped: nothing is written and neithe
 track's end and after `finish`, false when the track was cancelled, restored or replaced.
 
 ```xml
-<Event name="On_AnimationEnd"><![CDATA[
-	if eventArgs.animation == "fade-out" and eventArgs.finished then this.visible = false end
-]]></Event>
+<Events>
+	<On_AnimationEnd>
+		if eventArgs.animation == "fade-out" and eventArgs.finished then this.visible = false end
+	</On_AnimationEnd>
+</Events>
 ```
 
 ## Hidden windows
@@ -178,7 +185,8 @@ drawing: a frame in which no track writes stays an unchanged frame.
 
 Six properties change how a window and everything in it draws, and nothing else. The area stays,
 no layout solve runs, neither `On_Moved` nor `On_Sized` fires. They are the cheap things to
-animate: a change draws the window's quads again and touches no other window.
+animate: a change draws the window and the windows in it again, and touches no window outside
+it.
 
 | Property | Value | Default | Meaning |
 | --- | --- | --- | --- |
@@ -189,9 +197,11 @@ animate: a change draws the window's quads again and touches no other window.
 | `Pivot` | point | `0.5 0.5` | The point `Scale` leaves in place, as a share of the window's size |
 | `TransformInput` | bool | false | The window takes the pointer where it draws; see below |
 
-They have rows in the PropertyList and setters in C++ (`setModulate`, `setOpacity`,
-`setTranslate`, `setScale`, `setPivot`, `setTransformInput`). Scripts reach them through
-`animate`; a layout file has no element for them.
+They have rows in the PropertyList, setters in C++ (`setModulate`, `setOpacity`,
+`setTranslate`, `setScale`, `setPivot`, `setTransformInput`) and script properties
+(`wnd.modulate`, `wnd.opacity`, `wnd.translate`, `wnd.scale`, `wnd.pivot`, `wnd.transformInput`),
+which set a start value at once: `this.opacity = 0` before a fade in. A layout file has no
+element for them.
 
 Things to know:
 
@@ -204,11 +214,16 @@ Things to know:
   parent that clips still cuts a translated child at the parent's own edge.
 - **There is no rotation.** A rectangle stays a rectangle on the axes, which keeps clipping and
   the software renderer's fast paths as they are.
+- **Scale stretches the quads as they are.** Text and distance field shapes are not laid out or
+  rasterised again at the new size: their edges soften above 1 and sharpen below it. Right for a
+  pop or a zoom that passes; for a size that stays, set the font or the area.
 - **Input stays with the layout.** The pointer finds a window in its area, wherever a `Translate`
   or a `Scale` draws it: a button that slides in takes clicks at its resting place from the
   first frame, and a press pop does not move the edge under the cursor. Set `TransformInput` on a
   window that must take the pointer where it draws, a card dragged by `Translate` for one. It
-  covers the window and what is in it.
+  covers the window and what is in it: `transformToWndCoord` and `transformToRootCoord` map
+  through the transform, so an edit box or a slider with the flag places its caret and its thumb
+  where they draw.
 - **A window scaled to 0 takes no input** when `TransformInput` is set, and draws nothing.
 - **Storage is on demand.** A window whose six properties hold their defaults stores nothing for
   them and draws through the path it always had.
@@ -226,5 +241,5 @@ many setters a step called and how many of those asked for a layout solve; anima
 properties when the second number should stay 0.
 
 [docs/performance.md](performance.md#styles-and-animation) has the timings: 10,000 linear colour
-tracks step in 0.37 ms on an Apple M5, and an idle tick costs the same as before the animator
+tracks step in 0.38 ms on an Apple M5, and an idle tick costs the same as before the animator
 existed.

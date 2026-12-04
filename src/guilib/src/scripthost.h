@@ -52,6 +52,12 @@ namespace gui
 		/// closed, and for a state the script system created itself.
 		lua_State* hostState() const { return m_ext && hostStateOpen() ? m_state : nullptr; }
 
+		/// Makes obj the script global `this` until popThis, as a handler's
+		/// text has it: for a call into a script function kept from earlier,
+		/// whose `this` would otherwise be the 0 a finished handler leaves.
+		void pushThis(ScriptObjectBase* obj) { m_thisStack.push(obj); }
+		void popThis() { m_thisStack.pop(m_state); }
+
 		bool ExecuteString(const std::string& script, ScriptObjectBase* obj, const std::string& filename = "unknown event");
 		bool ExecuteString(const std::string& script, const std::string& filename = "mem buffer");
 		bool ExecuteFile(const std::string& filename);
