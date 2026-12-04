@@ -73,6 +73,18 @@ namespace gui
 		return true;
 	}
 
+	// The press was taken away (a finger went on to scroll, the box was
+	// disabled): a release that comes later toggles nothing.
+	bool Checkbox::onCaptureLost(void)
+	{
+		if (m_pushed)
+		{
+			m_pushed = false;
+			invalidate();
+		}
+		return Label::onCaptureLost();
+	}
+
 	bool Checkbox::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 	{	
 		switch(key)

@@ -26,6 +26,7 @@ namespace gui
 		virtual bool onMouseLeave();
 		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
 		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
+		virtual bool onCaptureLost();
 
 		virtual void init(xml::node& node);
 

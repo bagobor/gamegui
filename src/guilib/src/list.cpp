@@ -263,6 +263,10 @@ namespace gui
 	{
 		if (BaseList::onKeyboardButton(key, state))
 			return true;
+		// where the arrows move the focus, one past the list's end does
+		bool used = false;
+		if (arrowKeyAsStep(key, state, used))
+			return used;
 		return keySelect(key, state);
 	}
 
@@ -713,6 +717,9 @@ namespace gui
 	{
 		if (BaseList::onKeyboardButton(key, state))
 			return true;
+		bool used = false;
+		if (arrowKeyAsStep(key, state, used))
+			return used;
 		return keySelect(key, state);
 	}
 

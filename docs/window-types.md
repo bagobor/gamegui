@@ -213,6 +213,7 @@ heading. A control of your own does either with `drawsFocusLook()` and `focusMar
 disables a window and every window inside it:
 
 - it gets no mouse, keyboard or text events, and a press on it goes to no window behind it;
+- it takes no drop: a window dragged onto it and let go is dropped on nothing;
 - it cannot take the keyboard focus, loses it if it has it, and Tab steps over it;
 - it is drawn fainter, at the opacity of the scheme's
   [`<Disabled>`](xml-reference.md#disabled-windows) (0.38 without one). A `Button` or `ImageButton`

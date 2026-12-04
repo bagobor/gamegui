@@ -277,9 +277,6 @@ namespace gui
 		virtual bool onMouseDouble(EventArgs::MouseButtons btn);
 		virtual bool onChar(const wchar_t* text);
 		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
-		/// A key the focused window inside this one made no use of. The
-		/// windows around the focus are asked from the inside out, so a
-		/// scroll pane pages while a button in it has the focus.
 		/// Text an input method is composing, with the caret inside it
 		/// (in wchar_t units); empty text ends the composing. True from a
 		/// window that shows it.
@@ -299,12 +296,22 @@ namespace gui
 		/// True from a control that a pressed pointer drags (a thumb, text
 		/// being selected): a finger that starts on it scrolls nothing.
 		virtual bool dragsWithPointer() const { return false; }
+		/// A key the focused window inside this one made no use of. The
+		/// windows around the focus are asked from the inside out, so a
+		/// scroll pane pages while a button in it has the focus.
 		virtual bool onUnusedKey(EventArgs::Keys key, EventArgs::ButtonState state) { return false; }
 		/// A step of a D-pad or a stick while the window has the focus,
 		/// given as the arrow key that points the same way. Return true
 		/// when the window moved something of its own (a slider its thumb,
 		/// a list its selection); on false the focus moves on that way.
 		virtual bool onNavigate(EventArgs::Keys arrow) { return false; }
+		/// For a control whose arrow keys do what a pad's steps do (a
+		/// slider, a list), from its onKeyboardButton. With the system's
+		/// arrow-key navigation on, an arrow is that step: 'used' is what
+		/// onNavigate made of it, so an arrow the control has no use for
+		/// is left to move the focus. Returns false, and leaves the key to
+		/// the control, for any other key and with the navigation off.
+		bool arrowKeyAsStep(EventArgs::Keys key, EventArgs::ButtonState state, bool& used);
 		/// The accept button of a pad going down or up while the window
 		/// has the focus. On false the window gets it as the Space key.
 		virtual bool onAccept(EventArgs::ButtonState state) { return false; }

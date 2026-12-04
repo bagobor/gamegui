@@ -427,17 +427,22 @@ EMSCRIPTEN_KEEPALIVE void gg_paste(const char* text)
 	guarded("paste", [&] {
 		g.clipboard->text = text ? text : "";
 		const gui::EventArgs::Keys command = g.macKeys ? gui::EventArgs::K_LWIN : gui::EventArgs::K_CONTROL;
-		// the page may have sent the command key down already: once more does no harm
-		const gui::EventArgs::Keys keys[] = { command, gui::EventArgs::K_V };
-		for (int down = 1; down >= 0; --down)
-			for (int i = 0; i < 2; ++i)
-			{
-				gui::event e = { 0 };
-				e.type = gui::event_keyboard | (down ? gui::event_key_down : gui::event_key_up);
-				// released in the opposite order
-				e.keyboard.key = keys[down ? i : 1 - i];
-				g.send(e);
-			}
+		// A command key the user holds for the paste stays down when this
+		// is done: the next shortcut (an undo) needs it. Only a paste from
+		// the browser's menu, with no key held, presses it here.
+		const bool held = g.system->isSysKeyPressed(g.macKeys ? gui::WIN : gui::CONTROL);
+		auto key = [&](gui::EventArgs::Keys k, bool down) {
+			gui::event e = { 0 };
+			e.type = gui::event_keyboard | (down ? gui::event_key_down : gui::event_key_up);
+			e.keyboard.key = k;
+			g.send(e);
+		};
+		if (!held)
+			key(command, true);
+		key(gui::EventArgs::K_V, true);
+		key(gui::EventArgs::K_V, false);
+		if (!held)
+			key(command, false);
 	});
 }
 

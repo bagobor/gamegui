@@ -78,7 +78,8 @@ namespace gui
 		if(!m_dropTarget)
 			m_dropTarget = m_system.getRootPtr().get();
 		
-		if(m_dropTarget->isAcceptDrop())
+		// a disabled window takes no drop: the subject is dropped on nothing
+		if(m_dropTarget->isAcceptDrop() && m_dropTarget->isEnabled())
 		{
 			DragEventArgs de;
 			de.name = "On_DragDropped";

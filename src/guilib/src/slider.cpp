@@ -104,6 +104,10 @@ namespace gui
 	{
 		if (WindowBase::onKeyboardButton(key, state))
 			return true;
+		// where the arrows move the focus, the ones across the slider do
+		bool used = false;
+		if (arrowKeyAsStep(key, state, used))
+			return used;
 		return keyScroll(key, state);
 	}
 

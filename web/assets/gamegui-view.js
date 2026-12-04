@@ -291,17 +291,25 @@ export class GameGuiView {
 	/// face button accepts and the right one cancels. A direction that is
 	/// held steps again after 0.4 s and then eight times a second.
 	pollPad(dt) {
-		if (document.activeElement !== this.canvas || !navigator.getGamepads)
-			return;
 		let pad = null;
-		for (const p of navigator.getGamepads()) {
-			if (p && p.connected && p.mapping === "standard") {
-				pad = p;
-				break;
+		if (document.activeElement === this.canvas && navigator.getGamepads) {
+			for (const p of navigator.getGamepads()) {
+				if (p && p.connected && p.mapping === "standard") {
+					pad = p;
+					break;
+				}
 			}
 		}
 		if (!pad) {
+			// a pad that went away, or a preview that lost the keyboard,
+			// lets go of the buttons that were held
 			this.padWay = -1;
+			for (const code of [4, 5]) {
+				if (this.padDown[code]) {
+					this.padDown[code] = false;
+					this.send({ op: "nav", code, down: 0 });
+				}
+			}
 			return;
 		}
 		const pressed = (i) => !!(pad.buttons[i] && pad.buttons[i].pressed);

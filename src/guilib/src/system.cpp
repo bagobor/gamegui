@@ -531,6 +531,27 @@ bool System::routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonStat
 	if (!target->isEnabled())
 	{
 		getMenu()->reset();
+		if (btn == EventArgs::Left && state == EventArgs::Up)
+		{
+			if (!m_dragfired)
+			{
+				// a press that could still have become a drag ends here too
+				m_dragging = false;
+			}
+			else
+			{
+				// The release that ends a drag is not lost on it: the
+				// windows around the disabled one are told, whose handlers
+				// end the drag.
+				while (target && !target->isEnabled())
+					target = target->getParentConst();
+				for (; target; target = target->getParentConst())
+				{
+					if (target->onMouseButton(btn, state))
+						break;
+				}
+			}
+		}
 		return true;
 	}
 		
@@ -856,6 +877,14 @@ bool System::handleTouch(int id, touch_phase phase, float x, float y)
 	}
 	else
 	{
+		// The pointer leaves before the button comes up, so that the
+		// release clicks nothing. A press that had not yet become a drag is
+		// dropped first: the way out is no drag across the screen.
+		if (m_dragging && !m_dragfired)
+		{
+			m_dragging = false;
+			m_dragWindow = 0;
+		}
 		handleMouseMove(NoPointer, NoPointer);
 		used = handleMouseButton(EventArgs::Left, EventArgs::Up);
 	}
@@ -1158,6 +1187,10 @@ bool System::handleNavigation(nav_code direction)
 {
 	if (direction < nav_left || direction > nav_down)
 		return false;
+	// a window that has all the input (a key binder waiting for a key)
+	// keeps the pad off the windows behind it
+	if (m_exclusiveInputWindow)
+		return false;
 	static const EventArgs::Keys arrows[] = { EventArgs::K_LEFT, EventArgs::K_RIGHT, EventArgs::K_UP, EventArgs::K_DOWN };
 	const EventArgs::Keys arrow = arrows[direction];
 
@@ -1194,13 +1227,17 @@ bool System::handleNavigation(nav_code direction)
 bool System::handleAction(nav_code action, bool down)
 {
 	const EventArgs::ButtonState state = down ? EventArgs::Down : EventArgs::Up;
+	if (action != nav_accept && action != nav_cancel)
+		return false;
+	// A window that has all the input gets no key made of a pad's button:
+	// a key binder would bind Space or Escape to it.
+	if (m_exclusiveInputWindow)
+		return false;
 	if (action == nav_cancel)
 		return routeKey(EventArgs::K_ESCAPE, state);
-	if (action != nav_accept)
-		return false;
 
 	const bool menu = m_isContextMenu && m_menuWindow && m_menuWindow->getVisible();
-	if (!menu && !m_exclusiveInputWindow && m_focusWindow && m_focusWindow->isEnabled())
+	if (!menu && m_focusWindow && m_focusWindow->isEnabled())
 	{
 		if (down)
 			showFocusMark(true);

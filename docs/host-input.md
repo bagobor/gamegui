@@ -132,11 +132,15 @@ gives the focus to its menu when it opens one, with `System::focusNext()` or
 
 Accept works the focused window as the Space key does (a button is clicked, a check box ticked)
 and opens a combo box or takes the item selected in its open list. Cancel is the Escape key. An
-open context menu has the steps and both buttons.
+open context menu has the steps and both buttons. While a window has all the input
+(`EnterExclusiveInputMode`: a key binder waiting for a key), steps and buttons do nothing and the
+calls return false.
 
 Arrow keys stay with the focused window and with a scroll pane around it. With
 `System::setArrowKeyNavigation(true)` an arrow key the focused window has no use for moves the
-focus as a step does, before the pane scrolls. `System::focusToward(direction)` moves the focus
+focus as a step does, before the pane scrolls. A slider, a list and a scroll pane with the focus
+then take the arrows as they take steps: an arrow across a slider, or past the end of a list or a
+pane, moves the focus on. `System::focusToward(direction)` moves the focus
 without asking the focused window, and `focusTarget(window, direction)` tells where a step would
 go.
 
@@ -159,6 +163,9 @@ Controls ask the system for two modifiers by role:
 The defaults follow the platform the library was compiled for. A host that knows better, such as a
 browser page that runs on a Mac, calls `System::setShortcutKeys(command, word)`. Where the two
 differ, the command key with Left or Right acts as Home or End, as it does in macOS text fields.
+
+Control held together with Alt is neither: Windows and browsers report AltGr that way, and AltGr
+types characters. A Polish `ą` (AltGr and A) is typed, and selects nothing.
 
 ## Double clicks
 

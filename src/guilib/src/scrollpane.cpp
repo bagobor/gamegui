@@ -110,6 +110,10 @@ bool ScrollPane::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState st
 {
 	if (WindowBase::onKeyboardButton(key, state))
 		return true;
+	// where the arrows move the focus, one at the pane's end does
+	bool used = false;
+	if (arrowKeyAsStep(key, state, used))
+		return used;
 	return onUnusedKey(key, state);
 }
 

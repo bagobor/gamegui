@@ -211,7 +211,12 @@ void ApplicationGUI::pollGamepad(float dt)
 		found = glfwJoystickIsGamepad(jid) && glfwGetGamepadState(jid, &pad);
 	if (!found)
 	{
+		// a pad that went away lets go of the buttons it held
 		m_padHeld = -1;
+		if (m_padAccept)
+			m_system->handleAction(gui::nav_accept, false);
+		if (m_padCancel)
+			m_system->handleAction(gui::nav_cancel, false);
 		m_padAccept = m_padCancel = false;
 		return;
 	}

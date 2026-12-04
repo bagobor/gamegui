@@ -602,6 +602,14 @@ bool WindowBase::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState st
 	callHandler(&k);
 	return k.handled; 
 }
+bool WindowBase::arrowKeyAsStep(EventArgs::Keys key, EventArgs::ButtonState state, bool& used)
+{
+	if (!m_system.getArrowKeyNavigation() || key < EventArgs::K_LEFT || key > EventArgs::K_DOWN)
+		return false;
+	// the step is taken as the key goes down, as a pad's is
+	used = state == EventArgs::Down && onNavigate(key);
+	return true;
+}
 bool WindowBase::onCaptureGained(void)
 {
 	EventArgs a;

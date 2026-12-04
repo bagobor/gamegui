@@ -121,11 +121,11 @@ namespace gui
 
 	enum {button_left=0, button_middle=1, button_right=2};
 
-	/// What a finger did: it came down, moved, lifted, or the platform
-	/// took it away (a system gesture, a call coming in).
 	/// What a D-pad, a stick or a pad's buttons say (event_navigate).
 	enum nav_code { nav_left = 0, nav_right, nav_up, nav_down, nav_accept, nav_cancel };
 
+	/// What a finger did: it came down, moved, lifted, or the platform
+	/// took it away (a system gesture, a call coming in).
 	enum touch_phase { touch_began = 0, touch_moved, touch_ended, touch_cancelled };
 
 	union event{
@@ -189,8 +189,10 @@ namespace gui
 		void setShortcutKeys(unsigned int command, unsigned int word) { m_commandKey = command; m_wordKey = word; }
 		unsigned int getCommandKey() const { return m_commandKey; }
 		unsigned int getWordKey() const { return m_wordKey; }
-		bool isCommandKeyPressed() const { return (m_sytemkeys & m_commandKey) != 0; }
-		bool isWordKeyPressed() const { return (m_sytemkeys & m_wordKey) != 0; }
+		/// Control held together with Alt is no shortcut: that is how
+		/// Windows and browsers report AltGr, which types characters.
+		bool isCommandKeyPressed() const { return (m_sytemkeys & m_commandKey) != 0 && !isAltGr(m_commandKey); }
+		bool isWordKeyPressed() const { return (m_sytemkeys & m_wordKey) != 0 && !isAltGr(m_wordKey); }
 
 		/// Where copied text goes and pasted text comes from. Without one
 		/// (the default, or after setClipboard(nullptr)) the system keeps the
@@ -290,10 +292,6 @@ namespace gui
 		window_ptr		getRootPtr();
 
 		WindowBase*	getWindowWithFocus() const { return m_focusWindow; }
-		/// Whether the focused window is drawn with the scheme's focus mark.
-		/// A key press turns it on and a mouse press off, so the mark shows
-		/// to those who are using the keyboard. A host that is driven by a
-		/// gamepad alone turns it on once.
 		/// Moves the focus as Tab does (backward as Shift+Tab does): to the
 		/// next tab stop of the frame window the focus is in, or of the
 		/// windows outside every frame, round from the last to the first.
@@ -303,6 +301,10 @@ namespace gui
 		bool			focusNext(bool backward = false);
 		/// The tab stops Tab goes round from a window, in order.
 		std::vector<WindowBase*> tabOrder(WindowBase* from) const;
+		/// Whether the focused window is drawn with the scheme's focus mark.
+		/// A key press turns it on and a mouse press off, so the mark shows
+		/// to those who are using the keyboard. A host that is driven by a
+		/// gamepad alone turns it on once.
 		bool			isFocusMarkShown() const { return m_focusMark; }
 		void			showFocusMark(bool show);
 
@@ -311,13 +313,16 @@ namespace gui
 		/// its thumb along its length, a list its selection); otherwise
 		/// the focus goes to the nearest tab stop that way, inside the
 		/// round Tab goes; failing that a scroll pane around the focus
-		/// scrolls. With no focused window it does nothing, as Tab does.
+		/// scrolls. With no focused window it does nothing, as Tab does,
+		/// and neither does it while a window has all the input
+		/// (EnterExclusiveInputMode): a key binder waiting for a key.
 		/// Returns whether the interface used the step.
 		bool			handleNavigation(nav_code direction);
 		/// The accept or cancel button of a pad going down or up. Accept
 		/// works the focused window as the Space key does, cancel is the
 		/// Escape key. Send the press and the release: a button is
-		/// clicked when accept comes up.
+		/// clicked when accept comes up. A window that has all the input
+		/// gets neither: a pad's button is no key for it to take.
 		bool			handleAction(nav_code action, bool down);
 		/// Moves the focus to the nearest tab stop in a direction (or to
 		/// the window a FocusLeft, FocusRight, FocusUp or FocusDown
@@ -413,6 +418,7 @@ namespace gui
 		filesystem_ptr filesystem() { return m_filesystem; }
 
 	protected:
+		bool		isAltGr(unsigned int key) const { return (key & CONTROL) != 0 && (m_sytemkeys & (MENU | RMENU)) != 0; }
 		bool		proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state);
 		bool		routeKey(EventArgs::Keys key, EventArgs::ButtonState state);
 		WindowBase*	touchScroller() const;

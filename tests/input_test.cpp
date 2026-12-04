@@ -7,6 +7,7 @@
 #include "src/button.h"
 #include "src/checkbox.h"
 #include "src/combobox.h"
+#include "src/dragcontainer.h"
 #include "src/list.h"
 #include "src/menu.h"
 #include "src/scrollpane.h"
@@ -304,6 +305,27 @@ namespace
 		fx.key(K::K_A);
 		CHECK(edit.selStart() == edit.selEnd(), "select all: A without the command key selects nothing");
 
+		// AltGr is Control and Alt to Windows and to browsers: it types a
+		// character and is no shortcut
+		edit.setText("abc");
+		fx.hold(K::K_CONTROL);
+		fx.hold(K::K_MENU);
+		fx.key(K::K_A);
+		CHECK(edit.selStart() == edit.selEnd(), "altgr: Control with Alt and A selects nothing");
+		fx.type(L"\x0105");
+		fx.key(K::K_Z);
+		fx.release(K::K_MENU);
+		fx.release(K::K_CONTROL);
+		CHECK(edit.getText() == "abc\xC4\x85", "altgr: the character joins the text, and Z with it undoes nothing");
+		fx.hold(K::K_CONTROL);
+		fx.hold(K::K_MENU);
+		fx.key(K::K_LEFT);
+		fx.release(K::K_MENU);
+		fx.release(K::K_CONTROL);
+		CHECK(edit.caret() == 3, "altgr: nor is it the word key");
+		fx.chord(K::K_CONTROL, K::K_A);
+		CHECK(edit.selStart() == 0 && edit.selEnd() == 4, "altgr: Control alone is the command key still");
+
 		// the keys a Mac host reports
 		fx.system.setShortcutKeys(gui::WIN, gui::MENU);
 		edit.setText("one two");
@@ -550,6 +572,34 @@ namespace
 
 		fx.click(14.f, 14.f);
 		CHECK(check->isChecked(), "disabled: an enabled check box takes a click");
+
+		// a press that is taken away (a finger that goes on to scroll does
+		// it) leaves the box unpressed: the release toggles nothing
+		fx.mouseMove(14.f, 14.f);
+		fx.mouseButton(true);
+		fx.system.queryCaptureInput(0);
+		fx.mouseButton(false);
+		CHECK(check->isChecked(), "check box: a press that was taken away toggles nothing");
+		fx.mouseMove(14.f, 14.f);
+		fx.mouseButton(true);
+		check->setEnabled(false);
+		check->setEnabled(true);
+		fx.mouseButton(false);
+		CHECK(check->isChecked(), "check box: nor one the box was disabled under");
+
+		// a release over a disabled window still ends the press that could
+		// have become a drag: no drag starts once the button is up
+		gui::Button* drag = make<gui::Button>(fx, root, "base\\button.xml", "Drag", 300.f, 300.f, 100.f, 30.f);
+		if (!CHECK(drag != nullptr, "disabled: makes a button to drag")) return;
+		drag->setDraggable(true);
+		fx.mouseMove(320.f, 310.f);
+		fx.mouseButton(true);
+		drag->setEnabled(false);
+		fx.mouseButton(false);
+		fx.mouseMove(500.f, 500.f);
+		CHECK(!fx.system.getDragContainer()->getVisible(), "disabled: a release over a disabled window ends the press");
+		root.remove(root.child("Drag"));
+		fx.mouseMove(14.f, 14.f);
 		check->setEnabled(false);
 		CHECK(!check->isEnabled() && !check->getEnabled(), "disabled: the window says so");
 		fx.click(14.f, 14.f);
@@ -1538,6 +1588,15 @@ namespace
 		sys.handleTouch(1, gui::touch_cancelled, 350.f, 25.f);
 		CHECK(loneClicks == 3 && lone->getState() == gui::Button::Normal, "touch: a cancelled touch clicks nothing");
 
+		// nor does it drag a window that can be dragged: the pointer's way
+		// out is no drag across the screen
+		lone->setDraggable(true);
+		sys.handleTouch(1, gui::touch_began, 350.f, 25.f);
+		sys.handleTouch(1, gui::touch_cancelled, 350.f, 25.f);
+		CHECK(!sys.getDragContainer()->getVisible(), "touch: a cancelled touch starts no drag");
+		CHECK(loneClicks == 3 && lone->getState() == gui::Button::Normal, "touch: and leaves the button as it was");
+		lone->setDraggable(false);
+
 		// a drag with nothing to scroll is a drag of the pointer: off the button, no click
 		sys.handleTouch(1, gui::touch_began, 350.f, 25.f);
 		sys.handleTouch(1, gui::touch_moved, 350.f, 200.f);
@@ -1843,6 +1902,20 @@ namespace
 		sys.handleAction(gui::nav_accept, false);
 		CHECK(check->isChecked() != was, "nav: accept ticks a check box");
 
+		// a window that has all the input keeps the pad off the others,
+		// and gets no key made of a pad's button
+		sys.queryInputFocus(slider);
+		slider->setScrollPosition(0.5f);
+		sys.EnterExclusiveInputMode(check);
+		CHECK(!go(gui::nav_right) && near(slider->getScrollPosition(), 0.5f), "nav: a window with all the input stops the steps");
+		CHECK(!go(gui::nav_down) && focus() == slider, "nav: and the focus stays");
+		const bool ticked = check->isChecked();
+		CHECK(!sys.handleAction(gui::nav_accept, true) && !sys.handleAction(gui::nav_accept, false)
+			&& check->isChecked() == ticked, "nav: accept is no Space key for it");
+		CHECK(!sys.handleAction(gui::nav_cancel, true) && !sys.handleAction(gui::nav_cancel, false), "nav: nor cancel an Escape");
+		sys.LeaveExclusiveInputMode();
+		CHECK(go(gui::nav_right) && slider->getScrollPosition() > 0.5f, "nav: without it the steps are back");
+
 		// a list moves its selection, and lets the step go past its ends
 		gui::ListBox* list = make<gui::ListBox>(fx, root, "base\\listbox.xml", "List", 10.f, 230.f, 150.f, 10.f);
 		if (!CHECK(list != nullptr, "nav: makes a list")) return;
@@ -1899,6 +1972,15 @@ namespace
 		slider->setScrollPosition(0.5f);
 		fx.key(K::K_RIGHT);
 		CHECK(focus() == slider && slider->getScrollPosition() > 0.5f, "nav: a window that uses the arrow keeps it");
+		// the arrows a pad's step would take on from a control go on too
+		fx.key(K::K_UP);
+		CHECK(focus() == f, "nav: an arrow across the slider moves the focus on");
+		sys.queryInputFocus(list);
+		list->setSelectedIndex(1);
+		fx.key(K::K_UP);
+		CHECK(focus() == list && list->getSelectedIndex() == 0, "nav: an arrow moves in a list");
+		fx.key(K::K_UP);
+		CHECK(focus() == check, "nav: and past its first item it moves the focus on");
 		gui::Editbox* edit = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Edit", 300.f, 110.f, 150.f, 24.f);
 		if (!CHECK(edit != nullptr, "nav: makes an edit box")) return;
 		edit->setText("abc");
@@ -1908,6 +1990,10 @@ namespace
 		fx.key(K::K_UP);
 		CHECK(focus() == combo, "nav: and lets Up go");
 		sys.setArrowKeyNavigation(false);
+		sys.queryInputFocus(slider);
+		slider->setScrollPosition(0.5f);
+		fx.key(K::K_UP);
+		CHECK(focus() == slider && slider->getScrollPosition() > 0.5f, "nav: with it off the slider keeps all four arrows");
 
 		// a frame window is a round of its own, as it is for Tab
 		gui::FrameWindow* frame = make<gui::FrameWindow>(fx, root, "base\\framewindow.xml", "Frame", 500.f, 10.f, 250.f, 300.f);
