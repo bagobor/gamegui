@@ -186,6 +186,36 @@ their 0.9 ms. The software device's present (copying the frame into an OpenGL te
   piece. TaharezLook's frame windows draw through textures, which costs 20 ms of GPU when they all
   change.
 
+## Styles and animation
+
+`style_bench` times the animator by itself, with no drawing: 10,000 panels, each with one running
+track on `Backcolor`, and one `Animator::step`. Every track writes its property at every step, so
+this is 10,000 colours worked out, compared with the value on the window, set through the
+property's setter and read back.
+
+| Scenario | One step or tick | |
+| --- | ---: | --- |
+| `tracks`: 10,000 tracks, linear | 0.37 ms | 37 ns a track |
+| `tracks-eased`: the same with the standard curve | 2.63 ms | 263 ns a track; the Bezier curve is searched at every step |
+| `idle`: 10,000 windows, no track, `System::tick` | 0.000002 ms | the same 2 ns with and without the animator in the library |
+
+The medians of 200 runs on the Apple M5 above, with other work on the machine (load average 6 to
+8); three runs of each agreed within 2%. A window that animates nothing pays one test in
+`System::tick`: over two million idle ticks, with the windows' setup counted in, the library
+with the animator retires under four more instructions a tick than the one before it.
+
+The numbers are for the property access gamegui has today, which finds a property's class at
+every call. [cpp-props-nonintrusive](https://github.com/bagobor/cpp-props-nonintrusive) has an
+accessor bound once to the object; gamegui moves to it when its pin does.
+
+A linear easing returns the time itself. Every other Bezier is solved by 32 halvings at each
+call, for a transition as for a track: that search is seven eighths of the eased step.
+
+```sh
+cmake --build build/rel --target style_bench
+build/rel/style_bench bin/data              # or: tracks, tracks-eased, idle
+```
+
 ## Measuring it again
 
 You need the gamegui build, Git and a C compiler for LVGL; CEGUI is optional (the script skips what
