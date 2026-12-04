@@ -3,6 +3,7 @@
 #include "system.h"
 #include "renderer.h"
 #include "windowmanager.h"
+#include "window.h"
 
 #include <lua.h>
 
@@ -20,6 +21,10 @@ MemoryStats System::getMemoryStats()
 	stats.cachedTextures.bytes = textures.cachedSize;
 
 	m_windowMgr->collectMemoryStats(stats);
+
+	if (m_rootWindow)
+		m_rootWindow->collectDrawCacheBytes(stats.drawCaches.bytes, stats.drawCaches.count);
+	stats.drawCaches.bytes += m_drawCacheScratch.bytes();
 
 	if (lua_State* L = m_scriptSys.getLuaState())
 		stats.scriptBytes = (std::size_t)lua_gc(L, LUA_GCCOUNT, 0) * 1024 + (std::size_t)lua_gc(L, LUA_GCCOUNTB, 0);

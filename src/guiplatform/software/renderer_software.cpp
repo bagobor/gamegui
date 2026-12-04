@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
+#include <cstdint>
 #include <cstring>
 #include <functional>
 #include <mutex>
@@ -34,6 +35,14 @@ namespace
 
 	// Rows per band: the unit of work a thread takes.
 	const int kBandRows = 32;
+
+	// With a kept frame, what changed is repainted by tiles this many pixels
+	// square, a tile row at a time: a row of a band.
+	const int kTile = kBandRows;
+
+	// Pixels around a damaged area also repainted: pixel snapping may move a
+	// quad's edge by part of a pixel.
+	const int kDamagePad = 2;
 
 	// Distance field triangles are judged in tiles of this many pixels.
 	const int64_t kTileRows = 4;
@@ -524,7 +533,7 @@ namespace gui
 		};
 
 		// Pixels, inclusive, x0..x1 by y0..y1.
-		struct PixelRect
+		struct PixelBox
 		{
 			int64_t x0, x1, y0, y1;
 		};
@@ -535,7 +544,7 @@ namespace gui
 		// them.
 		struct Occluder
 		{
-			PixelRect rect;
+			PixelBox rect;
 			uint32_t first;
 		};
 
@@ -562,6 +571,30 @@ namespace gui
 			static const int64_t kMaskPixels = 16384;
 			static const size_t kMaskBudget = 32u << 20;
 			static const uint64_t kMaskFrames = 120;
+
+			// Kept frame (see setKeepFrame): what the buffer holds and how it
+			// was drawn, so a frame drawn differently is painted whole.
+			bool keep = false;
+			uint8_t background[4] = { 0, 0, 0, 255 };
+			struct Kept
+			{
+				bool valid = false;
+				uint8_t* pixels = nullptr;
+				unsigned int width = 0, height = 0;
+				size_t stride = 0;
+				PixelOrder order = RGBA;
+				RenderDevice::ViewPort viewport{};
+				float scaleX = 0.f, scaleY = 0.f, pixelScale = 0.f;
+			} kept;
+			// tiles to repaint, by rows of tilesX
+			std::vector<uint8_t> tiles;
+			unsigned int tilesX = 0, tilesY = 0;
+			// true while render() draws only the dirty rects
+			bool clipping = false;
+			// what this frame changed (see dirtyRects), and what
+			// renderImmediate drew since the last render(): the next render()
+			// paints it over
+			std::vector<PixelRect> dirty, immediate;
 
 			bool active() const { return target.pixels && target.width && target.height; }
 
@@ -626,6 +659,8 @@ namespace gui
 				t.y1 = (std::min<int64_t>)(t.y1, (int64_t)target.height - 1);
 				if (t.x0 > t.x1 || t.y0 > t.y1)
 					return;
+				if (clipping && !touchesTiles(t.x0, t.y0, t.x1, t.y1))
+					return;
 
 				t.invArea = 1.0 / (double)area;
 				t.flatColour = t.A.r == t.B.r && t.A.r == t.C.r && t.A.g == t.B.g && t.A.g == t.C.g
@@ -652,6 +687,15 @@ namespace gui
 				if (t.fieldTiles && t.flatColour && onTarget)
 					coverageFor(t);
 				queue.push_back(t);
+			}
+
+			bool touchesTiles(int64_t x0, int64_t y0, int64_t x1, int64_t y1) const
+			{
+				for (int64_t ty = y0 / kTile; ty <= y1 / kTile; ++ty)
+					for (int64_t tx = x0 / kTile; tx <= x1 / kTile; ++tx)
+						if (tiles[(size_t)ty * tilesX + (size_t)tx])
+							return true;
+				return false;
 			}
 
 			// Finds the triangle's cached coverage, or has it recorded the
@@ -684,7 +728,9 @@ namespace gui
 				m.lastUsed = frame;
 				if (m.state == CoverageMask::Ready) {
 					t.mask = &m;
-				} else if (m.state == CoverageMask::Seen) {
+				} else if (m.state == CoverageMask::Seen && !clipping) {
+					// a repaint of dirty rects draws only part of it: the
+					// next whole frame records it
 					const size_t bytes = (size_t)(width * height) * sizeof(float) + (size_t)height * 2 * sizeof(int32_t);
 					if (maskBytes + bytes > kMaskBudget)
 						return;
@@ -1139,11 +1185,14 @@ namespace gui
 			// more are drawn over twice, as without them.
 			static const size_t kMaxHidden = 16;
 
-			// Draws the rows [rowBegin, rowEnd) of a triangle, leaving out
-			// the hidden pixels: rectangles inside its box that a later
-			// opaque quad covers.
+			// Draws the pixels of a triangle in rows [rowBegin, rowEnd) and
+			// columns [colBegin, colEnd), leaving out the hidden pixels:
+			// rectangles inside its box that a later opaque quad covers.
+			// Edges are evaluated at each pixel's own centre, so a pixel
+			// comes out the same whatever the range.
 			void draw(const Triangle& t, int64_t rowBegin, int64_t rowEnd,
-				const PixelRect* hidden = nullptr, size_t hiddenCount = 0) const
+				const PixelBox* hidden = nullptr, size_t hiddenCount = 0,
+				int64_t colBegin = 0, int64_t colEnd = INT64_MAX) const
 			{
 				const int64_t y0 = (std::max)(t.y0, rowBegin);
 				const int64_t y1 = (std::min)(t.y1, rowEnd - 1);
@@ -1414,6 +1463,8 @@ namespace gui
 					clipSpan(row0 + bias0, dx0, lo, hi);
 					clipSpan(row1 + bias1, dx1, lo, hi);
 					clipSpan(row2 + bias2, dx2, lo, hi);
+					lo = (std::max)(lo, colBegin - t.x0);
+					hi = (std::min)(hi, colEnd - 1 - t.x0);
 					if (lo > hi)
 						continue;
 					if (!hiddenCount) {
@@ -1425,7 +1476,7 @@ namespace gui
 					int64_t runs[kMaxHidden][2];
 					size_t n = 0;
 					for (size_t r = 0; r < hiddenCount; ++r) {
-						const PixelRect& h = hidden[r];
+						const PixelBox& h = hidden[r];
 						if (y < h.y0 || y > h.y1)
 							continue;
 						const int64_t a = h.x0 - t.x0, b = h.x1 - t.x0;
@@ -1448,11 +1499,16 @@ namespace gui
 				}
 			}
 
-			// Draws the queued triangles in order, band by band.
+			// Draws the queued triangles in order, band by band, or only into
+			// the dirty rects while clipping.
 			void flush()
 			{
 				if (queue.empty()) {
 					occluders.clear();
+					return;
+				}
+				if (clipping) {
+					flushDirty();
 					return;
 				}
 				const int64_t height = (int64_t)target.height;
@@ -1491,13 +1547,13 @@ namespace gui
 						// its box in this band.
 						while (firstLater < later.size() && occluders[later[firstLater]].first <= i)
 							++firstLater;
-						const PixelRect box = { t.x0, t.x1, (std::max)(t.y0, begin), (std::min)(t.y1, end - 1) };
-						PixelRect hidden[kMaxHidden];
+						const PixelBox box = { t.x0, t.x1, (std::max)(t.y0, begin), (std::min)(t.y1, end - 1) };
+						PixelBox hidden[kMaxHidden];
 						size_t n = 0;
 						bool covered = false;
 						for (size_t k = firstLater; k < later.size(); ++k) {
-							const PixelRect& r = occluders[later[k]].rect;
-							const PixelRect h = { (std::max)(r.x0, box.x0), (std::min)(r.x1, box.x1),
+							const PixelBox& r = occluders[later[k]].rect;
+							const PixelBox h = { (std::max)(r.x0, box.x0), (std::min)(r.x1, box.x1),
 								(std::max)(r.y0, box.y0), (std::min)(r.y1, box.y1) };
 							if (h.x0 > h.x1 || h.y0 > h.y1)
 								continue;
@@ -1575,7 +1631,7 @@ namespace gui
 				// rule gives to exactly one of them.
 				const int64_t half = kSubpixel / 2;
 				const auto floorDiv = [](int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
-				PixelRect r;
+				PixelBox r;
 				r.x0 = floorDiv(minX - half, kSubpixel) + 1;
 				r.x1 = -floorDiv(-(maxX - half), kSubpixel) - 1;
 				r.y0 = floorDiv(minY - half, kSubpixel) + 1;
@@ -1587,6 +1643,94 @@ namespace gui
 				if (r.x0 > r.x1 || r.y0 > r.y1)
 					return;
 				occluders.push_back({ r, (uint32_t)first });
+			}
+
+			void flushDirty()
+			{
+				const unsigned int count = threadsToUse();
+				const std::function<void(int)> paint = [this](int index) {
+					const PixelRect& r = dirty[(size_t)index];
+					const int64_t x0 = r.x, x1 = (int64_t)r.x + r.width;
+					const int64_t y0 = r.y, y1 = (int64_t)r.y + r.height;
+					for (const Triangle& t : queue)
+						if (t.y1 >= y0 && t.y0 < y1 && t.x1 >= x0 && t.x0 < x1)
+							draw(t, y0, y1, nullptr, 0, x0, x1);
+				};
+				if (count <= 1 || dirty.size() <= 1) {
+					if (count <= 1)
+						workers.reset();
+					for (size_t i = 0; i < dirty.size(); ++i)
+						paint((int)i);
+				} else {
+					if (!workers || workers->size() != count - 1)
+						workers.reset(new Workers(count - 1));
+					workers->run((int)dirty.size(), paint);
+				}
+				queue.clear();
+				occluders.clear();
+			}
+
+			PixelRect wholeTarget() const
+			{
+				PixelRect r;
+				r.width = target.width;
+				r.height = target.height;
+				return r;
+			}
+
+			// Marks the tiles a rect of pixels [x0, x1) x [y0, y1) touches,
+			// after padding it and clamping it to the target.
+			void markPixels(double x0, double y0, double x1, double y1, double pad = kDamagePad)
+			{
+				if (!(x0 < x1) || !(y0 < y1))
+					return;
+				const double w = (double)target.width, h = (double)target.height;
+				x0 = (std::max)(std::floor(x0) - pad, 0.0);
+				y0 = (std::max)(std::floor(y0) - pad, 0.0);
+				x1 = (std::min)(std::ceil(x1) + pad, w);
+				y1 = (std::min)(std::ceil(y1) + pad, h);
+				if (!(x0 < x1) || !(y0 < y1))
+					return;
+				const unsigned int tx0 = (unsigned int)x0 / kTile, tx1 = ((unsigned int)x1 - 1) / kTile;
+				const unsigned int ty0 = (unsigned int)y0 / kTile, ty1 = ((unsigned int)y1 - 1) / kTile;
+				for (unsigned int ty = ty0; ty <= ty1; ++ty)
+					memset(&tiles[(size_t)ty * tilesX + tx0], 1, tx1 - tx0 + 1);
+			}
+
+			// The dirty rects from the marked tiles: in each row of tiles,
+			// one rect per run of marked tiles. Returns the share of the
+			// target they cover.
+			double dirtyFromTiles()
+			{
+				size_t painted = 0;
+				for (unsigned int ty = 0; ty < tilesY; ++ty) {
+					const uint8_t* row = &tiles[(size_t)ty * tilesX];
+					for (unsigned int tx = 0; tx < tilesX; ) {
+						if (!row[tx]) { ++tx; continue; }
+						unsigned int end = tx;
+						while (end < tilesX && row[end])
+							++end;
+						PixelRect r;
+						r.x = tx * kTile;
+						r.y = ty * kTile;
+						r.width = (std::min)(end * kTile, target.width) - r.x;
+						r.height = (std::min)((ty + 1) * kTile, target.height) - r.y;
+						dirty.push_back(r);
+						painted += (size_t)r.width * r.height;
+						tx = end;
+					}
+				}
+				return (double)painted / ((double)target.width * target.height);
+			}
+
+			void fill(const PixelRect& r)
+			{
+				Target part = target;
+				part.pixels = target.pixels + (size_t)r.y * stride() + (size_t)r.x * 4;
+				part.width = r.width;
+				part.height = r.height;
+				part.stride = stride();
+				RenderDeviceSoftware::clear(part, background[0], background[1], background[2], background[3]);
 			}
 
 			void quads(const RenderDevice& owner, const QuadVertex* v, size_t count, const TextureSoftware& tex, bool additive)
@@ -1634,6 +1778,31 @@ namespace gui
 		void RenderDeviceSoftware::beginFrame(const Target& target)
 		{
 			m_impl->target = target;
+			m_impl->dirty.clear();
+		}
+
+		void RenderDeviceSoftware::setKeepFrame(bool keep, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+		{
+			Impl& m = *m_impl;
+			m.keep = keep;
+			const uint8_t colour[4] = { r, g, b, a };
+			if (memcmp(m.background, colour, 4) != 0)
+				m.kept.valid = false;
+			memcpy(m.background, colour, 4);
+			if (!keep) {
+				m.kept.valid = false;
+				m.immediate.clear();
+			}
+		}
+
+		bool RenderDeviceSoftware::keepFrame() const
+		{
+			return m_impl->keep;
+		}
+
+		const std::vector<RenderDeviceSoftware::PixelRect>& RenderDeviceSoftware::dirtyRects() const
+		{
+			return m_impl->dirty;
 		}
 
 		void RenderDeviceSoftware::endFrame()
@@ -1721,13 +1890,113 @@ namespace gui
 			platform_common::fillQuadVertices(q, v, 1.f, 1.f, m_pixelScale);
 			m.quads(*this, vertices, 1, *static_cast<TextureSoftware*>(texture), isAdditive);
 			m.flush();
+
+			// what it drew over, for the host to show and the next render()
+			// to paint over
+			if (viewport.w && viewport.h) {
+				const double sx = (double)m.target.width / viewport.w, sy = (double)m.target.height / viewport.h;
+				double x0 = vertices[0].x, y0 = vertices[0].y, x1 = x0, y1 = y0;
+				for (int i = 1; i < 4; ++i) {
+					x0 = (std::min)(x0, (double)vertices[i].x); x1 = (std::max)(x1, (double)vertices[i].x);
+					y0 = (std::min)(y0, (double)vertices[i].y); y1 = (std::max)(y1, (double)vertices[i].y);
+				}
+				x0 = (std::max)(std::floor(x0 * sx) - 1, 0.0);
+				y0 = (std::max)(std::floor(y0 * sy) - 1, 0.0);
+				x1 = (std::min)(std::ceil(x1 * sx) + 1, (double)m.target.width);
+				y1 = (std::min)(std::ceil(y1 * sy) + 1, (double)m.target.height);
+				if (x0 < x1 && y0 < y1) {
+					PixelRect r;
+					r.x = (unsigned int)x0;
+					r.y = (unsigned int)y0;
+					r.width = (unsigned int)(x1 - x0);
+					r.height = (unsigned int)(y1 - y0);
+					if (m.keep)
+						m.immediate.push_back(r);
+					// a whole repaint already shows it
+					const PixelRect whole = m.wholeTarget();
+					const bool covered = !m.dirty.empty() && m.dirty.front().x == 0 && m.dirty.front().y == 0
+						&& m.dirty.front().width == whole.width && m.dirty.front().height == whole.height;
+					if (!covered)
+						m.dirty.push_back(r);
+				}
+			}
 		}
 
 		void RenderDeviceSoftware::render(const Batches& batches, const Quads& quads, size_t num_batches, Size scale)
 		{
 			Impl& m = *m_impl;
-			if (!m.active())
+			// used once: a render() that comes another way draws everything
+			const FrameDamage damage = m_frameDamage;
+			m_frameDamage = FrameDamage();
+			if (!m.active()) {
+				// the damage is gone with this frame: the next one paints whole
+				m.kept.valid = false;
+				m.immediate.clear();
 				return;
+			}
+
+			// Repaint all of it, or only what changed in the kept frame?
+			const Target& t = m.target;
+			const size_t stride = m.stride();
+			const Impl::Kept& k = m.kept;
+			bool full = !m.keep || !k.valid || damage.version == 0 || damage.full
+				|| k.pixels != t.pixels || k.width != t.width || k.height != t.height
+				|| k.stride != stride || k.order != t.order
+				|| k.viewport.x != viewport.x || k.viewport.y != viewport.y
+				|| k.viewport.w != viewport.w || k.viewport.h != viewport.h
+				|| k.scaleX != scale.width || k.scaleY != scale.height || k.pixelScale != m_pixelScale
+				|| !viewport.w || !viewport.h;
+			for (size_t b = 0; !full && b < num_batches; ++b)
+				if (batches[b].callbackInfo.window && batches[b].callbackInfo.afterRenderCallback)
+					full = true;	// draws what nothing keeps track of
+
+			m.dirty.clear();
+			if (!full) {
+				m.tilesX = (t.width + kTile - 1) / kTile;
+				m.tilesY = (t.height + kTile - 1) / kTile;
+				m.tiles.assign((size_t)m.tilesX * m.tilesY, 0);
+				// GUI units to pixels, as quads() and fillQuadVertices place them
+				const double sx = (double)t.width / viewport.w * scale.width;
+				const double sy = (double)t.height / viewport.h * scale.height;
+				// Snapping to the pixel grid moves an edge by less than
+				// 1 / pixel scale GUI units: as many target pixels as a GUI
+				// unit covers, over the pixel scale.
+				const double perUnit = (std::max)((double)t.width / viewport.w, (double)t.height / viewport.h);
+				const double pad = (std::max)((double)kDamagePad, std::ceil(perUnit / m_pixelScale) + 1.0);
+				for (const Rect& r : damage.rects)
+					m.markPixels(r.m_left * sx, r.m_top * sy, r.m_right * sx, r.m_bottom * sy, pad);
+				for (const PixelRect& r : m.immediate)
+					m.markPixels(r.x, r.y, (double)r.x + r.width, (double)r.y + r.height);
+				// most of it: drawing it whole costs about the same
+				if (m.dirtyFromTiles() > 0.75) {
+					full = true;
+					m.dirty.clear();
+				}
+			}
+			m.immediate.clear();
+
+			m.kept.valid = m.keep;
+			m.kept.pixels = t.pixels;
+			m.kept.width = t.width;
+			m.kept.height = t.height;
+			m.kept.stride = stride;
+			m.kept.order = t.order;
+			m.kept.viewport = viewport;
+			m.kept.scaleX = scale.width;
+			m.kept.scaleY = scale.height;
+			m.kept.pixelScale = m_pixelScale;
+
+			if (full) {
+				if (m.keep)
+					clear(t, m.background[0], m.background[1], m.background[2], m.background[3]);
+				m.dirty.push_back(m.wholeTarget());
+			} else {
+				if (m.dirty.empty())
+					return;	// the kept frame is this frame
+				for (const PixelRect& r : m.dirty)
+					m.fill(r);
+				m.clipping = true;
+			}
 
 			for (size_t b = 0; b < num_batches; ++b)
 			{
@@ -1751,6 +2020,7 @@ namespace gui
 				}
 			}
 			m.flush();
+			m.clipping = false;
 		}
 	}
 }

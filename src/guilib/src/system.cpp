@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include <stdexcept>
+#include <cstdlib>
 #include "system.h"
 
 #include "renderer.h"
@@ -51,6 +52,18 @@ System::System(Renderer& render, const std::string& scheme,
 	m_scriptSys(render.filesystem(), externalLua),
 	m_filesystem(render.filesystem())
 {
+	if (const char* mode = std::getenv("GAMEGUI_DRAW_CACHE"))
+	{
+		const std::string m(mode);
+		if (m == "0" || m == "off")
+			m_drawCacheMode = DrawCacheOff;
+		else if (m == "verify")
+			m_drawCacheMode = DrawCacheVerify;
+		else if (m == "1" || m == "on" || m.empty())
+			m_drawCacheMode = DrawCacheOn;
+		else
+			logEvent(log::warning, "GAMEGUI_DRAW_CACHE: unknown mode '" + m + "', use 0, 1 or verify");
+	}
 	logEvent(log::system, "GUI system initialization started");
 	m_windowMgr.reset(new WindowManager(*this, scheme));
 	m_cursor.setImageset(m_windowMgr->loadImageset("Cursors"));
@@ -862,12 +875,13 @@ void System::tick(float delta)
 	}
 }
 
-void System::draw()
+bool System::draw()
 {
 	++m_drawCount;
 	updateLayouts();
 	m_render.clearRenderList();
 
+	m_drawCacheStats = DrawCacheStats();
 	m_render.beginBatching();
 
 	getRootWindow().draw(
@@ -878,6 +892,40 @@ void System::draw()
 
 	m_render.endBatching();
 
+	bool changed = m_drawCacheMode == DrawCacheOff || m_render.frameChanged();
+
+	// the cursor is drawn by render(), over the GUI
+	const bool cursorVisible = m_cursor.isVisible();
+	if (cursorVisible != m_drawnCursorVisible
+		|| (cursorVisible && (m_cursor.getPosition() != m_drawnCursorPos || m_cursor.getImage() != m_drawnCursorImage)))
+		changed = true;
+	m_drawnCursorVisible = cursorVisible;
+	m_drawnCursorPos = m_cursor.getPosition();
+	m_drawnCursorImage = m_cursor.getImage();
+
+	m_lastDrawChanged = changed;
+	return changed;
+}
+
+void System::setDrawCacheMode(DrawCacheMode mode)
+{
+	if (mode == m_drawCacheMode)
+		return;
+	m_drawCacheMode = mode;
+	// what was cached before is not trusted: windows may have changed
+	// meanwhile without telling anyone
+	if (m_rootWindow)
+		m_rootWindow->releaseDrawCaches();
+	m_render.invalidateDrawCaches();
+}
+
+void System::reportDrawCacheMismatch(WindowBase& wnd, std::size_t cached, std::size_t fresh)
+{
+	++m_drawCacheStats.mismatches;
+	++m_drawCacheMismatchTotal;
+	logEvent(log::error, std::string("Draw cache: window '") + wnd.getName() + "' (" + wnd.getType()
+		+ ") drew differently with nothing invalidated (" + std::to_string(cached) + " cached quads, "
+		+ std::to_string(fresh) + " fresh): a change it draws from does not call invalidate()");
 }
 void System::invalidateLayout(WindowBase* wnd)
 {

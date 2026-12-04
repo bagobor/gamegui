@@ -60,6 +60,7 @@ void Menu::rise()
 
 void Menu::setFont(const std::string& font)
 {
+	invalidate();
 	if (font.empty()) {
 		m_font.reset();
 		return;
@@ -150,6 +151,8 @@ void Menu::addItem(MenuItem item)
 MenuItem* Menu::getItem(std::string text)
 {
 	MenuItemVector::iterator i = std::find_if(m_items.begin(), m_items.end(), itemfinder(text));
+	// the caller (a script) may change the item it gets
+	invalidate();
 	if(i != m_items.end())
 		return &(*i);
 	return 0;
@@ -157,6 +160,8 @@ MenuItem* Menu::getItem(std::string text)
 
 MenuItem* Menu::getItem(size_t id)
 {
+	// the caller (a script) may change the item it gets
+	invalidate();
 	if(id < m_items.size())
 		return &m_items[id];
 	return 0;

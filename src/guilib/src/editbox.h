@@ -41,7 +41,9 @@ namespace gui
 		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
 		virtual bool onChar(const wchar_t* text);
 		virtual bool onFocusLost(WindowBase* newFocus);
+		virtual bool onFocusGained();
 		virtual bool onCaptureLost();
+		bool onTick(float delta) override;
 		virtual bool onSized(bool update = true);
 
 		void clearSelection();
@@ -50,6 +52,12 @@ namespace gui
 
 		bool isNumeric() const { return m_numeric; }
 		void setNumeric(bool status);
+
+		/// Seconds the caret shows, then hides as long, while the box has the
+		/// focus; it shows again on every edit or move. 0 (the default)
+		/// keeps it shown.
+		void setCaretBlink(float seconds);
+		float getCaretBlink() const { return m_caretBlink; }
 
 		bool ValidateNumeric(const std::wstring& text) const;
 
@@ -94,6 +102,9 @@ namespace gui
 		wchar_t m_maskChar;
 		bool	m_password;
 		bool	m_numeric;
+		float	m_caretBlink = 0.f;
+		float	m_caretTime = 0.f;
+		bool	m_caretShown = true;
 	};
 
 	class  KeyBinder : public Label

@@ -36,6 +36,11 @@ namespace
 			"  --bench <n>          draw the layout with vsync off for 60 warm-up frames and n\n"
 			"                       timed ones, then print frame times\n"
 			"  --no-vsync           do not wait for the display's refresh\n"
+			"  --still              a GUI where almost nothing changes: the gallery's\n"
+			"                       per-frame overlay off, one edit box with a blinking caret\n"
+			"  --every-frame        draw and present every frame, even when nothing changed\n"
+			"                       (frames are skipped then, unless --frames, --bench or\n"
+			"                       --script is given)\n"
 			"  --check-formats      draw a swatch of every texture format and check the\n"
 			"                       colours read back (implies --frames 3)\n"
 			"Exits with 1 if the GUI logged an error and --frames or --script was given,\n"
@@ -58,7 +63,7 @@ namespace
 		return s;
 	}
 
-	void printBenchmark(GraphicsAPI api, const BaseApplicationGLFW& app)
+	void printBenchmark(GraphicsAPI api, const ApplicationGUI& app)
 	{
 		const BaseApplicationGLFW::FrameTimes& t = app.frameTimes();
 		const Stat frame = stat(t.frame);
@@ -77,11 +82,20 @@ namespace
 		if (!t.gpu.empty())
 			row("GPU time (API timers)", stat(t.gpu));
 		printf("  frames per second (mean)            %8.1f\n", frame.mean > 0 ? 1000.0 / frame.mean : 0.0);
-		// One line for tools/benchmark.py: medians, GPU -1 when untimed.
-		printf("BENCH %s %zu %zu %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n", Graphics::name(api),
+		const double unchanged = app.drawnFrames() ? 100.0 * (double)app.unchangedFrames() / (double)app.drawnFrames() : 0.0;
+		printf("  frames the GUI did not change       %7.1f%%\n", unchanged);
+		const double reused = app.drawnFrames() ? 100.0 * (double)app.vertexReuses() / (double)app.drawnFrames() : 0.0;
+		printf("  frames drawn from kept vertices     %7.1f%%\n", reused);
+		const double repainted = app.graphics().repaintedShare();
+		if (repainted >= 0.0)
+			printf("  pixels repainted per frame (mean)   %7.2f%%\n", 100.0 * repainted);
+		// One line for tools/benchmark.py: medians, GPU -1 when untimed;
+		// shares in percent, repainted -1 when the device paints everything.
+		printf("BENCH %s %zu %zu %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.1f %.1f %.2f\n", Graphics::name(api),
 			app.framebufferWidth(), app.framebufferHeight(), frame.mean, frame.median,
 			stat(t.begin).median, stat(t.update).median, stat(t.render).median, stat(t.end).median,
-			t.gpu.empty() ? -1.0 : stat(t.gpu).median);
+			t.gpu.empty() ? -1.0 : stat(t.gpu).median, unchanged, reused,
+			repainted >= 0.0 ? 100.0 * repainted : -1.0);
 	}
 
 	// The scheme every layout starts from; its presence marks a data directory.
@@ -114,6 +128,8 @@ int main(int argc, char** argv)
 	std::string scheme = "default";
 	GraphicsAPI api = GraphicsAPI::OpenGL;
 	bool checkFormats = false;
+	bool still = false;
+	bool everyFrame = false;
 
 	for (int i = 1; i < argc; ++i)
 	{
@@ -159,6 +175,12 @@ int main(int argc, char** argv)
 		else if (arg == "--check-formats") {
 			checkFormats = true;
 		}
+		else if (arg == "--still") {
+			still = true;
+		}
+		else if (arg == "--every-frame") {
+			everyFrame = true;
+		}
 		else {
 			usage();
 			return arg == "--help" || arg == "-h" ? 0 : 2;
@@ -199,6 +221,8 @@ int main(int argc, char** argv)
 		if (!screenshot.empty())
 			sample.setExitScreenshot(screenshot);
 		sample.setFormatCheck(checkFormats);
+		sample.setStill(still);
+		sample.setSkipUnchanged(!everyFrame && !frames && script.empty());
 		sample.run(frames);
 		if (bench)
 			printBenchmark(api, sample);

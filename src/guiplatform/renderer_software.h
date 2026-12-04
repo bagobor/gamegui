@@ -16,6 +16,13 @@
 //
 // Quads are queued until render() returns or an after-render callback runs,
 // then drawn by bands of rows on worker threads (see setThreadCount()).
+//
+// With setKeepFrame() the device keeps the last frame instead: the
+// application hands the same buffer, as the device left it, to every
+// beginFrame() and render() repaints only where the renderer says the frame
+// changed (RenderDevice::frameDamage()), giving the same pixels as a full
+// redraw. dirtyRects() then says which pixels to show anew.
+#include <vector>
 
 #include <guilib/guilib.h>
 #include <guilib/src/renderer.h>
@@ -68,6 +75,30 @@ namespace gui
 			/// 8; 1 draws on the calling thread only and starts no thread.
 			void setThreadCount(unsigned int count);
 			unsigned int threadCount() const;
+
+			/// A rectangle of pixels.
+			struct PixelRect
+			{
+				unsigned int x = 0, y = 0, width = 0, height = 0;
+			};
+
+			/// Keeps what render() drew from one frame to the next and repaints
+			/// only what changed, clearing it to the given colour (bytes in
+			/// r, g, b, a order) first. The application must then hand the
+			/// same buffer to beginFrame() each frame without clearing it, and
+			/// not draw into it between frames: anything it changes there stays
+			/// until the GUI next repaints it. A new buffer, size or pixel order
+			/// is repainted whole, as is a frame after a texture or the viewport
+			/// changed, or one with an after-render callback.
+			void setKeepFrame(bool keep, uint8_t r = 0, uint8_t g = 0, uint8_t b = 0, uint8_t a = 255);
+			bool keepFrame() const;
+
+			/// The pixels this frame changed so far: what render() painted and
+			/// what renderImmediate() drew since beginFrame(). They do not
+			/// overlap, but for renderImmediate()'s. With keepFrame() off, or
+			/// after a full repaint, the whole target. Empty when render() had
+			/// nothing to paint: the target holds the last frame as it was.
+			const std::vector<PixelRect>& dirtyRects() const;
 
 			/// The device's shortcuts: triangles whose pixels all get one
 			/// colour (the solid middles of distance field shapes and of

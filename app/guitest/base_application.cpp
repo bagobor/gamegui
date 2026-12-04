@@ -81,6 +81,7 @@ BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title, 
 	glfwSetCursorPosCallback(window, OnMouseposfun);
 	glfwSetScrollCallback(window, OnScrollfun);
 	glfwSetWindowFocusCallback(window, OnFocusfun);
+	glfwSetWindowRefreshCallback(window, OnRefreshfun);
 }
 
 BaseApplicationGLFW::~BaseApplicationGLFW() {
@@ -117,8 +118,10 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 		if (timedLast)
 			m_times.frame.push_back(ms(lastStart, t0));
 		const bool timed = m_benchmark && frame >= m_benchWarmup;
-		if (m_benchmark && frame == m_benchWarmup && !timedLast)
+		if (m_benchmark && frame == m_benchWarmup && !timedLast) {
 			m_graphics->restartGpuTimes();	// warm-up frames
+			benchmarkStarted();
+		}
 
 		prev_time = time;
 		time = glfwGetTime();
@@ -129,15 +132,34 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 		m_fb_width = fb_w;
 		m_fb_height = fb_h;
 
+		// Nothing changed, at the same size: the window already shows it.
+		const bool early = updateBeforeFrame();
+		if (early) {
+			update();
+			if (frameUnchanged() && m_shots.empty() && !m_refresh && fb_w == m_shown_fb_w && fb_h == m_shown_fb_h) {
+				++m_skipped;
+				timedLast = false;
+				// what may change next comes from input or the clock
+				glfwWaitEventsTimeout(1.0 / 120.0);
+				continue;
+			}
+		}
+
 		const clock::time_point t1 = clock::now();
 		if (!m_graphics->beginFrame(fb_w, fb_h)) {
+			// nothing shown (minimised, say): the next frame draws
+			m_shown_fb_w = m_shown_fb_h = 0;
 			timedLast = false;
 			glfwPollEvents();
 			continue;
 		}
+		m_shown_fb_w = fb_w;
+		m_shown_fb_h = fb_h;
+		m_refresh = false;
 		const clock::time_point t2 = clock::now();
 
-		update();
+		if (!early)
+			update();
 		const clock::time_point t3 = clock::now();
 		render();
 		const clock::time_point t4 = clock::now();
@@ -194,6 +216,12 @@ bool BaseApplicationGLFW::writeScreenshot(const std::string& filename, const std
 		opaque[i] = 255;
 
 	return png_image_write_to_file(&image, filename.c_str(), 0, &opaque[0], (png_int_32)(w * 4), NULL) != 0;
+}
+
+void BaseApplicationGLFW::OnRefreshfun(GLFWwindow* window) {
+	// the window system lost what the window showed: draw it again
+	if (BaseApplicationGLFW* app = static_cast<BaseApplicationGLFW*>(glfwGetWindowUserPointer(window)))
+		app->m_refresh = true;
 }
 
 void BaseApplicationGLFW::OnWindowsizefun(GLFWwindow* window, int w, int h) {

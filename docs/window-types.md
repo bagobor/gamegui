@@ -511,6 +511,7 @@ A single line of editable text with a caret and a selection. Template: `base\edi
 | `Password` | bool | Shows `*` in place of every character: an emoji sequence or a letter with its accents is one |
 | `Numeric` | bool | Accepts digits only (the gallery test types `a1b2` and gets `12`) |
 | `ReadOnly` | bool | Refuses typing |
+| `CaretBlink` | seconds | While the box has the keyboard focus, the caret shows and hides every this many seconds; `0` (the default) keeps it shown |
 
 The text is always left aligned: `Formatting` is ignored.
 

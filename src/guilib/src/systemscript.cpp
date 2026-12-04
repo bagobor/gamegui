@@ -276,7 +276,7 @@ void System::makeLuaBinding(void)
 			.addFunction("createWindow", &System::createWindow)
 			.addFunction("log", &System::logEvent)
 			.addFunction("find", &System::find)
-			// { textures = { count, bytes }, cachedTextures, fonts, imagesets, scriptBytes, total }
+			// { textures = { count, bytes }, cachedTextures, fonts, imagesets, drawCaches, scriptBytes, total }
 			.addFunction("memoryStats", +[](System* self, lua_State* L) {
 				const MemoryStats stats = self->getMemoryStats();
 				luabridge::LuaRef out = luabridge::newTable(L);
@@ -290,6 +290,7 @@ void System::makeLuaBinding(void)
 				out["cachedTextures"] = group(stats.cachedTextures);
 				out["fonts"] = group(stats.fonts);
 				out["imagesets"] = group(stats.imagesets);
+				out["drawCaches"] = group(stats.drawCaches);
 				out["scriptBytes"] = (double)stats.scriptBytes;
 				out["total"] = (double)stats.total();
 				return out;
@@ -609,6 +610,7 @@ void System::makeLuaBinding(void)
 			.addProperty("numeric", &Editbox::isNumeric, &Editbox::setNumeric)
 			.addFunction("setNumeric", &Editbox::setNumeric)
 			.addFunction("isNumeric", &Editbox::isNumeric)
+			.addProperty("caretBlink", &Editbox::getCaretBlink, &Editbox::setCaretBlink)
 			.addFunction("clearSelection", &Editbox::clearSelection)
 			.addFunction("setSelection", &Editbox::setSelection)
 			.addFunction("setCaretPos", &Editbox::setCaretPos)

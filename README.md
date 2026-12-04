@@ -160,6 +160,89 @@ on macOS, OpenGL runs on top of Metal and spends about four times the CPU in the
 software device rasterises the whole HiDPI frame in about 2 ms on eight threads (7 ms on one).
 `GAMEGUI_SOFTWARE_THREADS=1` makes the sample draw on one thread.
 
+### Draw caches
+
+Each window keeps the quads its last `render()` made and hands them to the renderer again while
+nothing they came from changed: its rect on screen and its clip, how far its skin bleeds, its
+change of look (transition), and the textures. A window that changes its own look calls
+`invalidate()`, which rebuilds it and its parent (a slider or list box draws from its children's
+rects); the controls do this in their setters. Positions are absolute, so moving a window rebuilds
+it and every window in it. `System::draw()` returns false for a frame whose quads, batches and
+cursor are the same as the last one's, so an application may skip `render()` and the present.
+Lua `On_Draw` handlers and after-render callbacks draw outside any cache, and a frame with them
+always counts as changed.
+
+- `System::setDrawCacheMode` or the environment variable `GAMEGUI_DRAW_CACHE` picks the mode:
+  `1` (the default), `0` to build every window every frame, or `verify`, which renders each
+  cached window anyway, compares, and logs an error naming any window that drew differently
+  without calling `invalidate()`.
+- `System::invalidateDrawCaches()` drops every cache; `CacheDraw` (XML) or `setCacheDraw(false)`
+  makes one window render every frame.
+- `System::getDrawCacheStats()` counts windows rendered and reused in the last frame, and
+  `getMemoryStats().drawCaches` the bytes the caches hold. A hidden window gives its caches back.
+
+With the cache on, the gallery's GUI update above takes about half the time (Metal 0.24 to
+0.13 ms, software 0.31 to 0.15 ms, medians of three 600-frame runs).
+
+### Unchanged frames
+
+The renderer works out what each frame changed and hands it to the device as a `FrameDamage`
+(`RenderDevice::frameDamage()`, set just before `render()`): a version that stays the same while
+the frame's quads and batches do, and the rects, in GUI units, that may look different. A rect
+is the old and new bounds of the quads that differ inside a cached window (a caret that blinks
+damages the caret, not its edit box), the old and new places of windows that came, went or moved
+in the drawing order, and every quad drawn outside a window's `render()` (Lua `On_Draw`), this
+frame and the last. A new texture generation, a viewport change or an after-render callback
+damages everything.
+
+- **The GPU devices** (OpenGL, Metal, Vulkan) keep the vertices they filled. While the version
+  is the same they draw them again as they are: no quads turned into vertices, nothing copied or
+  uploaded. Metal and Vulkan keep them per frame in flight, so a still GUI draws from kept
+  vertices from the second or third frame on; OpenGL keeps one buffer per draw.
+  `RenderDevice::vertexReuses()` counts these frames.
+- **The software device**, with `setKeepFrame(true, r, g, b, a)`, keeps the last frame in the
+  host's buffer (the host stops clearing it; the device clears to that colour) and repaints only
+  the 32-pixel tiles the damage touches, padded for antialiasing, shadows and text effects. The
+  pixels match a full redraw: `tests/frame_damage_test.cpp` checks them frame by frame.
+  `dirtyRects()` lists what it painted, so the host can upload only those rects, as the sample
+  does. It paints everything when the target, viewport or scale changes, on an after-render
+  callback, and when the damage covers most of the frame. The cursor, drawn after `render()`,
+  is repainted over on the next frame.
+- **The application** can skip the frame altogether: `System::draw()` returns false when nothing
+  changed, and the sample then does not render or present (`--every-frame` turns that off; it is
+  off for `--frames`, `--bench` and `--script`, which capture or time every frame).
+
+With `guitest --still` (no input, the gallery's per-frame overlay off, one edit box with a caret
+blinking every half second) a blink repaints two tiles, 0.26% of a 1024x768 frame. Over the test's
+62 frames of pointer sweeps, presses, moves, hides and shows, the kept frame paints 8.6% of what
+whole redraws do. `GAMEGUI_SOFTWARE_KEEP=0` makes the sample's software device paint every frame
+whole.
+
+`tools/benchmark.py --static-frames 1000` times still frames that are drawn and presented anyway:
+
+| Renderer | GUI update (CPU) | Device draw (CPU) | Submit and present (CPU) | GPU | Frame interval | GUI unchanged | Kept vertices | Pixels repainted |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| OpenGL 3.3 | 0.02 | 0.22 | 5.26 | 1.22 | 5.57 | 98.9% | 98.9% | - |
+| Metal | 0.06 | 0.04 | 0.02 | 0.58 | 8.27 | 95.6% | 96.7% | - |
+| Vulkan (MoltenVK) | 0.04 | 0.01 | 0.17 | 1.01 | 2.90 | 99.3% | 98.6% | - |
+| Software, 8 threads | 0.04 | 0.30 | 0.67 | - | 1.01 | 99.6% | - | 0.10% |
+| Software, 1 thread | 0.04 | 0.23 | 0.69 | - | 0.97 | 99.6% | - | 0.10% |
+
+These ran on the same machine as the table above, but busy with other work, so the GPU and frame
+interval columns are rough. The software device is the one that gains most: its device draw goes
+from whole frames (the table above) to the caret's tiles and the cursor, and the sample uploads
+only those rects. A frame the GUI changed counts as changed even when its quads came out the
+same, which is why the GPU devices sometimes draw from kept vertices more often than the GUI was
+unchanged.
+
+The still gallery draws 2150 quads in 123 batches, and every new batch starts where the texture
+changes; none on a blend change or a callback. It uses 13 textures: 3 of images and 10 glyph pages
+(each font and size has its own). 77 of the 122 changes go between images and glyphs, as painter's
+order takes a window's frame, then its text, then the next window's frame; the other 45 go between
+glyph pages, or between image textures. Caching does not change the batches, and a still frame
+keeps them (`Renderer::batches()`, `batchCount()`). Fewer batches would take shared atlases for
+images and glyphs, or drawing text after the frames it does not overlap.
+
 ## Quick start
 
 You need CMake 3.24 or newer and a C++17 compiler. Every dependency (zlib, libpng, FreeType, glm,
@@ -310,6 +393,8 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 | `--script <file>` | Replay input from a script, then exit; exit code 1 if a line failed |
 | `--bench <n>` | Draw 60 warm-up frames and `n` timed ones with vsync off, then print frame times |
 | `--no-vsync` | Do not wait for the display's refresh |
+| `--still` | A GUI where almost nothing changes: the overlay off, one edit box with a blinking caret |
+| `--every-frame` | Draw and present every frame, even those that would look the same as the last |
 | `--check-formats` | Draw a swatch of every texture format, read the colours back; exit code 1 if one is wrong |
 
 `bin/data/guitest/controls.script` drives every control of the gallery and checks the result:

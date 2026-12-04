@@ -43,6 +43,23 @@ public:
 	/// Draws a swatch of every texture format over the GUI and checks the
 	/// colours the last frame shows (see --check-formats).
 	void setFormatCheck(bool check) { m_checkFormats = check; }
+
+	/// Skips frames in which nothing changed: nothing is drawn or presented
+	/// and the window keeps showing the last frame. For interactive runs:
+	/// a benchmark, a script or a frame count wants every frame.
+	void setSkipUnchanged(bool skip) { m_skipUnchanged = skip; }
+
+	/// A still GUI: the gallery's per-frame overlay and script-drawn line
+	/// off, and one edit box focused with a blinking caret, the only thing
+	/// that changes (see --still).
+	void setStill(bool still) { m_still = still; }
+
+	/// Frames whose GUI draw changed nothing (System::lastDrawChanged).
+	size_t unchangedFrames() const { return m_unchangedFrames; }
+	size_t drawnFrames() const { return m_drawnFrames; }
+	/// render() calls that drew the last frame's vertices again (a GPU
+	/// device on a frame the GUI did not change), since the benchmark began
+	size_t vertexReuses() const { return m_render_device ? m_render_device->vertexReuses() - m_reuseStart : 0; }
 	/// Swatches that came out wrong, or all of them if the frame could not be
 	/// read or the run ended before the last frame.
 	unsigned formatFailures() const
@@ -80,6 +97,10 @@ protected:
 
 	void update();
 	void render();
+	bool updateBeforeFrame() const override { return m_skipUnchanged && !m_replaying && !m_checkFormats; }
+	bool frameUnchanged() const override;
+	void benchmarkStarted() override;
+	void applyStill();
 	void onScreenshot(const std::string& filename, bool ok) override;
 	bool wantsLastFrame() const override { return m_checkFormats; }
 	void onLastFrame(const std::vector<unsigned char>& pixels, int width, int height) override;
@@ -138,6 +159,11 @@ protected:
 		gui::Texture::PixelFormat stored = gui::Texture::PF_INVALID;
 	};
 	bool m_checkFormats = false;
+	bool m_skipUnchanged = false;
+	bool m_still = false;
+	size_t m_unchangedFrames = 0;
+	size_t m_drawnFrames = 0;
+	size_t m_reuseStart = 0;
 	unsigned m_formatFailures = 0;
 	bool m_formatsChecked = false;	// onLastFrame ran
 	std::unique_ptr<gui::Imageset> m_formatImages;

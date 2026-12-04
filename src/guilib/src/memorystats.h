@@ -23,12 +23,15 @@ namespace gui
 		Group fonts;
 		// imagesets: their image tables (their textures are counted above)
 		Group imagesets;
+		// windows' cached quads (WindowBase::draw): count is the windows
+		// holding any
+		Group drawCaches;
 		// the Luau heap
 		std::size_t scriptBytes = 0;
 
 		std::size_t total() const
 		{
-			return textures.bytes + cachedTextures.bytes + fonts.bytes + imagesets.bytes + scriptBytes;
+			return textures.bytes + cachedTextures.bytes + fonts.bytes + imagesets.bytes + drawCaches.bytes + scriptBytes;
 		}
 	};
 

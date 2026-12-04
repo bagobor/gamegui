@@ -20,6 +20,7 @@ namespace gui
 		void setImageset(ImagesetPtr set) { m_cursors = set; }
 		void setType(std::string curname);
 		std::string getType() const;
+		const Image* getImage() const { return m_currentCursor; }
 		void render();
 
 		void setPosition(point pt);
