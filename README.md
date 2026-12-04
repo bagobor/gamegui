@@ -109,7 +109,8 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
 | Software (CPU) | anywhere C++17 builds | `guiplatform_software` | `GAMEGUI_RENDERER_SOFTWARE` | `guitest --renderer software` |
 
 Each one implements the same `RenderDevice` interface and draws the same pixels. These four
-captures come from the same input replay, and the files are identical:
+captures come from the same input replay. The OpenGL, Metal and Vulkan files are identical;
+the software renderer's differs from them by one colour step in a single pixel:
 
 <table>
   <tr>

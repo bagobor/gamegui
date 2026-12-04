@@ -12,6 +12,7 @@ right half is blue, 800 units wide, standing on the baseline.
   emoji-sbix.ttf  sbix: a 32 by 32 PNG picture for 40 pixels an em, and a
                   second size, 20 pixels an em, that leaves the emoji out
                   (as Apple Color Emoji leaves glyphs out of some sizes).
+                  Its missing glyph has no width.
 """
 import os
 import struct
@@ -43,7 +44,7 @@ def empty():
     return TTGlyphPen(None).glyph()
 
 
-def build(name, glyphs, cmap):
+def build(name, glyphs, cmap, notdef=500):
     order = list(glyphs)
     fb = FontBuilder(1000, isTTF=True)
     fb.setupGlyphOrder(order)
@@ -52,7 +53,7 @@ def build(name, glyphs, cmap):
     # a glyph's left side bearing is where its outline starts
     glyf = fb.font["glyf"]
     fb.setupHorizontalMetrics({
-        g: (1000 if g != ".notdef" else 500, getattr(glyf[g], "xMin", 0) if glyf[g].numberOfContours else 0)
+        g: (1000 if g != ".notdef" else notdef, getattr(glyf[g], "xMin", 0) if glyf[g].numberOfContours else 0)
         for g in order})
     fb.setupHorizontalHeader(ascent=800, descent=-200)
     fb.setupNameTable({"familyName": name, "styleName": "Regular"})
@@ -92,7 +93,7 @@ def sbix():
     fb = build("Gamegui Test Emoji sbix", {
         ".notdef": empty(),
         "emoji": empty(),
-    }, {0x1F600: "emoji"})
+    }, {0x1F600: "emoji"}, notdef=0)
     picture = png(32, 32, lambda x, y: (255, 0, 0, 255) if x < 16 else (0, 0, 255, 255))
     # 32 pixels at 40 pixels an em: 0.8 em, starting 4 pixels (0.1 em) in
     strike = sbixStrike.Strike(ppem=40, resolution=72)

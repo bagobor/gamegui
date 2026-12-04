@@ -37,6 +37,16 @@ namespace gui
 			return c == ' ' || c == '\t' || c == 0x3000;
 		}
 
+		// Characters a font draws nothing for when it has no glyph for
+		// them: joiners, variation selectors, tags. They never show up
+		// as a missing glyph.
+		bool isIgnorable(uint32_t c)
+		{
+			return (c >= 0x200B && c <= 0x200F) || (c >= 0x2060 && c <= 0x206F)
+				|| (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || c == 0x034F || c == 0x061C
+				|| (c >= 0xE0000 && c <= 0xE0FFF);
+		}
+
 		// No picture font has a size past this many pixels an em.
 		const unsigned int kMaxPicturePpem = 512;
 
@@ -480,6 +490,7 @@ namespace gui
 		result->glyphs.reserve(skb_layout_get_glyphs_count(layout));
 		// the font itself stands in for emoji the emoji font lacks
 		hb_font_t* main_font = m_emojiFont ? skb_font_get_hb_font(m_collection, m_mainFont) : nullptr;
+		hb_font_t* emoji_font = main_font ? skb_font_get_hb_font(m_collection, m_emojiFont) : nullptr;
 		const float main_scale = main_font ? m_emSize / (float)hb_face_get_upem(hb_font_get_face(main_font)) : 0.f;
 		struct Replaced { size_t glyph; float x; float wider; };
 		std::vector<Replaced> replaced;
@@ -507,7 +518,8 @@ namespace gui
 					continue;
 				// the emoji font's glyphs follow the font's own in the glyph table
 				const uint32_t glyph_base = (m_emojiFont && run.font_handle == m_emojiFont) ? m_emojiBase : 0;
-				int32_t replaced_at = -1;
+				const bool rtl = skb_is_rtl((skb_text_direction_t)run.direction);
+				int32_t missing_cluster = -1, missing_seen = 0;
 				for (int32_t gi = run.glyph_range.start; gi < run.glyph_range.end; ++gi)
 				{
 					const skb_glyph_t& g = glyphs[gi];
@@ -522,13 +534,34 @@ namespace gui
 					out.glyph = g.gid ? glyph_base + g.gid : 0;
 					// An emoji the emoji font has no glyph for is drawn by
 					// the font itself, where it has one: its glyph and its
-					// width take the missing glyph's place (once a character).
-					if (glyph_base && !g.gid && offset != replaced_at && main_font)
+					// width take the missing glyph's place. In a sequence
+					// the missing glyphs stand for the characters the emoji
+					// font lacks, in the order the run is drawn in.
+					if (glyph_base && !g.gid && main_font && emoji_font)
 					{
-						hb_codepoint_t own = 0;
-						if (hb_font_get_nominal_glyph(main_font, cps[offset], &own) && own)
+						if (g.cluster_idx != missing_cluster)
 						{
-							replaced_at = offset;
+							missing_cluster = g.cluster_idx;
+							missing_seen = 0;
+						}
+						const skb_cluster_t& cluster = clusters[g.cluster_idx];
+						uint32_t lacking = 0;
+						int32_t skip = missing_seen++;
+						for (int32_t k = 0; k < cluster.text_count; ++k)
+						{
+							const uint32_t c = cps[cluster.text_offset + (rtl ? cluster.text_count - 1 - k : k)];
+							hb_codepoint_t has = 0;
+							if (isIgnorable(c) || (hb_font_get_nominal_glyph(emoji_font, c, &has) && has))
+								continue;
+							if (skip-- == 0)
+							{
+								lacking = c;
+								break;
+							}
+						}
+						hb_codepoint_t own = 0;
+						if (lacking && hb_font_get_nominal_glyph(main_font, lacking, &own) && own)
+						{
 							out.glyph = own;
 							out.advance = hb_font_get_glyph_h_advance(main_font, own) * main_scale;
 							replaced.push_back(Replaced{ result->glyphs.size(), g.offset_x, out.advance - g.advance_x });
@@ -544,8 +577,9 @@ namespace gui
 			}
 
 			shaped.glyphCount = (uint32_t)result->glyphs.size() - shaped.firstGlyph;
-			// what stands right of a replaced glyph moves by the difference
-			// between the two widths
+			// What stands right of a replaced glyph moves by the difference
+			// between the two widths. A missing glyph may have no width:
+			// then what follows it in the line stands at the same place.
 			if (!replaced.empty())
 			{
 				std::vector<float> at(shaped.glyphCount);
@@ -553,7 +587,7 @@ namespace gui
 					at[i] = result->glyphs[shaped.firstGlyph + i].x;
 				for (const Replaced& r : replaced)
 					for (uint32_t i = 0; i < shaped.glyphCount; ++i)
-						if (shaped.firstGlyph + i != r.glyph && at[i] > r.x)
+						if (at[i] > r.x || (at[i] == r.x && shaped.firstGlyph + i > r.glyph))
 							result->glyphs[shaped.firstGlyph + i].x += r.wider;
 				replaced.clear();
 			}

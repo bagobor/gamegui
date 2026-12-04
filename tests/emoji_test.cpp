@@ -163,6 +163,49 @@ namespace
 		const std::vector<wchar_t> none = utf16({ 0x1F600, 0x1FAE8 });
 		gui::ShapedTextPtr two = shaper.shape(none.data(), none.size(), 0.f);
 		check(two->glyphs.size() == 2 && two->glyphs[1].glyph == 0, "an emoji no font has is no glyph");
+		// In a sequence each missing part is looked up by its own
+		// character, not by the one the sequence starts with: the skin
+		// tone no font has does not become a second U+1F600, and the
+		// joined U+1F602 is the font's U+1F602.
+		const std::vector<wchar_t> toned = utf16({ 0x1F600, 0x1F3FD });
+		gui::ShapedTextPtr tone = shaper.shape(toned.data(), toned.size(), 0.f);
+		size_t fromFont = 0, fromEmoji = 0;
+		for (const gui::ShapedGlyph& sg : tone->glyphs)
+		{
+			if (sg.glyph && sg.glyph < kBase) ++fromFont;
+			if (sg.glyph > kBase) ++fromEmoji;
+		}
+		printf("a skin tone no font has: %zu glyphs, %zu of the emoji font, %zu of the font\n", tone->glyphs.size(), fromEmoji, fromFont);
+		check(fromEmoji == 1 && fromFont == 0, "a skin tone no font has adds no glyph of the font");
+		const std::vector<wchar_t> joined = utf16({ 0x1F600, 0x200D, 0x1F602 });
+		gui::ShapedTextPtr pair = shaper.shape(joined.data(), joined.size(), 0.f);
+		size_t right = 0, wrong = 0;
+		for (const gui::ShapedGlyph& sg : pair->glyphs)
+		{
+			if (sg.glyph == own) ++right;
+			else if (sg.glyph && sg.glyph < kBase) ++wrong;
+		}
+		printf("a joined pair with a missing half: %zu glyphs, %zu the font's U+1F602, %zu other glyphs of the font\n", pair->glyphs.size(), right, wrong);
+		check(right == 1 && wrong == 0, "the missing half of a joined pair is the font's glyph for that half");
+
+		// The sbix test font's missing glyph has no width: the letter
+		// after the font's own emoji still stands after it, not on it.
+		const std::vector<char> narrow = readFile(root + "font/test/emoji-sbix.ttf");
+		gui::TextShaper other;
+		if (!other.setFont(font.data(), font.size(), 32.f) || !other.setEmojiFont(narrow.data(), narrow.size(), nullptr, kBase))
+		{
+			check(false, "the fonts load");
+			return;
+		}
+		const std::vector<wchar_t> before = utf16({ 0x1F602, 'A' });
+		gui::ShapedTextPtr letter = other.shape(before.data(), before.size(), 0.f);
+		check(letter->glyphs.size() == 2 && letter->glyphs[0].glyph == own, "the font draws the emoji");
+		if (letter->glyphs.size() == 2)
+		{
+			const gui::ShapedGlyph* l = letter->glyphs.data();
+			check(l[0].advance > 16.f && l[1].x > l[0].x + l[0].advance - 0.01f && l[1].x < l[0].x + l[0].advance + 0.01f,
+				"the letter stands right after an emoji whose missing glyph had no width");
+		}
 	}
 
 	// With the system's emoji font, where there is one: sequences stay
