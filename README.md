@@ -134,18 +134,35 @@ so its frames match. It draws bands of rows on worker threads (one per core, up 
 
 ## Performance
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/performance-dark.svg">
+  <img alt="Bar charts of milliseconds per frame for gamegui, LVGL and CEGUI in three cases: whole frame redrawn, a slider moved, nothing changed" src="docs/images/performance.svg">
+</picture>
+
+The same scene drawn by gamegui, [LVGL](https://github.com/lvgl/lvgl) 9.6 and
+[CEGUI](https://github.com/cegui/cegui) 0.8.7 at 2048x1536. In software gamegui redraws the whole
+frame in 3.6 ms on one thread, 1.5x LVGL's time; on a GPU it rebuilds
+and draws every window for under 0.3 ms of the app's time. Small changes and still frames cost it
+0.06–0.3 ms, where LVGL's dirty rectangles cost 0–0.09 ms and CEGUI's OpenGL renderer 0.9–1.8 ms.
+[docs/performance.md](docs/performance.md) has every number, the scene, how it was measured and
+how to run it again (`tools/compare`).
+
+### Renderer timings
+
 `tools/benchmark.py build/rel/guitest` times every renderer a build has. These numbers come from a
 Release build on an Apple M5 MacBook Air (10 cores) drawing the sample's gallery in a 1024x768
-window, 2048x1536 pixels, with vsync off. Each is the median milliseconds per frame, best of 3 runs
-of 1000 frames:
+window, 2048x1536 pixels, with vsync off, on master 6a418b79 (3 Dec 2026), with the software device
+painting every pixel of every frame (`GAMEGUI_SOFTWARE_KEEP=0`). Each is the median milliseconds
+per frame, best of 3 runs of 1000 frames (5 runs for Metal and Vulkan, whose times swing with the
+window system's throttling):
 
 | Renderer | GUI update (CPU) | Device draw (CPU) | Submit and present (CPU) | GPU | Frame interval |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| OpenGL 3.3 | 0.21 | 0.13 | 1.12 | 0.63 | 1.47 |
-| Metal | 0.20 | 0.03 | 0.00 | 0.42 | 1.47 |
-| Vulkan (MoltenVK) | 0.21 | 0.02 | 7.97 | 0.41 | 8.22 |
-| Software, 8 threads | 0.29 | 1.98 | 1.76 | - | 4.21 |
-| Software, 1 thread | 0.28 | 7.14 | 1.72 | - | 9.35 |
+| OpenGL 3.3 | 0.03 | 0.25 | 2.12 | 1.22 | 2.56 |
+| Metal | 0.05 | 0.05 | 0.01 | 0.72 | 3.76 |
+| Vulkan (MoltenVK) | 0.06 | 0.03 | 0.10 | 0.99 | 13.91 |
+| Software, 8 threads | 0.08 | 1.26 | 1.64 | - | 3.13 |
+| Software, 1 thread | 0.08 | 4.76 | 1.52 | - | 6.54 |
 
 - **GUI update** is `gui::System` ticking and building its quads, the same work whatever draws them.
 - **Device draw** is the render device's `render()`: OpenGL calls, encoding Metal or Vulkan
@@ -156,13 +173,15 @@ of 1000 frames:
 - **Frame interval** runs from the start of one frame to the start of the next, and the window
   system sets most of it. With vsync off, macOS still hands Metal and MoltenVK a
   new drawable only once the compositor lets the last one go, which often pins them to the
-  display's 120 Hz: across the three runs Metal took 1.5 ms in one and 8.2 ms in another, and
+  display's refresh: across five runs Metal took 3.8 ms in one and 16.7 ms in others, and
   Vulkan's wait shows up in its present. OpenGL swaps without waiting and drops the frames the
   display never shows.
 
-Metal needs the least GPU and CPU time per frame, and Vulkan through MoltenVK is level with it;
-on macOS, OpenGL runs on top of Metal and spends about four times the CPU in the device. The
-software device rasterises the whole HiDPI frame in about 2 ms on eight threads (7 ms on one).
+Metal and Vulkan through MoltenVK need about 0.1 ms of CPU per frame; on macOS, OpenGL runs on
+top of Metal and spends five to eight times as much in the device. The software device rasterises
+the whole HiDPI frame in 1.3 ms on eight threads (4.8 ms on one); by default it repaints only what
+changed (see [Unchanged frames](#unchanged-frames)). The GUI update is small because each window
+keeps its quads while it does not change (see [Draw caches](#draw-caches)).
 `GAMEGUI_SOFTWARE_THREADS=1` makes the sample draw on one thread.
 
 ### Draw caches
@@ -186,8 +205,9 @@ counts as changed.
 - `System::getDrawCacheStats()` counts windows rendered and reused in the last frame, and
   `getMemoryStats().drawCaches` the bytes the caches hold. A hidden window gives its caches back.
 
-With the cache on, the gallery's GUI update above takes about half the time (Metal 0.24 to
-0.13 ms, software 0.31 to 0.15 ms, medians of three 600-frame runs).
+With the cache on, the gallery's GUI update takes about half the time it takes with the cache off
+(Metal 0.24 to 0.13 ms, software 0.31 to 0.15 ms, medians of three 600-frame runs, measured with
+the gallery's per-frame overlay on).
 
 ### Unchanged frames
 
@@ -227,17 +247,18 @@ whole.
 
 | Renderer | GUI update (CPU) | Device draw (CPU) | Submit and present (CPU) | GPU | Frame interval | GUI unchanged | Kept vertices | Pixels repainted |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| OpenGL 3.3 | 0.02 | 0.22 | 5.26 | 1.22 | 5.57 | 98.9% | 98.9% | - |
-| Metal | 0.06 | 0.04 | 0.02 | 0.58 | 8.27 | 95.6% | 96.7% | - |
-| Vulkan (MoltenVK) | 0.04 | 0.01 | 0.17 | 1.01 | 2.90 | 99.3% | 98.6% | - |
-| Software, 8 threads | 0.04 | 0.30 | 0.67 | - | 1.01 | 99.6% | - | 0.10% |
-| Software, 1 thread | 0.04 | 0.23 | 0.69 | - | 0.97 | 99.6% | - | 0.10% |
+| OpenGL 3.3 | 0.02 | 0.18 | 0.85 | 0.46 | 1.08 | 99.7% | 99.7% | - |
+| Metal | 0.04 | 0.03 | 0.01 | 0.71 | 16.66 | 96.6% | 89.8% | - |
+| Vulkan (MoltenVK) | 0.03 | 0.01 | 0.50 | 1.00 | 15.45 | 98.2% | 96.4% | - |
+| Software, 8 threads | 0.02 | 0.12 | 0.75 | - | 0.91 | 99.6% | - | 0.10% |
+| Software, 1 thread | 0.02 | 0.08 | 0.75 | - | 0.85 | 99.6% | - | 0.10% |
 
-These ran on the same machine as the table above, but busy with other work, so the GPU and frame
-interval columns are rough. The software device gains most: its device draw goes
+These ran on the same machine and build as the table above, best of 3 runs; the frame interval
+column is the window system's, as above. The software device gains most: its device draw goes
 from whole frames (the table above) to the caret's tiles and the cursor, and the sample uploads
-only those rects. A frame the GUI changed counts as changed even when its quads came out the
-same, so the GPU devices can draw from kept vertices more often than the GUI was unchanged.
+only those rects. Metal and Vulkan keep vertices per frame in flight, so after each change (the
+caret blinks twice a second) they fill every frame's buffer once more before drawing from kept
+vertices again, and their kept share is below the share of unchanged frames.
 
 The still gallery draws 2150 quads in 123 batches, and every new batch starts where the texture
 changes; none on a blend change or a callback. It uses 13 textures: 3 of images and 10 glyph pages
@@ -398,6 +419,7 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 | `--bench <n>` | Draw 60 warm-up frames and `n` timed ones with vsync off, then print frame times |
 | `--no-vsync` | Do not wait for the display's refresh |
 | `--still` | A GUI where almost nothing changes: the overlay off, one edit box with a blinking caret |
+| `--moving-slider` | `--still` without the caret: the slider, its progress bar and its label change every frame |
 | `--every-frame` | Draw and present every frame, even those that would look the same as the last |
 | `--check-formats` | Draw a swatch of every texture format, read the colours back; exit code 1 if one is wrong |
 
@@ -459,9 +481,9 @@ to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The b
 | `app/web` | The library's entry points for a WebAssembly build, which the playground runs |
 | `bin/data` | Skins, fonts, base window templates and the sample layout |
 | `tests` | Headless unit tests |
-| `tools` | `benchmark.py`, which times every renderer a build has |
+| `tools` | `benchmark.py`, which times every renderer a build has; `compare`, the comparison with LVGL and CEGUI ([performance](docs/performance.md)) |
 | `web` | The [site](https://bagobor.github.io/gamegui/): home page, playground and the script that builds them (see [the library in the browser](docs/web-playground.md)) |
-| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md) and README images |
+| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md), [performance](docs/performance.md) and README images |
 
 ## License
 
