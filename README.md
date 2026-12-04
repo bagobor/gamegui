@@ -21,6 +21,8 @@ The default skin follows Material 3 (colour roles, corner sizes, elevation and s
 its design tokens) in plain greys with a muted blue primary, and has no bitmaps: every image is
 distance field layers over ten shapes in one 696 × 72 texture, coloured in the imageset, so it
 stays sharp at any size and pixel density.
+The emoji in the labels, the list and the markup text are drawn in colour from the system's emoji
+font.
 
 <table>
   <tr>
@@ -35,7 +37,7 @@ stays sharp at any size and pixel density.
   </tr>
 </table>
 
-![Outline, glow and soft shadow on large and small text](docs/images/text-effects.png)
+![Outline, glow and soft shadow on large and small text, with a colour emoji](docs/images/text-effects.png)
 
 Text effects come from the fonts' distance fields: an outline, a glow and a soft shadow, alone or
 together, set in XML or passed to `render:drawText` from a script.
