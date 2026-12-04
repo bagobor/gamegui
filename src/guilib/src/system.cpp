@@ -100,6 +100,7 @@ void System::onWindowDestroyed(WindowBase* wnd)
 	if (!wnd) return;
 
 	// No handlers are called here: the window is already half destroyed.
+	if (wnd->getTransformInput()) countInputTransform(false);
 	if (m_focusWindow == wnd) m_focusWindow = 0;
 	if (m_captureWindow == wnd) m_captureWindow = 0;
 	if (m_containsMouse == wnd)

@@ -454,6 +454,11 @@ if(GAMEGUI_BUILD_TESTS)
 	target_link_libraries(animator_test PRIVATE guilib)
 	add_test(NAME animator_test COMMAND animator_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
+	add_executable(render_props_test tests/render_props_test.cpp)
+	target_include_directories(render_props_test PRIVATE src/guilib)
+	target_link_libraries(render_props_test PRIVATE guilib)
+	add_test(NAME render_props_test COMMAND render_props_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
 	add_executable(property_table_test tests/property_table_test.cpp)
 	target_include_directories(property_table_test PRIVATE src/guilib)
 	target_link_libraries(property_table_test PRIVATE guilib)

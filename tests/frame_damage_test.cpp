@@ -208,6 +208,31 @@ namespace
 			});
 			p.frame("drift");
 		}
+		// render-only properties: a window that slides, shrinks and fades
+		// repaints where it was and where it is
+		for (int i = 0; i < 12; ++i)
+		{
+			p.both([i](Fixture& f) {
+				if (gui::WindowBase* w = f.find("TestWindow2"))
+					w->setTranslate(gui::point(-3.7f * (float)i, 2.3f * (float)i));
+				if (gui::WindowBase* w = f.find("TestWindow"))
+				{
+					w->setScale(gui::point(1.f - 0.04f * (float)i, 1.f - 0.02f * (float)i));
+					w->setOpacity(1.f - 0.05f * (float)i);
+				}
+			});
+			p.frame("transformed");
+		}
+		p.both([](Fixture& f) {
+			if (gui::WindowBase* w = f.find("TestWindow2"))
+				w->setTranslate(gui::point(0.f, 0.f));
+			if (gui::WindowBase* w = f.find("TestWindow"))
+			{
+				w->setScale(gui::point(1.f, 1.f));
+				w->setOpacity(1.f);
+			}
+		});
+		p.frame("plain again");
 		p.both([](Fixture& f) {
 			if (gui::WindowBase* w = f.find("TestWindow3"))
 				w->setVisible(false);

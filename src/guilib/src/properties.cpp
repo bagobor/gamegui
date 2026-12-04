@@ -220,7 +220,13 @@ namespace gui
 				.reg("TextShadowColor", &WindowBase::getTextShadowColor, &WindowBase::setTextShadowColor, "help=red green blue alpha, each 0..1")
 				.reg("TextShadowOffset", &WindowBase::getTextShadowOffset, &WindowBase::setTextShadowOffset, "help=x y")
 				.reg("TextShadowSoftness", &WindowBase::getTextShadowSoftness, &WindowBase::setTextShadowSoftness, "min=0")
-				.reg("Transition", &WindowBase::getTransition, &WindowBase::setTransition, "min=0;max=59.999;animate=no;help=seconds, under 60");
+				.reg("Transition", &WindowBase::getTransition, &WindowBase::setTransition, "min=0;max=59.999;animate=no;help=seconds, under 60")
+				.reg("Modulate", &WindowBase::getModulate, &WindowBase::setModulate, "render=yes;help=red green blue alpha, each 0..1")
+				.reg("Opacity", &WindowBase::getOpacity, &WindowBase::setOpacity, "min=0;max=1;render=yes")
+				.reg("Translate", &WindowBase::getTranslate, &WindowBase::setTranslate, "render=yes;help=x y")
+				.reg("Scale", &WindowBase::getScale, &WindowBase::setScale, "min=0;scalar=both;render=yes;help=x y, or one number for both")
+				.reg("Pivot", &WindowBase::getPivot, &WindowBase::setPivot, "render=yes;help=x y, as shares of the size")
+				.reg("TransformInput", &WindowBase::getTransformInput, &WindowBase::setTransformInput, "animate=no;render=yes");
 
 			registry::class_<Panel>("Panel").base<WindowBase>();
 			registry::class_<ImageBox>("ImageBox").base<WindowBase>()

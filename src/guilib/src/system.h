@@ -233,6 +233,12 @@ namespace gui
 		size_t pendingLayoutCount() const { return m_dirtyLayouts.size(); }
 		/// Layout roots solved since the system was made, for tests.
 		size_t layoutSolveCount() const { return m_layoutSolves; }
+		/// Whether a live window has TransformInput set: input then maps
+		/// points through the windows' Translate and Scale. While none has,
+		/// it runs the arithmetic it ran before the property existed.
+		bool hasInputTransforms() const { return m_inputTransforms != 0; }
+		/// WindowBase::setTransformInput counts the windows that set it.
+		void countInputTransform(bool on) { if (on) ++m_inputTransforms; else if (m_inputTransforms) --m_inputTransforms; }
 
 		WindowBase&	getRootWindow() const { return *(m_rootWindow.get()); }
 		window_ptr		getRootPtr();
@@ -364,6 +370,7 @@ namespace gui
 		std::unordered_set<WindowBase*>	m_dirtyLayoutSet;	// what m_dirtyLayouts holds
 		bool						m_flushingLayouts;
 		size_t						m_layoutSolves;
+		size_t						m_inputTransforms = 0;
 
 		// last, so it goes first: its tracks may hold script functions
 		std::unique_ptr<Animator>	m_animator;
