@@ -71,6 +71,7 @@ namespace gui
 	bool isContinuous(ValueKind kind);
 
 	/// Reads the kind's text form, the one layout XML and properties.h use.
+	/// Space and line ends around the value are dropped, except for a String.
 	/// scalarBoth lets one number fill both axes of a Point. False, and out
 	/// untouched, for text of another form. Text kinds take any text.
 	bool parseStyleValue(ValueKind kind, const std::string& text, StyleValue& out, bool scalarBoth = false);

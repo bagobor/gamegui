@@ -179,6 +179,7 @@ namespace
 			&& E::shaped(E::Quad, E::In) != E::shaped(E::Quad, E::Out) && E::shaped(E::Quad, E::In) != E::shaped(E::Cubic, E::In)
 			&& fn == E::custom(&halfWay) && fn != E::linear() && E::steps(1) != E::linear(), "two easings are equal when they are the same curve");
 		CHECK(sizeof(E) <= 32, "an easing stays small: every window holds one");
+		CHECK(sizeof(gui::StateTransition) <= 48, "and so does the transition that holds it");
 	}
 
 	enum { A, B, C };

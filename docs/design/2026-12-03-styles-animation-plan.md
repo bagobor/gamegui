@@ -395,8 +395,9 @@ bool m_ownsHover = false;	// a control that sets Hovered itself
 - Owners: `WindowBase` sets `Focused` in `setInputFocus` and
   `resetInputFocus`, `Disabled` in `setEnabled`. `System` sets and clears
   `Hovered` where it calls `onMouseEnter` and `onMouseLeave`
-  (`system.cpp`, the `m_containsMouse` block), and clears it in
-  `onWindowDestroyed`, for windows with `m_ownsHover == false`. Button and
+  (`system.cpp`, the `m_containsMouse` block), for windows with
+  `m_ownsHover == false`. `onWindowDestroyed` writes no state: the window
+  is going, and from Phase 3 a state write queues a window for a flush. Button and
   Checkbox set `m_ownsHover` and derive `Hovered` and `Pressed` from the
   members that pick their look: Button in `Button::setState(States)`, Checkbox in a
   private `syncStateBits()` called wherever `m_hovered`, `m_pushed` or the
@@ -720,6 +721,11 @@ CHECK(p->getBackColor().r == 1.f && !a.isRunning(h) && !a.hasTracks(), "ends on 
   track with `onDone(false)` and leaves the value. After each write it
   reads again; a value that differs from the one written (after the clamp)
   means the setter refused: the track ends with one warning.
+- A text kind (Enum, Image, Font, String, Text) has many spellings for one
+  value, and `get` returns one of them (`ChildAlign` takes
+  `vcenter | hcenter` and reads back `hcenter | vcenter`). For these kinds
+  the value a track remembers as last written is the read-back after its
+  write, and the refusal test does not run.
 - `step` walks the slots by index up to the count at its start, frees
   slots only after the walk, and after each setter returns checks the
   slot's generation and target before it touches the track again.
@@ -1214,6 +1220,8 @@ void clearLocalStyles(WindowBase& wnd);
   it last wrote there. A difference is a direct write: that value becomes
   the window's own and shows at once. The first time the engine writes a
   property of a window it records the field's value as the base.
+- For a text kind the value "last wrote" is the read-back after the write
+  (see task 2.3): another spelling of the same value is no direct write.
 
 - [ ] **Tests:** `test_own_values()`:
   - a sheet's `Button { Forecolor: red }` loses to an instance node with
@@ -1886,3 +1894,31 @@ overrule.
     that hold style data.
 11. Template windows get a class `tpl-<file stem>`; template rules select
     on it.
+
+## Notes from the Phase 1 review
+
+The whole-branch review of Phase 1 left these for the tasks that follow.
+Each names the task that owns it.
+
+1. Task 2.2: check `t` before `interpolate`. A custom easing may return
+   NaN, and an Int then comes out finite and wrong; `finite()` on the
+   result does not catch it.
+2. Task 2.2: `min` and `max` clamp floats only. An overshooting track on
+   `Padding` or a size rule goes negative and its setter refuses. Clamp per
+   component, or floor Rect and SizeRule in `interpolate`.
+3. Task 2.2: decide what `isContinuous(SizeRule)` means. It is false, yet
+   `interpolate` moves two rules of one kind and the spec animates `Width`
+   and `Height`. A track that keys "write once per key" on it would step.
+4. Task 3.2: `PropertyTable::entry(InvalidProp)` reads past the table. A
+   sheet with an unknown property name must never reach it; return a
+   static empty entry.
+5. Task 3.5: `System::reset` zeroes `m_containsMouse` and `m_focusWindow`
+   without clearing `Hovered` and `Focused`. A window a host keeps across
+   the reset carries stale bits.
+6. Task 3.5: `PropertyTable` and the interned text pool are one per
+   process and take no lock. Say "one thread" in the docs, or lock the
+   intern paths, before two `System` objects on two threads style windows.
+7. Task 5.x: a pushed Button sets `Pressed` without `Hovered`; a pressed
+   Checkbox keeps `Hovered`. Pin both in a test and say so in the docs.
+8. The gate: compare the control script's `shot` files too, take a
+   rectangle for `--allow-diff`, and fail when the base run fails.

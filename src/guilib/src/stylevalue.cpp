@@ -191,6 +191,14 @@ namespace gui
 
 	bool parseStyleValue(ValueKind kind, const std::string& text, StyleValue& out, bool scalarBoth)
 	{
+		// space and line ends around a value are not part of it, as around
+		// the text of an XML node; only a plain string keeps them
+		if (kind != ValueKind::String)
+		{
+			const std::string t = trimmed(text);
+			if (t.size() != text.size())
+				return parseStyleValue(kind, t, out, scalarBoth);
+		}
 		switch (kind)
 		{
 		case ValueKind::Float:

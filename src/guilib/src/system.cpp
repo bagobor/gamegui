@@ -101,8 +101,8 @@ void System::onWindowDestroyed(WindowBase* wnd)
 	if (m_captureWindow == wnd) m_captureWindow = 0;
 	if (m_containsMouse == wnd)
 	{
-		if (!wnd->ownsHover())
-			wnd->setStateBits(State::Hovered, false);
+		// its Hovered bit stays as it is: nothing reads the state of a
+		// window that is going, and nothing here may write it
 		m_containsMouse = 0;
 		m_activateTooltip = false;
 	}

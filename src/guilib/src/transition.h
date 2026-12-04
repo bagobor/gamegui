@@ -110,8 +110,10 @@ namespace gui
 		float weight() const;
 
 	private:
-		float m_duration = 0.f;
+		// the easing first: it is aligned to a pointer, and every window
+		// holds one of these
 		Easing m_easing;
+		float m_duration = 0.f;
 		int m_from = 0;
 		int m_to = 0;
 		float m_progress = 1.f;	// time passed, as a share of the duration

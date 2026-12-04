@@ -52,6 +52,21 @@ namespace
 		CHECK(!gui::parseStyleValue(ValueKind::Int, "1.5", v), "refuses a fraction for an int");
 		CHECK(gui::parseStyleValue(ValueKind::Bool, "true", v) && v.asBool() && gui::parseStyleValue(ValueKind::Bool, "0", v) && !v.asBool(), "reads a bool as a word or a digit");
 		CHECK(!gui::parseStyleValue(ValueKind::Bool, "maybe", v), "refuses a bool that is neither");
+
+		// spaces and line ends around a value do not matter, as in a pretty-printed XML node
+		StyleValue w;
+		CHECK(gui::parseStyleValue(ValueKind::Color, "\n\t1 0.5 0 1\n", w) && w == StyleValue::of(gui::Color(1.f, 0.5f, 0.f, 1.f)), "reads a colour with space around it");
+		CHECK(gui::parseStyleValue(ValueKind::Point, " 3 4 \n", w) && w == StyleValue::of(gui::point(3.f, 4.f)), "a point");
+		CHECK(gui::parseStyleValue(ValueKind::Point, " 5\n", w, true) && w == StyleValue::of(gui::point(5.f, 5.f)), "a point from one number");
+		CHECK(gui::parseStyleValue(ValueKind::Size, "\t30 40\r\n", w) && w == StyleValue::of(gui::Size(30.f, 40.f)), "a size");
+		CHECK(gui::parseStyleValue(ValueKind::Rect, " 1 2 3 4\n", w) && w == StyleValue::of(gui::Rect(1.f, 2.f, 3.f, 4.f)), "a rect");
+		StyleValue fit, fitSpaced;
+		CHECK(gui::parseStyleValue(ValueKind::SizeRule, "fit", fit) && gui::parseStyleValue(ValueKind::SizeRule, "\n fit \n", fitSpaced) && fit == fitSpaced, "a size rule");
+		CHECK(gui::parseStyleValue(ValueKind::Enum, " row\n", w) && w == StyleValue::text(ValueKind::Enum, "row"), "an enum word");
+		CHECK(gui::parseStyleValue(ValueKind::Font, "\tDefault ", w) && w.asText() == "Default", "a font name");
+		CHECK(gui::parseStyleValue(ValueKind::Image, " Skin.Frame\n", w) && w.asText() == "Skin.Frame", "an image name");
+		CHECK(gui::parseStyleValue(ValueKind::Text, " 1 2 \n", w) && w.asText() == "1 2", "text for a type the table does not know");
+		CHECK(gui::parseStyleValue(ValueKind::String, " two words ", w) && w.asText() == " two words ", "a string keeps its spaces");
 		CHECK(gui::parseStyleValue(ValueKind::Rect, "4", v) && v.asRect() == gui::Rect(4.f, 4.f, 4.f, 4.f), "one number fills a rect, as Padding takes it");
 		CHECK(gui::parseStyleValue(ValueKind::Size, "60 28", v) && v.asSize() == gui::Size(60.f, 28.f), "reads a size");
 		CHECK(gui::parseStyleValue(ValueKind::Font, "Caption", v) && v.kind() == ValueKind::Font && v.asText() == "Caption", "a font is its name");
@@ -258,6 +273,13 @@ namespace
 		CHECK(t.get(alignProp, got) && got.asText() == "hcenter | vcenter", "and writes them");
 		CHECK(!t.set(alignProp, gui::StyleValue::text(gui::ValueKind::Enum, "sideways"))
 			&& l->getChildAlign() == (unsigned)(gui::HCenter | gui::VCenter), "ChildAlign refuses a word it does not have");
+		// One value has many spellings and get() returns one of them: what
+		// was read back, not what was written, is the value to compare with.
+		const gui::StyleValue swapped = gui::StyleValue::text(gui::ValueKind::Enum, "vcenter | hcenter");
+		gui::StyleValue first, second;
+		CHECK(t.set(alignProp, swapped) && t.get(alignProp, first) && first != swapped && first.asText() == "hcenter | vcenter",
+			"another spelling of a value reads back in the one get() uses");
+		CHECK(t.set(alignProp, first) && t.get(alignProp, second) && second == first, "and that spelling reads back as itself");
 
 		CHECK(gui::windowProperties(*f.system.getMenu()).type().name() == "Menu", "Menu is a registered class");
 		CHECK(gui::windowProperties(*f.system.getTooltip()).type().name() == "Tooltip", "so is Tooltip");
