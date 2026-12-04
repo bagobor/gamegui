@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <string>
 #include <vector>
 
@@ -306,6 +307,48 @@ namespace
 		gui::ShapedTextPtr word_split = shaper.shape(L"abcdef", 6, 25.f);
 		if (word_split->lines.size() != 3)
 			fail("the fallback breaks a word wider than the line");
+		return failures;
+	}
+
+	// Emoji: the GUI's text is UTF-16 on every platform, so a surrogate pair
+	// is one code point, and Skribidi gives emoji runs a font of the emoji
+	// family, so the face's own emoji glyphs draw (DejaVu Sans has U+1F600).
+	int checkEmojiShaping(const std::string& root)
+	{
+		int failures = 0;
+		auto fail = [&](const char* what) { printf("FAIL: emoji shaping: %s\n", what); ++failures; };
+		std::vector<char> data;
+		if (FILE* f = fopen((root + "/font/DejaVuSans.ttf").c_str(), "rb"))
+		{
+			char buf[65536];
+			for (size_t n; (n = fread(buf, 1, sizeof(buf), f)) > 0;)
+				data.insert(data.end(), buf, buf + n);
+			fclose(f);
+		}
+		gui::TextShaper shaper;
+		if (data.empty() || !shaper.setFont(data.data(), data.size(), 16.f))
+		{
+			fail("DejaVu Sans loads");
+			return failures;
+		}
+		const wchar_t pair[] = { L'a', (wchar_t)0xD83D, (wchar_t)0xDE00, L'b' };
+		gui::ShapedTextPtr shaped = shaper.shape(pair, 4, 0.f);
+		if (shaped->glyphs.size() != 3)
+			fail("a surrogate pair is one glyph");
+		else
+		{
+			if (!shaped->glyphs[1].glyph || shaped->glyphs[1].advance <= 0.f)
+				fail("the emoji has a glyph of the font");
+			if (shaped->glyphs[0].offset != 0 || shaped->glyphs[1].offset != 1 || shaped->glyphs[2].offset != 3)
+				fail("glyph offsets count UTF-16 units");
+		}
+		if (shaped->lines.size() != 1 || shaped->lines[0].end != 4)
+			fail("the line ends after the last unit");
+		// a whole code point in a 32-bit wchar_t still reads as itself
+		const wchar_t whole[] = L"\U0001F600";
+		gui::ShapedTextPtr one = shaper.shape(whole, wcslen(whole), 0.f);
+		if (one->glyphs.size() != 1 || !one->glyphs[0].glyph)
+			fail("U+1F600 is one glyph of the font");
 		return failures;
 	}
 
@@ -1357,6 +1400,7 @@ int main(int argc, char** argv)
 
 		failures += checkMemoryStats(system);
 		failures += checkTextShaping(system);
+		failures += checkEmojiShaping(root);
 		failures += checkFieldSkin(system, device);
 		failures += checkControls(system, device);
 		failures += checkSandbox(system);

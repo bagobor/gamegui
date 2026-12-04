@@ -79,6 +79,10 @@ namespace gui
 			m_collection = nullptr;
 			return false;
 		}
+		// Skribidi gives emoji runs only to a font of the emoji family: the
+		// same face serves them, with whatever emoji glyphs it has.
+		skb_font_collection_add_font_from_data(m_collection, "font-emoji", data, size,
+			nullptr, nullptr, SKB_FONT_FAMILY_EMOJI, nullptr);
 		return true;
 	}
 
@@ -132,14 +136,16 @@ namespace gui
 	{
 		std::shared_ptr<ShapedText> result = std::make_shared<ShapedText>();
 
-		// Skribidi reads UTF-32. Where wchar_t is UTF-16 (Windows), the
-		// surrogate pairs are joined, and each code point remembers where it
-		// starts in the text, so carets land in the caller's units.
+		// Skribidi reads UTF-32. The GUI's text is UTF-16 even where wchar_t
+		// is 32-bit (UTF8ToUTF16 makes it), so surrogate pairs are joined
+		// on every platform, and each code point remembers where it starts
+		// in the text, so carets land in the caller's units.
+		auto isSurrogate = [](wchar_t c) { return (uint32_t)c >= 0xD800 && (uint32_t)c < 0xE000; };
 		std::vector<uint32_t> codepoints;
 		std::vector<uint32_t> units;	// code point -> wchar_t offset; empty when they are the same
 		const uint32_t* cps = nullptr;
 		int32_t count = 0;
-		if (sizeof(wchar_t) == 4)
+		if (sizeof(wchar_t) == 4 && std::none_of(text, text + length, isSurrogate))
 		{
 			cps = reinterpret_cast<const uint32_t*>(text);
 			count = (int32_t)length;
@@ -150,11 +156,12 @@ namespace gui
 			units.reserve(length + 1);
 			for (size_t i = 0; i < length; ++i)
 			{
-				uint32_t c = (uint32_t)(uint16_t)text[i];
+				// a 32-bit wchar_t may already hold a whole code point
+				uint32_t c = sizeof(wchar_t) == 4 ? (uint32_t)text[i] : (uint32_t)(uint16_t)text[i];
 				units.push_back((uint32_t)i);
 				if (c >= 0xD800 && c < 0xDC00 && i + 1 < length)
 				{
-					const uint32_t low = (uint32_t)(uint16_t)text[i + 1];
+					const uint32_t low = sizeof(wchar_t) == 4 ? (uint32_t)text[i + 1] : (uint32_t)(uint16_t)text[i + 1];
 					if (low >= 0xDC00 && low < 0xE000)
 					{
 						c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
