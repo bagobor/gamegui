@@ -147,6 +147,8 @@ namespace gui
 		/// True for a control that sets State::Hovered itself, from the look
 		/// it draws; the system leaves the bit of such a window alone.
 		bool ownsHover() const { return m_ownsHover; }
+		/// True while the system's animator runs a track on this window.
+		bool hasTracks() const { return m_hasTracks; }
 
 		void setBackColor(Color cl)
 		{
@@ -360,6 +362,7 @@ namespace gui
 		void drawSelf(const Rect& dest, const Rect& clip);
 
 		friend struct LayoutAccess;
+		friend class Animator;	// sets m_hasTracks
 		/// What placeByLayout() changed, for notifyLaidOut().
 		enum { LayoutMoved = 1, LayoutResized = 2 };
 		/// The first half of a solve's apply: records the sizes the solve
@@ -418,6 +421,7 @@ namespace gui
 		StateTransition	m_transition;
 		bool			m_visualKnown = false;	// a visualState() was seen
 		bool			m_ownsHover = false;	// the control sets State::Hovered itself
+		bool			m_hasTracks = false;	// the animator runs a track on it
 		unsigned short	m_stateMask = 0;	// State bits
 		bool			m_customDuration = false;	// set here, not by the scheme
 		bool			m_customEasing = false;

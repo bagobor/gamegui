@@ -20,6 +20,7 @@ namespace gui
 	class Menu;
 	class WindowManager;
 	class Size;
+	class Animator;
 
 	enum sys_keys {
 		SHIFT	=	1,
@@ -166,6 +167,9 @@ namespace gui
 		void init();
 
 		void tick(float delta);
+		/// Property animation: tracks on registered properties (animator.h).
+		/// tick() steps it while a track runs.
+		Animator& animator() { return *m_animator; }
 		/// How many times draw() has run: a window not drawn in the last one
 		/// was off screen.
 		size_t getDrawCount() const { return m_drawCount; }
@@ -360,5 +364,8 @@ namespace gui
 		std::unordered_set<WindowBase*>	m_dirtyLayoutSet;	// what m_dirtyLayouts holds
 		bool						m_flushingLayouts;
 		size_t						m_layoutSolves;
+
+		// last, so it goes first: its tracks may hold script functions
+		std::unique_ptr<Animator>	m_animator;
 	};
 }

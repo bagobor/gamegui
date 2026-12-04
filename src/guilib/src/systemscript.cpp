@@ -756,6 +756,10 @@ void System::makeLuaBinding(void)
 		.deriveClass<TickEventArgs, EventArgs>("TickEventArgs")
 			.addProperty("delta", &TickEventArgs::delta, &TickEventArgs::delta)
 		.endClass()
+		.deriveClass<AnimationEventArgs, EventArgs>("AnimationEventArgs")
+			.addProperty("animation", &AnimationEventArgs::animation, &AnimationEventArgs::animation)
+			.addProperty("finished", &AnimationEventArgs::finished, &AnimationEventArgs::finished)
+		.endClass()
 		.deriveClass<BinderEventArgs, EventArgs>("BinderEventArgs")
 			.addProperty("isMouse", &BinderEventArgs::isMouse, &BinderEventArgs::isMouse)
 			.addProperty("isKbd", &BinderEventArgs::isKbd, &BinderEventArgs::isKbd)
@@ -772,6 +776,7 @@ void System::makeLuaBinding(void)
 		.addFunction("to_markupargs", &event_caster<MarkupEventArgs>::apply)
 		.addFunction("to_menuargs", &event_caster<MenuEventArgs>::apply)
 		.addFunction("to_tickargs", &event_caster<TickEventArgs>::apply)
+		.addFunction("to_animationargs", &event_caster<AnimationEventArgs>::apply)
 		.addFunction("to_bindargs", &event_caster<BinderEventArgs>::apply);
 
 	registerConstants(L);
@@ -808,6 +813,7 @@ void System::makeLuaBinding(void)
 	script::registerEventType<KeyEventArgs>();
 	script::registerEventType<DragEventArgs>();
 	script::registerEventType<TickEventArgs>();
+	script::registerEventType<AnimationEventArgs>();
 	script::registerEventType<BinderEventArgs>();
 
 	luabridge::setGlobal(L, this, "gui");

@@ -271,7 +271,9 @@ Typed arguments are reached with a cast, e.g. `to_mouseargs(eventArgs)`.
 `On_Moved`, `On_MouseEnter`, `On_MouseLeave`, `On_MouseMove`, `On_MouseWheel`, `On_MouseButton`,
 `On_MouseDouble`, `On_Char`, `On_KeyboardButton`, `On_FocusGained`, `On_FocusLost`,
 `On_CaptureGained`, `On_CaptureLost`, `On_SuspendLayout`, `On_ResumeLayout`, `On_TooltipShow`,
-`On_TooltipHide`, `On_DragStarted`, `On_DragStopped`, `On_DragDropped`.
+`On_TooltipHide`, `On_DragStarted`, `On_DragStopped`, `On_DragDropped`, `On_AnimationEnd` (an
+animation on one of the window's properties has gone; see
+[scripting.md](scripting.md#event-arguments)).
 
 **Specific windows:**
 

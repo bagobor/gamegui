@@ -629,6 +629,7 @@ by several events.
 | `MouseEventArgs` | `EventArgs` | `to_mouseargs` | `mbutton`, `mstate`, `mouseX`, `mouseY`, `wheelDelta` |
 | `KeyEventArgs` | `EventArgs` | `to_keyargs` | `button`, `state` |
 | `TickEventArgs` | `EventArgs` | `to_tickargs` | `delta` |
+| `AnimationEventArgs` | `EventArgs` | `to_animationargs` | `animation`, `finished` |
 | `DragEventArgs` | `EventArgs` | `to_dragargs` | `offset`, `subj` |
 | `MarkupEventArgs` | `MouseEventArgs` | `to_markupargs` | `id`, `type` |
 | `MenuEventArgs` | `MouseEventArgs` | `to_menuargs` | `id` |
@@ -651,6 +652,7 @@ An event fills only the members that concern it:
 | `On_KeyboardButton` | `KeyEventArgs` | `button` (an `EventArgs.K_*` code), `state` (`EventArgs.Down` or `Up`) |
 | `On_Char` | `KeyEventArgs` | nothing a script can read: the character is not bound |
 | `On_Tick` | `TickEventArgs` | `delta`: the time step the application passed to the system |
+| `On_AnimationEnd` | `AnimationEventArgs` | `animation`: the name the animation was given, empty when it has none; `finished`: `true` at its end, `false` when it was cancelled, restored or replaced |
 | `On_DragStarted`, `On_DragStopped`, `On_DragDropped` | `DragEventArgs` | see [Drag and drop](#drag-and-drop) |
 | `On_MarkupMouseButton` | `MarkupEventArgs` | `mbutton`, `mstate`, and `type` and `id` of the `[url]` tag |
 | `On_MarkupTooltipShow`, `On_MarkupTooltipHide` | `MarkupEventArgs` | `id` of the `[tt]` tag |

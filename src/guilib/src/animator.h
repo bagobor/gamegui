@@ -1,0 +1,148 @@
+#pragma once
+
+// Property animation. A track drives one registered property of one window
+// through the property's setter: its value is a function of the track's time
+// alone, and it is written only when it differs from the value written last.
+// The system steps the animator from tick() while a track runs, and not
+// otherwise. See docs/animation.md.
+
+#include <cstddef>
+#include <functional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "propertytable.h"
+#include "transition.h"
+
+namespace gui
+{
+	class System;
+	class WindowBase;
+
+	/// Names one track. A handle stays safe after its track has gone: it is
+	/// then not running, and cancel, finish and restore do nothing.
+	struct AnimHandle
+	{
+		unsigned index = 0, generation = 0;
+		explicit operator bool() const { return generation != 0; }
+	};
+
+	struct AnimKey
+	{
+		float time = 0.f;	// seconds from the track's start
+		StyleValue value;
+		Easing easing;		// towards the next key; linear unless set
+	};
+
+	struct AnimOptions
+	{
+		float delay = 0.f;
+		int repeats = 1;			// runs in all; 0 repeats forever
+		bool reverse = false;		// every second run plays backwards
+		float repeatDelay = 0.f;
+		float speed = 1.f;
+		enum End { Hold, Restore } end = Hold;
+		bool runWhenHidden = false;
+		std::string name;			// On_AnimationEnd carries it
+		/// Runs once when the track goes: true at its end and after
+		/// finish(), false when it was cancelled, restored or replaced. It
+		/// does not run for a window that is being destroyed, nor on
+		/// System::reset.
+		std::function<void(bool finished)> onDone;
+	};
+
+	class Animator
+	{
+	public:
+		explicit Animator(System& system);
+		~Animator();
+
+		/// Starts a track. The keys are put in order of time; a first key
+		/// later than 0 gets a key at 0 holding the value now. A track
+		/// already running on the same window and property is replaced: its
+		/// onDone(false) runs first. A null handle, with one warning, for a
+		/// track the rules refuse.
+		AnimHandle animate(WindowBase& target, PropId prop, const std::vector<AnimKey>& keys, const AnimOptions& options = AnimOptions());
+		/// From the value now to `to`.
+		AnimHandle animateTo(WindowBase& target, PropId prop, const StyleValue& to, float duration,
+			const Easing& easing = Easing::standard(), const AnimOptions& options = AnimOptions());
+
+		bool isRunning(AnimHandle h) const;
+		/// The track running on this window and property, or a null handle.
+		AnimHandle find(const WindowBase& target, PropId prop) const;
+		void cancel(AnimHandle h);	// the value on screen stays
+		void finish(AnimHandle h);	// jumps to the end value; a forever track to the end of its run
+		void restore(AnimHandle h);	// back to the value it started from
+		/// Cancels every track of the window.
+		void cancelAll(WindowBase& target);
+
+		/// Drops the tracks of a window that is being destroyed: nothing is
+		/// written and no handler runs.
+		void forget(WindowBase& target);
+		/// Drops every track the same way, for System::reset.
+		void clear();
+
+		bool hasTracks() const { return m_live != 0; }
+		/// Moves every track on by delta seconds. System::tick calls it; a
+		/// test or a tool may call it by hand. A delta that is not a
+		/// positive, finite number does nothing.
+		void step(float delta);
+
+		struct Stats { std::size_t tracks = 0, paused = 0, writes = 0, layoutWrites = 0; };
+		/// tracks: running now. The others: what the last step did.
+		const Stats& stats() const { return m_stats; }
+
+	private:
+		struct Track
+		{
+			WindowBase* target = nullptr;
+			BoundProp prop;
+			std::vector<AnimKey> keys;
+			AnimOptions options;
+			float duration = 0.f;	// the last key's time
+			double time = 0.0;		// seconds since it was made, at its speed
+			StyleValue start;		// the property when the track was made
+			StyleValue last;		// the value written last
+			unsigned generation = 1;
+			unsigned born = 0;		// the step during which it was made
+			bool live = false;
+			bool wrote = false;		// `last` holds a value
+			bool moves = false;		// a kind that moves between keys; the others step
+		};
+
+		/// Where a track's time puts it.
+		struct Place
+		{
+			bool before = false;	// still in its delay
+			bool ended = false;
+			bool backwards = false;	// in a run that plays backwards
+			float local = 0.f;		// the time within the keys
+		};
+
+		/// fromNow: the easing of the key at 0 that holds the value now.
+		AnimHandle start(WindowBase& target, PropId prop, const std::vector<AnimKey>& keys, const AnimOptions& options, const Easing& fromNow);
+		Place locate(const Track& t) const;
+		StyleValue valueAt(const Track& t, float local) const;
+		void advance(unsigned index, float delta);
+		/// Writes v unless it is the value written last. False when the
+		/// track did not live through the setter's handlers.
+		bool write(unsigned index, const StyleValue& v);
+		/// Frees the slot, then tells the owner: On_AnimationEnd and onDone.
+		void end(unsigned index, bool finished);
+		void release(unsigned index, bool touchTarget);
+		int indexOf(const WindowBase& target, PropId prop) const;
+		bool running(AnimHandle h) const { return h.index < m_tracks.size() && m_tracks[h.index].live && m_tracks[h.index].generation == h.generation; }
+		AnimHandle refuse(WindowBase& target, PropId prop, const std::string& reason);
+
+		System& m_system;
+		std::vector<Track> m_tracks;
+		std::vector<unsigned> m_free;
+		std::vector<unsigned> m_freedInStep;	// slots given back while a step walks
+		std::unordered_multimap<const WindowBase*, unsigned> m_byTarget;
+		std::size_t m_live = 0;
+		unsigned m_serial = 0;	// counts steps
+		bool m_stepping = false;
+		Stats m_stats;
+	};
+}

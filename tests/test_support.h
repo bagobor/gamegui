@@ -4,6 +4,9 @@
 #pragma once
 
 #include "guilib.h"
+#include "src/properties.h"
+
+#include <props/props.h>
 
 #include <cstdio>
 #include <cstring>
@@ -139,6 +142,44 @@ namespace test_support
 			}
 		}
 	};
+
+	// A window that counts the calls of its setters, for the tests that
+	// count writes. Stubborn's setter keeps the old value.
+	struct ProbeWindow : gui::WindowBase
+	{
+		explicit ProbeWindow(gui::System& sys, const std::string& name = std::string()) : gui::WindowBase(sys, name) {}
+
+		static const char* GetType() { return "ProbeWindow"; }
+		const char* getType() const override { return GetType(); }
+
+		bool getFlag() const { return flag; }
+		void setFlag(bool v) { flag = v; ++flagSets; }
+		float getLevel() const { return level; }
+		void setLevel(float v) { level = v; ++levelSets; }
+		float getStubborn() const { return stubborn; }
+		void setStubborn(float) { ++stubbornSets; }
+
+		bool flag = false;
+		float level = 0.f;
+		float stubborn = 0.f;
+		int flagSets = 0;
+		int levelSets = 0;
+		int stubbornSets = 0;
+	};
+
+	/// Registers ProbeWindow's properties. Call it before the first System
+	/// is made: the property table reads the registry once.
+	inline void registerProbeWindow()
+	{
+		static bool done = false;
+		if (done) return;
+		done = true;
+		gui::registerWindowProperties();
+		props::registry::class_<ProbeWindow>("ProbeWindow").base<gui::WindowBase>()
+			.reg("Flag", &ProbeWindow::getFlag, &ProbeWindow::setFlag)
+			.reg("Level", &ProbeWindow::getLevel, &ProbeWindow::setLevel)
+			.reg("Stubborn", &ProbeWindow::getStubborn, &ProbeWindow::setStubborn);
+	}
 
 	inline int g_failures = 0;
 	inline int g_checks = 0;
