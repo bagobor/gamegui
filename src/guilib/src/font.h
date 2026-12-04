@@ -17,8 +17,8 @@ namespace gui
 	class FontGlyph
 	{
 	public:
-		FontGlyph () : m_image (0), m_advance (0.f), m_isLoaded(false), m_xoffset(0.f), m_yoffset(0.f), m_rect(0.f, 0.f, 0.f, 0.f), m_width(0.f), m_height(0.f) {}
-		FontGlyph (float advance) : m_image (0), m_advance (advance), m_isLoaded(false), m_xoffset(0.f), m_yoffset(0.f), m_rect(0.f, 0.f, 0.f, 0.f), m_width(0.f), m_height(0.f) {}
+		FontGlyph () : m_image (nullptr), m_advance (0.f), m_xoffset(0.f), m_yoffset(0.f), m_rect(0.f, 0.f, 0.f, 0.f), m_isLoaded(false), m_width(0.f), m_height(0.f) {}
+		FontGlyph (float advance) : m_image (nullptr), m_advance (advance), m_xoffset(0.f), m_yoffset(0.f), m_rect(0.f, 0.f, 0.f, 0.f), m_isLoaded(false), m_width(0.f), m_height(0.f) {}
 
 		const Image* getImage () const { return m_image; }
 		//const imageset* getImageset () const { return m_image->getImageset (); }
@@ -43,7 +43,7 @@ namespace gui
 		void setRect(Rect& rc) { m_rect = rc; }
 		const Rect& getRect() const { return m_rect; }
 
-		const bool isLoaded() const { return m_isLoaded; }
+		bool isLoaded() const { return m_isLoaded; }
 
 		void setAdvance (float advance) { m_advance = advance; }
 		void setImage (const Image* image) { m_image = image; }

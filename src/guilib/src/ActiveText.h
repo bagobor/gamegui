@@ -36,7 +36,7 @@ namespace gui
 			std::string param;
 			TextNode* parent;
 			TextNodeVector children;
-			TextNode() : start(0), len(0), content(0), parent(0), type(NormalTag) {}
+			TextNode() : start(0), len(0), content(0), type(NormalTag), parent(nullptr) {}
 		};
 
 		struct TextView
@@ -67,16 +67,16 @@ namespace gui
 				len(0),
 				isBold(false),
 				isItalic(false),
-				isImage(false),
-				img(0),
-				isTooltip(false),
-				tooltip(0),
-				isURL(false),
-				id(0),
 				isNewLine(false),
 				isList(false),
-				tooltipnode(0),
-				urlnode(0)
+				isImage(false),
+				img(nullptr),
+				isTooltip(false),
+				tooltipnode(nullptr),
+				tooltip(0),
+				isURL(false),
+				urlnode(nullptr),
+				id(0)
 			{}
 		};
 		typedef std::shared_ptr<TextView> PTextView;
@@ -95,7 +95,7 @@ namespace gui
 			TextViewVector& getFormattedOutput() { return m_formatting; }
 
 		protected:
-			Parser& operator=(const Parser& rhs) {rhs;}
+			Parser& operator=(const Parser&) = delete;
 			size_t parseString(const std::string& text, size_t start, size_t len, PTextNode node);
 			TagType parseNodeTag(const std::string tag, bool& closed, std::string& param);
 			void applyFormatting(PTextView chunk, TextNode* node);

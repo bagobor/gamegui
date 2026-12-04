@@ -17,33 +17,33 @@ namespace gui
 {
 
 WindowBase::WindowBase(System& sys, const std::string& name) : 
-	m_system(sys),
+	TreeNode<WindowBase>(name),
+	ScriptObject<WindowBase>(sys.getScriptSystem()),
+	m_suspended(false),
+	m_area(0.f, 0.f, 1.f, 1.f),
+	m_alignmentRect(0.f, 0.f, 0.f, 0.f),
+	m_alignment(0),
+	m_stickRect(0.f, 0.f, 0.f, 0.f),
+	m_stick(0),
 	m_visible(true),
 	m_enabled(true),
-	m_area(0.f, 0.f, 1.f, 1.f),
 	m_userData(0),
-	m_focus(false),
-	m_tabstop(false),
-	m_ignoreInputEvents(false),
 	m_alwaysOnTop(false),
+	m_focus(false),
+	m_ignoreInputEvents(false),
+	m_tabstop(false),
 	m_draggable(false),
 	m_acceptDrop(false),
-	m_customDraw(false),
 	m_tooltip(false),
 	m_unsubscribePending(false),
-	m_alignmentRect(0.f, 0.f, 0.f, 0.f),
+	m_customDraw(false),
 	m_invalidated(true),
-	m_alignment(0),
-	m_stick(0),
-	m_stickRect(0.f, 0.f, 0.f, 0.f),
-	m_afterRenderCallback(nullptr),
-	m_suspended(false),
 	m_disableRise(false),
 	m_layoutSolvedSize(-1.f, -1.f),
 	m_layoutAppliedSize(-1.f, -1.f),
 	m_notifyingLayout(false),
-	ScriptObject<WindowBase>(sys.getScriptSystem()),
-	TreeNode<WindowBase>(name)
+	m_system(sys),
+	m_afterRenderCallback(nullptr)
 {
 	m_backColor = Color(1.f, 1.f, 1.f);
 	m_foreColor = sys.getSchemeColor("text", Color(0.f, 0.f, 0.f));
@@ -325,13 +325,13 @@ void WindowBase::checkLayoutSize()
 	}
 }
 
-void WindowBase::onChildAdd(node_ptr& node)
+void WindowBase::onChildAdd(node_ptr& /*node*/)
 {
 	invalidateLayout();
 	invalidate();
 }
 
-void WindowBase::onChildRemove(node_ptr& node)
+void WindowBase::onChildRemove(node_ptr& /*node*/)
 {
 	invalidateLayout();
 	invalidate();
@@ -581,7 +581,7 @@ bool WindowBase::onFocusGained(void)
 	callHandler(&a);
 	return a.handled; 
 }
-bool WindowBase::onFocusLost(WindowBase* newFocus)
+bool WindowBase::onFocusLost(WindowBase* /*newFocus*/)
 {
 	EventArgs a;
 	a.name = "On_FocusLost";
@@ -1290,7 +1290,7 @@ point WindowBase::transformToRootCoord(const point& local)
 	return out;
 }
 
-void WindowBase::subscribeNamedEvent(std::string name, WindowBase* sender, luabridge::LuaRef script_callback)
+void WindowBase::subscribeNamedEvent(std::string name, WindowBase* source, luabridge::LuaRef script_callback)
 {
 	//if (!script_callback) return;
 	//luabind::call_function<void>(std::ref(script_callback));
@@ -1299,18 +1299,18 @@ void WindowBase::subscribeNamedEvent(std::string name, WindowBase* sender, luabr
 	if (name.empty()) return;
 
 	// subscribing a name again replaces its handler
-	NamedEventEntry entry = std::make_pair(name, sender);
+	NamedEventEntry entry = std::make_pair(name, source);
 	m_scriptevents.insert_or_assign(entry, script_callback);
 
 	// support for a script events
-	subscribe<events::NamedEvent, WindowBase> (&WindowBase::onNamedEvent, sender);
+	subscribe<events::NamedEvent, WindowBase> (&WindowBase::onNamedEvent, source);
 }
 
-void WindowBase::unsubscribeNamedEvent(std::string name, WindowBase* sender)
+void WindowBase::unsubscribeNamedEvent(std::string name, WindowBase* source)
 {
 	if (name.empty()) return;
 
-	NamedEventEntry entry = std::make_pair(name, sender);
+	NamedEventEntry entry = std::make_pair(name, source);
 	NamedEventsMap::iterator it = m_scriptevents.find(entry);
 	if (it == m_scriptevents.end()) return;
 
@@ -1319,9 +1319,9 @@ void WindowBase::unsubscribeNamedEvent(std::string name, WindowBase* sender)
 	// One subscription carries every name from a sender (nullptr: from any
 	// sender): it goes with the last of them.
 	for (const auto& left : m_scriptevents)
-		if (left.first.second == sender)
+		if (left.first.second == source)
 			return;
-	unsubscribe<events::NamedEvent>(sender);
+	unsubscribe<events::NamedEvent>(source);
 }
 
 void WindowBase::sendNamedEvent(std::string name)

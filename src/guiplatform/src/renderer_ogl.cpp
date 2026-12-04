@@ -114,8 +114,8 @@ namespace gui
 
 		TextureOGL::TextureOGL(RenderDeviceGL& r)
 			: Texture(r),
-			renderer(r),
-			m_gl_handler(0)
+			m_gl_handler(0),
+			renderer(r)
 		{
 			GL_CHECK(glGenTextures(1, &m_gl_handler));
 			GL_CHECK(glActiveTexture(GL_TEXTURE0));
@@ -137,8 +137,8 @@ namespace gui
 
 		bool TextureOGL::init(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) {
 
-			m_size.width = width;
-			m_size.height = height;
+			m_size.width = static_cast<float>(width);
+			m_size.height = static_cast<float>(height);
 			m_format = format;
 			m_image_format = Texture::DF_RAW;
 
@@ -195,7 +195,7 @@ namespace gui
 			std::string lowerCase(filename);
 			for (unsigned int i = 0; i < lowerCase.length(); ++i)
 			{
-				lowerCase[i] = tolower(lowerCase[i]);
+				lowerCase[i] = static_cast<char>(tolower(static_cast<unsigned char>(lowerCase[i])));
 			}
 
 			if (std::string::npos != lowerCase.find(".png")) {
@@ -225,8 +225,8 @@ namespace gui
 				break;
 			//case gui::Texture::DF_WEBP:
 			//	break;
-			//default:
-			//	break;
+			default:
+				break;
 			}
 			return false;
 		}
@@ -251,7 +251,7 @@ namespace gui
 			{ "a_texCoord", 2, GL_FLOAT, false, sizeof(QuadVertex), sizeof(float)* 2 },
 			{ "a_color", 4, GL_UNSIGNED_BYTE, true, sizeof(QuadVertex), sizeof(float)* 4 },
 			{ "a_sdf", 2, GL_FLOAT, false, sizeof(QuadVertex), offsetof(QuadVertex, sdfEdge) },
-			{ 0 }
+			{}
 		};
 
 		namespace
@@ -263,7 +263,7 @@ namespace gui
 			}
 		}
 
-		RenderDeviceGL::RenderDeviceGL(filesystem_ptr fs, unsigned int max_quads, GetProcAddress get_proc)
+		RenderDeviceGL::RenderDeviceGL(filesystem_ptr fs, unsigned int /*max_quads*/, GetProcAddress get_proc)
 			: filesystem(fs)
 		{
 			viewport.x = viewport.y = 0;
@@ -287,13 +287,13 @@ namespace gui
 				{
 					const size_t quad_index = (i / VERTEX_PER_QUAD)*6;
 
-					data[quad_index+0] = i + 0;
-					data[quad_index+1] = i + 2;
-					data[quad_index+2] = i + 1;
+					data[quad_index+0] = static_cast<unsigned short>(i + 0);
+					data[quad_index+1] = static_cast<unsigned short>(i + 2);
+					data[quad_index+2] = static_cast<unsigned short>(i + 1);
 
-					data[quad_index+3] = i + 1;
-					data[quad_index+4] = i + 2;
-					data[quad_index+5] = i + 3;
+					data[quad_index+3] = static_cast<unsigned short>(i + 1);
+					data[quad_index+4] = static_cast<unsigned short>(i + 2);
+					data[quad_index+5] = static_cast<unsigned short>(i + 3);
 				}
 
 			auto ibuffer = index_buffer::create(INDEXBUFFER_CAPACITY*sizeof(unsigned short), data);
@@ -362,7 +362,6 @@ namespace gui
 
 				float scaleX = 1.f;
 				float scaleY = 1.f;
-				float m_autoScale = true;
 				//if (m_autoScale)
 				//{
 				//	const Size viewport(viewport_size.x, viewport_size.y);
@@ -379,12 +378,10 @@ namespace gui
 				if (m_bufferPos > 0) {
 					m_small_mesh->update_vb(sizeof(QuadVertex)* 4, buffmem, true);
 
-					typedef unsigned short uint16;
-					const unsigned int prim_count = 2 * m_bufferPos / VERTEX_PER_QUAD;
 
 					m_small_mesh->bind();
 
-					GL_CHECK(glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, 0));
+					GL_CHECK(glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, nullptr));
 
 					// reset buffer position to 0...
 					m_bufferPos = 0;
@@ -411,7 +408,6 @@ namespace gui
 			std::size_t draw = 0;
 
 			//setRenderStates();
-			Texture* cur_texture = nullptr;
 
 			float scaleX = scale.width;
 			float scaleY = scale.height;
@@ -429,7 +425,6 @@ namespace gui
 			
 
 			
-			static const unsigned int quad_size = VERTEX_PER_QUAD * sizeof(QuadVertex);
 
 			const BatchInfo* batches = &_batches.front();
 			const QuadInfo* quads = &_quads.front();
@@ -487,7 +482,7 @@ namespace gui
 
 					target.bind();
 
-					GL_CHECK(glDrawElements(GL_TRIANGLES, (GLsizei)(numQ * 6), GL_UNSIGNED_SHORT, 0));
+					GL_CHECK(glDrawElements(GL_TRIANGLES, (GLsizei)(numQ * 6), GL_UNSIGNED_SHORT, nullptr));
 
 					target.unbind();
 

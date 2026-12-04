@@ -7,9 +7,9 @@ namespace gui
 {
 
 Cursor::Cursor(Renderer& r) 
-	: m_render(r)
-	, m_currentCursor(0)
-	, m_visible(true)
+	: m_visible(true)
+	, m_currentCursor(nullptr)
+	, m_render(r)
 {
 }
 

@@ -21,6 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # A warning in gamegui's own code fails the build in every job
+          # (GAMEGUI_WARNINGS_AS_ERRORS is on when gamegui is the top project).
           - name: Linux (GCC)
             os: ubuntu-latest
           - name: macOS (Clang)
@@ -79,3 +81,33 @@ jobs:
         run: |
           ./build/cmake/guitest --renderer metal --script guitest/controls.script
           ./build/cmake/guitest --renderer metal --check-formats
+
+  # The tests again, built with AddressSanitizer (LeakSanitizer with it) and
+  # UndefinedBehaviorSanitizer: a report fails the test that made it. A debug
+  # build keeps the asserts; -O1 keeps the two pixel-by-pixel tests short.
+  sanitizers:
+    name: Linux (Clang, ASan + UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenGL packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl-dev libegl-dev
+
+      - name: Configure
+        run: >
+          cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          "-DCMAKE_C_FLAGS_DEBUG=-g -O1" "-DCMAKE_CXX_FLAGS_DEBUG=-g -O1"
+          -DGAMEGUI_SANITIZERS=address,undefined
+          -DGAMEGUI_BUILD_SAMPLE=OFF -DGAMEGUI_RENDERER_VULKAN=OFF
+
+      - name: Build
+        run: cmake --build build/cmake --parallel
+
+      - name: Test
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: ctest --test-dir build/cmake --output-on-failure

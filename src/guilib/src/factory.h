@@ -2,7 +2,7 @@
 
 namespace xml {
 class node;
-};
+}
 
 namespace gui
 {
@@ -28,7 +28,7 @@ template<class T>
 struct Creator : public base_creator
 {
 	explicit Creator(System& sys) : base_creator(sys, T::GetType()) {}
-	virtual window_ptr Create(const std::string& name)
+	window_ptr Create(const std::string& name) override
 	{
 		return window_ptr(new T(m_system, name));
 	}
@@ -37,7 +37,7 @@ struct Creator : public base_creator
 struct RootCreator : public base_creator
 {
 	RootCreator(System& sys, const char* type_name) : base_creator(sys, type_name) {}
-	virtual window_ptr Create(const std::string& name);	
+	window_ptr Create(const std::string& name) override;	
 };
 
 typedef std::shared_ptr<base_creator> CreatorPtr;

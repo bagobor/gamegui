@@ -12,15 +12,15 @@ namespace gui
 {
 	Panel::Panel(System& sys, const std::string& name) :
 		WindowBase(sys, name),
-		m_backImg(0),
-		m_topImg(0),
-		m_toplImg(0),
-		m_toprImg(0),
-		m_lImg(0),
-		m_rImg(0),
-		m_botImg(0),
-		m_botlImg(0),
-		m_botrImg(0)
+		m_backImg(nullptr),
+		m_topImg(nullptr),
+		m_toplImg(nullptr),
+		m_toprImg(nullptr),
+		m_lImg(nullptr),
+		m_rImg(nullptr),
+		m_botImg(nullptr),
+		m_botlImg(nullptr),
+		m_botrImg(nullptr)
 	{
 	}
 

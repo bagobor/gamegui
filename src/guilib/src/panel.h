@@ -15,10 +15,10 @@ namespace gui
 		virtual ~Panel(void);
 
 		static const char* GetType() { return "Panel"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
-		virtual void init(xml::node& node);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
+		void init(xml::node& node) override;
 
 	protected:
 		void renderFrame(const Rect& dest, const Rect& clip);

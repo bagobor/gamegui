@@ -23,7 +23,7 @@
 namespace xml 
 {
 	class node;
-};
+}
 
 namespace gui
 {
@@ -207,7 +207,7 @@ namespace gui
 		/// clip and its visual state (see draw()). Only this window: a child
 		/// draws from its own state.
 		virtual void invalidate();
-		virtual void render(const Rect& dest, const Rect& clip) {clip;dest;}
+		virtual void render(const Rect& /*dest*/, const Rect& /*clip*/) {}
 
 		/// Whether draw() may reuse the quads render() made last time (see
 		/// System::setDrawCacheMode). On by default; the XML property
@@ -261,8 +261,8 @@ namespace gui
 
 		bool pushSelf(lua_State* state) override;
 
-		void subscribeNamedEvent(std::string name, WindowBase* sender, luabridge::LuaRef script_callback);
-		void unsubscribeNamedEvent(std::string name, WindowBase* sender);
+		void subscribeNamedEvent(std::string name, WindowBase* source, luabridge::LuaRef script_callback);
+		void unsubscribeNamedEvent(std::string name, WindowBase* source);
 		void sendNamedEvent(std::string name);
 		void onNamedEvent(events::NamedEvent& e);
 

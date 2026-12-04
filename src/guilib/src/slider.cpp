@@ -13,13 +13,13 @@ namespace gui
 
 	Slider::Slider(System& sys, const std::string& name) : 
 		WindowBase(sys, name),
-		m_thumb(0),
-		m_activeImg(0),
-		m_inactiveImg(0),
-		m_stopImg(0),
+		m_thumb(nullptr),
+		m_activeImg(nullptr),
+		m_inactiveImg(nullptr),
+		m_stopImg(nullptr),
 		m_pos(0.f),
-		m_step(0.f),
-		m_doc(1.f)
+		m_doc(1.f),
+		m_step(0.f)
 	{
 	}
 
@@ -70,7 +70,7 @@ namespace gui
 		return WindowBase::onLoad();
 	}
 
-	bool Slider::onSized(bool update)
+	bool Slider::onSized(bool /*update*/)
 	{
 		updateThumb();
 
@@ -85,7 +85,7 @@ namespace gui
 		m_pos = m_thumb->getProgress();
 	}
 
-	void Slider::onTrack(const events::TrackEvent& e)
+	void Slider::onTrack(const events::TrackEvent& /*e*/)
 	{
 		if(m_thumb)
 		{
@@ -162,11 +162,11 @@ namespace gui
 
 	ScrollBar::ScrollBar(System& sys, const std::string& name) : 
 		Slider(sys, name),
-		m_incBtn(0),
-		m_decBtn(0),
-		m_backImg(0),
-		m_leftImg(0),
-		m_rightImg(0),
+		m_incBtn(nullptr),
+		m_decBtn(nullptr),
+		m_backImg(nullptr),
+		m_leftImg(nullptr),
+		m_rightImg(nullptr),
 		m_horiz(false)	// vertical, as the base template
 	{
 	}
@@ -265,7 +265,7 @@ namespace gui
 		return true;
 	}
 
-	void ScrollBar::onIncClick(const events::ClickEvent& e) 
+	void ScrollBar::onIncClick(const events::ClickEvent& /*e*/) 
 	{
 		m_pos += m_step;
 		if(m_pos > 1.f)
@@ -273,7 +273,7 @@ namespace gui
 		m_thumb->setProgress(m_pos);
 	}
 
-	void ScrollBar::onDecClick(const events::ClickEvent& e) 
+	void ScrollBar::onDecClick(const events::ClickEvent& /*e*/) 
 	{
 		m_pos -= m_step;
 		if(m_pos < 0.f)

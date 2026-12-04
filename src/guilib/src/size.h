@@ -9,7 +9,7 @@ namespace gui
 	class  Size
 	{
 	public:
-		Size(float width = 0, float height = 0) : width(width), height(height) {}
+		Size(float w = 0, float h = 0) : width(w), height(h) {}
 
 		bool operator==(const Size& other) const;
 		bool operator!=(const Size& other) const;

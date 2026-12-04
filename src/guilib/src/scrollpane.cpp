@@ -10,8 +10,8 @@ namespace gui
 
 ScrollPane::ScrollPane(System& sys, const std::string& name) 
 	: WindowBase(sys, name)
-	, m_scroll(0)
-	, m_target(0)
+	, m_scroll(nullptr)
+	, m_target(nullptr)
 {
 }
 
@@ -71,7 +71,7 @@ bool ScrollPane::onLoad(void)
 	return WindowBase::onLoad();
 }
 
-bool ScrollPane::onSized(bool update)
+bool ScrollPane::onSized(bool /*update*/)
 {
 	WindowBase::onSized();
 
@@ -96,7 +96,7 @@ bool ScrollPane::onMouseWheel(int delta)
 	return false;
 }
 
-void ScrollPane::onTrack(const events::TrackEvent& e)
+void ScrollPane::onTrack(const events::TrackEvent& /*e*/)
 {
 	if(m_target && m_scroll)
 	{
@@ -106,7 +106,7 @@ void ScrollPane::onTrack(const events::TrackEvent& e)
 	}
 }
 
-void ScrollPane::onTargetSized(const events::SizedEvent& e)
+void ScrollPane::onTargetSized(const events::SizedEvent& /*e*/)
 {
 	layoutTarget();	
 }

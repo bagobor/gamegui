@@ -192,7 +192,7 @@ void ApplicationGUI::moveSlider()
 void ApplicationGUI::render()
 {
 	if (m_render) {
-		m_render->setOriginalSize(gui::Size(width(), height()));
+		m_render->setOriginalSize(gui::Size(static_cast<float>(width()), static_cast<float>(height())));
 	}
 
 	if (m_system)
@@ -296,7 +296,7 @@ bool ApplicationGUI::scriptTarget(std::istream& args, gui::point& out, std::stri
 		return false;
 	}
 
-	char* end = 0;
+	char* end = nullptr;
 	const float x = strtof(first.c_str(), &end);
 	if (end && !*end)
 	{

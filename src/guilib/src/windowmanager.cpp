@@ -33,8 +33,8 @@ namespace gui
 {
 
 WindowManager::WindowManager(System& sys, const std::string& scheme) :
-	m_system(sys),
-	m_scheme(scheme)
+	m_scheme(scheme),
+	m_system(sys)
 {
 	sys.logEvent(log::system, "The WindowManager was created");
 	m_factory.reset(new WindowFactory(sys));
@@ -138,7 +138,8 @@ void WindowManager::loadScheme(const std::string& scheme)
 	std::string file = schemenode("DefaultImageset")["file"].value();
 	if(!file.empty() && !m_defaultImageset)
 	{
-		if (m_defaultImageset = loadImageset(file))
+		m_defaultImageset = loadImageset(file);
+		if (m_defaultImageset)
 			m_imagesetRegistry[m_defaultImageset->GetName()] = m_defaultImageset;
 	}
 
@@ -146,7 +147,8 @@ void WindowManager::loadScheme(const std::string& scheme)
 	if(!file.empty() && !m_defaultFont)
 	{
 		// createFont has logged why, if there is no font
-		if (m_defaultFont = createFont(file))
+		m_defaultFont = createFont(file);
+		if (m_defaultFont)
 			m_fontRegistry[m_defaultFont->getName()] = m_defaultFont;
 	}
 
@@ -514,10 +516,6 @@ void WindowManager::loadLuaFile(const std::string& xmlfile, window_ptr wnd) {
 	if (filename.empty()) return;
 	
 	filename += ".lua";
-	LuaFilesVector::iterator it = std::find(m_loadedLuaFiles.begin(), m_loadedLuaFiles.end(), filename);
-	//if (it != m_loadedLuaFiles.end()) return;
-
-	//m_loadedLuaFiles.push_back(filename);
 	//std::string file = m_system.getRenderer().getResourcePath();
 	//file += name;
 	m_system.executeScript(filename, wnd.get());

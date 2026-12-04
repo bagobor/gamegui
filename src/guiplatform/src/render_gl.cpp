@@ -5,9 +5,11 @@
 #include "../renderer_ogl.h"
 #include "render_gl.h"
 
-#define BUFFER_OFFSET(i) ((const char*)nullptr + (i))
+#include <cstdint>
 
-int get_gl_shader_type(int type) {
+#define BUFFER_OFFSET(i) (reinterpret_cast<const void*>(static_cast<uintptr_t>(i)))
+
+static int get_gl_shader_type(int type) {
 	static const int gl_types[] = {
 		GL_VERTEX_SHADER, 
 		GL_FRAGMENT_SHADER,
@@ -16,7 +18,7 @@ int get_gl_shader_type(int type) {
 	return gl_types[type];
 }
 
-const char* get_shader_typename(int type) {
+static const char* get_shader_typename(int type) {
 	static const char* names[] = {
 		"VERTEX", 
 		"FRAGMENT",
@@ -36,7 +38,7 @@ bool gpu_program::load(shader_desc* desc) {
 		int shader_type = get_gl_shader_type(desc->type);
 		GLuint s = 0;
 		GL_CHECK(s = glCreateShader(shader_type));
-		GL_CHECK(glShaderSource(s, 1, &desc->code, NULL));
+		GL_CHECK(glShaderSource(s, 1, &desc->code, nullptr));
 		GL_CHECK(glCompileShader(s));
 
 		GLint result = 0;
@@ -118,9 +120,9 @@ gpu_program::gpu_program(const char* vertex, const char* fragment)
 		{}
 	};
 
-	prog.p = 0;
+	prog.p = nullptr;
 	if (!load(desc))
-		prog.p = 0;
+		prog.p = nullptr;
 }
 
 gpu_program::~gpu_program() {
@@ -179,7 +181,7 @@ void gpu_program::set(handle p, const glm::vec2& v) {
 
 void gpu_program::set(handle p, const float* v, size_t size) {
 	if (p.id < 0) return;
-	GL_CHECK(glUniform1fv(p.id, size, v));
+	GL_CHECK(glUniform1fv(p.id, static_cast<GLsizei>(size), v));
 }
 
 void gpu_program::begin() {
@@ -225,12 +227,12 @@ void gpu_program::set(const char* name, gui::ogl_platform::TextureOGL* t) {
 	set(h, t);
 }
 
-index_buffer::index_buffer(size_t size, void* ib_data) : gpu_buffer(size) {
-	update(size, ib_data);
+index_buffer::index_buffer(size_t bytes, void* ib_data) : gpu_buffer(bytes) {
+	update(bytes, ib_data);
 }
 
-void index_buffer::update(size_t size, void* ib_data) {
-	this->size = size;
+void index_buffer::update(size_t bytes, void* ib_data) {
+	size = bytes;
 	if (size > 0) {
 		// In a core profile the element array binding is part of the bound
 		// vertex array object, and none may be bound here. Uploading through
@@ -249,12 +251,12 @@ void index_buffer::unbind() {
 	GL_CHECK(glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0));
 }
 
-vertex_buffer::vertex_buffer(size_t size, void* vb_data, bool is_dynamic) : gpu_buffer(size){
-	update(size, vb_data, is_dynamic);
+vertex_buffer::vertex_buffer(size_t bytes, void* vb_data, bool is_dynamic) : gpu_buffer(bytes){
+	update(bytes, vb_data, is_dynamic);
 }
 
-void vertex_buffer::update(size_t size, void* vb_data, bool is_dynamic) {
-	this->size = size;
+void vertex_buffer::update(size_t bytes, void* vb_data, bool is_dynamic) {
+	size = bytes;
 	bind();
 	//TODO: check capacity !
 	if (size > 0) {
@@ -281,11 +283,11 @@ gpu_buffer::~gpu_buffer() {
 }
 
 
-vb_ptr vertex_buffer::create(size_t size, void* data, bool is_dynamic) {
-	return vb_ptr(new vertex_buffer(size, data, is_dynamic));
+vb_ptr vertex_buffer::create(size_t bytes, void* data, bool is_dynamic) {
+	return vb_ptr(new vertex_buffer(bytes, data, is_dynamic));
 }
-ib_ptr index_buffer::create(size_t size, void* data) {
-	return ib_ptr(new index_buffer(size, data));
+ib_ptr index_buffer::create(size_t bytes, void* data) {
+	return ib_ptr(new index_buffer(bytes, data));
 }
 
 gpu_program_ptr gpu_program::create(const char* vs, const char* fs) {
@@ -295,8 +297,8 @@ gpu_program_ptr gpu_program::create(const char* vs, const char* fs) {
 
 mesh::mesh(const vertex_atrib* va, vb_ptr _vb, ib_ptr _ib) : vb(_vb), ib(_ib) {
 	vdecl.p = nullptr;
-	if (!ib) update_ib(0, 0);
-	if (!vb) update_vb(0, 0);
+	if (!ib) update_ib(0, nullptr);
+	if (!vb) update_vb(0, nullptr);
 
 	for (size_t i = 0; va[i].name; ++i) {
 		m_atribs.push_back(va[i]);
@@ -333,9 +335,9 @@ void mesh::unbind() {
 	GL_CHECK(glBindVertexArray(0));
 }
 
-void mesh::setShader(gpu_program_ptr shader) {
-	if (this->shader == shader) return;
-	this->shader = shader;
+void mesh::setShader(gpu_program_ptr program) {
+	if (shader == program) return;
+	shader = program;
 
 	if (vdecl.id > 0) {
 		GL_CHECK(glDeleteVertexArrays(1, &vdecl.id));
@@ -362,7 +364,7 @@ void mesh::draw(draw_mode_t mode) {
 	size_t num_primitives = (ib->size / sizeof(unsigned short))*mode;
 	GLenum gl_mode = gl_modes[mode];
 	bind();
-	GL_CHECK(glDrawElements(gl_mode, (GLsizei)num_primitives, GL_UNSIGNED_SHORT, 0));
+	GL_CHECK(glDrawElements(gl_mode, (GLsizei)num_primitives, GL_UNSIGNED_SHORT, nullptr));
 	unbind();
 }
 

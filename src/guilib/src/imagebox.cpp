@@ -12,7 +12,7 @@ namespace gui
 {
 	ImageBox::ImageBox(System& sys, const std::string& name) :
 		WindowBase(sys, name),
-		m_img(0),
+		m_img(nullptr),
 		m_vformat(ImageOps::Stretch),
 		m_hformat(ImageOps::Stretch)
 	{
@@ -49,7 +49,7 @@ namespace gui
 			m_img = set[image];
 		}
 		else
-			m_img = 0;
+			m_img = nullptr;
 
 		invalidate();
 	}

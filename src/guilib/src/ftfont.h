@@ -43,7 +43,7 @@ namespace gui
 
 		uint32_t getCodepointGlyph (utf32 codepoint) const override;
 
-		virtual void updateFont();
+		void updateFont() override;
 		void free();
 
 	protected:

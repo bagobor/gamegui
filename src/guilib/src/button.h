@@ -33,28 +33,28 @@ namespace gui
 		virtual ~Button(void);
 
 		static const char* GetType() { return "Button"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
-		virtual bool onMouseEnter(void);
-		virtual bool onMouseLeave(void);
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
-		virtual bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state);
-		virtual bool onCaptureLost(void);
+		bool onMouseEnter(void) override;
+		bool onMouseLeave(void) override;
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		bool onCaptureLost(void) override;
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 		/// The caption's width plus padding on both sides; the height stays.
-		virtual Size getPreferredSize();
+		Size getPreferredSize() override;
 
-		States getState() const { return m_state; }
+		States getState() const { return m_buttonState; }
 
 	protected:
 		States getStateByString(const std::string& type);
 		/// Moves to st; the window animates the change (see visualState).
 		void setState(States st);
-		int visualState() override { return m_state; }
+		int visualState() override { return m_buttonState; }
 		const StateImagery& imagery(int st) const;
 
 	protected:
@@ -62,7 +62,7 @@ namespace gui
 
 		StateMap m_states;		
 		ImagesetPtr m_imgset;
-		States m_state;
+		States m_buttonState;
 	};
 
 	class  ImageButton : public Button
@@ -73,14 +73,14 @@ namespace gui
 		virtual ~ImageButton();
 
 		static const char* GetType() { return "ImageButton"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 		/// An image button keeps its size: it has no caption to fit.
-		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
+		Size getPreferredSize() override { return WindowBase::getPreferredSize(); }
 
 		void setStateImage(States state, const Image* image) { m_stateimg[state] = image; invalidate(); }
 		const Image* getStateImage(States state) { return m_stateimg[state]; }
@@ -100,7 +100,7 @@ namespace gui
 		virtual ~Thumb(void);
 
 		static const char* GetType() { return "Thumb"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
 		float getProgress() const;
 		void setProgress(float p);
@@ -111,12 +111,12 @@ namespace gui
 		/// The axis it is dragged along.
 		bool isHorizontal() const { return m_horiz; }
 
-		virtual bool onMouseMove();
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
+		bool onMouseMove() override;
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 	protected:
 		bool m_movable;
@@ -133,10 +133,10 @@ namespace gui
 		virtual ~ScrollThumb(void);
 
 		static const char* GetType() { return "ScrollThumb"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 		
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 	};
 }

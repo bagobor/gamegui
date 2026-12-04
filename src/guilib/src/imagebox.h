@@ -17,7 +17,7 @@ namespace gui
 		virtual ~ImageBox();
 		
 		static const char* GetType() { return "ImageBox"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
 		/// The image of the same name in the new set, or none; a set that
 		/// cannot be loaded leaves both as they are.
@@ -42,9 +42,9 @@ namespace gui
 		}
 		std::string getHorzFormat() const { return ImageOpsToString(m_hformat); }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 	protected:
 		ImagesetPtr m_imgset;

@@ -35,7 +35,6 @@ namespace gui
 		float& height;
 		HeightCalcTask(float& h) : height(h) {}
 		void operator () (window_ptr w) { if (w) height += w->getArea().getHeight(); }
-		HeightCalcTask& operator=(const HeightCalcTask& rhs) { rhs; }
 	};
 
 	BaseList::BaseList(System& sys, const std::string& name) 
@@ -157,7 +156,7 @@ namespace gui
 
 	ListBox::ListBox(System& sys, const std::string& name) 
 	: BaseList(sys, name)
-	, m_selection(0)
+	, m_selection(nullptr)
 	{
 	}
 
@@ -186,7 +185,7 @@ namespace gui
 
 	Label* ListBox::getSelectedItem() const
 	{
-		return m_selectedItem ? static_cast<Label*>(m_selectedItem.get()) : 0;
+		return m_selectedItem ? static_cast<Label*>(m_selectedItem.get()) : nullptr;
 	}
 
 	void ListBox::render(const Rect& finalRect, const Rect& finalClip)
@@ -210,14 +209,14 @@ namespace gui
 
 	bool ListBox::onMouseEnter(void)
 	{
-		m_selectedItem = 0;
+		m_selectedItem = nullptr;
 		invalidate();
 		return true;
 	}
 
 	bool ListBox::onMouseLeave(void)
 	{
-		m_selectedItem = 0;
+		m_selectedItem = nullptr;
 		invalidate();
 		return true;
 	}
@@ -235,7 +234,7 @@ namespace gui
 		else
 		{
 			// shouldn't be here
-			m_selectedItem = 0;
+			m_selectedItem = nullptr;
 		}
 		invalidate();
 		return true;
@@ -259,7 +258,7 @@ namespace gui
 	void ListBox::onChildRemove(window_ptr& node)
 	{
 		if(m_selectedItem == node)
-			m_selectedItem = 0;
+			m_selectedItem = nullptr;
 		BaseList::onChildRemove(node);
 	}
 
@@ -276,10 +275,10 @@ namespace gui
 		xml::node frame = node("SelectImagery");
 		if(!frame.empty())
 		{
-			m_imgset = m_system.getWindowManager().loadImageset(frame["imageset"].value());
-			if(m_imgset)
+			m_listImgset = m_system.getWindowManager().loadImageset(frame["imageset"].value());
+			if(m_listImgset)
 			{
-				const Imageset& set = *m_imgset;
+				const Imageset& set = *m_listImgset;
 				m_selection = set[frame["Image"].value()];
 			}
 		}
@@ -287,9 +286,9 @@ namespace gui
 
 	CategorizedList::CategorizedList(System& sys, const std::string& name) 
 	: BaseList(sys, name)
-	, m_folded(0)
-	, m_unfolded(0)
 	, m_indent(0.f)
+	, m_folded(nullptr)
+	, m_unfolded(nullptr)
 	{
 	}
 
@@ -400,10 +399,10 @@ namespace gui
 		if(!frame.empty())
 		{
 			std::string setname = frame["imageset"].value();
-			m_imgset = m_system.getWindowManager().loadImageset(setname);
-			if(m_imgset)
+			m_categoryImgset = m_system.getWindowManager().loadImageset(setname);
+			if(m_categoryImgset)
 			{
-				const Imageset& set = *m_imgset;
+				const Imageset& set = *m_categoryImgset;
 				m_folded = set[frame("Folded")["Image"].value()];
 				m_unfolded = set[frame("Unfolded")["Image"].value()];
 			}
@@ -421,7 +420,7 @@ namespace gui
 	CategorizedList::Category* CategorizedList::getCategoryByIndex(unsigned int idx)
 	{
 		if(idx >= m_categories.size())
-			return NULL;
+			return nullptr;
 
 		return m_categories[idx].get();
 	}
@@ -492,7 +491,7 @@ namespace gui
 	WindowBase* CategorizedList::Category::getWndByIndex(unsigned int idx)
 	{
 		if(idx >= children.size())
-			return NULL;
+			return nullptr;
 
 		return children[idx].get();
 	}
@@ -533,7 +532,7 @@ namespace gui
 		}
 	}
 
-	bool CategorizedList::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
+	bool CategorizedList::onMouseButton(EventArgs::MouseButtons /*btn*/, EventArgs::ButtonState state)
 	{
 		if(state == EventArgs::Up)
 		{
