@@ -156,7 +156,7 @@ namespace gui
 
 	ListBox::ListBox(System& sys, const std::string& name) 
 	: BaseList(sys, name)
-	, m_selection(0)
+	, m_selection(nullptr)
 	{
 	}
 
@@ -185,7 +185,7 @@ namespace gui
 
 	Label* ListBox::getSelectedItem() const
 	{
-		return m_selectedItem ? static_cast<Label*>(m_selectedItem.get()) : 0;
+		return m_selectedItem ? static_cast<Label*>(m_selectedItem.get()) : nullptr;
 	}
 
 	void ListBox::render(const Rect& finalRect, const Rect& finalClip)
@@ -209,14 +209,14 @@ namespace gui
 
 	bool ListBox::onMouseEnter(void)
 	{
-		m_selectedItem = 0;
+		m_selectedItem = nullptr;
 		invalidate();
 		return true;
 	}
 
 	bool ListBox::onMouseLeave(void)
 	{
-		m_selectedItem = 0;
+		m_selectedItem = nullptr;
 		invalidate();
 		return true;
 	}
@@ -234,7 +234,7 @@ namespace gui
 		else
 		{
 			// shouldn't be here
-			m_selectedItem = 0;
+			m_selectedItem = nullptr;
 		}
 		invalidate();
 		return true;
@@ -258,7 +258,7 @@ namespace gui
 	void ListBox::onChildRemove(window_ptr& node)
 	{
 		if(m_selectedItem == node)
-			m_selectedItem = 0;
+			m_selectedItem = nullptr;
 		BaseList::onChildRemove(node);
 	}
 
@@ -287,8 +287,8 @@ namespace gui
 	CategorizedList::CategorizedList(System& sys, const std::string& name) 
 	: BaseList(sys, name)
 	, m_indent(0.f)
-	, m_folded(0)
-	, m_unfolded(0)
+	, m_folded(nullptr)
+	, m_unfolded(nullptr)
 	{
 	}
 
@@ -420,7 +420,7 @@ namespace gui
 	CategorizedList::Category* CategorizedList::getCategoryByIndex(unsigned int idx)
 	{
 		if(idx >= m_categories.size())
-			return NULL;
+			return nullptr;
 
 		return m_categories[idx].get();
 	}
@@ -491,7 +491,7 @@ namespace gui
 	WindowBase* CategorizedList::Category::getWndByIndex(unsigned int idx)
 	{
 		if(idx >= children.size())
-			return NULL;
+			return nullptr;
 
 		return children[idx].get();
 	}

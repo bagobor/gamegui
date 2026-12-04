@@ -25,9 +25,9 @@ struct gpu_buffer {
 
 struct vertex_buffer : public gpu_buffer {
 private:
-	explicit vertex_buffer(size_t size, void* vb_data = 0, bool is_dynamic = false);
+	explicit vertex_buffer(size_t size, void* vb_data = nullptr, bool is_dynamic = false);
 public:
-	static vb_ptr create(size_t size, void* data = 0, bool is_dynamic = false);
+	static vb_ptr create(size_t size, void* data = nullptr, bool is_dynamic = false);
 	
 	void update(size_t size, void* vb_data, bool is_dynamic = false);
 	void bind();
@@ -36,9 +36,9 @@ public:
 
 struct index_buffer : public gpu_buffer {
 private:
-	explicit index_buffer(size_t size, void* ib_data = 0);
+	explicit index_buffer(size_t size, void* ib_data = nullptr);
 public:
-	static ib_ptr create(size_t size, void* data = 0);
+	static ib_ptr create(size_t size, void* data = nullptr);
 
 	void update(size_t size, void* ib_data);
 	void bind();

@@ -2,7 +2,7 @@
 
 namespace xml {
 class node;
-};
+}
 
 namespace gui
 {

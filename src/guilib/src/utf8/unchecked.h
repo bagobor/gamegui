@@ -184,7 +184,7 @@ namespace utf8
             typedef std::ptrdiff_t difference_type;
             typedef uint32_t* pointer;
             typedef uint32_t& reference;
-            iterator () {};
+            iterator () {}
             explicit iterator (const octet_iterator& octet_it): it(octet_it) {}
             // the default "big three" are OK
             octet_iterator base () const { return it; }

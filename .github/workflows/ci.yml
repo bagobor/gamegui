@@ -21,13 +21,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # A warning in gamegui's own code fails the build with Clang and
+          # MSVC (GAMEGUI_WARNINGS_AS_ERRORS); GCC prints its warnings.
           - name: Linux (GCC)
             os: ubuntu-latest
-          # Clang builds gamegui's own code without a warning, so here one
-          # fails the build.
           - name: macOS (Clang)
             os: macos-latest
-            cmake_args: -DGAMEGUI_WARNINGS_AS_ERRORS=ON
           - name: Windows (MSVC)
             os: windows-latest
     steps:
@@ -45,7 +44,7 @@ jobs:
             libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers
 
       - name: Configure
-        run: cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_args }}
+        run: cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
         run: cmake --build build/cmake --config Release --parallel

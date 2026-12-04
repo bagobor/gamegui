@@ -28,7 +28,7 @@ void Button::setState(States st)
 
 const Button::StateImagery& Button::imagery(int st) const
 {
-	static const StateImagery none = { 0, 0, 0 };
+	static const StateImagery none = { nullptr, nullptr, nullptr };
 	StateMap::const_iterator it = m_states.find(st);
 	return it != m_states.end() ? it->second : none;
 }
@@ -63,7 +63,7 @@ bool Button::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState s
 		}
 		else if (m_state == Pushed)
 		{
-			m_system.queryCaptureInput(0);
+			m_system.queryCaptureInput(nullptr);
 			setState(Hovered);
 			
 			//point pt = transformToWndCoord(m_system.getCursor().getPosition());
@@ -252,7 +252,7 @@ ImageButton::~ImageButton(void)
 const Image* ImageButton::stateImage(int st) const
 {
 	StateImages::const_iterator it = m_stateimg.find(st);
-	return it != m_stateimg.end() ? it->second : 0;
+	return it != m_stateimg.end() ? it->second : nullptr;
 }
 
 void ImageButton::render(const Rect& finalRect, const Rect& finalClip)
@@ -349,7 +349,7 @@ bool Thumb::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState st
 		else
 		{
 			if(m_state == Pushed)
-				m_system.queryCaptureInput(0);
+				m_system.queryCaptureInput(nullptr);
 
 			setState(Hovered);
 		}

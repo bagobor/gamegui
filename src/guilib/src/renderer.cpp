@@ -639,7 +639,7 @@ TexturePtr	Renderer::createTexture(const void* data, size_t size, unsigned int w
 }
 
 TexturePtr	Renderer::createTexture(unsigned int width, unsigned int height, Texture::PixelFormat format) {
-	return createTexture(NULL, 0, width, height, format);
+	return createTexture(nullptr, 0, width, height, format);
 }
 
 TexturePtr	Renderer::updateTexture(TexturePtr p, const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) {

@@ -8,7 +8,7 @@ namespace gui
 
 	struct  MenuItem
 	{
-		MenuItem() : icon(0) {}
+		MenuItem() : icon(nullptr) {}
 		MenuItem(const MenuItem& item) : text(item.text), icon(item.icon), col(item.col), selcol(item.selcol) {}
 
 		std::string text;

@@ -10,8 +10,8 @@ namespace gui
 
 ScrollPane::ScrollPane(System& sys, const std::string& name) 
 	: WindowBase(sys, name)
-	, m_scroll(0)
-	, m_target(0)
+	, m_scroll(nullptr)
+	, m_target(nullptr)
 {
 }
 

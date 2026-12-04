@@ -25,7 +25,7 @@ namespace gui
 		void appendText(const std::string& text) override { setText(getText() + text); }
 
 		void setMaxLength(size_t l);
-		size_t getMaxLength() const { return m_maxLength; };
+		size_t getMaxLength() const { return m_maxLength; }
 		
 		void setPassword(bool passw) 
 		{

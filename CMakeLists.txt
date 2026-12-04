@@ -30,7 +30,17 @@ endif()
 set(GAMEGUI_RENDERER_VULKAN AUTO CACHE STRING "Build the Vulkan render device: ON, OFF or AUTO")
 set_property(CACHE GAMEGUI_RENDERER_VULKAN PROPERTY STRINGS ON OFF AUTO)
 option(GAMEGUI_RENDERER_SOFTWARE "Build the software (CPU) render device" ON)
-option(GAMEGUI_WARNINGS_AS_ERRORS "Fail the build on a warning in gamegui's own code" OFF)
+# A warning in gamegui's own code fails the build when gamegui is the project
+# being built. Inside another project (add_subdirectory, FetchContent) it only
+# prints: a compiler newer than the ones CI has must not break that build.
+# GCC only prints too: -Wall -Wextra is clean there, and no CI run has shown
+# the rest of the set yet.
+# cmake --compile-no-warning-as-error turns it off for one build tree.
+set(GAMEGUI_WARNINGS_AS_ERRORS_DEFAULT OFF)
+if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	set(GAMEGUI_WARNINGS_AS_ERRORS_DEFAULT ON)
+endif()
+option(GAMEGUI_WARNINGS_AS_ERRORS "Fail the build on a warning in gamegui's own code" ${GAMEGUI_WARNINGS_AS_ERRORS_DEFAULT})
 # Sanitizers, for Clang and GCC: -DGAMEGUI_SANITIZERS=address,undefined. Every
 # target is built with them, the fetched libraries included, so no container
 # crosses from checked code into unchecked code. A report ends the program,
@@ -233,6 +243,12 @@ list(FILTER GAMEGUI_UNIBREAK_SOURCES EXCLUDE REGEX "/tests\\.c$")
 add_library(gamegui_unibreak STATIC ${GAMEGUI_UNIBREAK_SOURCES})
 target_include_directories(gamegui_unibreak SYSTEM PUBLIC "${libunibreak_SOURCE_DIR}/src")
 target_compile_options(gamegui_unibreak PRIVATE ${GAMEGUI_QUIET_C})
+if(GAMEGUI_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+	# libunibreak calls its UTF-8, UTF-16 and UTF-32 readers through one
+	# pointer type that takes const void*, which Clang's function sanitizer
+	# reports at every call. The call is the library's own design.
+	target_compile_options(gamegui_unibreak PRIVATE -fno-sanitize=function)
+endif()
 
 add_library(gamegui_budoux STATIC "${budouxc_SOURCE_DIR}/src/budoux.c")
 target_include_directories(gamegui_budoux SYSTEM PUBLIC "${budouxc_SOURCE_DIR}/include")
@@ -262,12 +278,60 @@ target_link_libraries(luabridge3 INTERFACE Luau.VM)
 # The warning level of gamegui's own targets. The libraries fetched above
 # build with their warnings off (GAMEGUI_QUIET_C/CXX) or as their own projects
 # set them.
+#
+# Left out, with the number of places Clang finds today: -Wold-style-cast
+# (716), -Wsign-conversion (128), -Wfloat-equal (98), -Wdouble-promotion (67)
+# and int to float conversions (59).
+set(GAMEGUI_WARNING_FLAGS)
+if(MSVC)
+	# C4702 (unreachable code) is off: LuaBridge3's templates raise it in the
+	# code generator, where a system header's warning level does not reach
+	list(APPEND GAMEGUI_WARNING_FLAGS /W4 /wd4702)
+else()
+	list(APPEND GAMEGUI_WARNING_FLAGS
+		-Wall -Wextra -Wpedantic
+		-Wshadow -Wcast-qual -Wcast-align -Wformat=2 -Wundef
+		-Wimplicit-fallthrough -Wmissing-declarations)
+	# for C++ only: clay_shim.c is C
+	foreach(flag -Wsuggest-override -Wnon-virtual-dtor -Woverloaded-virtual
+			-Wextra-semi -Wzero-as-null-pointer-constant)
+		list(APPEND GAMEGUI_WARNING_FLAGS $<$<COMPILE_LANGUAGE:CXX,OBJCXX>:${flag}>)
+	endforeach()
+	if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+		# -Wnull-dereference is here because GCC's reports paths that
+		# cannot happen; the conversions are the ones MSVC's /W4 reports
+		list(APPEND GAMEGUI_WARNING_FLAGS
+			-Wnull-dereference -Wunreachable-code -Wmissing-prototypes
+			-Wcomma -Wrange-loop-analysis -Wheader-hygiene
+			-Wunused-member-function -Wdeprecated
+			-Wshorten-64-to-32 -Wimplicit-int-conversion -Wfloat-conversion)
+	endif()
+endif()
+# The headers of the fetched libraries are system headers to gamegui's
+# targets: the warning set is for gamegui's own code.
+function(gamegui_system_headers)
+	foreach(target ${ARGN})
+		if(NOT TARGET ${target})
+			continue()
+		endif()
+		get_target_property(aliased ${target} ALIASED_TARGET)
+		if(aliased)
+			set(target ${aliased})
+		endif()
+		get_target_property(dirs ${target} INTERFACE_INCLUDE_DIRECTORIES)
+		if(dirs)
+			set_property(TARGET ${target} APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${dirs}")
+		endif()
+	endforeach()
+endfunction()
+gamegui_system_headers(Luau.VM Luau.Compiler Luau.Common Luau.Ast Luau.Bytecode
+	freetype png_static zlibstatic glm props::props efsw glfw)
+
 function(gamegui_warnings target)
+	target_compile_options(${target} PRIVATE ${GAMEGUI_WARNING_FLAGS})
 	if(MSVC)
-		target_compile_options(${target} PRIVATE /W4)
-	else()
-		target_compile_options(${target} PRIVATE -Wall -Wextra
-			$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-Wsuggest-override>)
+		# fopen, getenv and the like are not deprecated outside MSVC's CRT
+		target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
 	endif()
 	set_target_properties(${target} PROPERTIES COMPILE_WARNING_AS_ERROR ${GAMEGUI_WARNINGS_AS_ERRORS})
 endfunction()
@@ -442,6 +506,9 @@ endif()
 if(EMSCRIPTEN)
 	add_executable(playground app/web/playground.cpp)
 	gamegui_warnings(playground)
+	# the functions the page calls are declared nowhere in C++
+	set_source_files_properties(app/web/playground.cpp PROPERTIES
+		COMPILE_OPTIONS -Wno-missing-prototypes)
 	target_link_libraries(playground PRIVATE guilib guiplatform_software)
 	set(PLAYGROUND_DATA "${CMAKE_CURRENT_SOURCE_DIR}/bin/data")
 	target_link_options(playground PRIVATE

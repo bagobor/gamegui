@@ -13,10 +13,10 @@ namespace gui
 
 	Slider::Slider(System& sys, const std::string& name) : 
 		WindowBase(sys, name),
-		m_thumb(0),
-		m_activeImg(0),
-		m_inactiveImg(0),
-		m_stopImg(0),
+		m_thumb(nullptr),
+		m_activeImg(nullptr),
+		m_inactiveImg(nullptr),
+		m_stopImg(nullptr),
 		m_pos(0.f),
 		m_doc(1.f),
 		m_step(0.f)
@@ -162,11 +162,11 @@ namespace gui
 
 	ScrollBar::ScrollBar(System& sys, const std::string& name) : 
 		Slider(sys, name),
-		m_incBtn(0),
-		m_decBtn(0),
-		m_backImg(0),
-		m_leftImg(0),
-		m_rightImg(0),
+		m_incBtn(nullptr),
+		m_decBtn(nullptr),
+		m_backImg(nullptr),
+		m_leftImg(nullptr),
+		m_rightImg(nullptr),
 		m_horiz(false)	// vertical, as the base template
 	{
 	}

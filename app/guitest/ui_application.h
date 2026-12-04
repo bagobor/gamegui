@@ -77,7 +77,7 @@ public:
 
 	bool isFinished() override;
 
-	bool isInitialized() const { return m_system != 0; }
+	bool isInitialized() const { return m_system != nullptr; }
 
 	bool handleMouseMove(int x, int y);
 	bool handleMouseWheel(int diff);

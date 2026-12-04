@@ -36,7 +36,7 @@ namespace gui
 			std::string param;
 			TextNode* parent;
 			TextNodeVector children;
-			TextNode() : start(0), len(0), content(0), type(NormalTag), parent(0) {}
+			TextNode() : start(0), len(0), content(0), type(NormalTag), parent(nullptr) {}
 		};
 
 		struct TextView
@@ -70,12 +70,12 @@ namespace gui
 				isNewLine(false),
 				isList(false),
 				isImage(false),
-				img(0),
+				img(nullptr),
 				isTooltip(false),
-				tooltipnode(0),
+				tooltipnode(nullptr),
 				tooltip(0),
 				isURL(false),
-				urlnode(0),
+				urlnode(nullptr),
 				id(0)
 			{}
 		};

@@ -7,7 +7,7 @@ namespace xml
 {
 	class node;
 	class document;
-};
+}
 
 typedef std::shared_ptr<xml::document> XmlDocumentPtr;
 

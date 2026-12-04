@@ -99,7 +99,7 @@ namespace gui
 
 			void send(const Event& event, void *sender)
 			{
-				deliver(event, 0);
+				deliver(event, nullptr);
 				deliver(event, sender);
 			}
 
@@ -146,7 +146,7 @@ namespace gui
 				virtual ~base_listener();
 
 				template <typename Event>
-				void subscribe( std::function<void(Event)> f, void *sender = 0) {
+				void subscribe( std::function<void(Event)> f, void *sender = nullptr) {
 					m_subscribed = true;
 					manager<Event>::get().subscribe(this,f,sender);
 				}
@@ -191,14 +191,14 @@ namespace gui
 		struct listener	: private details::base_listener
 		{
 			template <typename Event>
-			void subscribe( std::function<void(Event)> func, details::base_sender *sender=0 ) {
+			void subscribe( std::function<void(Event)> func, details::base_sender *sender=nullptr ) {
 				details::base_listener::subscribe<Event>(func,sender);
 			}
 
 			template<typename Event, typename Class, typename EventArg>
 			// The sender is typed, not void*: events are keyed by the sender's
 			// base_sender address, which is not the address of the whole object.
-			void subscribe (void (Class::*ptr)(EventArg), details::base_sender *sender=0) {
+			void subscribe (void (Class::*ptr)(EventArg), details::base_sender *sender=nullptr) {
 				Class* self = static_cast<Class*>(this);
 				// The handler may take the event by non-const reference, so it gets a local copy.
 				details::base_listener::subscribe<Event>(

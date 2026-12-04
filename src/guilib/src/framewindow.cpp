@@ -15,9 +15,9 @@ namespace gui
 	FrameWindow::FrameWindow(System& sys, const std::string& name) :
 		Panel(sys, name),
 		m_captionColor(sys.getSchemeColor("captionText", Color(0.f, 0.f, 0.f))),
-		m_captionLeftImg(0),
-		m_captionRightImg(0),
-		m_captionBackImg(0),
+		m_captionLeftImg(nullptr),
+		m_captionRightImg(nullptr),
+		m_captionBackImg(nullptr),
 		m_tracking(false),
 		m_movable(true),
 		m_clampToScreen(true)
@@ -96,7 +96,7 @@ namespace gui
 		else
 		{
 			if(m_tracking)
-				m_system.queryCaptureInput(0);
+				m_system.queryCaptureInput(nullptr);
 
 			m_tracking = false;
 		}

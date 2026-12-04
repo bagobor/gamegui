@@ -22,6 +22,7 @@
 
 #	pragma warning(disable: 4127) // conditional expression is constant
 #	pragma warning(disable: 4996) // this function or variable may be unsafe
+#	pragma warning(disable: 4458) // declaration hides class member
 
 
 #define STATIC_ASSERT(cond) { static const char condition_failed[(cond) ? 1 : -1] = {0}; (void)condition_failed; }

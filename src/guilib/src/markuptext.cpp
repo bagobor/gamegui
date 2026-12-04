@@ -57,7 +57,7 @@ namespace gui
 		}
 	}
 
-	size_t getNextTokenLength(const std::string& text, size_t start_idx, bool& isWhiteSpace)
+	static size_t getNextTokenLength(const std::string& text, size_t start_idx, bool& isWhiteSpace)
 	{
 		size_t pos = text.find_first_of(" \n\t\r", start_idx);
 

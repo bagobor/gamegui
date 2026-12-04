@@ -23,7 +23,7 @@ namespace gui
 			TextLine*		parent;
 			mutable std::string		wideSource;
 			mutable std::wstring	wide;
-			Text() : area(0.f, 0.f, 0.f, 0.f), start(0), len(0), col(1.f, 1.f, 1.f), selected(false), selcol(1.f, 1.f, 1.f), parent(0) {}
+			Text() : area(0.f, 0.f, 0.f, 0.f), start(0), len(0), col(1.f, 1.f, 1.f), selected(false), selcol(1.f, 1.f, 1.f), parent(nullptr) {}
 
 			/// The chunk's characters, len bytes of the text from at, as the
 			/// font draws them. Converted when the bytes under the chunk
@@ -83,7 +83,7 @@ namespace gui
 			size_t				tooltip;
 			std::vector<TextPtr>	masked;
 			std::vector<ImagePtr>	maskedimg;
-			TooltipArea() : parent(0), tooltip(0) {}
+			TooltipArea() : parent(nullptr), tooltip(0) {}
 
 			bool isEmpty() const { return masked.empty() && maskedimg.empty(); }
 		};
@@ -97,7 +97,7 @@ namespace gui
 			size_t			id;
 			std::vector<TextPtr>	masked;
 			std::vector<ImagePtr>	maskedimg;
-			LinkArea() : parent(0), id(0) {}
+			LinkArea() : parent(nullptr), id(0) {}
 
 			bool isEmpty() { return masked.empty() && maskedimg.empty(); }
 		};

@@ -8,7 +8,7 @@ namespace gui
 
 Cursor::Cursor(Renderer& r) 
 	: m_visible(true)
-	, m_currentCursor(0)
+	, m_currentCursor(nullptr)
 	, m_render(r)
 {
 }

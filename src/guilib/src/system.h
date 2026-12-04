@@ -133,7 +133,7 @@ namespace gui
 	{
 	public:
 		System(Renderer& render, const std::string& scheme,
-			lua_State* externalLua = 0, log& l = s_null_log);
+			lua_State* externalLua = nullptr, log& l = s_null_log);
 
 		~System(void);
 
@@ -151,7 +151,7 @@ namespace gui
 		bool isSysKeyPressed(unsigned int key);
 		size_t GetSystemKeys() { return m_sytemkeys; }
 
-		bool isInputCaptured() { return m_captureWindow != 0; }
+		bool isInputCaptured() { return m_captureWindow != nullptr; }
 
 		Cursor& getCursor() { return m_cursor; }
 		const Cursor& getCursorConst() const { return m_cursor; }

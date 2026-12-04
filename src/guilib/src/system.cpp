@@ -29,11 +29,11 @@ System::System(Renderer& render, const std::string& scheme,
 	m_filesystem(render.filesystem()),
 	m_scriptSys(render.filesystem(), externalLua),
 	m_cursor(render),
-	m_exclusiveInputWindow(0),
-	m_rootWindow(0),
-	m_focusWindow(0),
-	m_captureWindow(0),
-	m_containsMouse(0),
+	m_exclusiveInputWindow(nullptr),
+	m_rootWindow(nullptr),
+	m_focusWindow(nullptr),
+	m_captureWindow(nullptr),
+	m_containsMouse(nullptr),
 	m_isContextMenu(false),
 	m_ttdelay(2.f),
 	m_ttlifetime(0.f),
@@ -43,7 +43,7 @@ System::System(Renderer& render, const std::string& scheme,
 	m_dragfreeze(false),
 	m_dragfired(false),
 	m_dragThreshold(8.f),
-	m_dragWindow(0),
+	m_dragWindow(nullptr),
 	m_sytemkeys(0),
 	m_logger(l),
 	m_inTick(false),
@@ -80,11 +80,11 @@ System::~System(void)
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
 	m_dirtyLayoutSet.clear();
-	m_focusWindow = 0;
-	m_captureWindow = 0;
-	m_containsMouse = 0;
-	m_exclusiveInputWindow = 0;
-	m_dragWindow = 0;
+	m_focusWindow = nullptr;
+	m_captureWindow = nullptr;
+	m_containsMouse = nullptr;
+	m_exclusiveInputWindow = nullptr;
+	m_dragWindow = nullptr;
 
 	m_rootWindow.reset();
 	m_dragContainer.reset();
@@ -97,17 +97,17 @@ void System::onWindowDestroyed(WindowBase* wnd)
 	if (!wnd) return;
 
 	// No handlers are called here: the window is already half destroyed.
-	if (m_focusWindow == wnd) m_focusWindow = 0;
-	if (m_captureWindow == wnd) m_captureWindow = 0;
+	if (m_focusWindow == wnd) m_focusWindow = nullptr;
+	if (m_captureWindow == wnd) m_captureWindow = nullptr;
 	if (m_containsMouse == wnd)
 	{
-		m_containsMouse = 0;
+		m_containsMouse = nullptr;
 		m_activateTooltip = false;
 	}
-	if (m_exclusiveInputWindow == wnd) m_exclusiveInputWindow = 0;
+	if (m_exclusiveInputWindow == wnd) m_exclusiveInputWindow = nullptr;
 	if (m_dragWindow == wnd)
 	{
-		m_dragWindow = 0;
+		m_dragWindow = nullptr;
 		m_dragging = false;
 	}
 
@@ -121,7 +121,7 @@ void System::onWindowDestroyed(WindowBase* wnd)
 	{
 		// tick() is iterating m_tickedWnd: blank the slot instead of
 		// erasing it; tick() skips and removes empty slots.
-		std::replace(m_tickedWnd.begin(), m_tickedWnd.end(), wnd, (WindowBase*)0);
+		std::replace(m_tickedWnd.begin(), m_tickedWnd.end(), wnd, (WindowBase*)nullptr);
 	}
 	else
 	{
@@ -152,14 +152,14 @@ void System::reset(bool resources, bool scripts)
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
 	m_dirtyLayoutSet.clear();
-	m_dragContainer = 0;
-	m_tooltipWindow = 0;
-	m_dragWindow = 0;
-	m_rootWindow = 0;
-	m_containsMouse = 0;
-	m_focusWindow = 0;
-	m_exclusiveInputWindow = 0;
-	m_captureWindow = 0;
+	m_dragContainer = nullptr;
+	m_tooltipWindow = nullptr;
+	m_dragWindow = nullptr;
+	m_rootWindow = nullptr;
+	m_containsMouse = nullptr;
+	m_focusWindow = nullptr;
+	m_exclusiveInputWindow = nullptr;
+	m_captureWindow = nullptr;
 	m_dragging = false;
 	m_dragfired = false;
 	m_dragfreeze = false;
@@ -242,10 +242,10 @@ Menu* System::getMenu() const
 
 WindowBase* System::createWindow(WindowBase* parent, const std::string& name, const std::string& type)
 {
-	if(!parent) return NULL;
+	if(!parent) return nullptr;
 
 	window_ptr p = m_windowMgr->createWindow(type, name);
-	if(!p) return NULL;
+	if(!p) return nullptr;
 
 	parent->add(p);
 	return p.get();
@@ -254,7 +254,7 @@ WindowBase* System::createWindow(WindowBase* parent, const std::string& name, co
 WindowBase* System::loadXml(WindowBase& parent, const std::string& filename)
 {
 	window_ptr p = loadXml_(filename);
-	if(!p) return NULL;
+	if(!p) return nullptr;
 
 	assert(!p->getParent() && "This window must be parentless!");
 	parent.add(p);
@@ -264,7 +264,7 @@ WindowBase* System::loadXml(WindowBase& parent, const std::string& filename)
 WindowBase*	System::loadXml(const std::string& filename)
 {
 	window_ptr p = loadXml_(filename);
-	if(!p) return NULL;
+	if(!p) return nullptr;
 
 	// only a <root> file loads into the root window; any other window would
 	// have no parent and be freed when p goes out of scope
@@ -272,7 +272,7 @@ WindowBase*	System::loadXml(const std::string& filename)
 	{
 		logEvent(log::error, filename + " has a " + p->getType() + " at the top, not <root>: "
 			"load it with loadXml(parent, filename) (loadWindow in scripts)");
-		return NULL;
+		return nullptr;
 	}
 	updateLayouts();
 	return p.get();
@@ -353,10 +353,10 @@ bool System::handleMouseMove(int x, int y)
 
 	if(m_rootWindow)
 	{
-		if(m_dragging && m_dragWindow != 0)
+		if(m_dragging && m_dragWindow != nullptr)
 		{
 			// Quietly drop the capture: it is not needed while dragging
-			if(m_captureWindow) m_captureWindow = 0; 
+			if(m_captureWindow) m_captureWindow = nullptr; 
 
 			if(!m_dragfired)
 			{
@@ -368,7 +368,7 @@ bool System::handleMouseMove(int x, int y)
 					if(!startDrag(m_dragWindow, off))
 					{
 						m_dragging = false;
-						m_dragWindow = 0;
+						m_dragWindow = nullptr;
 					}
 				}
 			}
@@ -476,7 +476,7 @@ bool System::handleMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonSta
 		
 	if(m_focusWindow != target)
 	{
-		auto focusWnd = target->isTabStop() ? target : NULL;
+		auto focusWnd = target->isTabStop() ? target : nullptr;
 		queryInputFocus(focusWnd);
 	}
 
@@ -546,28 +546,6 @@ bool System::handleMouseDouble(EventArgs::MouseButtons btn)
 	return false;
 }
 
-WindowBase* getTabstopWindow(WindowBase::children_t& children)
-{
-	WindowBase* ret = NULL;
-	WindowBase::child_riter i = children.rbegin();
-	WindowBase::child_riter end = children.rend();
-	while(i != end)
-	{
-		if(!(*i)->isTabStop())
-		{
-			ret = getTabstopWindow((*i)->getChildren());
-			if(ret) break;
-		}
-		else
-		{
-			ret = (*i).get();
-			break;
-		}
-		++i;
-	}
-	return ret;	
-}
-
 bool System::handleKeyboard(EventArgs::Keys key, EventArgs::ButtonState state)
 {
 	proceedSystemKey(key, state);
@@ -575,17 +553,12 @@ bool System::handleKeyboard(EventArgs::Keys key, EventArgs::ButtonState state)
 	if(m_exclusiveInputWindow)
 		return m_exclusiveInputWindow->onKeyboardButton(key, state);	
 
-	//if(!m_focusWindow)
-	//	queryInputFocus(getTabstopWindow(m_rootWindow->getChildren()));
-
 	if(m_focusWindow && m_focusWindow->getEnabled())
 	{
 		return m_focusWindow->onKeyboardButton(key, state);
 	}
 	else
 		return m_rootWindow->onKeyboardButton(key, state);
-
-	return false;
 }
 
 bool System::handleChar(unsigned int code)
@@ -623,8 +596,8 @@ void System::handleViewportChange()
 
 void System::handleFocusLost()
 {
-	queryCaptureInput(0);
-	queryInputFocus(0);
+	queryCaptureInput(nullptr);
+	queryInputFocus(nullptr);
 }
 
 namespace
@@ -633,15 +606,15 @@ namespace
 	// wrapping around the parent's child list. Returns 0 if there is none.
 	WindowBase* findTabStopSibling(WindowBase* from, bool backward)
 	{
-		WindowBase* parent = from ? from->getParentConst() : 0;
-		if (!parent) return 0;
+		WindowBase* parent = from ? from->getParentConst() : nullptr;
+		if (!parent) return nullptr;
 
 		WindowBase::children_t& children = parent->getChildren();
 		const size_t count = children.size();
 		size_t index = 0;
 		while (index < count && children[index].get() != from)
 			++index;
-		if (index == count) return 0;
+		if (index == count) return nullptr;
 
 		for (size_t step = 1; step < count; ++step)
 		{
@@ -652,7 +625,7 @@ namespace
 			if (candidate && candidate->isTabStop())
 				return candidate;
 		}
-		return 0;
+		return nullptr;
 	}
 }
 
@@ -712,7 +685,7 @@ WindowBase* System::find(const std::string& name)
 	if(m_rootWindow)
 		return m_rootWindow->findChildWindow(name);
 
-	return 0;
+	return nullptr;
 }
 
 bool System::queryInputFocus(WindowBase* wnd)
@@ -762,10 +735,10 @@ void System::EnterExclusiveInputMode(WindowBase* wnd)
 }
 void System::LeaveExclusiveInputMode()
 {
-	m_exclusiveInputWindow = 0;
+	m_exclusiveInputWindow = nullptr;
 }
 
-window_ptr GetTargetWindow(const point& pt, WindowBase::children_t& list)
+static window_ptr GetTargetWindow(const point& pt, WindowBase::children_t& list)
 {
 	window_ptr ret;
 	WindowBase::child_riter i = list.rbegin();
@@ -980,7 +953,7 @@ void System::updateLayouts()
 			WindowBase* parent = wnd->getParentConst();
 			WindowBase* candidates[2] = {
 				wnd->getLayoutRoot(),
-				parent && parent->isLayoutContainer() ? parent->getLayoutRoot() : 0
+				parent && parent->isLayoutContainer() ? parent->getLayoutRoot() : nullptr
 			};
 			for (WindowBase* root : candidates)
 			{
@@ -1078,7 +1051,7 @@ bool System::stopDrag(void)
 	if (!m_dragfired)
 	{
 		m_dragfreeze = false;
-		m_dragWindow = 0;
+		m_dragWindow = nullptr;
 		m_dragging = false;
 	}
 
@@ -1095,8 +1068,8 @@ void System::subscribeTick(WindowBase* wnd)
 	
 	if(m_inTick)
 	{
-		std::vector<WindowBase*>::iterator i = std::find(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), wnd);
-		if(i != m_subscribeTickWnd.end())
+		std::vector<WindowBase*>::iterator waiting = std::find(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), wnd);
+		if(waiting != m_subscribeTickWnd.end())
 			return;
 		m_subscribeTickWnd.push_back(wnd);
 	}

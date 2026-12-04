@@ -11,7 +11,7 @@
 namespace xml
 {
 	class node;
-};
+}
 
 namespace gui
 {
@@ -163,7 +163,7 @@ namespace gui
 		/// @param sys - System reference(load texture, log)
 		/// @param name - debug only name
 		/// @param imgset - pointer to xml node named "imageset", optional
-		Imageset(System& sys, const std::string& name, xml::node* imgset = 0);
+		Imageset(System& sys, const std::string& name, xml::node* imgset = nullptr);
 
 		explicit Imageset(const std::string& name);
 
@@ -229,7 +229,7 @@ namespace gui
 			info.offset = sb.m_offset;
 			info.crop = sb.m_crop.getPosition();
 			info.isAdditiveBlend = m_isAdditiveBlend;
-			info.field = sb.isField() ? &sb : 0;
+			info.field = sb.isField() ? &sb : nullptr;
 		}
 		return info;
 	}

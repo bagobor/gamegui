@@ -53,7 +53,7 @@ BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title, 
 	initGlfw();
 	m_graphics->windowHints();
 
-	window = glfwCreateWindow((int)m_width, (int)m_height, title, NULL, NULL);
+	window = glfwCreateWindow((int)m_width, (int)m_height, title, nullptr, nullptr);
 	if (!window)
 	{
 		exit(EXIT_FAILURE);
@@ -215,7 +215,7 @@ bool BaseApplicationGLFW::writeScreenshot(const std::string& filename, const std
 	for (size_t i = 3; i < opaque.size(); i += 4)
 		opaque[i] = 255;
 
-	return png_image_write_to_file(&image, filename.c_str(), 0, &opaque[0], (png_int_32)(w * 4), NULL) != 0;
+	return png_image_write_to_file(&image, filename.c_str(), 0, &opaque[0], (png_int_32)(w * 4), nullptr) != 0;
 }
 
 void BaseApplicationGLFW::OnRefreshfun(GLFWwindow* window) {

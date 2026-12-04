@@ -17,7 +17,7 @@ std::size_t textureMemoryBytes(const Texture& tex)
 	case Texture::PF_PVRTC4:	bytesPerPixel = 0.5; break;
 	case Texture::PF_PVRTC2:	bytesPerPixel = 0.25; break;
 	default:
-		if (!bytesPerPixel)
+		if (bytesPerPixel == 0.0)
 			bytesPerPixel = 4.0;
 		break;
 	}

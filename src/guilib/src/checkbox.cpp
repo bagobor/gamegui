@@ -16,8 +16,8 @@ namespace gui
 		m_checked(false),
 		m_hovered(false),
 		m_pushed(false),
-		m_imgUnchecked(0),
-		m_imgChecked(0)
+		m_imgUnchecked(nullptr),
+		m_imgChecked(nullptr)
 	{
 		m_imgUncheckedHovered = nullptr;
 		m_imgCheckedHovered = nullptr;
@@ -59,7 +59,7 @@ namespace gui
 		else if (m_pushed)
 		{
 			m_pushed = false;
-			m_system.queryCaptureInput(0);
+			m_system.queryCaptureInput(nullptr);
 
 			if (isCursorInside()) {
 				m_checked = !m_checked;

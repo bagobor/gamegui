@@ -109,12 +109,12 @@ namespace gui
 
 	Editbox::Editbox(System& sys, const std::string& name) :
 		Label(sys, name),
-		m_backImg(0),
-		m_leftImg(0),
-		m_rightImg(0),
-		m_caretImg(0),
-		m_selectImg(0),
-		m_focusImg(0),
+		m_backImg(nullptr),
+		m_leftImg(nullptr),
+		m_rightImg(nullptr),
+		m_caretImg(nullptr),
+		m_selectImg(nullptr),
+		m_focusImg(nullptr),
 		m_caretPos(0),
 		m_selectionStart(0),
 		m_selectionEnd(0),
@@ -195,7 +195,7 @@ namespace gui
 				setCaretPos(end);
 				setSelection(m_dragPos, end);
 
-				m_system.queryCaptureInput(0);
+				m_system.queryCaptureInput(nullptr);
 				invalidate();
 			}		
 		}
@@ -710,10 +710,10 @@ namespace gui
 
 	KeyBinder::KeyBinder(System& sys, const std::string& name) :
 		Label(sys, name),
-		m_backImg(0),
-		m_leftImg(0),
-		m_rightImg(0),
-		m_focusImg(0),
+		m_backImg(nullptr),
+		m_leftImg(nullptr),
+		m_rightImg(nullptr),
+		m_focusImg(nullptr),
 		m_active(false)
 	{
 	}

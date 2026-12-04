@@ -271,7 +271,7 @@ namespace gui
 			for (unsigned int size = ppem; !decoded && size > 1; --size)
 				decoded = read(size - 1);
 			// the box of the picture that was read: 'sized' still asks for it
-			hb_glyph_extents_t extents;
+			hb_glyph_extents_t extents = {};
 			const bool boxed = decoded && hb_font_get_glyph_extents(sized, glyph, &extents);
 			hb_font_destroy(sized);
 			if (boxed)
