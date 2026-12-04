@@ -180,7 +180,7 @@ namespace gui
 
 			registry::class_<WindowBase>("WindowBase")
 				.reg("Type", &WindowBase::getType)
-				.reg("Name", &WindowBase::getName, &WindowBase::setName)
+				.reg("Name", &WindowBase::getName, &WindowBase::setName, "animate=no")
 				.reg("Visible", &WindowBase::getVisible, &WindowBase::setVisible)
 				.reg("Enabled", &WindowBase::getEnabled, &WindowBase::setEnabled)
 				.reg("Pos", &WindowBase::getPosition, &WindowBase::setPosition, "help=x y")
@@ -191,25 +191,25 @@ namespace gui
 				.reg("Draggable", &WindowBase::isDraggable, &WindowBase::setDraggable)
 				.reg("AcceptDrop", &WindowBase::isAcceptDrop, &WindowBase::setAcceptDrop)
 				.reg("IgnoreInputEvents", &WindowBase::getIgnoreInputEvents, &WindowBase::setIgnoreInputEvents)
-				.reg("Layout", &WindowBase::getLayoutDirection, &WindowBase::setLayoutDirection, "help=none, row or column")
-				.reg("Gap", &WindowBase::getLayoutGap, &WindowBase::setLayoutGap, "min=0")
-				.reg("Padding", &WindowBase::getLayoutPadding, &WindowBase::setLayoutPadding, "help=left top right bottom, or one for all")
-				.reg("Width", &WindowBase::getLayoutWidth, &WindowBase::setLayoutWidth, "help=fit, grow, <n>, <n>% or auto")
-				.reg("Height", &WindowBase::getLayoutHeight, &WindowBase::setLayoutHeight, "help=fit, grow, <n>, <n>% or auto")
-				.reg("LayoutIgnore", &WindowBase::getLayoutIgnore, &WindowBase::setLayoutIgnore)
-				.reg("Transition", &WindowBase::getTransition, &WindowBase::setTransition, "min=0;max=59.999;help=seconds, under 60");
+				.reg("Layout", &WindowBase::getLayoutDirection, &WindowBase::setLayoutDirection, "layout=yes;help=none, row or column")
+				.reg("Gap", &WindowBase::getLayoutGap, &WindowBase::setLayoutGap, "min=0;layout=yes")
+				.reg("Padding", &WindowBase::getLayoutPadding, &WindowBase::setLayoutPadding, "layout=yes;help=left top right bottom, or one for all")
+				.reg("Width", &WindowBase::getLayoutWidth, &WindowBase::setLayoutWidth, "layout=yes;help=fit, grow, <n>, <n>% or auto")
+				.reg("Height", &WindowBase::getLayoutHeight, &WindowBase::setLayoutHeight, "layout=yes;help=fit, grow, <n>, <n>% or auto")
+				.reg("LayoutIgnore", &WindowBase::getLayoutIgnore, &WindowBase::setLayoutIgnore, "layout=yes")
+				.reg("Transition", &WindowBase::getTransition, &WindowBase::setTransition, "min=0;max=59.999;animate=no;help=seconds, under 60");
 
 			registry::class_<Panel>("Panel").base<WindowBase>();
 			registry::class_<ImageBox>("ImageBox").base<WindowBase>()
 				.reg("imageset", &ImageBox::getImageset, &ImageBox::setImageset)
-				.reg("Image", &ImageBox::getImage, &ImageBox::setImage)
+				.reg("Image", &ImageBox::getImage, &ImageBox::setImage, "kind=image")
 				.reg("VertFormatting", &ImageBox::getVertFormat, &ImageBox::setVertFormat)
 				.reg("HorzFormatting", &ImageBox::getHorzFormat, &ImageBox::setHorzFormat);
 
 			void (Label::*setFontName)(const std::string&) = &Label::setFont;
 			registry::class_<Label>("Label").base<WindowBase>()
 				.reg("Text", &Label::getText, &Label::setText)
-				.reg("Font", &Label::getFontName, setFontName)
+				.reg("Font", &Label::getFontName, setFontName, "kind=font")
 				.reg("Formatting", &Label::getTextFormatting, &Label::setTextFormatting)
 				.reg("Spacing", &Label::getSpacing, &Label::setSpacing);
 
@@ -220,9 +220,9 @@ namespace gui
 			registry::class_<Checkbox>("Checkbox").base<Label>()
 				.reg("Checked", &Checkbox::isChecked, &Checkbox::setChecked);
 			registry::class_<Editbox>("Editbox").base<Label>()
-				.reg("MaxLength", &Editbox::getMaxLength, &Editbox::setMaxLength)
-				.reg("Password", &Editbox::getPassword, &Editbox::setPassword)
-				.reg("Numeric", &Editbox::isNumeric, &Editbox::setNumeric)
+				.reg("MaxLength", &Editbox::getMaxLength, &Editbox::setMaxLength, "animate=no")
+				.reg("Password", &Editbox::getPassword, &Editbox::setPassword, "animate=no")
+				.reg("Numeric", &Editbox::isNumeric, &Editbox::setNumeric, "animate=no")
 				.reg("CaretBlink", &Editbox::getCaretBlink, &Editbox::setCaretBlink);
 			registry::class_<Combobox>("Combobox").base<Editbox>();
 			registry::class_<KeyBinder>("KeyBinder").base<Label>();

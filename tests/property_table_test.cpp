@@ -4,6 +4,7 @@
 // kind and flags. Argument: the bin/data directory.
 
 #include "guilib.h"
+#include "src/propertytable.h"
 #include "src/stylevalue.h"
 #include "test_support.h"
 
@@ -88,6 +89,119 @@ namespace
 		CHECK(StyleValue::text(ValueKind::Font, "Default") != StyleValue::text(ValueKind::String, "Default"), "text of two kinds differs");
 		CHECK(sizeof(StyleValue) <= 24, "stays small");
 	}
+
+	struct Fixture
+	{
+		CollectingLog log;
+		NullDevice device;
+		gui::filesystem_ptr fs;
+		gui::Renderer renderer;
+		gui::System system;
+
+		Fixture()
+			: fs(std::make_shared<DiskFilesystem>(g_root))
+			, renderer(device, fs)
+			, system(renderer, "default", nullptr, log)
+		{
+			log.quiet = true;
+		}
+
+		template <typename T>
+		T* make(const char* type, const char* name)
+		{
+			T* w = dynamic_cast<T*>(system.createWindow(&system.getRootWindow(), name, type));
+			CHECK(w != nullptr, "makes a window by type");
+			return w;
+		}
+	};
+
+	void test_property_table()
+	{
+		Fixture f;
+		gui::Button* b = f.make<gui::Button>("Button", "b");
+		gui::Slider* s = f.make<gui::Slider>("Slider", "s");
+		gui::Editbox* e = f.make<gui::Editbox>("Editbox", "e");
+		if (!b || !s || !e) return;
+
+		gui::PropertyTable& t = gui::PropertyTable::instance();
+		const gui::PropId back = t.find(*b, "Backcolor");
+		CHECK(back != gui::InvalidProp && back == t.find(*s, "Backcolor"), "a base class property has one id for every class");
+		CHECK(back == t.find(*b, "Backcolor"), "the same name gives the same id again");
+		CHECK(t.find(*b, "NoSuchThing") == gui::InvalidProp, "an unknown name has no id");
+		CHECK(t.find(*b, "Position") == gui::InvalidProp && t.find(*s, "Position") != gui::InvalidProp, "a property belongs to its class chain");
+		CHECK(t.find(*b, "Forecolor") != back, "two properties, two ids");
+		CHECK(t.size() >= 3, "counts what it has interned");
+
+		CHECK(t.entry(back).kind == gui::ValueKind::Color && (t.entry(back).flags & gui::PropAnimatable), "a colour animates");
+		CHECK(t.entry(back).name == "Backcolor" && t.entry(back).owner.name() == "WindowBase", "an entry knows its name and the class that registered it");
+		const gui::PropertyEntry& type = t.entry(t.find(*b, "Type"));
+		CHECK((type.flags & gui::PropReadOnly) && !(type.flags & gui::PropAnimatable), "Type is read only and does not animate");
+		CHECK(!(t.entry(t.find(*b, "Name")).flags & gui::PropAnimatable), "Name does not animate");
+		CHECK(!(t.entry(t.find(*e, "MaxLength")).flags & gui::PropAnimatable) && !(t.entry(t.find(*e, "Password")).flags & gui::PropAnimatable)
+			&& !(t.entry(t.find(*e, "Numeric")).flags & gui::PropAnimatable) && !(t.entry(t.find(*b, "Transition")).flags & gui::PropAnimatable),
+			"setters that cut data or change behaviour do not animate");
+		const gui::PropertyEntry& gap = t.entry(t.find(*b, "Gap"));
+		CHECK(gap.kind == gui::ValueKind::Float && gap.hasMin && gap.min == 0.f && !gap.hasMax && (gap.flags & gui::PropAffectsLayout), "Gap has a minimum and feeds layout");
+		CHECK((t.entry(t.find(*b, "Width")).flags & gui::PropAffectsLayout) && t.entry(t.find(*b, "Width")).kind == gui::ValueKind::SizeRule, "Width is a size rule that feeds layout");
+		CHECK(!(t.entry(back).flags & (gui::PropAffectsLayout | gui::PropInherited | gui::PropRenderOnly | gui::PropScalarBoth)), "a colour has no other flag");
+		CHECK(t.entry(t.find(*b, "Font")).kind == gui::ValueKind::Font, "Font is a font");
+		CHECK(t.entry(t.find(*b, "Text")).kind == gui::ValueKind::String, "Text is a string");
+		CHECK(t.entry(t.find(*b, "Visible")).kind == gui::ValueKind::Bool, "Visible is a bool");
+		CHECK(t.entry(t.find(*b, "Pos")).kind == gui::ValueKind::Point && t.entry(t.find(*b, "Size")).kind == gui::ValueKind::Size, "Pos is a point, Size a size");
+		CHECK(t.entry(t.find(*b, "Padding")).kind == gui::ValueKind::Rect, "Padding is a rect");
+		CHECK(t.entry(t.find(*b, "Formatting")).kind == gui::ValueKind::Enum && t.entry(t.find(*b, "Layout")).kind == gui::ValueKind::Enum, "enums with a text form are enums");
+		CHECK(t.entry(t.find(*e, "MaxLength")).kind == gui::ValueKind::Int, "MaxLength is an int");
+
+		const gui::BoundProp bp = t.bind(back, *b);
+		CHECK(bp.id == back && bp.object, "binds a property to a window");
+		CHECK(t.set(bp, gui::StyleValue::of(gui::Color(1.f, 0.f, 0.f, 1.f))) && sameColor(b->getBackColor(), 1.f, 0.f, 0.f, 1.f), "sets through the setter");
+		gui::StyleValue got;
+		CHECK(t.get(bp, got) && got.kind() == gui::ValueKind::Color && sameColor(got.asColor(), 1.f, 0.f, 0.f, 1.f), "and reads through the getter");
+		CHECK(!t.set(bp, gui::StyleValue::of(1.f)) && sameColor(b->getBackColor(), 1.f, 0.f, 0.f, 1.f), "refuses a value of another kind");
+		const gui::BoundProp typeProp = t.bind(t.find(*b, "Type"), *b);
+		CHECK(!t.set(typeProp, gui::StyleValue::text(gui::ValueKind::String, "x")), "refuses a read-only property");
+		CHECK(t.get(typeProp, got) && got.asText() == "Button", "reads a read-only one");
+
+		// a property five bases down, through the window's most derived class
+		gui::ScrollThumb* thumb = f.make<gui::ScrollThumb>("ScrollThumb", "thumb");
+		if (thumb)
+		{
+			CHECK(t.find(*thumb, "Backcolor") == back, "a deep class reaches the base's property");
+			CHECK(t.set(t.bind(back, *thumb), gui::StyleValue::of(gui::Color(0.f, 1.f, 0.f, 1.f))) && sameColor(thumb->getBackColor(), 0.f, 1.f, 0.f, 1.f)
+				&& sameColor(b->getBackColor(), 1.f, 0.f, 0.f, 1.f), "and sets it on that window alone");
+		}
+
+		// one of each kind, there and back
+		const gui::BoundProp fmt = t.bind(t.find(*b, "Formatting"), *b);
+		CHECK(t.set(fmt, gui::StyleValue::text(gui::ValueKind::Enum, "Centred")) && b->getTextFormatting() == gui::Centred
+			&& t.get(fmt, got) && got.kind() == gui::ValueKind::Enum && got.asText() == "Centred", "an enum goes through its text");
+		CHECK(!t.set(fmt, gui::StyleValue::text(gui::ValueKind::Enum, "Sideways")) && b->getTextFormatting() == gui::Centred, "an enum refuses a word it does not have");
+		const gui::BoundProp text = t.bind(t.find(*b, "Text"), *b);
+		CHECK(t.set(text, gui::StyleValue::text(gui::ValueKind::String, "Go")) && b->getText() == "Go" && t.get(text, got) && got.asText() == "Go", "a string");
+		const gui::BoundProp vis = t.bind(t.find(*b, "Visible"), *b);
+		CHECK(t.set(vis, gui::StyleValue::of(false)) && !b->getVisible() && t.get(vis, got) && got == gui::StyleValue::of(false), "a bool");
+		const gui::BoundProp pos = t.bind(t.find(*b, "Pos"), *b);
+		CHECK(t.set(pos, gui::StyleValue::of(gui::point(7.f, 9.f))) && b->getPosition() == gui::point(7.f, 9.f) && t.get(pos, got) && got.asPoint() == gui::point(7.f, 9.f), "a point");
+		const gui::BoundProp size = t.bind(t.find(*b, "Size"), *b);
+		CHECK(t.set(size, gui::StyleValue::of(gui::Size(60.f, 28.f))) && b->getSize() == gui::Size(60.f, 28.f) && t.get(size, got) && got.asSize() == gui::Size(60.f, 28.f), "a size");
+		const gui::BoundProp pad = t.bind(t.find(*b, "Padding"), *b);
+		CHECK(t.set(pad, gui::StyleValue::of(gui::Rect(1.f, 2.f, 3.f, 4.f))) && t.get(pad, got) && got.asRect() == gui::Rect(1.f, 2.f, 3.f, 4.f), "a rect");
+		gui::StyleValue grow;
+		const gui::BoundProp width = t.bind(t.find(*b, "Width"), *b);
+		CHECK(gui::parseStyleValue(gui::ValueKind::SizeRule, "grow", grow) && t.set(width, grow) && b->getLayoutWidth().kind == gui::SizeRule::Grow
+			&& t.get(width, got) && got == grow, "a size rule");
+		const gui::BoundProp gapProp = t.bind(t.find(*b, "Gap"), *b);
+		CHECK(t.set(gapProp, gui::StyleValue::of(6.f)) && b->getLayoutGap() == 6.f && t.get(gapProp, got) && got.asFloat() == 6.f, "a float");
+		const gui::BoundProp maxLen = t.bind(t.find(*e, "MaxLength"), *e);
+		CHECK(t.set(maxLen, gui::StyleValue::of(12)) && e->getMaxLength() == 12 && t.get(maxLen, got) && got.asInt() == 12, "an int");
+		CHECK(!t.set(maxLen, gui::StyleValue::of(-1)) && e->getMaxLength() == 12, "an unsigned property refuses a negative int");
+		const gui::BoundProp font = t.bind(t.find(*b, "Font"), *b);
+		CHECK(t.get(font, got) && got.kind() == gui::ValueKind::Font, "a font reads as a font");
+
+		CHECK(!t.bind(gui::InvalidProp, *b).object && !t.get(t.bind(gui::InvalidProp, *b), got)
+			&& !t.set(t.bind(gui::InvalidProp, *b), gui::StyleValue::of(1.f)), "an invalid id binds to nothing");
+		CHECK(!t.bind(t.find(*s, "Position"), *b).object, "a property does not bind to a window of another class");
+	}
 }
 
 int main(int argc, char** argv)
@@ -103,6 +217,7 @@ int main(int argc, char** argv)
 		g_root += '/';
 
 	test_style_value();
+	test_property_table();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
