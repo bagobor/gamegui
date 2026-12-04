@@ -101,6 +101,8 @@ void System::onWindowDestroyed(WindowBase* wnd)
 	if (m_captureWindow == wnd) m_captureWindow = 0;
 	if (m_containsMouse == wnd)
 	{
+		if (!wnd->ownsHover())
+			wnd->setStateBits(State::Hovered, false);
 		m_containsMouse = 0;
 		m_activateTooltip = false;
 	}
@@ -391,6 +393,9 @@ bool System::handleMouseMove(int x, int y)
 			{
 				hideTooltip(m_containsMouse);
 
+				// a control that draws a hovered look sets the bit itself
+				if(!m_containsMouse->ownsHover())
+					m_containsMouse->setStateBits(State::Hovered, false);
 				//if(!isChild)
 					m_containsMouse->onMouseLeave();
 			}
@@ -404,6 +409,8 @@ bool System::handleMouseMove(int x, int y)
 					m_activateTooltip = true;
 					m_tttime = 0.f;
 				}
+				if(!m_containsMouse->ownsHover())
+					m_containsMouse->setStateBits(State::Hovered, true);
 				//if(!isParent)
 					m_containsMouse->onMouseEnter();
 			}

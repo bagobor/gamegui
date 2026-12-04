@@ -417,12 +417,43 @@ void WindowBase::setVisible(bool visible)
 	}
 }
 
+const char* stateName(unsigned short bit)
+{
+	static const char* const names[] = { "checked", "focused", "hovered", "pressed", "open", "disabled", "user1", "user2", "user3", "user4" };
+	for (int i = 0; i < 10; ++i)
+		if (bit == (1u << i))
+			return names[i];
+	return "";
+}
+
+bool parseStateName(const std::string& name, unsigned short& bit)
+{
+	std::string lower(name);
+	for (char& c : lower)
+		c = (char)tolower((unsigned char)c);
+	for (int i = 0; i < 10; ++i)
+	{
+		if (lower == stateName((unsigned short)(1u << i)))
+		{
+			bit = (unsigned short)(1u << i);
+			return true;
+		}
+	}
+	return false;
+}
+
+void WindowBase::setStateBits(unsigned short bits, bool on)
+{
+	m_stateMask = on ? (unsigned short)(m_stateMask | bits) : (unsigned short)(m_stateMask & ~bits);
+}
+
 void WindowBase::setInputFocus(bool query)
 {
 	const bool focus = query ? m_system.queryInputFocus(this) : true;
 	if (focus != m_focus)
 		invalidate();
 	m_focus = focus;
+	setStateBits(State::Focused, focus);
 }
 
 bool WindowBase::hitTest(const point& pt)

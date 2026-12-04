@@ -17,11 +17,15 @@ Button::Button(System& sys, const std::string& name) :
 	Label(sys, name),
 	m_state(Normal)
 {
+	m_ownsHover = true;
 }
 
 void Button::setState(States st)
 {
 	m_state = st;
+	// the bits styles select on say what the look says
+	setStateBits(State::Hovered, st == Hovered);
+	setStateBits(State::Pressed, st == Pushed);
 	syncVisualState();
 	invalidate();
 }

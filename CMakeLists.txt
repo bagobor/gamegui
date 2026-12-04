@@ -454,6 +454,11 @@ if(GAMEGUI_BUILD_TESTS)
 	target_link_libraries(property_table_test PRIVATE guilib)
 	add_test(NAME property_table_test COMMAND property_table_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
+	add_executable(states_test tests/states_test.cpp)
+	target_include_directories(states_test PRIVATE src/guilib)
+	target_link_libraries(states_test PRIVATE guilib)
+	add_test(NAME states_test COMMAND states_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
 	add_executable(draw_cache_test tests/draw_cache_test.cpp)
 	target_include_directories(draw_cache_test PRIVATE src/guilib)
 	target_link_libraries(draw_cache_test PRIVATE guilib)

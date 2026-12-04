@@ -12,6 +12,7 @@
 #include "renderer.h"
 #include "layout.h"
 #include "transition.h"
+#include "states.h"
 
 #include "scriptbridge.h"
 
@@ -128,8 +129,24 @@ namespace gui
 		void setVisible(bool visible);
 		bool getVisible() const { return m_visible; }
 
-		void setEnabled(bool enable) { if (m_enabled != enable) invalidate(); m_enabled = enable; }
+		void setEnabled(bool enable) { if (m_enabled != enable) invalidate(); m_enabled = enable; setStateBits(State::Disabled, !enable); }
 		bool getEnabled() const { return m_enabled; }
+
+		/// The State bits set on this window. The library keeps its own:
+		/// Focused and Disabled here, Hovered by the system or by a control
+		/// that draws a hovered look, Pressed, Checked and Open by the
+		/// controls that have them.
+		unsigned short getStateMask() const { return m_stateMask; }
+		/// True when every one of `bits` is set.
+		bool hasState(unsigned short bits) const { return (m_stateMask & bits) == bits; }
+		/// Sets or clears `bits`. An application sets State::User1 to
+		/// User4; each of the other bits has one owner in the library, which
+		/// sets it again at its next change. (Not named setState:
+		/// Button::setState(States) would hide it.)
+		void setStateBits(unsigned short bits, bool on);
+		/// True for a control that sets State::Hovered itself, from the look
+		/// it draws; the system leaves the bit of such a window alone.
+		bool ownsHover() const { return m_ownsHover; }
 
 		void setBackColor(Color cl)
 		{
@@ -189,7 +206,7 @@ namespace gui
 		void addChildWindow(WindowBase* wnd);
 
 		void setInputFocus(bool query);
-		void resetInputFocus() { if (m_focus) invalidate(); m_focus = false; }
+		void resetInputFocus() { if (m_focus) invalidate(); m_focus = false; setStateBits(State::Focused, false); }
 		bool hasInputFocus() const { return m_focus; }
 		bool isTabStop() const { return m_tabstop; }
 		/// Whether Tab moves the input focus to this window.
@@ -400,6 +417,8 @@ namespace gui
 		// the window's look moving from one visualState() to the next
 		StateTransition	m_transition;
 		bool			m_visualKnown = false;	// a visualState() was seen
+		bool			m_ownsHover = false;	// the control sets State::Hovered itself
+		unsigned short	m_stateMask = 0;	// State bits
 		bool			m_customDuration = false;	// set here, not by the scheme
 		bool			m_customEasing = false;
 		size_t			m_lastDrawn = 0;	// System::getDrawCount() when last drawn

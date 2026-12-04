@@ -63,6 +63,7 @@ namespace gui
 				m_system.getRootWindow().addChildWindow(m_list.get());
 				m_list->setSize(Size(m_area.getSize().width, m_list->getSize().height));
 				m_list->setVisible(true);
+				setStateBits(State::Open, true);
 				m_list->moveToFront();
 				point pt = transformToRootCoord(point(m_area.m_left, m_area.m_bottom));
 				m_list->setPosition(pt);
@@ -135,6 +136,7 @@ namespace gui
 		{
 			addChildWindow(m_list.get());
 			m_list->setVisible(false);
+			setStateBits(State::Open, false);
 		}
 	}
 

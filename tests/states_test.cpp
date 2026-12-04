@@ -1,0 +1,341 @@
+// State bits: every window keeps a mask of the states styles select on, and
+// the code that picks a control's look sets them. A button's and a check
+// box's bits follow the look they draw; the system gives a plain window its
+// Hovered; focus and enabling set theirs; an application's own bits change
+// nothing else.
+// Argument: the bin/data directory.
+
+#include "guilib.h"
+#include "src/menu.h"
+#include "test_support.h"
+
+#include <cstdio>
+#include <memory>
+#include <string>
+
+using namespace test_support;
+namespace State = gui::State;
+
+namespace
+{
+	std::string g_root;
+
+	gui::event mouseMove(float x, float y)
+	{
+		gui::event e = {};
+		e.mouse.type = gui::event_mouse | gui::mouse_move;
+		e.mouse.x = (int)x;
+		e.mouse.y = (int)y;
+		return e;
+	}
+
+	gui::event mouseButton(bool down)
+	{
+		gui::event e = {};
+		e.mouse.type = gui::event_mouse | gui::mouse_button | (down ? gui::event_key_down : gui::event_key_up);
+		e.mouse.button = gui::button_left;
+		return e;
+	}
+
+	gui::event key(gui::EventArgs::Keys k, bool down)
+	{
+		gui::event e = {};
+		e.keyboard.type = gui::event_keyboard | (down ? gui::event_key_down : gui::event_key_up);
+		e.keyboard.key = k;
+		return e;
+	}
+
+	// Checkbox::visualState() is protected: the look the box draws
+	struct CheckboxLook : gui::Checkbox
+	{
+		using gui::Checkbox::visualState;
+	};
+	int lookOf(gui::Checkbox& c) { return (c.*(&CheckboxLook::visualState))(); }
+
+	// the data directory, with one layout of the test's own
+	struct ProbeFilesystem : DiskFilesystem
+	{
+		using DiskFilesystem::DiskFilesystem;
+
+		std::string load_text(const std::string& filename) override
+		{
+			if (filename == "probe/ticked.xml")
+				return "<?xml version=\"1.0\" ?>\n"
+					"<Checkbox name=\"Ticked\">\n"
+					"<Properties><Checked>true</Checked></Properties>\n"
+					"</Checkbox>\n";
+			if (filename == "probe/ticked.lua")
+				return std::string();
+			return DiskFilesystem::load_text(filename);
+		}
+	};
+
+	struct Fixture
+	{
+		CollectingLog log;
+		NullDevice device;
+		gui::filesystem_ptr fs;
+		gui::Renderer renderer;
+		gui::System system;
+
+		Fixture()
+			: fs(std::make_shared<ProbeFilesystem>(g_root))
+			, renderer(device, fs)
+			, system(renderer, "default", nullptr, log)
+		{
+			log.quiet = true;
+			// one GUI unit per pixel of the device's viewport: the cursor is where an event says
+			renderer.setOriginalSize(gui::Size(1024.f, 768.f));
+		}
+
+		template <typename T>
+		T* make(const char* type, const char* name, const gui::Rect& area)
+		{
+			T* w = dynamic_cast<T*>(system.createWindow(&system.getRootWindow(), name, type));
+			if (CHECK(w != nullptr, "makes a window by type"))
+				w->setArea(area);
+			return w;
+		}
+
+		bool frame(float dt = 0.016f)
+		{
+			system.tick(dt);
+			const bool changed = system.draw();
+			system.render();
+			return changed;
+		}
+	};
+
+	void test_names()
+	{
+		unsigned short bit = 0;
+		CHECK(gui::parseStateName("hovered", bit) && bit == State::Hovered, "reads a state name");
+		CHECK(gui::parseStateName("USER3", bit) && bit == State::User3, "in any letter case");
+		CHECK(gui::parseStateName("Checked", bit) && bit == State::Checked && gui::parseStateName("focused", bit) && bit == State::Focused
+			&& gui::parseStateName("pressed", bit) && bit == State::Pressed && gui::parseStateName("open", bit) && bit == State::Open
+			&& gui::parseStateName("disabled", bit) && bit == State::Disabled && gui::parseStateName("user1", bit) && bit == State::User1
+			&& gui::parseStateName("user2", bit) && bit == State::User2 && gui::parseStateName("user4", bit) && bit == State::User4, "reads all ten");
+		bit = 7;
+		CHECK(!gui::parseStateName("glowing", bit) && !gui::parseStateName("", bit) && !gui::parseStateName("hover", bit) && bit == 7,
+			"refuses any other name and leaves the bit alone");
+		CHECK(std::string(gui::stateName(State::Hovered)) == "hovered" && std::string(gui::stateName(State::User4)) == "user4", "names a bit");
+		for (unsigned short b = 1; b <= State::User4; b = (unsigned short)(b << 1))
+		{
+			unsigned short back = 0;
+			CHECK(gui::parseStateName(gui::stateName(b), back) && back == b, "a bit's name reads back as the bit");
+		}
+		CHECK(std::string(gui::stateName(0)).empty() && std::string(gui::stateName(State::Hovered | State::Pressed)).empty()
+			&& std::string(gui::stateName(1024)).empty(), "no name for what is not one state bit");
+		CHECK(State::Disabled > State::Pressed && State::Pressed > State::Hovered && State::Hovered > State::Focused
+			&& State::Focused > State::Checked, "the stronger state has the higher bit");
+	}
+
+	// the bits a button's look stands for
+	bool buttonBitsMatch(const gui::Button& b)
+	{
+		const unsigned short look = b.getStateMask() & (State::Hovered | State::Pressed);
+		switch (b.getState())
+		{
+		case gui::Button::Normal: return look == 0;
+		case gui::Button::Hovered: return look == State::Hovered;
+		case gui::Button::Pushed: return (look & State::Pressed) != 0;
+		default: return true;
+		}
+	}
+
+	void test_button()
+	{
+		Fixture f;
+		gui::Button* b = f.make<gui::Button>("Button", "b", gui::Rect(100.f, 100.f, 200.f, 140.f));
+		if (!b) return;
+		f.frame();
+		CHECK(b->getStateMask() == 0, "a new button has no state");
+
+		f.system.handle_event(mouseMove(150.f, 120.f));
+		CHECK(b->getState() == gui::Button::Hovered && buttonBitsMatch(*b), "move in: hovered");
+		CHECK(b->hasState(State::Hovered) && !b->hasState(State::Pressed), "which is the Hovered bit alone");
+		f.system.handle_event(mouseButton(true));
+		CHECK(b->getState() == gui::Button::Pushed && buttonBitsMatch(*b), "press: pressed");
+		CHECK(b->hasState(State::Pressed), "which is the Pressed bit");
+		f.system.handle_event(mouseMove(400.f, 400.f));
+		CHECK(buttonBitsMatch(*b), "move out with the button held: bits follow the look");
+		f.system.handle_event(mouseButton(false));
+		CHECK(buttonBitsMatch(*b) && !b->hasState(State::Pressed), "release outside: not pressed");
+		f.system.handle_event(mouseMove(401.f, 401.f));
+		CHECK(b->getState() == gui::Button::Normal && buttonBitsMatch(*b) && !b->hasState(State::Hovered), "the cursor away: no state");
+		f.system.handle_event(mouseMove(150.f, 120.f));
+		CHECK(b->getState() == gui::Button::Hovered && buttonBitsMatch(*b), "move in again: hovered");
+		f.system.handle_event(mouseButton(true));
+		CHECK(buttonBitsMatch(*b) && b->hasState(State::Pressed), "press: pressed");
+		f.system.handle_event(mouseButton(false));
+		CHECK(b->getState() == gui::Button::Hovered && buttonBitsMatch(*b) && !b->hasState(State::Pressed), "release inside: hovered");
+
+		// the keyboard pushes the focused button too
+		b->setInputFocus(true);
+		f.system.handle_event(key(gui::EventArgs::K_SPACE, true));
+		CHECK(b->getState() == gui::Button::Pushed && buttonBitsMatch(*b), "space down: pressed");
+		f.system.handle_event(key(gui::EventArgs::K_SPACE, false));
+		CHECK(b->getState() == gui::Button::Normal && buttonBitsMatch(*b), "space up: no state");
+	}
+
+	bool checkboxBitsMatch(gui::Checkbox& c)
+	{
+		const int look = lookOf(c);
+		return c.hasState(State::Checked) == c.isChecked()
+			&& c.hasState(State::Checked) == ((look & 1) != 0)
+			&& c.hasState(State::Hovered) == ((look & 2) != 0)
+			&& c.hasState(State::Pressed) == ((look & 4) != 0);
+	}
+
+	void test_checkbox()
+	{
+		Fixture f;
+		gui::Checkbox* c = f.make<gui::Checkbox>("Checkbox", "c", gui::Rect(100.f, 200.f, 200.f, 230.f));
+		if (!c) return;
+		f.frame();
+		CHECK(c->getStateMask() == 0 && checkboxBitsMatch(*c), "a new check box has no state");
+
+		f.system.handle_event(mouseMove(150.f, 215.f));
+		CHECK(checkboxBitsMatch(*c) && c->hasState(State::Hovered), "move in: hovered");
+		f.system.handle_event(mouseButton(true));
+		CHECK(checkboxBitsMatch(*c) && c->hasState(State::Pressed), "press: pressed");
+		f.system.handle_event(mouseMove(400.f, 400.f));
+		CHECK(checkboxBitsMatch(*c) && !c->hasState(State::Pressed), "move out with the button held: not pressed");
+		f.system.handle_event(mouseMove(150.f, 215.f));
+		CHECK(checkboxBitsMatch(*c) && c->hasState(State::Pressed), "and back in: pressed again");
+		f.system.handle_event(mouseMove(400.f, 400.f));
+		f.system.handle_event(mouseButton(false));
+		CHECK(checkboxBitsMatch(*c) && !c->isChecked(), "release outside: not checked");
+		f.system.handle_event(mouseMove(150.f, 215.f));
+		CHECK(checkboxBitsMatch(*c), "move in");
+		f.system.handle_event(mouseButton(true));
+		CHECK(checkboxBitsMatch(*c), "press");
+		f.system.handle_event(mouseButton(false));
+		CHECK(checkboxBitsMatch(*c) && c->isChecked() && c->hasState(State::Checked), "release inside: checked");
+		f.system.handle_event(mouseMove(400.f, 400.f));
+		CHECK(checkboxBitsMatch(*c) && !c->hasState(State::Hovered) && c->hasState(State::Checked), "the cursor away: checked only");
+
+		c->setChecked(false);
+		CHECK(checkboxBitsMatch(*c) && !c->hasState(State::Checked), "setChecked(false) clears Checked");
+		c->setChecked(true);
+		CHECK(checkboxBitsMatch(*c) && c->hasState(State::Checked), "setChecked(true) sets it");
+
+		c->setInputFocus(true);
+		f.system.handle_event(key(gui::EventArgs::K_SPACE, true));
+		f.system.handle_event(key(gui::EventArgs::K_SPACE, false));
+		CHECK(checkboxBitsMatch(*c) && !c->isChecked(), "space toggles it and the bit");
+
+		gui::Checkbox* ticked = dynamic_cast<gui::Checkbox*>(f.system.loadXml(f.system.getRootWindow(), "probe/ticked.xml"));
+		if (CHECK(ticked != nullptr && ticked->isChecked(), "a layout loads a checked box"))
+			CHECK(ticked->getStateMask() == State::Checked, "which has the Checked bit from the start");
+	}
+
+	void test_window_bits()
+	{
+		Fixture f;
+		gui::Panel* p = f.make<gui::Panel>("Panel", "p", gui::Rect(300.f, 100.f, 400.f, 200.f));
+		gui::Editbox* e1 = f.make<gui::Editbox>("Editbox", "e1", gui::Rect(500.f, 100.f, 600.f, 130.f));
+		gui::Editbox* e2 = f.make<gui::Editbox>("Editbox", "e2", gui::Rect(500.f, 200.f, 600.f, 230.f));
+		if (!p || !e1 || !e2) return;
+		f.frame();
+
+		CHECK(p->getStateMask() == 0, "a new window has no state");
+		p->setEnabled(false);
+		CHECK(p->getStateMask() == State::Disabled, "setEnabled(false) sets Disabled");
+		p->setEnabled(true);
+		CHECK(p->getStateMask() == 0, "setEnabled(true) clears it");
+
+		e1->setInputFocus(true);
+		CHECK(e1->hasState(State::Focused) && !e2->hasState(State::Focused), "the focused window has Focused");
+		e2->setInputFocus(true);
+		CHECK(!e1->hasState(State::Focused) && e2->hasState(State::Focused), "which moves with the focus");
+		f.system.queryInputFocus(nullptr);
+		CHECK(!e1->hasState(State::Focused) && !e2->hasState(State::Focused), "and goes when no window has it");
+
+		f.system.handle_event(mouseMove(350.f, 150.f));
+		CHECK(p->getStateMask() == State::Hovered, "a plain window under the cursor has Hovered");
+		f.system.handle_event(mouseMove(550.f, 115.f));
+		CHECK(p->getStateMask() == 0, "and loses it when the cursor leaves");
+		CHECK(e1->hasState(State::Hovered) && !e2->hasState(State::Hovered), "the window the cursor went to has it");
+		f.system.handle_event(mouseMove(350.f, 400.f));
+		CHECK(!e1->hasState(State::Hovered), "over no window, none has it");
+
+		p->setStateBits(State::User1, true);
+		CHECK(p->getStateMask() == State::User1, "setStateBits sets only the bit it is given");
+		p->setStateBits(State::User3 | State::User4, true);
+		CHECK(p->hasState(State::User3 | State::User4) && p->hasState(State::User1) && !p->hasState(State::User1 | State::User2),
+			"hasState wants every bit it is asked for");
+		p->setStateBits(State::User1 | State::User3, false);
+		CHECK(p->getStateMask() == State::User4, "setStateBits clears the bits it is given");
+		p->setStateBits(State::User4, false);
+	}
+
+	void test_open()
+	{
+		Fixture f;
+		gui::Menu* menu = f.system.getMenu();
+		if (CHECK(menu != nullptr, "the system has a menu"))
+		{
+			CHECK(!menu->hasState(State::Open), "a hidden menu is not open");
+			gui::point at(0.f, 0.f);
+			menu->show(at);
+			CHECK(menu->getVisible() && menu->hasState(State::Open), "a shown menu is Open");
+			menu->reset();
+			CHECK(!menu->getVisible() && !menu->hasState(State::Open), "and not once it is put away");
+		}
+
+		gui::Combobox* combo = dynamic_cast<gui::Combobox*>(f.system.loadXml(f.system.getRootWindow(), "base/combobox.xml"));
+		if (!CHECK(combo != nullptr, "loads a combo box"))
+			return;
+		combo->setArea(gui::Rect(600.f, 300.f, 700.f, 318.f));
+		f.frame();
+		gui::WindowBase* list = combo->findChildWindow("_List");
+		if (!CHECK(list != nullptr && !list->getVisible() && !combo->hasState(State::Open), "its list starts hidden and it is not open"))
+			return;
+		f.system.handle_event(mouseMove(691.f, 309.f));
+		f.system.handle_event(mouseButton(true));
+		f.system.handle_event(mouseButton(false));
+		CHECK(list->getVisible() && combo->hasState(State::Open), "the drop-down button opens it");
+		f.system.handle_event(mouseMove(620.f, 309.f));
+		f.system.handle_event(mouseButton(true));
+		f.system.handle_event(mouseButton(false));
+		CHECK(!list->getVisible() && !combo->hasState(State::Open), "a click on the box closes it");
+	}
+
+	void test_unchanged_frame()
+	{
+		Fixture f;
+		gui::Panel* p = f.make<gui::Panel>("Panel", "p", gui::Rect(300.f, 100.f, 400.f, 200.f));
+		if (!p) return;
+		f.frame();
+		f.frame();
+		if (!CHECK(!f.frame(), "a frame with nothing new changes nothing"))
+			return;
+		p->setStateBits(State::User2, true);
+		CHECK(!f.frame(), "a state bit alone changes no frame");
+		CHECK(p->hasState(State::User2), "and stays set");
+	}
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2)
+	{
+		printf("usage: states_test <bin/data directory>\n");
+		return 2;
+	}
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	g_root = argv[1];
+	if (g_root.empty() || g_root[g_root.size() - 1] != '/')
+		g_root += '/';
+
+	test_names();
+	test_button();
+	test_checkbox();
+	test_window_bits();
+	test_open();
+	test_unchanged_frame();
+
+	printf("%d checks, %d failures\n", g_checks, g_failures);
+	return g_failures ? 1 : 0;
+}
