@@ -461,12 +461,23 @@ bool WindowBase::hitTest(const point& pt)
 	if(!m_visible || m_ignoreInputEvents)
 		return false;
 
-	if (m_renderProps && m_renderProps->transformInput)
-	{
-		point local = transformToWndCoord(pt);
-		return drawnToLayout(local) && m_area.isPointInRect(local);
-	}
-	return m_area.isPointInRect(transformToWndCoord(pt));
+	// One test for the whole system: while no window has TransformInput this
+	// is the arithmetic it always was, a loop with no call in it. Every
+	// pointer move runs it for each window on the way to the one under it.
+	if (m_system.hasInputTransforms())
+		return hitTestMapped(pt);
+	point local(pt);
+	for (const WindowBase* p = m_parent; p; p = p->m_parent)
+		local -= p->m_area.getPosition();
+	return m_area.isPointInRect(local);
+}
+
+GUI_NOINLINE bool WindowBase::hitTestMapped(const point& pt) const
+{
+	point local = mappedToWndCoord(pt);
+	if (m_renderProps && m_renderProps->transformInput && !drawnToLayout(local))
+		return false;
+	return m_area.isPointInRect(local);
 }
 
 namespace
@@ -1287,9 +1298,7 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 		drawTransformed(offset, clip);
 		return;
 	}
-	// skin images with a shadow may draw past the window, inside its
-	// parent, or further when the parent is only a layout grouping
-	drawBody(offset, clip, (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip);
+	drawBody(offset, clip, nullptr);
 }
 
 namespace
@@ -1302,15 +1311,15 @@ namespace
 	}
 }
 
-void WindowBase::drawTransformed(const point& offset, const Rect& clip)
+GUI_NOINLINE void WindowBase::drawTransformed(const point& offset, const Rect& clip)
 {
 	const RenderProps& own = *m_renderProps;
-	const Rect bleed = (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
 	if (own.drawsPlain())
 	{
-		drawBody(offset, clip, bleed);
+		drawBody(offset, clip, nullptr);
 		return;
 	}
+	const Rect bleed = (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
 	// nothing of a window scaled to nothing
 	if (!(own.scale.x > 0.f) || !(own.scale.y > 0.f))
 		return;
@@ -1359,11 +1368,12 @@ void WindowBase::drawTransformed(const point& offset, const Rect& clip)
 	// A handler that runs inside may set the properties again: the renderer
 	// reads the copy made here.
 	renderer.setRenderTransform(&composed);
-	drawBody(offset, unmapped(clip, own.scale, move), unmapped(bleed, own.scale, move));
+	const Rect innerBleed = unmapped(bleed, own.scale, move);
+	drawBody(offset, unmapped(clip, own.scale, move), &innerBleed);
 	renderer.setRenderTransform(outer);
 }
 
-void WindowBase::drawBody(const point& offset, const Rect& clip, const Rect& bleed)
+void WindowBase::drawBody(const point& offset, const Rect& clip, const Rect* bleed)
 {
 	Rect destrect(m_area);
 	destrect.offset(offset);
@@ -1374,7 +1384,9 @@ void WindowBase::drawBody(const point& offset, const Rect& clip, const Rect& ble
 	// window, or after the GUI, is not left with the last child's
 	const Rect outerBleedClip = m_system.getRenderer().getBleedClip();
 
-	m_bleedRegion = bleed;
+	// skin images with a shadow may draw past the window, inside its
+	// parent, or further when the parent is only a layout grouping
+	m_bleedRegion = bleed ? *bleed : (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
 	Renderer& renderer = m_system.getRenderer();
 	renderer.setBleedClip(m_bleedRegion);
 
@@ -1415,7 +1427,9 @@ void WindowBase::drawBody(const point& offset, const Rect& clip, const Rect& ble
 		setScriptGlobal(L, 0, "eventArgs");
 	}
 
-	callAfterRenderCallback(destrect,cliprect);
+	// tested here: most windows have none, and the call is then not made
+	if (m_afterRenderCallback)
+		callAfterRenderCallback(destrect, cliprect);
 
 	m_system.getRenderer().setBleedClip(outerBleedClip);
 }
@@ -1488,23 +1502,26 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 
 point WindowBase::transformToWndCoord(const point& global) const
 {
-	WindowBase* parent = m_parent;
+	if (m_system.hasInputTransforms())
+		return mappedToWndCoord(global);
 	point out(global);
-	if(parent)
+	for (const WindowBase* p = m_parent; p; p = p->m_parent)
+		out -= p->m_area.getPosition();
+	return out;
+}
+
+// A window with TransformInput takes the point where it draws: from the
+// outermost window in, the point goes back through each one's Translate and
+// Scale.
+GUI_NOINLINE point WindowBase::mappedToWndCoord(const point& global) const
+{
+	point out(global);
+	if (const WindowBase* parent = m_parent)
 	{
-		if (m_system.hasInputTransforms())
-		{
-			// A window with TransformInput takes the point where it draws:
-			// from the outermost window in, the point goes back through
-			// each one's Translate and Scale.
-			out = parent->transformToWndCoord(out);
-			if (parent->m_renderProps && parent->m_renderProps->transformInput)
-				parent->drawnToLayout(out);
-			out -= parent->getArea().getPosition();
-			return out;
-		}
-		out -= parent->getArea().getPosition();
-		out = parent->transformToWndCoord(out);
+		out = parent->mappedToWndCoord(out);
+		if (parent->m_renderProps && parent->m_renderProps->transformInput)
+			parent->drawnToLayout(out);
+		out -= parent->m_area.getPosition();
 	}
 	return out;
 }

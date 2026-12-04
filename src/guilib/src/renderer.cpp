@@ -716,10 +716,18 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 	quad.sdfEdge = m_sdfEdge;
 	quad.sdfSoftness = m_sdfSoftness;
 
-	if (m_transform && !transformQuad(quad))
+	if (m_transform)
+	{
+		emitTransformedQuad(quad, img.texture, img.isAdditiveBlend);
 		return;
-
+	}
 	emitQuad(quad, img.texture, img.isAdditiveBlend);
+}
+
+GUI_NOINLINE void Renderer::emitTransformedQuad(QuadInfo& quad, Texture* texture, bool additive)
+{
+	if (transformQuad(quad))
+		emitQuad(quad, texture, additive);
 }
 
 namespace

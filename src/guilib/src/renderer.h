@@ -10,6 +10,14 @@
 
 #include <functional>
 
+// Keeps a function out of line. For a rare path beside a hot one: inlined, its
+// registers and its frame would be saved on every call of the hot function.
+#if defined(_MSC_VER)
+#	define GUI_NOINLINE __declspec(noinline)
+#else
+#	define GUI_NOINLINE __attribute__((noinline))
+#endif
+
 namespace gui
 {
 class WindowBase;
@@ -434,6 +442,9 @@ protected:
 	// Moves, tints and cuts a quad as the transform that is set says. False
 	// when nothing of it is left inside the transform's clip.
 	bool transformQuad(QuadInfo& q) const;
+	// addQuad under a transform, as a call of its own: addQuad keeps the
+	// frame it has without one
+	void emitTransformedQuad(QuadInfo& q, Texture* texture, bool additive);
 	// adds a quad to the frame's batches
 	void pushQuad(const QuadInfo& q, Texture* texture, bool additive);
 	void renderQuadDirect(const QuadInfo& q, Texture* texture, bool isAdditive = false) {

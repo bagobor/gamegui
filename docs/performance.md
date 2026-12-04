@@ -211,6 +211,14 @@ accessor bound once to the object; gamegui moves to it when its pin does.
 A linear easing returns the time itself. Every other Bezier is solved by 32 halvings at each
 call, for a transition as for a track: that search is seven eighths of the eased step.
 
+A window with no render-only property draws and takes the pointer through the code it had. Each
+costs one test: a window tests one pointer when it draws, the renderer tests one when a quad is
+queued, and a hit test asks the system once whether any window has `TransformInput`. A stress
+harness kept outside this repository runs 22 scenes (still frames, text, pointer moves, clicks,
+windows moved and resized, layouts loaded) against the library before the animator and after it.
+Every scene queues the same quads, and the instructions a scene retires stay within 0.7% of the
+library before; the two pointer scenes retire 1% fewer.
+
 ```sh
 cmake --build build/rel --target style_bench
 build/rel/style_bench bin/data              # or: tracks, tracks-eased, idle

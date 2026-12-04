@@ -394,8 +394,9 @@ namespace gui
 	private:
 		// render(), or the cached quads: see draw()
 		void drawSelf(const Rect& dest, const Rect& clip);
-		// draw() for a visible window. bleed: see m_bleedRegion
-		void drawBody(const point& offset, const Rect& clip, const Rect& bleed);
+		// draw() for a visible window. bleed: see m_bleedRegion; null for
+		// the region the parent gives, worked out where draw() always did
+		void drawBody(const point& offset, const Rect& clip, const Rect* bleed);
 		// draw() for a window with render-only properties
 		void drawTransformed(const point& offset, const Rect& clip);
 
@@ -426,6 +427,10 @@ namespace gui
 		// it, through Translate and Scale; and the other way. False, and
 		// the point untouched, for a window scaled to nothing.
 		bool drawnToLayout(point& p) const;
+		// hitTest and transformToWndCoord while a window of the system has
+		// TransformInput; kept out of line so the usual path stays a loop
+		bool hitTestMapped(const point& pt) const;
+		point mappedToWndCoord(const point& global) const;
 		void layoutToDrawn(point& p) const;
 
 		friend struct LayoutAccess;
