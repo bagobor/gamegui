@@ -321,6 +321,192 @@ namespace
 			CHECK(!a.hasTracks(), "reset drops every track");
 		}
 	}
+
+	float notANumber(float) { return std::nanf(""); }
+
+	void test_rules()
+	{
+		Fixture f;
+		gui::System& sys = f.system;
+		gui::PropertyTable& table = gui::PropertyTable::instance();
+		gui::Animator& a = sys.animator();
+		const gui::Easing linear = gui::Easing::linear();
+		gui::Panel* p = f.make<gui::Panel>("Panel", "p", gui::Rect(10.f, 10.f, 110.f, 60.f));
+		gui::Editbox* edit = f.make<gui::Editbox>("Editbox", "edit", gui::Rect(10.f, 100.f, 110.f, 130.f));
+		ProbeWindow* probe = f.probe("probe");
+		if (!p || !edit) return;
+
+		// identity, read-only, and setters that destroy data
+		{
+			size_t warnings = f.log.warnings.size();
+			CHECK(!a.animateTo(*p, table.find(*p, "Name"), gui::StyleValue::text(gui::ValueKind::String, "other"), 1.f), "Name does not animate");
+			CHECK(f.log.warnings.size() == warnings + 1, "one warning for Name");
+			warnings = f.log.warnings.size();
+			CHECK(!a.animateTo(*p, table.find(*p, "Type"), gui::StyleValue::text(gui::ValueKind::Text, "Label"), 1.f), "Type is read-only");
+			CHECK(f.log.warnings.size() == warnings + 1, "one warning for Type");
+			warnings = f.log.warnings.size();
+			CHECK(!a.animateTo(*edit, table.find(*edit, "MaxLength"), gui::StyleValue::of(3), 1.f), "MaxLength does not animate");
+			CHECK(f.log.warnings.size() == warnings + 1, "one warning for MaxLength");
+			warnings = f.log.warnings.size();
+			CHECK(!a.animateTo(*p, gui::InvalidProp, gui::StyleValue::of(1.f), 1.f), "an invalid property is refused");
+			CHECK(f.log.warnings.size() == warnings + 1, "one warning for an invalid property");
+			CHECK(!a.hasTracks(), "a refused track leaves nothing behind");
+		}
+
+		// Pos and Size belong to a layout that places the window
+		{
+			gui::Panel* row = f.make<gui::Panel>("Panel", "row", gui::Rect(200.f, 10.f, 500.f, 110.f));
+			gui::Panel* plain = f.make<gui::Panel>("Panel", "plain", gui::Rect(200.f, 200.f, 500.f, 300.f));
+			if (!row || !plain) return;
+			row->setLayoutDirection(gui::LayoutRow);
+			gui::Panel* placed = f.make<gui::Panel>("Panel", "placed", gui::Rect(0.f, 0.f, 50.f, 50.f), row);
+			gui::Panel* second = f.make<gui::Panel>("Panel", "second", gui::Rect(0.f, 0.f, 50.f, 50.f), row);
+			gui::Panel* loose = f.make<gui::Panel>("Panel", "loose", gui::Rect(0.f, 0.f, 50.f, 50.f), plain);
+			if (!placed || !second || !loose) return;
+			sys.updateLayouts();
+			const gui::PropId pos = table.find(*placed, "Pos");
+			const gui::PropId size = table.find(*placed, "Size");
+
+			const size_t warnings = f.log.warnings.size();
+			CHECK(!a.animateTo(*placed, pos, gui::StyleValue::of(gui::point(30.f, 30.f)), 1.f), "Pos of a window a layout places is refused");
+			CHECK(f.log.warnings.size() == warnings + 1 && f.log.warnings.back().find("Translate") != std::string::npos, "and the warning names Translate");
+			CHECK(!a.animateTo(*placed, size, gui::StyleValue::of(gui::Size(30.f, 30.f)), 1.f), "Size of such a window is refused too");
+
+			gui::AnimHandle moving = a.animateTo(*loose, pos, gui::StyleValue::of(gui::point(40.f, 20.f)), 1.f, linear);
+			CHECK(moving && a.isRunning(moving), "Pos of a window no layout places runs");
+			a.step(0.5f);
+			CHECK(near(loose->getPosition().x, 20.f) && near(loose->getPosition().y, 10.f), "and moves the window");
+			a.cancel(moving);
+
+			// a layout input animates, within its limits, and each write solves the layout
+			row->setLayoutGap(4.f);
+			sys.updateLayouts();
+			const gui::PropId gap = table.find(*row, "Gap");
+			const size_t before = f.log.warnings.size();
+			gui::AnimHandle closing = a.animateTo(*row, gap, gui::StyleValue::of(0.f), 1.f, gui::Easing::shaped(gui::Easing::Back, gui::Easing::Out));
+			bool neverBelow = true, solvedEachWrite = true, countedEachWrite = true;
+			size_t writes = 0;
+			for (int i = 0; i < 12; ++i)
+			{
+				const size_t solves = sys.layoutSolveCount();
+				a.step(0.1f);
+				sys.updateLayouts();
+				if (row->getLayoutGap() < 0.f) neverBelow = false;
+				const gui::Animator::Stats& stats = a.stats();
+				writes += stats.writes;
+				if ((sys.layoutSolveCount() > solves) != (stats.writes > 0)) solvedEachWrite = false;
+				if (stats.layoutWrites != stats.writes) countedEachWrite = false;
+			}
+			CHECK(writes >= 3 && !a.isRunning(closing), "the gap animates to its end");
+			CHECK(neverBelow && row->getLayoutGap() == 0.f, "an overshooting curve does not take Gap below its minimum");
+			CHECK(f.log.warnings.size() == before, "and no setter had to refuse a value");
+			CHECK(solvedEachWrite, "the layout solves once for each write");
+			CHECK(countedEachWrite, "and the statistics count the layout writes");
+
+			// Padding: each side keeps to the minimum
+			row->setLayoutPadding(gui::Rect(8.f, 8.f, 8.f, 8.f));
+			const gui::PropId padding = table.find(*row, "Padding");
+			const size_t beforePadding = f.log.warnings.size();
+			a.animateTo(*row, padding, gui::StyleValue::of(gui::Rect(0.f, 0.f, 0.f, 0.f)), 1.f, gui::Easing::shaped(gui::Easing::Back, gui::Easing::Out));
+			bool sidesStay = true;
+			for (int i = 0; i < 12; ++i)
+			{
+				a.step(0.1f);
+				const gui::Rect now = row->getLayoutPadding();
+				if (now.m_left < 0.f || now.m_top < 0.f || now.m_right < 0.f || now.m_bottom < 0.f) sidesStay = false;
+			}
+			CHECK(sidesStay && f.log.warnings.size() == beforePadding && !a.hasTracks(), "an overshooting curve keeps every side of Padding at 0 or more");
+
+			// a size rule moves between two rules of one kind and steps between kinds
+			gui::SizeRule from, to, share;
+			from.kind = gui::SizeRule::Fixed; from.value = 100.f;
+			to.kind = gui::SizeRule::Fixed; to.value = 200.f;
+			share.kind = gui::SizeRule::Percent; share.value = 50.f;
+			const gui::PropId width = table.find(*second, "Width");
+			second->setLayoutWidth(from);
+			std::vector<gui::AnimKey> keys(3);
+			keys[0].time = 0.f; keys[0].value = gui::StyleValue::of(from); keys[0].easing = linear;
+			keys[1].time = 1.f; keys[1].value = gui::StyleValue::of(to); keys[1].easing = gui::Easing::shaped(gui::Easing::Elastic, gui::Easing::Out);
+			keys[2].time = 2.f; keys[2].value = gui::StyleValue::of(share);
+			a.animate(*second, width, keys);
+			a.step(0.5f);
+			CHECK(second->getLayoutWidth().kind == gui::SizeRule::Fixed && near(second->getLayoutWidth().value, 150.f), "two fixed sizes move from one to the other");
+			a.step(0.5f);
+			CHECK(second->getLayoutWidth() == to, "and arrive at the second");
+			bool heldUntilKey = true;
+			for (int i = 0; i < 9; ++i)
+			{
+				a.step(0.1f);
+				if (second->getLayoutWidth() != to) heldUntilKey = false;
+			}
+			CHECK(heldUntilKey, "a rule of another kind waits for its key, whatever the curve");
+			a.step(0.2f);
+			CHECK(second->getLayoutWidth() == share && !a.hasTracks(), "and takes over at the key's time");
+		}
+
+		// a kind that does not move is written once, when the time crosses its key
+		{
+			std::vector<gui::AnimKey> keys(2);
+			keys[0].time = 0.f;  keys[0].value = gui::StyleValue::of(true);
+			keys[1].time = 0.5f; keys[1].value = gui::StyleValue::of(false);
+
+			gui::AnimHandle hide = a.animate(*p, table.find(*p, "Visible"), keys);
+			a.step(0.4f);
+			CHECK(p->getVisible(), "Visible keeps its first key's value");
+			a.step(0.2f);
+			CHECK(!p->getVisible() && !a.isRunning(hide), "and changes when the time crosses the next key");
+			p->setVisible(true);
+
+			probe->flag = true;
+			probe->flagSets = 0;
+			a.animate(*probe, table.find(*probe, "Flag"), keys);
+			for (int i = 0; i < 10; ++i)
+				a.step(0.1f);
+			CHECK(probe->flagSets == 1 && !probe->flag, "the setter of a stepped kind runs once across a key");
+		}
+
+		// odd deltas
+		{
+			const gui::PropId level = table.find(*probe, "Level");
+			probe->level = 0.f;
+			probe->levelSets = 0;
+			gui::AnimHandle h = a.animateTo(*probe, level, gui::StyleValue::of(10.f), 1.f, linear);
+			a.step(0.f);
+			CHECK(probe->levelSets == 0, "a delta of 0 writes nothing");
+			a.step(-1.f);
+			CHECK(probe->levelSets == 0 && a.isRunning(h), "a negative delta writes nothing");
+			a.step(std::nanf(""));
+			a.step(INFINITY);
+			CHECK(probe->levelSets == 0 && a.isRunning(h), "a delta that is not a number is ignored");
+			a.step(0.5f);
+			CHECK(near(probe->level, 5.f), "and none of them moved the time");
+			a.step(10.f);
+			CHECK(probe->level == 10.f && !a.isRunning(h), "a long delta lands on the end value");
+
+			const size_t warnings = f.log.warnings.size();
+			CHECK(!a.animateTo(*probe, level, gui::StyleValue::of(std::nanf("")), 1.f), "a key that is not a number is refused");
+			CHECK(!a.animateTo(*probe, level, gui::StyleValue::of(3), 1.f), "a key of another kind is refused");
+			gui::AnimOptions still;
+			still.speed = 0.f;
+			CHECK(!a.animateTo(*probe, level, gui::StyleValue::of(1.f), 1.f, linear, still), "a speed of 0 is refused");
+			gui::AnimOptions minus;
+			minus.repeats = -1;
+			CHECK(!a.animateTo(*probe, level, gui::StyleValue::of(1.f), 1.f, linear, minus), "a negative run count is refused");
+			std::vector<gui::AnimKey> early(1);
+			early[0].time = -1.f;
+			early[0].value = gui::StyleValue::of(1.f);
+			CHECK(!a.animate(*probe, level, early), "a key before the start is refused");
+			CHECK(f.log.warnings.size() == warnings + 5 && !a.hasTracks(), "each with one warning");
+
+			// an easing function that returns no number
+			probe->level = 0.f;
+			gui::AnimHandle odd = a.animateTo(*probe, level, gui::StyleValue::of(10.f), 1.f, gui::Easing::custom(&notANumber));
+			a.step(0.5f);
+			CHECK(std::isfinite(probe->level), "no value that is not finite reaches a setter");
+			a.step(1.f);
+			CHECK(probe->level == 10.f && !a.isRunning(odd), "and the track still ends on its end value");
+		}
+	}
 }
 
 int main(int argc, char** argv)
@@ -338,6 +524,7 @@ int main(int argc, char** argv)
 	registerProbeWindow();
 
 	test_tracks();
+	test_rules();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

@@ -10,6 +10,56 @@
 
 namespace gui
 {
+	namespace
+	{
+		float within(float v, const PropertyEntry& e)
+		{
+			if (e.hasMin && v < e.min) v = e.min;
+			if (e.hasMax && v > e.max) v = e.max;
+			return v;
+		}
+
+		/// v with every number in it inside the property's "min" and "max".
+		/// A colour keeps to [0, 1] by itself (interpolate).
+		StyleValue withinLimits(const StyleValue& v, const PropertyEntry& e)
+		{
+			if (!e.hasMin && !e.hasMax) return v;
+			switch (v.kind())
+			{
+			case ValueKind::Float:
+				return StyleValue::of(within(v.asFloat(), e));
+			case ValueKind::Int:
+				return StyleValue::of(static_cast<int>(within(static_cast<float>(v.asInt()), e)));
+			case ValueKind::Point:
+			{
+				const point p = v.asPoint();
+				return StyleValue::of(point(within(p.x, e), within(p.y, e)));
+			}
+			case ValueKind::Size:
+			{
+				const Size s = v.asSize();
+				return StyleValue::of(Size(within(s.width, e), within(s.height, e)));
+			}
+			case ValueKind::Rect:
+			{
+				const Rect r = v.asRect();
+				return StyleValue::of(Rect(within(r.m_left, e), within(r.m_top, e), within(r.m_right, e), within(r.m_bottom, e)));
+			}
+			case ValueKind::SizeRule:
+			{
+				SizeRule r = v.asSizeRule();
+				r.value = within(r.value, e);
+				// its own min and max are lengths: they keep to the lower limit
+				if (e.hasMin && r.min < e.min) r.min = e.min;
+				if (e.hasMin && r.max < e.min) r.max = e.min;
+				return StyleValue::of(r);
+			}
+			default:
+				return v;
+			}
+		}
+	}
+
 	Animator::Animator(System& system)
 		: m_system(system)
 	{
@@ -57,8 +107,38 @@ namespace gui
 		PropertyTable& table = PropertyTable::instance();
 		if (prop >= table.size())
 			return refuse(target, prop, "no such property");
+		const PropertyEntry& entry = table.entry(prop);
+		if (entry.flags & PropReadOnly)
+			return refuse(target, prop, "it is read-only");
+		if (!(entry.flags & PropAnimatable))
+			return refuse(target, prop, "it is registered with animate=no");
+		if (!m_placeKnown)
+		{
+			const props::class_info window = props::registry::type_of<WindowBase>();
+			m_pos = table.find(window, "Pos");
+			m_size = table.find(window, "Size");
+			m_placeKnown = true;
+		}
+		if ((prop == m_pos || prop == m_size) && target.isLaidOutByParent())
+			return refuse(target, prop, "a layout places this window; animate Translate, or the layout's Width, Height, Gap or Padding");
+
 		if (keys.empty())
 			return refuse(target, prop, "it has no keys");
+		for (std::size_t i = 0; i < keys.size(); ++i)
+		{
+			if (!(keys[i].time >= 0.f) || !std::isfinite(keys[i].time))
+				return refuse(target, prop, "a key's time is not a finite number of seconds from 0 on");
+			if (keys[i].value.kind() != entry.kind)
+				return refuse(target, prop, "a key holds a value of another kind than the property");
+			if (!keys[i].value.finite())
+				return refuse(target, prop, "a key holds a value that is not finite");
+		}
+		if (options.repeats < 0)
+			return refuse(target, prop, "its run count is negative");
+		if (!(options.speed > 0.f) || !std::isfinite(options.speed))
+			return refuse(target, prop, "its speed is not a finite number above 0");
+		if (!std::isfinite(options.delay) || !std::isfinite(options.repeatDelay))
+			return refuse(target, prop, "a delay is not finite");
 
 		std::vector<AnimKey> sorted(keys);
 		std::stable_sort(sorted.begin(), sorted.end(), [](const AnimKey& a, const AnimKey& b) { return a.time < b.time; });
@@ -104,14 +184,18 @@ namespace gui
 		t.prop = bound;
 		t.keys.swap(sorted);
 		t.options = options;
+		if (t.options.delay < 0.f) t.options.delay = 0.f;
+		if (t.options.repeatDelay < 0.f) t.options.repeatDelay = 0.f;
 		t.duration = duration;
 		t.time = 0.0;
 		t.start = now;
-		t.last = StyleValue();
+		// the value now counts as written: a first key that holds it writes nothing
+		t.last = now;
 		t.born = m_serial;
 		t.live = true;
-		t.wrote = false;
-		t.moves = isContinuous(table.entry(prop).kind);
+		// a size rule moves between two rules of one kind (see valueAt)
+		t.moves = isContinuous(entry.kind) || entry.kind == ValueKind::SizeRule;
+		t.layout = (entry.flags & PropAffectsLayout) != 0;
 
 		m_byTarget.emplace(&target, index);
 		target.m_hasTracks = true;
@@ -311,25 +395,34 @@ namespace gui
 			++i;
 		const AnimKey& a = keys[i];
 		const AnimKey& b = keys[i + 1];
-		// a kind that does not move changes at its key's time
+		// a kind that does not move changes at its key's time, whatever the
+		// curve; so do two size rules of different kinds
 		if (!t.moves) return a.value;
+		if (a.value.kind() == ValueKind::SizeRule && a.value.asSizeRule().kind != b.value.asSizeRule().kind)
+			return a.value;
 
 		const float span = b.time - a.time;
 		const float share = span > 0.f ? (local - a.time) / span : 1.f;
-		return interpolate(a.value, b.value, a.easing(share));
+		float eased = a.easing(share);
+		// a function of the application's may return anything
+		if (!std::isfinite(eased)) eased = share;
+		return interpolate(a.value, b.value, eased);
 	}
 
-	bool Animator::write(unsigned index, const StyleValue& v)
+	bool Animator::write(unsigned index, const StyleValue& value)
 	{
 		Track& t = m_tracks[index];
-		if (t.wrote && v == t.last) return true;
+		// nothing that is not finite reaches a setter
+		if (!value.finite()) return true;
+		const StyleValue v = withinLimits(value, PropertyTable::instance().entry(t.prop.id));
+		if (v == t.last) return true;
 
 		const BoundProp prop = t.prop;
 		const unsigned generation = t.generation;
 		// before the setter: its handlers may come back in here
 		t.last = v;
-		t.wrote = true;
 		++m_stats.writes;
+		if (t.layout) ++m_stats.layoutWrites;
 
 		PropertyTable::instance().set(prop, v);
 

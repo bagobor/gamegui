@@ -103,12 +103,12 @@ namespace gui
 			float duration = 0.f;	// the last key's time
 			double time = 0.0;		// seconds since it was made, at its speed
 			StyleValue start;		// the property when the track was made
-			StyleValue last;		// the value written last
+			StyleValue last;		// the value written last; at first, the start value
 			unsigned generation = 1;
 			unsigned born = 0;		// the step during which it was made
 			bool live = false;
-			bool wrote = false;		// `last` holds a value
 			bool moves = false;		// a kind that moves between keys; the others step
+			bool layout = false;	// its setter queues a layout solve
 		};
 
 		/// Where a track's time puts it.
@@ -142,6 +142,9 @@ namespace gui
 		std::unordered_multimap<const WindowBase*, unsigned> m_byTarget;
 		std::size_t m_live = 0;
 		unsigned m_serial = 0;	// counts steps
+		// Pos and Size of WindowBase, looked up at the first track
+		PropId m_pos = InvalidProp, m_size = InvalidProp;
+		bool m_placeKnown = false;
 		bool m_stepping = false;
 		Stats m_stats;
 	};
