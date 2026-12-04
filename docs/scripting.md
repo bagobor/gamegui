@@ -119,7 +119,8 @@ The library creates its own Luau state and locks it down before any script runs:
   `'FrameWindow' is built in and cannot be replaced`.
 
 An application that gives the library a `lua_State` of its own keeps that state as it is; it can
-call `ScriptSystem::sandbox()` itself.
+call `ScriptSystem::sandbox()` itself. The scripts run in that state for as long as the
+application keeps it open, across `System::reset()` too.
 
 ## Things to know
 
@@ -824,9 +825,11 @@ does (`dragcontainer.cpp`, `system.cpp`) without a tested example.
 Windows can send each other events with names of your own:
 
 - `receiver:subscribe(name, sender, callback)` asks for `callback` to be called when `sender`
-  sends `name`. `callback` is a function.
+  sends `name`. `callback` is a function. Subscribing the same name and sender again replaces
+  the callback.
 - `sender:send(name)` sends the event.
-- `receiver:unsubscribe(name, sender)` ends the subscription.
+- `receiver:unsubscribe(name, sender)` ends the subscription to that name; other names from
+  the same sender stay subscribed.
 
 The callback is called with one argument, the string `"On_ScriptEvent"`, and `eventArgs.name` is
 `"On_ScriptEvent"` as well; the name that was sent is not passed on, so use one callback per name.

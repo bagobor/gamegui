@@ -1437,8 +1437,9 @@ void WindowBase::subscribeNamedEvent(std::string name, WindowBase* sender, luabr
 	// http://stackoverflow.com/questions/11529883/callback-to-lua-member-function/11529955#11529955
 	if (name.empty()) return;
 
-	NamedEventEntry entry = std::make_pair(name, sender);		
-	m_scriptevents.insert(std::make_pair(entry, script_callback));
+	// subscribing a name again replaces its handler
+	NamedEventEntry entry = std::make_pair(name, sender);
+	m_scriptevents.insert_or_assign(entry, script_callback);
 
 	// support for a script events
 	subscribe<events::NamedEvent, WindowBase> (&WindowBase::onNamedEvent, sender);
@@ -1453,11 +1454,13 @@ void WindowBase::unsubscribeNamedEvent(std::string name, WindowBase* sender)
 	if (it == m_scriptevents.end()) return;
 
 	m_scriptevents.erase(it);
-	if(sender)
-		unsubscribe<events::NamedEvent>(sender);
 
-	if(m_scriptevents.empty())
-		unsubscribe<events::NamedEvent>();
+	// One subscription carries every name from a sender (nullptr: from any
+	// sender): it goes with the last of them.
+	for (const auto& left : m_scriptevents)
+		if (left.first.second == sender)
+			return;
+	unsubscribe<events::NamedEvent>(sender);
 }
 
 void WindowBase::sendNamedEvent(std::string name)

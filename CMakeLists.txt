@@ -444,6 +444,11 @@ if(GAMEGUI_BUILD_TESTS)
 	target_link_libraries(input_test PRIVATE guilib)
 	add_test(NAME input_test COMMAND input_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
+	add_executable(system_test tests/system_test.cpp)
+	target_include_directories(system_test PRIVATE src/guilib)
+	target_link_libraries(system_test PRIVATE guilib)
+	add_test(NAME system_test COMMAND system_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
 	add_executable(transition_test tests/transition_test.cpp)
 	target_include_directories(transition_test PRIVATE src/guilib)
 	target_link_libraries(transition_test PRIVATE guilib)

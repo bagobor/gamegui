@@ -563,7 +563,13 @@ namespace gui
 			m_current = -1;
 		else if (m_current > (int)idx)
 			--m_current;
+
+		// the category's items leave the list with it; the category is held
+		// here while they go
+		CategoryPtr category = m_categories[idx];
 		m_categories.erase(m_categories.begin() + idx);
+		for (const window_ptr& item : category->children)
+			remove(item);
 		layoutItems();
 	}
 

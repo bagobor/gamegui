@@ -36,7 +36,6 @@ System::System(Renderer& render, const std::string& scheme,
 	m_containsMouse(0),
 	m_cursor(render),
 	m_sytemkeys(0),
-	m_autoScale(false),
 	m_dragging(false),
 	m_dragfired(false),
 	m_dragfreeze(false),
@@ -70,10 +69,9 @@ System::System(Renderer& render, const std::string& scheme,
 	logEvent(log::system, "GUI system initialization started");
 	m_windowMgr.reset(new WindowManager(*this, scheme));
 	m_cursor.setImageset(m_windowMgr->loadImageset("Cursors"));
-	
-	makeLuaBinding();
 	logEvent(log::system, "GUI system initialization ended");
 
+	// makes the bindings too
 	reset(true);
 }
 
@@ -185,7 +183,8 @@ void System::reset(bool resources, bool scripts)
 	m_menuWindow.reset();
 
 	if (scripts) {
-		m_scriptSys.reset();
+		// a host's state stays the host's: the scripts go on running in it
+		m_scriptSys.reset(m_scriptSys.hostState());
 		makeLuaBinding();
 	}
 
@@ -920,11 +919,8 @@ bool System::wantsTextInput() const
 
 void System::handleViewportChange()
 {
-	if(!m_autoScale)
-	{
-		Size viewport = m_render.getViewportSize();
-		updateSize(viewport);
-	}
+	Size viewport = m_render.getViewportSize();
+	updateSize(viewport);
 }
 
 void System::handleFocusLost()
@@ -1701,14 +1697,6 @@ void System::unsubscribeTick(WindowBase* wnd)
 		m_tickedWnd.erase(i);
 }
 
-void System::setAutoScale(bool status)
-{
-	status = false;
-	m_autoScale = status;
-	//m_render.setAutoScale(status);
-	m_rootWindow->setSize(m_render.getSize());
-	m_rootWindow->onSized(true);
-}
 
 void System::updateSize(Size& sz)
 {
@@ -1731,16 +1719,9 @@ bool System::isMouseInGui(float x, float y) const
 	if(m_exclusiveInputWindow)
 		return true;
 
-	const point pt(x, y);
-	if(m_rootWindow)
-	{
-		WindowBase* mouseWnd = getTargetWindow(pt);
-		if(mouseWnd != m_rootWindow.get())
-		{
-			return true;
-		}
-	}
-	return false;
+	// getTargetWindow() looks among the root's children: over the bare root,
+	// or outside it, it finds none
+	return m_rootWindow && getTargetWindow(point(x, y)) != nullptr;
 }
 
 }
