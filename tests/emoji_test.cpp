@@ -115,6 +115,97 @@ namespace
 		}
 	}
 
+	std::vector<wchar_t> utf16(const std::vector<uint32_t>& cps)
+	{
+		std::vector<wchar_t> text;
+		for (uint32_t c : cps)
+			if (c >= 0x10000)
+			{
+				c -= 0x10000;
+				text.push_back((wchar_t)(0xD800 + (c >> 10)));
+				text.push_back((wchar_t)(0xDC00 + (c & 0x3FF)));
+			}
+			else
+				text.push_back((wchar_t)c);
+		return text;
+	}
+
+	// An emoji the emoji font has no glyph for stays the font's own: the
+	// test font has U+1F600 alone, DejaVu Sans has U+1F602 as well.
+	void test_fallback(const std::string& root)
+	{
+		const std::vector<char> font = readFile(root + "font/DejaVuSans.ttf");
+		const std::vector<char> emoji = readFile(root + "font/test/emoji-colr.ttf");
+		gui::TextShaper shaper;
+		if (font.empty() || !shaper.setFont(font.data(), font.size(), 32.f))
+		{
+			check(false, "the font loads");
+			return;
+		}
+		const std::vector<wchar_t> text = utf16({ 0x1F600, 0x1F602, 0x1F600 });
+		const uint32_t own = shaper.shape(text.data(), text.size(), 0.f)->glyphs.size() == 3
+			? shaper.shape(text.data(), text.size(), 0.f)->glyphs[1].glyph : 0;
+		check(own != 0, "the font has a glyph for U+1F602");
+		check(shaper.setEmojiFont(emoji.data(), emoji.size(), nullptr, kBase), "the emoji font loads");
+		gui::ShapedTextPtr shaped = shaper.shape(text.data(), text.size(), 0.f);
+		check(shaped->glyphs.size() == 3, "three emoji are three glyphs");
+		if (shaped->glyphs.size() != 3)
+			return;
+		const gui::ShapedGlyph* g = shaped->glyphs.data();
+		check(g[0].glyph > kBase && g[2].glyph > kBase, "the emoji font draws the emoji it has");
+		check(g[1].glyph == own, "the font itself draws the one the emoji font lacks");
+		check(g[0].offset == 0 && g[1].offset == 2 && g[2].offset == 4, "each glyph keeps its place in the text");
+		// the font's glyph takes the room of its own width, and the next emoji follows it
+		check(g[1].advance > 16.f && g[1].x > g[0].x + 16.f, "the font's glyph stands after the first emoji");
+		check(g[2].x > g[1].x + g[1].advance - 0.01f && g[2].x < g[1].x + g[1].advance + 0.01f, "the next emoji stands right after it");
+		check(shaped->lines.size() == 1 && shaped->lines[0].advance > g[2].x + g[2].advance - 0.01f, "the line is as wide as its three glyphs");
+		// an emoji neither font has is still nothing
+		const std::vector<wchar_t> none = utf16({ 0x1F600, 0x1FAE8 });
+		gui::ShapedTextPtr two = shaper.shape(none.data(), none.size(), 0.f);
+		check(two->glyphs.size() == 2 && two->glyphs[1].glyph == 0, "an emoji no font has is no glyph");
+	}
+
+	// With the system's emoji font, where there is one: sequences stay
+	// whole, and the font itself takes none of their parts.
+	void test_system_sequences(const std::string& root)
+	{
+		const std::vector<char> font = readFile(root + "font/DejaVuSans.ttf");
+		gui::TextShaper shaper;
+		if (font.empty() || !shaper.setFont(font.data(), font.size(), 32.f))
+			return;
+		bool found = false;
+		for (const std::string& file : gui::Font::systemEmojiFonts())
+			if ((found = shaper.setEmojiFont(nullptr, 0, file.c_str(), kBase)))
+			{
+				printf("system emoji font: %s\n", file.c_str());
+				break;
+			}
+		if (!found)
+		{
+			printf("no system emoji font: sequences not checked\n");
+			return;
+		}
+		struct { const char* name; std::vector<uint32_t> cps; } cases[] = {
+			{ "a skin tone", { 0x1F44D, 0x1F3FD } },
+			{ "a heart with its emoji selector", { 0x2764, 0xFE0F } },
+			{ "a joined pair", { 0x1F468, 0x200D, 0x1F4BB } },
+		};
+		for (const auto& c : cases)
+		{
+			const std::vector<wchar_t> text = utf16(c.cps);
+			gui::ShapedTextPtr shaped = shaper.shape(text.data(), text.size(), 0.f);
+			size_t drawn = 0, ownGlyphs = 0;
+			for (const gui::ShapedGlyph& g : shaped->glyphs)
+			{
+				if (g.glyph && g.glyph < kBase) ++ownGlyphs;
+				if (g.glyph > kBase && g.advance > 0.f) ++drawn;
+			}
+			printf("%s: %zu glyphs, %zu wide ones of the emoji font, %zu of the font\n", c.name, shaped->glyphs.size(), drawn, ownGlyphs);
+			check(ownGlyphs == 0, "no part of a sequence goes to the font itself");
+			check(drawn == 1, "a sequence is one emoji");
+		}
+	}
+
 	// The sbix test font has a second, smaller size without the emoji, as
 	// Apple Color Emoji leaves glyphs out of some sizes: small text takes
 	// the picture of the size that has it.
@@ -305,6 +396,8 @@ int main(int argc, char** argv)
 	test_shaper(root, "emoji-sbix.ttf", false);
 	test_shaper(root, "emoji-sbix.ttf", true);
 	test_plain_glyph(root);
+	test_fallback(root);
+	test_system_sequences(root);
 	test_missing_size(root);
 	test_missing_file(root);
 	test_drawn(root, 1.f);

@@ -64,28 +64,6 @@ void FreeTypeFont::rasterize (uint32_t start_glyph, uint32_t end_glyph)
     rasterizeGlyphs (glyphs, false);
 }
 
-std::vector<std::string> FreeTypeFont::systemEmojiFonts ()
-{
-    std::vector<std::string> files;
-#if defined(__EMSCRIPTEN__)
-    // a page has no system fonts to read
-#elif defined(_WIN32)
-    const char* windows = getenv ("WINDIR");
-    files.push_back (std::string (windows && *windows ? windows : "C:\\Windows") + "\\Fonts\\seguiemj.ttf");
-#elif defined(__APPLE__)
-    files.push_back ("/System/Library/Fonts/Apple Color Emoji.ttc");
-#else
-    files.push_back ("/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf");
-    files.push_back ("/usr/share/fonts/noto/NotoColorEmoji.ttf");
-    files.push_back ("/usr/share/fonts/google-noto-color-emoji-fonts/Noto-COLRv1.ttf");
-    files.push_back ("/usr/share/fonts/google-noto-color-emoji-fonts/NotoColorEmoji.ttf");
-    files.push_back ("/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf");
-    files.push_back ("/usr/share/fonts/noto-color-emoji/NotoColorEmoji.ttf");
-    files.push_back ("/usr/share/fonts/noto-cjk/NotoColorEmoji.ttf");
-#endif
-    return files;
-}
-
 void FreeTypeFont::rasterizeEmoji (const std::vector<uint32_t>& glyphs)
 {
     const float to_units = 1.0f / m_pixelScale;

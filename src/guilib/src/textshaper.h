@@ -93,7 +93,9 @@ namespace gui
 		/// the caller keeps while the shaper lives, or, with no data, the
 		/// font file 'file' (mapped, not read: system emoji fonts are large).
 		/// Call after setFont. Its glyphs come back from shape() with
-		/// glyph_base added to their index. Returns false if it cannot be read.
+		/// glyph_base added to their index; an emoji it has no glyph for comes
+		/// back as the font's own glyph, where the font has one. Returns false
+		/// if it cannot be read.
 		bool setEmojiFont(const void* data, size_t size, const char* file, uint32_t glyph_base);
 		/// How many glyphs the emoji font has: 0 without one.
 		uint32_t emojiGlyphCount() const { return m_emojiGlyphs; }
@@ -126,6 +128,7 @@ namespace gui
 		skb_font_collection_t* m_collection = nullptr;
 		skb_temp_alloc_t* m_temp = nullptr;
 		skb_rasterizer_t* m_rasterizer = nullptr;	// made when a colour glyph is first drawn
+		uint32_t m_mainFont = 0;	// the font's handle
 		uint32_t m_selfEmoji = 0;	// the font itself, registered for emoji runs
 		uint32_t m_emojiFont = 0;	// the emoji font's handle, 0 without one
 		uint32_t m_emojiBase = 0;

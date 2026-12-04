@@ -90,6 +90,9 @@ namespace gui
 		/// Whether the font has a glyph for the character.
 		bool isCodepointAvailable (utf32 cp) const { return getCodepointGlyph(cp) != 0; }
 
+		/// The system's colour emoji font files to try, likeliest first.
+		static std::vector<std::string> systemEmojiFonts ();
+
 		/// True when a second, colour font draws this font's emoji.
 		bool hasEmojiFont () const { return m_emojiBase != 0xFFFFFFFFu; }
 

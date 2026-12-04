@@ -160,6 +160,7 @@ namespace gui
 		m_index.clear();
 		m_bytes = 0;
 		m_fallback = nullptr;
+		m_mainFont = 0;
 		m_selfEmoji = m_emojiFont = 0;
 		m_emojiBase = m_emojiGlyphs = 0;
 		if (m_collection)
@@ -180,8 +181,9 @@ namespace gui
 		if (!m_collection)
 			return false;
 		// the data stays the font's: nothing to free when Skribidi lets go
-		if (!skb_font_collection_add_font_from_data(m_collection, "font", data, size,
-				nullptr, nullptr, SKB_FONT_FAMILY_DEFAULT, nullptr))
+		m_mainFont = skb_font_collection_add_font_from_data(m_collection, "font", data, size,
+			nullptr, nullptr, SKB_FONT_FAMILY_DEFAULT, nullptr);
+		if (!m_mainFont)
 		{
 			skb_font_collection_destroy(m_collection);
 			m_collection = nullptr;
@@ -476,6 +478,11 @@ namespace gui
 		const skb_text_property_t* props = skb_layout_get_text_properties(layout);
 
 		result->glyphs.reserve(skb_layout_get_glyphs_count(layout));
+		// the font itself stands in for emoji the emoji font lacks
+		hb_font_t* main_font = m_emojiFont ? skb_font_get_hb_font(m_collection, m_mainFont) : nullptr;
+		const float main_scale = main_font ? m_emSize / (float)hb_face_get_upem(hb_font_get_face(main_font)) : 0.f;
+		struct Replaced { size_t glyph; float x; float wider; };
+		std::vector<Replaced> replaced;
 		for (int32_t li = 0; li < line_count; ++li)
 		{
 			const skb_layout_line_t& line = lines[li];
@@ -500,6 +507,7 @@ namespace gui
 					continue;
 				// the emoji font's glyphs follow the font's own in the glyph table
 				const uint32_t glyph_base = (m_emojiFont && run.font_handle == m_emojiFont) ? m_emojiBase : 0;
+				int32_t replaced_at = -1;
 				for (int32_t gi = run.glyph_range.start; gi < run.glyph_range.end; ++gi)
 				{
 					const skb_glyph_t& g = glyphs[gi];
@@ -512,6 +520,20 @@ namespace gui
 					out.y = g.offset_y - line.baseline;
 					out.advance = g.advance_x;
 					out.glyph = g.gid ? glyph_base + g.gid : 0;
+					// An emoji the emoji font has no glyph for is drawn by
+					// the font itself, where it has one: its glyph and its
+					// width take the missing glyph's place (once a character).
+					if (glyph_base && !g.gid && offset != replaced_at && main_font)
+					{
+						hb_codepoint_t own = 0;
+						if (hb_font_get_nominal_glyph(main_font, cps[offset], &own) && own)
+						{
+							replaced_at = offset;
+							out.glyph = own;
+							out.advance = hb_font_get_glyph_h_advance(main_font, own) * main_scale;
+							replaced.push_back(Replaced{ result->glyphs.size(), g.offset_x, out.advance - g.advance_x });
+						}
+					}
 					out.offset = toUnits(offset);
 					out.space = isSpace(cps[offset]);
 					result->glyphs.push_back(out);
@@ -522,6 +544,19 @@ namespace gui
 			}
 
 			shaped.glyphCount = (uint32_t)result->glyphs.size() - shaped.firstGlyph;
+			// what stands right of a replaced glyph moves by the difference
+			// between the two widths
+			if (!replaced.empty())
+			{
+				std::vector<float> at(shaped.glyphCount);
+				for (uint32_t i = 0; i < shaped.glyphCount; ++i)
+					at[i] = result->glyphs[shaped.firstGlyph + i].x;
+				for (const Replaced& r : replaced)
+					for (uint32_t i = 0; i < shaped.glyphCount; ++i)
+						if (shaped.firstGlyph + i != r.glyph && at[i] > r.x)
+							result->glyphs[shaped.firstGlyph + i].x += r.wider;
+				replaced.clear();
+			}
 			float right = 0.f;
 			if (left == FLT_MAX)
 				left = 0.f;

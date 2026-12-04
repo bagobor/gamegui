@@ -25,8 +25,6 @@ namespace gui
 		FreeTypeFont (const std::string& name, const std::string& filename, unsigned int size, Renderer& r,
 			const std::string& emoji = std::string());
 
-		/// The system's colour emoji font files to try, likeliest first.
-		static std::vector<std::string> systemEmojiFonts();
 		virtual ~FreeTypeFont();
 
 		void rasterize(uint32_t start_glyph, uint32_t end_glyph) override;

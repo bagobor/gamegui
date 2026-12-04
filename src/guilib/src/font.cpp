@@ -72,6 +72,28 @@ namespace gui
 		return bytes;
 	}
 
+	std::vector<std::string> Font::systemEmojiFonts ()
+	{
+		std::vector<std::string> files;
+#if defined(__EMSCRIPTEN__)
+		// a page has no system fonts to read
+#elif defined(_WIN32)
+		const char* windows = getenv ("WINDIR");
+		files.push_back (std::string (windows && *windows ? windows : "C:\\Windows") + "\\Fonts\\seguiemj.ttf");
+#elif defined(__APPLE__)
+		files.push_back ("/System/Library/Fonts/Apple Color Emoji.ttc");
+#else
+		files.push_back ("/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf");
+		files.push_back ("/usr/share/fonts/noto/NotoColorEmoji.ttf");
+		files.push_back ("/usr/share/fonts/google-noto-color-emoji-fonts/Noto-COLRv1.ttf");
+		files.push_back ("/usr/share/fonts/google-noto-color-emoji-fonts/NotoColorEmoji.ttf");
+		files.push_back ("/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf");
+		files.push_back ("/usr/share/fonts/noto-color-emoji/NotoColorEmoji.ttf");
+		files.push_back ("/usr/share/fonts/noto-cjk/NotoColorEmoji.ttf");
+#endif
+		return files;
+	}
+
 	void Font::setGlyphCount (uint32_t glyph_count, uint32_t emoji_count)
 	{
 		m_emojiBase = emoji_count ? glyph_count : 0xFFFFFFFFu;

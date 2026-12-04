@@ -87,9 +87,8 @@ A font file names the typeface, its size in points and, optionally, a colour fon
 A colour emoji keeps its own colours: the text's colour gives it only its transparency. Text
 effects follow its shape. Fonts with outline layers (COLR, versions 0 and 1) and with PNG pictures
 (sbix, CBDT) are read; a picture is scaled to the text's size. Emoji sequences (a flag, a family, a
-skin tone) are one picture when the emoji font has them. Once an emoji font is in use it draws every
-emoji: one it has no glyph for draws nothing, even where the font itself has a glyph, so a font you
-ship has to cover the emoji your text uses. The fonts in `bin/data/font` all ask for `system`.
+skin tone) are one picture when the emoji font has them. An emoji the emoji font has no glyph
+for is drawn by the font itself, in the text's colour, where the font has one. The fonts in `bin/data/font` all ask for `system`.
 
 **Imagery sections.** Controls that are drawn from images take a section such as `<FrameImagery>`
 or `<States>`. Its `imageset` attribute names an imageset in `bin/data/imageset` (`material`,
