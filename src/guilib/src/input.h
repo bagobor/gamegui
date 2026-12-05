@@ -1,5 +1,9 @@
 #pragma once
 
+#include "vector.h"
+
+#include <cstddef>
+
 namespace gui
 {
 

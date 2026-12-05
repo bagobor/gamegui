@@ -1,6 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
+#include <list>
+#include <map>
 
 namespace gui
 {

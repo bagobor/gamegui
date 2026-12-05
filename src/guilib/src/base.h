@@ -5,6 +5,8 @@
 #include <sstream>
 #include <deque>
 #include <algorithm> // std::remove, std::find in TreeNode
+#include <memory>
+#include <vector>
 
 template<typename T, typename U> 
 T lexical_cast(U in)
