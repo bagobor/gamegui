@@ -260,14 +260,15 @@ bool Automation::holds(Wait& w, std::string& detail)
 
 namespace
 {
-	// The first window in document order whose change of look is showing.
-	const WindowBase* transitioning(const WindowBase& wnd)
+	// The first window in document order whose change of look is showing:
+	// a state transition, or the fade between enabled and disabled.
+	const WindowBase* changingLook(const WindowBase& wnd)
 	{
-		if (wnd.isTransitioning())
+		if (wnd.isTransitioning() || wnd.isEnabledFading())
 			return &wnd;
 		for (const window_ptr& child : wnd.getChildren())
 		{
-			if (const WindowBase* found = transitioning(*child))
+			if (const WindowBase* found = changingLook(*child))
 				return found;
 		}
 		return nullptr;
@@ -276,8 +277,8 @@ namespace
 
 std::string Automation::busy() const
 {
-	if (const WindowBase* wnd = transitioning(m_system.getRootWindow()))
-		return pathOf(*wnd) + " is transitioning";
+	if (const WindowBase* wnd = changingLook(m_system.getRootWindow()))
+		return pathOf(*wnd) + (wnd->isTransitioning() ? " is transitioning" : " is fading between enabled and disabled");
 	if (m_system.isTouchScrolling())
 		return "a touch scroll is coasting";
 	if (m_system.pendingLayoutCount() > 0)

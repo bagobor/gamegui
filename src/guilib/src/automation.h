@@ -238,7 +238,7 @@ namespace gui
 		/// "Root.Btn: visible, disabled" (with ", focused" and a property's
 		/// text when they count), "<selector>: matches nothing",
 		/// "<selector>: no longer exists" once a window it matched is gone,
-		/// "idle", or "<path> is transitioning" and the like. A wait holds
+		/// "idle", or what still moves, as in "<path> is transitioning". A wait holds
 		/// no window: each check runs the selector again, so a window
 		/// destroyed meanwhile is simply not matched, and a new one is.
 		/// Returns the wait's id. A wait that cannot run (a selector that
@@ -251,9 +251,10 @@ namespace gui
 		void cancelWait(int id);
 
 		/// Nothing on the screen is moving by itself: no window's change of
-		/// look is showing (isTransitioning), no touch scroll coasts and no
-		/// layout waits for System::updateLayouts. A tooltip still to show
-		/// and a caret's blink do not count.
+		/// look is showing (isTransitioning), no window fades between
+		/// enabled and disabled (isEnabledFading), no touch scroll coasts
+		/// and no layout waits for System::updateLayouts. A tooltip still
+		/// to show and a caret's blink do not count.
 		bool isIdle() const;
 
 		/// listener hears every hook until removed. Adding one twice adds

@@ -366,6 +366,10 @@ namespace gui
 		const Easing& getTransitionEasing() const;
 		/// True while a change of look is still showing.
 		bool isTransitioning() const { return m_transition.isRunning(); }
+		/// True while the window fades between its enabled and disabled
+		/// looks (see isEnabled). The fade starts in the first frame drawn
+		/// after the change and takes as long as the window's transition.
+		bool isEnabledFading() const { return m_enabledFade.isRunning(); }
 		/// How far the change of look has come: 0 at its start, 1 when the
 		/// new look shows fully.
 		float shownWeight() const { return m_transition.weight(); }

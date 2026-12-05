@@ -1294,6 +1294,38 @@ namespace
 			"idle: the caret blinks on and did not hold it up");
 		CHECK(fx.tips->getText() == "0", "idle: nor did the tooltip still to show");
 	}
+
+	// A window turned disabled fades to its disabled look, from the next
+	// frame drawn: that is a change of look too, and idle waits for it.
+	void test_idle_waits_for_disabled_fade()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+		gui::WindowBase& label = *fx.clicks;
+		CHECK(fx.automation.isIdle() && !label.isEnabledFading(), "disabled fade: at rest");
+
+		label.setEnabled(false);
+		fx.frame(0.016f);
+		CHECK(label.isEnabledFading() && !label.isTransitioning(), "disabled fade: the label fades, with no state transition");
+		CHECK(!fx.automation.isIdle(), "disabled fade: not idle while it fades");
+
+		WaitRecord busy;
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 1, busy.callback());
+		bool fading = true;
+		WaitRecord rec;
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](bool ok, const std::string& detail) {
+			rec.callback()(ok, detail);
+			fading = label.isEnabledFading();
+		});
+		const int frames = framesUntil(fx, rec, 60);
+		if (!CHECK(busy.done && !busy.ok && busy.detail == "Root.Clicks is fading between enabled and disabled",
+				"disabled fade: a wait that ran out names the fading label"))
+			printf("  detail: %s\n", busy.detail.c_str());
+		if (!CHECK(rec.done && rec.ok && !fading && frames >= 8 && frames <= 10,
+				"disabled fade: idle once the 0.15 s fade has run out in steps"))
+			printf("  done %d, ok %d after %d frames: %s\n", rec.done, rec.ok, frames, rec.detail.c_str());
+	}
 }
 
 int main(int argc, char** argv)
@@ -1349,6 +1381,7 @@ int main(int argc, char** argv)
 	test_wait_target_destroyed();
 	test_wait_refused_and_cancelled();
 	test_idle_after_transition();
+	test_idle_waits_for_disabled_fade();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
