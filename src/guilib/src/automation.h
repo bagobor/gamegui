@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -55,6 +56,13 @@ namespace gui
 		/// The window with this id; null for an id never given or a window
 		/// since destroyed.
 		WindowBase* window(int id) const;
+
+		/// The windows the selector matches inside root (the root window
+		/// when null), in document order: every match when all, else the
+		/// first. The grammar is in selector.h. A selector that does not
+		/// parse finds nothing and sets error to "column N: ..."; one that
+		/// parses clears it.
+		std::vector<WindowBase*> query(const std::string& selector, WindowBase* root, bool all, std::string& error);
 
 		/// listener hears every hook until removed. Adding one twice adds
 		/// it once; either call may come from inside a hook.

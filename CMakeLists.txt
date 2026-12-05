@@ -583,6 +583,13 @@ if(GAMEGUI_BUILD_TESTS)
 	add_test(NAME automation_test COMMAND automation_test
 		${CMAKE_CURRENT_SOURCE_DIR}/bin/data ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
 
+	add_executable(selector_test tests/selector_test.cpp)
+	gamegui_warnings(selector_test)
+	target_include_directories(selector_test PRIVATE src/guilib)
+	target_link_libraries(selector_test PRIVATE guilib)
+	add_test(NAME selector_test COMMAND selector_test
+		${CMAKE_CURRENT_SOURCE_DIR}/bin/data ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
+
 	find_package(Threads REQUIRED)
 	add_executable(resource_manager_test tests/resource_manager_test.cpp)
 	gamegui_warnings(resource_manager_test)

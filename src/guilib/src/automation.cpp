@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "automation.h"
 
+#include "selector.h"
 #include "system.h"
 #include "window.h"
 
@@ -41,6 +42,14 @@ WindowBase* Automation::window(int id) const
 {
 	auto found = m_windows.find(id);
 	return found == m_windows.end() ? nullptr : found->second;
+}
+
+std::vector<WindowBase*> Automation::query(const std::string& selector, WindowBase* root, bool all, std::string& error)
+{
+	Selector parsed;
+	if (!parseSelector(selector, parsed, error))
+		return std::vector<WindowBase*>();
+	return matchSelector(m_system, parsed, root ? *root : m_system.getRootWindow(), all);
 }
 
 void Automation::addTreeListener(TreeObserver* listener)
