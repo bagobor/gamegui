@@ -1427,6 +1427,7 @@ namespace
 }
 void System::tick(float delta)
 {
+	delta = m_automation ? m_automation->tickDelta(delta) : delta;
 	m_clock += delta;
 	tickTouch(delta);
 	m_inTick = true;
@@ -1473,6 +1474,10 @@ void System::tick(float delta)
 			hideTooltip(m_containsMouse);
 		}
 	}
+
+	// the automation's waits see the frame as this tick left it
+	if (m_automation)
+		m_automation->afterTick();
 }
 
 bool System::draw()

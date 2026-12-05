@@ -178,7 +178,7 @@ ActionResult Automation::move(const Target& target)
 	const ActionResult checked = aim(target, host);
 	if (checked.ok)
 		sendMouseMove(m_system, host);
-	return checked;
+	return acted(checked);
 }
 
 ActionResult Automation::click(const Target& target, int button, int count)
@@ -188,9 +188,12 @@ ActionResult Automation::click(const Target& target, int button, int count)
 	if (count != 1 && count != 2)
 		return refused("a click is 1 or 2 presses, not " + std::to_string(count));
 
-	const ActionResult moved = move(target);
+	// moved here, not by move(): the click as a whole runs one step
+	point host;
+	const ActionResult moved = aim(target, host);
 	if (!moved.ok)
 		return moved;
+	sendMouseMove(m_system, host);
 
 	sendMouseButton(m_system, button, true);
 	sendMouseButton(m_system, button, false);
@@ -203,7 +206,7 @@ ActionResult Automation::click(const Target& target, int button, int count)
 		m_system.handle_event(e);
 		sendMouseButton(m_system, button, false);
 	}
-	return moved;
+	return acted(moved);
 }
 
 ActionResult Automation::buttonDown(int button)
@@ -211,7 +214,7 @@ ActionResult Automation::buttonDown(int button)
 	if (!isMouseButton(button))
 		return refused("unknown mouse button " + std::to_string(button));
 	sendMouseButton(m_system, button, true);
-	return ActionResult();
+	return acted(ActionResult());
 }
 
 ActionResult Automation::buttonUp(int button)
@@ -219,7 +222,7 @@ ActionResult Automation::buttonUp(int button)
 	if (!isMouseButton(button))
 		return refused("unknown mouse button " + std::to_string(button));
 	sendMouseButton(m_system, button, false);
-	return ActionResult();
+	return acted(ActionResult());
 }
 
 ActionResult Automation::wheel(int delta)
@@ -227,26 +230,26 @@ ActionResult Automation::wheel(int delta)
 	event e = makeEvent(event_mouse | mouse_wheel);
 	e.mouse.delta = delta;
 	m_system.handle_event(e);
-	return ActionResult();
+	return acted(ActionResult());
 }
 
 ActionResult Automation::key(EventArgs::Keys k)
 {
 	sendKey(m_system, k, true);
 	sendKey(m_system, k, false);
-	return ActionResult();
+	return acted(ActionResult());
 }
 
 ActionResult Automation::keyDown(EventArgs::Keys k)
 {
 	sendKey(m_system, k, true);
-	return ActionResult();
+	return acted(ActionResult());
 }
 
 ActionResult Automation::keyUp(EventArgs::Keys k)
 {
 	sendKey(m_system, k, false);
-	return ActionResult();
+	return acted(ActionResult());
 }
 
 ActionResult Automation::text(const std::string& utf8)
@@ -270,13 +273,13 @@ ActionResult Automation::text(const std::string& utf8)
 		e.text.code = code;
 		m_system.handle_event(e);
 	}
-	return ActionResult();
+	return acted(ActionResult());
 }
 
 ActionResult Automation::compose(const std::string& utf8)
 {
 	m_system.handleComposition(utf8);
-	return ActionResult();
+	return acted(ActionResult());
 }
 
 ActionResult Automation::touch(int id, touch_phase phase, const Target& target)
@@ -300,7 +303,7 @@ ActionResult Automation::touch(int id, touch_phase phase, const Target& target)
 	e.touch.x = host.x;
 	e.touch.y = host.y;
 	m_system.handle_event(e);
-	return checked;
+	return acted(checked);
 }
 
 ActionResult Automation::navigate(nav_code code)
@@ -318,7 +321,7 @@ ActionResult Automation::navigate(nav_code code)
 		e.type = event_navigate | event_key_up;
 		m_system.handle_event(e);
 	}
-	return ActionResult();
+	return acted(ActionResult());
 }
 
 }

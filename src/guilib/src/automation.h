@@ -1,9 +1,12 @@
 #pragma once
 
 #include "rect.h"
+#include "selector.h"
 #include "system.h"	// EventArgs, touch_phase, nav_code, button_left
 
 #include <cstddef>
+#include <functional>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -30,6 +33,45 @@ namespace gui
 		bool hasOffset = false;
 		point offset;
 	};
+
+	/// How the GUI's clock moves (Automation::setTimeMode).
+	enum class TimeMode
+	{
+		/// by the host's delta, as with no automation
+		Real,
+		/// only by the steps a client asks for, each of a fixed delta
+		Lockstep
+	};
+
+	/// What a wait waits for (Automation::wait). selector picks the first
+	/// window it matches in the whole GUI, in document order, every time
+	/// the wait is checked; Idle reads no selector.
+	struct WaitCondition
+	{
+		enum Kind
+		{
+			Attached,		///< the selector matches a window
+			Detached,		///< it matches none
+			Visible,		///< it matches a window that is shown (isShown)
+			Hidden,			///< it matches none, or one that is not shown
+			Enabled,		///< it matches a window that is enabled
+			Disabled,		///< it matches one that is disabled
+			Focused,		///< it matches the window with the focus
+			PropertyEquals,	///< it matches one whose property's text is value
+			LuaTruthy,		///< the Lua expression lua is truthy (not yet: see wait)
+			Idle			///< Automation::isIdle()
+		};
+
+		Kind kind = Attached;
+		std::string selector;
+		std::string property;
+		std::string value;
+		std::string lua;
+	};
+
+	/// How a wait ended: ok when its condition held, not ok when its frames
+	/// ran out or it could not run. detail is the state the wait saw last.
+	using WaitDone = std::function<void(bool ok, const std::string& detail)>;
 
 	/// Told when a window joins or leaves a parent, or is destroyed.
 	class TreeObserver
@@ -162,6 +204,58 @@ namespace gui
 		/// released.
 		ActionResult navigate(nav_code code);
 
+		// Time. In lockstep the system's clock moves only by steps of
+		// timeStep() seconds, one in each host frame (System::tick) while
+		// any is pending; a frame with none ticks with 0, whatever the
+		// host's delta. Each input call above that goes through runs one
+		// step, step() runs more, and a pending wait runs one in each frame
+		// until it ends. In real time the clock moves by the host's delta.
+
+		/// Lockstep turns the system's double-click timer off
+		/// (System::setDoubleClickTime 0), so that two clicks a step apart
+		/// stay two clicks; real time puts back the time it had. seconds is
+		/// lockstep's step; one that is not above 0 keeps the step there
+		/// was. While detached it changes nothing.
+		void setTimeMode(TimeMode mode, float seconds = 1.f / 60.f);
+		TimeMode timeMode() const { return m_timeMode; }
+		float timeStep() const { return m_timeStep; }
+		/// Runs frames more steps, one in each host frame. In real time it
+		/// counts host frames, which tick with the host's delta.
+		void step(unsigned frames);
+		/// Steps still to run: at least 1 in lockstep while a wait is
+		/// pending.
+		unsigned pendingSteps() const;
+		/// The delta System::tick ticks with, for the host's: called first
+		/// thing in each tick.
+		float tickDelta(float hostDelta);
+		/// Checks every pending wait: called last thing in each tick.
+		void afterTick();
+
+		/// Waits for cond, checked after each tick for up to timeoutFrames
+		/// ticks (at least one): done(true, state) once it holds,
+		/// done(false, state) when the frames run out. state is what the
+		/// wait saw last: the matched window's path and state, as in
+		/// "Root.Btn: visible, disabled" (with ", focused" and a property's
+		/// text when they count), "<selector>: matches nothing",
+		/// "<selector>: no longer exists" once a window it matched is gone,
+		/// "idle", or "<path> is transitioning" and the like. A wait holds
+		/// no window: each check runs the selector again, so a window
+		/// destroyed meanwhile is simply not matched, and a new one is.
+		/// Returns the wait's id. A wait that cannot run (a selector that
+		/// does not parse, a Lua wait until ScriptSystem::Evaluate is
+		/// there) calls done(false, why) before it returns, and its id is
+		/// 0. done may call wait, cancelWait and step.
+		int wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone done);
+		/// Drops a pending wait: its done is never called. An id that is
+		/// not pending is ignored.
+		void cancelWait(int id);
+
+		/// Nothing on the screen is moving by itself: no window's change of
+		/// look is showing (isTransitioning), no touch scroll coasts and no
+		/// layout waits for System::updateLayouts. A tooltip still to show
+		/// and a caret's blink do not count.
+		bool isIdle() const;
+
 		/// listener hears every hook until removed. Adding one twice adds
 		/// it once; either call may come from inside a hook.
 		void addTreeListener(TreeObserver* listener);
@@ -178,8 +272,12 @@ namespace gui
 		friend class System;
 
 		bool attached() const;
-		// The system took this automation's place away: drop every id.
+		// The system took this automation's place away: drop every id, and
+		// leave the time real.
 		void detached();
+
+		// An input call that went through runs one step in lockstep.
+		ActionResult acted(const ActionResult& result);
 
 		template <class Call> void notify(Call call);
 
@@ -204,5 +302,29 @@ namespace gui
 		// a listener removed during notify() leaves a null slot until it ends
 		std::vector<TreeObserver*> m_listeners;
 		int m_notifying = 0;
+
+		struct Wait
+		{
+			WaitCondition cond;
+			Selector selector;		// cond.selector, parsed
+			unsigned timeoutFrames = 0;
+			unsigned frames = 0;	// checks so far
+			bool matched = false;	// the selector matched a window at some check
+			WaitDone done;
+		};
+		// Whether the wait's condition holds now, with what it saw in detail.
+		bool holds(Wait& w, std::string& detail);
+		// What is still moving, as an Idle wait reports it; empty when idle.
+		std::string busy() const;
+
+		TimeMode m_timeMode = TimeMode::Real;
+		float m_timeStep = 1.f / 60.f;
+		unsigned m_steps = 0;
+		// the system's double-click time before lockstep turned it off
+		float m_savedDoubleClickTime = 0.f;
+
+		int m_nextWaitId = 1;
+		// by id, which is the order they were made in
+		std::map<int, Wait> m_waits;
 	};
 }

@@ -224,7 +224,12 @@ namespace gui
 
 		void init();
 
+		/// Moves the GUI's clock on by delta seconds and ticks the windows
+		/// that asked for it. An attached automation in lockstep sets the
+		/// delta itself (Automation::tickDelta) and checks its waits after.
 		void tick(float delta);
+		/// Seconds ticked so far.
+		double getClock() const { return m_clock; }
 		/// How many times draw() has run: a window not drawn in the last one
 		/// was off screen.
 		size_t getDrawCount() const { return m_drawCount; }

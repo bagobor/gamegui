@@ -1,9 +1,13 @@
 #include "stdafx.h"
 #include "automation.h"
 
+#include "properties.h"
 #include "selector.h"
 #include "system.h"
 #include "window.h"
+
+#include <cmath>
+#include <limits>
 
 namespace gui
 {
@@ -35,6 +39,12 @@ void Automation::detached()
 {
 	m_ids.clear();
 	m_windows.clear();
+	// the system's clock is the host's again: so is its double-click timer
+	if (m_timeMode == TimeMode::Lockstep)
+	{
+		m_timeMode = TimeMode::Real;
+		m_system.setDoubleClickTime(m_savedDoubleClickTime);
+	}
 }
 
 int Automation::nodeId(WindowBase& wnd)
@@ -85,6 +95,200 @@ Rect Automation::screenBox(const WindowBase& wnd) const
 	// transformToRootCoord only reads, though it is not declared const
 	const Rect& area = wnd.getArea();
 	return Rect(const_cast<WindowBase&>(wnd).transformToRootCoord(area.getPosition()), area.getSize());
+}
+
+void Automation::setTimeMode(TimeMode mode, float seconds)
+{
+	if (!attached())
+		return;
+	if (mode == TimeMode::Lockstep && seconds > 0.f && std::isfinite(seconds))
+		m_timeStep = seconds;
+	if (mode == m_timeMode)
+		return;
+	m_timeMode = mode;
+	if (mode == TimeMode::Lockstep)
+	{
+		m_savedDoubleClickTime = m_system.getDoubleClickTime();
+		m_system.setDoubleClickTime(0.f);
+	}
+	else
+		m_system.setDoubleClickTime(m_savedDoubleClickTime);
+}
+
+void Automation::step(unsigned frames)
+{
+	const unsigned room = std::numeric_limits<unsigned>::max() - m_steps;
+	m_steps += frames < room ? frames : room;
+}
+
+unsigned Automation::pendingSteps() const
+{
+	if (m_steps == 0 && m_timeMode == TimeMode::Lockstep && !m_waits.empty())
+		return 1;
+	return m_steps;
+}
+
+float Automation::tickDelta(float hostDelta)
+{
+	const bool stepping = pendingSteps() > 0;
+	if (m_steps > 0)
+		--m_steps;
+	if (m_timeMode == TimeMode::Real)
+		return hostDelta;
+	return stepping ? m_timeStep : 0.f;
+}
+
+ActionResult Automation::acted(const ActionResult& result)
+{
+	if (result.ok && m_timeMode == TimeMode::Lockstep)
+		step(1);
+	return result;
+}
+
+int Automation::wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone done)
+{
+	Wait w;
+	std::string why;
+	if (cond.kind == WaitCondition::LuaTruthy)
+		why = "Lua waits need ScriptSystem::Evaluate";
+	else if (cond.kind != WaitCondition::Idle && !parseSelector(cond.selector, w.selector, why))
+		why = cond.selector + ": " + why;
+	if (!why.empty())
+	{
+		if (done)
+			done(false, why);
+		return 0;
+	}
+
+	w.cond = cond;
+	w.timeoutFrames = timeoutFrames;
+	w.done = std::move(done);
+	const int id = m_nextWaitId++;
+	m_waits.emplace(id, std::move(w));
+	return id;
+}
+
+void Automation::cancelWait(int id)
+{
+	m_waits.erase(id);
+}
+
+void Automation::afterTick()
+{
+	// A done may start waits, cancel them or step. The ids are taken first
+	// and each is looked up again: a wait started meanwhile is checked from
+	// the next tick, and one cancelled meanwhile is not checked at all.
+	std::vector<int> ids;
+	ids.reserve(m_waits.size());
+	for (const auto& pending : m_waits)
+		ids.push_back(pending.first);
+
+	for (int id : ids)
+	{
+		auto found = m_waits.find(id);
+		if (found == m_waits.end())
+			continue;
+		Wait& w = found->second;
+		std::string detail;
+		const bool ok = holds(w, detail);
+		++w.frames;
+		if (!ok && w.frames < w.timeoutFrames)
+			continue;
+		WaitDone done = std::move(w.done);
+		m_waits.erase(found);
+		if (done)
+			done(ok, detail);
+	}
+}
+
+bool Automation::holds(Wait& w, std::string& detail)
+{
+	const WaitCondition& cond = w.cond;
+	if (cond.kind == WaitCondition::Idle)
+	{
+		detail = busy();
+		if (!detail.empty())
+			return false;
+		detail = "idle";
+		return true;
+	}
+
+	const std::vector<WindowBase*> found = matchSelector(m_system, w.selector, m_system.getRootWindow(), false);
+	if (found.empty())
+	{
+		detail = cond.selector + (w.matched ? ": no longer exists" : ": matches nothing");
+		return cond.kind == WaitCondition::Detached || cond.kind == WaitCondition::Hidden;
+	}
+	w.matched = true;
+
+	WindowBase& wnd = *found.front();
+	const bool shown = isShown(wnd);
+	const bool enabled = wnd.isEnabled();
+	const bool focused = m_system.getWindowWithFocus() == &wnd;
+	detail = pathOf(wnd) + (shown ? ": visible" : ": hidden") + (enabled ? ", enabled" : ", disabled");
+	if (focused)
+		detail += ", focused";
+
+	switch (cond.kind)
+	{
+	case WaitCondition::Attached: return true;
+	case WaitCondition::Visible: return shown;
+	case WaitCondition::Hidden: return !shown;
+	case WaitCondition::Enabled: return enabled;
+	case WaitCondition::Disabled: return !enabled;
+	case WaitCondition::Focused: return focused;
+	case WaitCondition::PropertyEquals:
+	{
+		const props::object_ref obj = windowProperties(wnd);
+		const props::property& p = obj.type().get(cond.property);
+		if (!p)
+		{
+			detail += ", no property " + cond.property;
+			return false;
+		}
+		const std::string text = propertyText(p, obj);
+		detail += ", " + cond.property + " = \"" + text + "\"";
+		return text == cond.value;
+	}
+	case WaitCondition::Detached:
+	case WaitCondition::LuaTruthy:
+	case WaitCondition::Idle:
+		break;
+	}
+	return false;
+}
+
+namespace
+{
+	// The first window in document order whose change of look is showing.
+	const WindowBase* transitioning(const WindowBase& wnd)
+	{
+		if (wnd.isTransitioning())
+			return &wnd;
+		for (const window_ptr& child : wnd.getChildren())
+		{
+			if (const WindowBase* found = transitioning(*child))
+				return found;
+		}
+		return nullptr;
+	}
+}
+
+std::string Automation::busy() const
+{
+	if (const WindowBase* wnd = transitioning(m_system.getRootWindow()))
+		return pathOf(*wnd) + " is transitioning";
+	if (m_system.isTouchScrolling())
+		return "a touch scroll is coasting";
+	if (m_system.pendingLayoutCount() > 0)
+		return "a layout waits to be solved";
+	// A running animator track (PR 51) will count here too.
+	return std::string();
+}
+
+bool Automation::isIdle() const
+{
+	return busy().empty();
 }
 
 void Automation::addTreeListener(TreeObserver* listener)

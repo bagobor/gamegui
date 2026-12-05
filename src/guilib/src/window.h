@@ -366,6 +366,9 @@ namespace gui
 		const Easing& getTransitionEasing() const;
 		/// True while a change of look is still showing.
 		bool isTransitioning() const { return m_transition.isRunning(); }
+		/// How far the change of look has come: 0 at its start, 1 when the
+		/// new look shows fully.
+		float shownWeight() const { return m_transition.weight(); }
 
 		bool isUnsubscribePending() { if(m_unsubscribePending) {m_unsubscribePending = false; return true;} return false; }
 
@@ -413,7 +416,6 @@ namespace gui
 		void syncVisualState();
 		int shownFrom() const { return m_transition.isRunning() ? m_transition.from() : m_transition.to(); }
 		int shownTo() const { return m_transition.to(); }
-		float shownWeight() const { return m_transition.weight(); }
 		/// Reads "transition" and "easing" from a control's imagery node.
 		void initTransition(xml::node& imagery);
 

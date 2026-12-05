@@ -6,10 +6,15 @@
 // Input: clicks, keys, text and touches at a window or a point; a window
 // target that is hidden, disabled or under another window gets nothing and
 // an error that names it.
+// Time: in lockstep the clock moves only by steps, so the same calls give
+// the same state however fast the host runs. Waits: a condition checked
+// after each tick until it holds or its frames run out, with the state last
+// seen; idle when no transition runs.
 // Arguments: the bin/data directory, then the tests/data directory.
 
 #include "guilib.h"
 #include "src/automation.h"
+#include "src/button.h"
 #include "src/checkbox.h"
 #include "src/editbox.h"
 #include "src/keynames.h"
@@ -20,7 +25,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -306,11 +313,8 @@ namespace
 		CHECK(fx.system.automation() == nullptr, "detached: destroying a window after the automation went is safe");
 	}
 
-	// automation/input.xml: a panel Root at 20 20 with a button Btn that
-	// counts its clicks in Clicks and its double clicks in Doubles, an edit
-	// box, a check box, a scroll pane with a button Far out of its view and
-	// a hidden frame window Cover over the button.
-	struct InputFixture
+	// A system as a host runs it, with an automation attached.
+	struct HostFixture
 	{
 		CollectingLog log;
 		NullDevice device;
@@ -318,20 +322,11 @@ namespace
 		gui::Renderer renderer;
 		gui::System system;
 		gui::Automation automation;
-		gui::WindowBase* root = nullptr;
-		gui::WindowBase* btn = nullptr;
-		gui::Label* clicks = nullptr;
-		gui::Label* doubles = nullptr;
-		gui::Editbox* edit = nullptr;
-		gui::Checkbox* check = nullptr;
-		gui::ScrollPane* pane = nullptr;
-		gui::WindowBase* farButton = nullptr;
-		gui::WindowBase* cover = nullptr;
 
 		/// originalPerViewport: GUI units per unit of the viewport the host's
 		/// events are in; 1 as most hosts set it, 0.5 for a viewport twice
 		/// the original size.
-		explicit InputFixture(float originalPerViewport = 1.f)
+		explicit HostFixture(float originalPerViewport = 1.f)
 			: fs(std::make_shared<TestDataFilesystem>(g_root, g_testRoot, "automation/"))
 			, renderer(device, fs)
 			, system(renderer, "default", nullptr, log)
@@ -345,10 +340,32 @@ namespace
 			system.handle_event(resized);
 		}
 
-		~InputFixture()
+		~HostFixture()
 		{
 			if (!log.errors.empty())
 				CHECK(false, "no errors logged");
+		}
+	};
+
+	// automation/input.xml: a panel Root at 20 20 with a button Btn that
+	// counts its clicks in Clicks and its double clicks in Doubles, an edit
+	// box, a check box, a scroll pane with a button Far out of its view and
+	// a hidden frame window Cover over the button.
+	struct InputFixture : HostFixture
+	{
+		gui::WindowBase* root = nullptr;
+		gui::WindowBase* btn = nullptr;
+		gui::Label* clicks = nullptr;
+		gui::Label* doubles = nullptr;
+		gui::Editbox* edit = nullptr;
+		gui::Checkbox* check = nullptr;
+		gui::ScrollPane* pane = nullptr;
+		gui::WindowBase* farButton = nullptr;
+		gui::WindowBase* cover = nullptr;
+
+		explicit InputFixture(float originalPerViewport = 1.f)
+			: HostFixture(originalPerViewport)
+		{
 		}
 
 		bool load()
@@ -776,6 +793,507 @@ namespace
 			CHECK(!gui::keyFromName(name, key) && key == gui::EventArgs::K_CANCEL, what.c_str());
 		}
 	}
+
+	// one lockstep step, in seconds, as the system's clock adds it up
+	const double kStep = static_cast<double>(1.f / 60.f);
+
+	// automation/time.xml: a panel Root with a button Btn whose change of
+	// look takes 0.2 s and that counts its clicks in Clicks and its double
+	// clicks in Doubles, an edit box Edit whose caret blinks, a button Tip
+	// with a tooltip that counts its showings in Tips, and a label Late,
+	// hidden, that its own script shows once 0.1 s have ticked.
+	struct TimeFixture : HostFixture
+	{
+		gui::Button* btn = nullptr;
+		gui::Label* clicks = nullptr;
+		gui::Label* doubles = nullptr;
+		gui::Editbox* edit = nullptr;
+		gui::WindowBase* tip = nullptr;
+		gui::Label* tips = nullptr;
+		gui::WindowBase* late = nullptr;
+
+		TimeFixture()
+		{
+			// a host whose platform reports no double clicks turns the library's timer on
+			system.setDoubleClickTime(0.4f);
+		}
+
+		bool load()
+		{
+			if (!CHECK(system.loadXml("automation/time.xml") != nullptr, "loads automation/time.xml"))
+				return false;
+			btn = dynamic_cast<gui::Button*>(system.find("Root.Btn"));
+			clicks = dynamic_cast<gui::Label*>(system.find("Root.Clicks"));
+			doubles = dynamic_cast<gui::Label*>(system.find("Root.Doubles"));
+			edit = dynamic_cast<gui::Editbox*>(system.find("Root.Edit"));
+			tip = system.find("Root.Tip");
+			tips = dynamic_cast<gui::Label*>(system.find("Root.Tips"));
+			late = system.find("Root.Late");
+			// drawn once, the windows know their looks: a change from here on is animated
+			system.draw();
+			return CHECK(btn && clicks && doubles && edit && tip && tips && late, "the time layout has its windows");
+		}
+
+		// one host frame: a tick of the host's delta, then a draw
+		void frame(float hostDelta)
+		{
+			system.tick(hostDelta);
+			system.draw();
+		}
+	};
+
+	// How a wait ended.
+	struct WaitRecord
+	{
+		bool done = false;
+		bool ok = false;
+		int calls = 0;
+		std::string detail;
+
+		gui::WaitDone callback()
+		{
+			return [this](bool success, const std::string& state) {
+				done = true;
+				ok = success;
+				detail = state;
+				++calls;
+			};
+		}
+	};
+
+	gui::WaitCondition condition(gui::WaitCondition::Kind kind, const std::string& selector)
+	{
+		gui::WaitCondition c;
+		c.kind = kind;
+		c.selector = selector;
+		return c;
+	}
+
+	// Host frames until the wait is done, at most limit of them: how many ran.
+	int framesUntil(TimeFixture& fx, const WaitRecord& rec, int limit, float hostDelta = 0.016f)
+	{
+		int frames = 0;
+		while (!rec.done && frames < limit)
+		{
+			fx.frame(hostDelta);
+			++frames;
+		}
+		return frames;
+	}
+
+	// In lockstep the host's frames move nothing by themselves: a click runs
+	// one step, and the button's transition stands where that step left it.
+	void test_lockstep_freezes()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+		CHECK(fx.automation.timeMode() == gui::TimeMode::Lockstep && fx.automation.timeStep() == 1.f / 60.f
+				&& fx.automation.pendingSteps() == 0,
+			"lockstep: steps of 1/60 s, none pending");
+
+		const double start = fx.system.getClock();
+		const gui::ActionResult clicked = fx.automation.click(on(fx.btn));
+		CHECK(clicked.ok && fx.btn->isTransitioning() && fx.automation.pendingSteps() == 1,
+			"lockstep: a click starts the button's transition and runs one step");
+		fx.frame(0.016f);
+		const float weight = fx.btn->shownWeight();
+		CHECK(fx.automation.pendingSteps() == 0 && fx.system.getClock() - start == kStep,
+			"lockstep: the next frame runs the step");
+
+		for (int i = 0; i < 1000; ++i)
+			fx.frame(0.016f);
+		if (!CHECK(fx.btn->isTransitioning() && weight > 0.f && fx.btn->shownWeight() == weight,
+				"lockstep: 1000 frames later the transition stands where the step left it"))
+			printf("  weight %g after the step, %g now\n", static_cast<double>(weight), static_cast<double>(fx.btn->shownWeight()));
+		CHECK(fx.system.getClock() - start == kStep, "lockstep: and the clock has not moved");
+	}
+
+	// The tooltip's delay is time too.
+	void test_lockstep_tooltip()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+		CHECK(fx.automation.move(on(fx.tip)).ok, "tooltip: the pointer rests on the button");
+		for (int i = 0; i < 1000; ++i)
+			fx.frame(0.016f);
+		CHECK(fx.tips->getText() == "0", "tooltip: 1000 frames with no steps show no tooltip");
+		fx.automation.step(130);
+		for (int i = 0; i < 130; ++i)
+			fx.frame(0.016f);
+		CHECK(fx.tips->getText() == "1", "tooltip: its 2 s delay ran out in steps");
+	}
+
+	void test_lockstep_step_exact()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+		const double start = fx.system.getClock();
+		fx.automation.step(12);
+		CHECK(fx.automation.pendingSteps() == 12, "step exact: 12 steps pending");
+
+		std::mt19937 random(7);
+		std::uniform_real_distribution<float> hostDelta(0.001f, 0.1f);
+		for (int i = 0; i < 12; ++i)
+			fx.frame(hostDelta(random));
+		const double ran = fx.system.getClock() - start;
+		if (!CHECK(fx.automation.pendingSteps() == 0 && ran == 12.0 * kStep && fabs(ran - 12.0 / 60.0) < 1e-6,
+				"step exact: 12 frames of any length run 12/60 s"))
+			printf("  the clock moved %.9f s\n", ran);
+		fx.frame(0.05f);
+		CHECK(fx.system.getClock() - start == ran, "step exact: with no step left the clock stands");
+
+		// a step that is not above 0 keeps the one there was
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep, 0.f);
+		CHECK(fx.automation.timeStep() == 1.f / 60.f, "step exact: a step of 0 is not taken");
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep, 0.05f);
+		fx.automation.step(1);
+		fx.frame(0.016f);
+		CHECK(fx.automation.timeStep() == 0.05f && fabs(fx.system.getClock() - start - ran - 0.05) < 1e-9,
+			"step exact: a step of 0.05 s runs 0.05 s");
+
+		// in real time the clock moves by the host's delta, and step counts frames
+		fx.automation.setTimeMode(gui::TimeMode::Real);
+		const double before = fx.system.getClock();
+		fx.automation.step(2);
+		fx.frame(0.03f);
+		CHECK(fabs(fx.system.getClock() - before - 0.03) < 1e-6 && fx.automation.pendingSteps() == 1,
+			"real time: the host's delta moves the clock, and a step counts a frame");
+	}
+
+	// The same commands give the same frame however fast the host runs.
+	void test_transition_same_state_every_run()
+	{
+		const float hostDeltas[2] = { 0.004f, 0.1f };
+		const int frames[2] = { 50, 7 };
+		float weights[2] = { -1.f, -2.f };
+		bool moving[2] = { false, false };
+		for (int run = 0; run < 2; ++run)
+		{
+			TimeFixture fx;
+			if (!fx.load()) return;
+			fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+			fx.automation.click(on(fx.btn));
+			fx.automation.step(6);
+			for (int i = 0; i < frames[run]; ++i)
+				fx.frame(hostDeltas[run]);
+			weights[run] = fx.btn->shownWeight();
+			moving[run] = fx.btn->isTransitioning();
+		}
+		if (!CHECK(moving[0] && moving[1] && weights[0] == weights[1],
+				"same state: 50 frames of 4 ms and 7 of 100 ms leave the transition at the same point"))
+			printf("  weights %g and %g\n", static_cast<double>(weights[0]), static_cast<double>(weights[1]));
+	}
+
+	void test_no_double_click_in_lockstep()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+		CHECK(fx.system.getDoubleClickTime() == 0.f, "no double click: lockstep turns the timer off");
+
+		const gui::ActionResult first = fx.automation.click(on(fx.btn));
+		fx.frame(0.016f);
+		const gui::ActionResult second = fx.automation.click(on(fx.btn));
+		fx.frame(0.016f);
+		if (!CHECK(first.ok && second.ok && fx.clicks->getText() == "2" && fx.doubles->getText() == "0",
+				"no double click: two clicks a step apart are two clicks"))
+			printf("  clicks %s, doubles %s\n", fx.clicks->getText().c_str(), fx.doubles->getText().c_str());
+		CHECK(fx.automation.click(on(fx.btn), gui::button_left, 2).ok && fx.doubles->getText() == "1",
+			"no double click: a click of count 2 is one");
+
+		// lockstep again keeps the time it saved first
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+		fx.automation.setTimeMode(gui::TimeMode::Real);
+		CHECK(fx.system.getDoubleClickTime() == 0.4f, "no double click: real time puts the timer back");
+		fx.automation.click(on(fx.btn));
+		fx.automation.click(on(fx.btn));
+		CHECK(fx.doubles->getText() == "2", "no double click: and two quick clicks are a double click again");
+
+		// an automation that goes while in lockstep gives the timer back too
+		Fixture plain;
+		plain.system.setDoubleClickTime(0.4f);
+		{
+			gui::Automation gone(plain.system);
+			gone.setTimeMode(gui::TimeMode::Lockstep);
+			CHECK(plain.system.getDoubleClickTime() == 0.f, "no double click: another automation in lockstep");
+		}
+		CHECK(plain.system.getDoubleClickTime() == 0.4f, "no double click: destroyed, it puts the timer back");
+	}
+
+	// In lockstep each input call that goes through runs one step.
+	void test_lockstep_input_steps()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		CHECK(fx.automation.click(on(fx.btn)).ok && fx.automation.pendingSteps() == 0, "input steps: none in real time");
+
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+		struct Call
+		{
+			const char* name;
+			std::function<gui::ActionResult()> run;
+		};
+		gui::Automation& a = fx.automation;
+		gui::WindowBase* btn = fx.btn;
+		const Call calls[] = {
+			{ "move", [&] { return a.move(on(btn)); } },
+			{ "click", [&] { return a.click(on(btn)); } },
+			{ "buttonDown", [&] { return a.buttonDown(gui::button_left); } },
+			{ "buttonUp", [&] { return a.buttonUp(gui::button_left); } },
+			{ "wheel", [&] { return a.wheel(-1); } },
+			{ "key", [&] { return a.key(gui::EventArgs::K_TAB); } },
+			{ "keyDown", [&] { return a.keyDown(gui::EventArgs::K_SHIFT); } },
+			{ "keyUp", [&] { return a.keyUp(gui::EventArgs::K_SHIFT); } },
+			{ "text", [&] { return a.text("a"); } },
+			{ "compose", [&] { return a.compose(""); } },
+			{ "touch began", [&] { return a.touch(1, gui::touch_began, on(btn)); } },
+			{ "touch ended", [&] { return a.touch(1, gui::touch_ended, on(btn)); } },
+			{ "navigate", [&] { return a.navigate(gui::nav_down); } },
+		};
+		for (const Call& call : calls)
+		{
+			const unsigned before = a.pendingSteps();
+			const gui::ActionResult result = call.run();
+			if (!CHECK(result.ok && a.pendingSteps() == before + 1, (std::string("input steps: ") + call.name + " runs one").c_str()))
+				printf("  error: %s; steps %u, then %u\n", result.error.c_str(), before, a.pendingSteps());
+		}
+
+		const unsigned before = a.pendingSteps();
+		fx.btn->setVisible(false);
+		CHECK(!a.click(on(fx.btn)).ok && !a.buttonDown(7).ok && a.pendingSteps() == before,
+			"input steps: a refused call runs none");
+	}
+
+	// Every kind of condition, met.
+	void test_wait_kinds()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+		fx.tip->setEnabled(false);
+		fx.edit->setInputFocus(true);
+
+		struct Case
+		{
+			gui::WaitCondition cond;
+			std::string detail;
+			WaitRecord rec;
+		};
+		gui::WaitCondition text = condition(gui::WaitCondition::PropertyEquals, "#Clicks");
+		text.property = "Text";
+		text.value = "0";
+		Case cases[] = {
+			{ condition(gui::WaitCondition::Attached, "#Btn"), "Root.Btn: visible, enabled", {} },
+			{ condition(gui::WaitCondition::Detached, "#Nope"), "#Nope: matches nothing", {} },
+			{ condition(gui::WaitCondition::Visible, "Button#Btn"), "Root.Btn: visible, enabled", {} },
+			{ condition(gui::WaitCondition::Hidden, "#Late"), "Root.Late: hidden, enabled", {} },
+			{ condition(gui::WaitCondition::Hidden, "#Nope"), "#Nope: matches nothing", {} },
+			{ condition(gui::WaitCondition::Enabled, "#Btn"), "Root.Btn: visible, enabled", {} },
+			{ condition(gui::WaitCondition::Disabled, "#Tip"), "Root.Tip: visible, disabled", {} },
+			{ condition(gui::WaitCondition::Focused, "Editbox"), "Root.Edit: visible, enabled, focused", {} },
+			{ text, "Root.Clicks: visible, enabled, Text = \"0\"", {} },
+			{ condition(gui::WaitCondition::Idle, ""), "idle", {} },
+		};
+		for (Case& c : cases)
+			CHECK(fx.automation.wait(c.cond, 1, c.rec.callback()) > 0, "wait kinds: a wait starts");
+		CHECK(fx.automation.pendingSteps() == 1, "wait kinds: the waits keep one step pending");
+		fx.frame(0.016f);
+		for (const Case& c : cases)
+		{
+			if (!CHECK(c.rec.done && c.rec.ok && c.rec.calls == 1 && c.rec.detail == c.detail,
+					("wait kinds: " + c.detail).c_str()))
+				printf("  done %d, ok %d, detail: %s\n", c.rec.done, c.rec.ok, c.rec.detail.c_str());
+		}
+		CHECK(fx.automation.pendingSteps() == 0 && fx.system.getClock() == kStep, "wait kinds: they took one step");
+	}
+
+	void test_wait_visible_completes()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		if (!CHECK(!fx.late->getVisible(), "wait visible: Late starts hidden")) return;
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+
+		WaitRecord rec;
+		const int id = fx.automation.wait(condition(gui::WaitCondition::Visible, "#Late"), 30, rec.callback());
+		CHECK(id > 0 && !rec.done && fx.automation.pendingSteps() == 1, "wait visible: it waits, with a step pending");
+		// the host's frames are short, but each one runs a step of 1/60 s
+		const int frames = framesUntil(fx, rec, 30, 0.001f);
+		if (!CHECK(rec.done && rec.ok && rec.calls == 1 && frames >= 6 && frames <= 7,
+				"wait visible: done once the script showed Late after 0.1 s, within 7 steps"))
+			printf("  done %d, ok %d after %d frames: %s\n", rec.done, rec.ok, frames, rec.detail.c_str());
+		CHECK(rec.detail == "Root.Late: visible, enabled", "wait visible: the detail is what it saw");
+		CHECK(fx.late->getVisible() && fx.system.getClock() == frames * kStep, "wait visible: every frame was one step");
+		fx.frame(0.016f);
+		CHECK(fx.automation.pendingSteps() == 0 && fx.system.getClock() == frames * kStep, "wait visible: then time stands");
+	}
+
+	void test_wait_times_out_with_state()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.btn->setEnabled(false);
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+
+		WaitRecord rec;
+		fx.automation.wait(condition(gui::WaitCondition::Enabled, "#Btn"), 5, rec.callback());
+		const int frames = framesUntil(fx, rec, 20);
+		if (!CHECK(rec.done && !rec.ok && rec.calls == 1 && frames == 5 && rec.detail == "Root.Btn: visible, disabled",
+				"timeout: after 5 frames, with the state last seen"))
+			printf("  done %d, ok %d after %d frames: %s\n", rec.done, rec.ok, frames, rec.detail.c_str());
+
+		WaitRecord nothing;
+		fx.automation.wait(condition(gui::WaitCondition::Visible, "#Nope"), 3, nothing.callback());
+		framesUntil(fx, nothing, 20);
+		CHECK(nothing.done && !nothing.ok && nothing.detail == "#Nope: matches nothing",
+			"timeout: a selector that never matched says so");
+
+		gui::WaitCondition text = condition(gui::WaitCondition::PropertyEquals, "#Clicks");
+		text.property = "Text";
+		text.value = "5";
+		WaitRecord other;
+		fx.automation.wait(text, 2, other.callback());
+		framesUntil(fx, other, 20);
+		CHECK(other.done && !other.ok && other.detail == "Root.Clicks: visible, enabled, Text = \"0\"",
+			"timeout: a property's text other than the one waited for");
+
+		text.property = "Nope";
+		WaitRecord missing;
+		fx.automation.wait(text, 2, missing.callback());
+		framesUntil(fx, missing, 20);
+		CHECK(missing.done && !missing.ok && missing.detail == "Root.Clicks: visible, enabled, no property Nope",
+			"timeout: a property the window does not have");
+	}
+
+	// A wait names no window, only a selector: a window destroyed while it
+	// waits is simply not found again.
+	void test_wait_target_destroyed()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.btn->setEnabled(false);
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+
+		WaitRecord enabled, detached;
+		fx.automation.wait(condition(gui::WaitCondition::Enabled, "#Btn"), 10, enabled.callback());
+		fx.automation.wait(condition(gui::WaitCondition::Detached, "#Btn"), 10, detached.callback());
+		fx.frame(0.016f);
+		CHECK(!enabled.done && !detached.done, "destroyed: both waits see the disabled button");
+
+		destroy(fx.btn);
+		fx.btn = nullptr;
+		const int frames = framesUntil(fx, enabled, 20);
+		CHECK(detached.done && detached.ok && detached.detail == "#Btn: no longer exists",
+			"destroyed: a Detached wait is done");
+		if (!CHECK(enabled.done && !enabled.ok && enabled.detail == "#Btn: no longer exists" && frames == 9,
+				"destroyed: the Enabled wait waits out its frames, then says the button is gone"))
+			printf("  done %d, ok %d after %d more frames: %s\n", enabled.done, enabled.ok, frames, enabled.detail.c_str());
+
+		// a window that comes back under the selector is found afresh
+		fx.tip->setEnabled(false);
+		WaitRecord back;
+		fx.automation.wait(condition(gui::WaitCondition::Enabled, "#Tip"), 10, back.callback());
+		fx.frame(0.016f);
+		destroy(fx.tip);
+		fx.tip = nullptr;
+		fx.frame(0.016f);
+		CHECK(!back.done, "destroyed: a wait for a window that went keeps waiting");
+		CHECK(fx.system.createWindow(fx.system.find("Root"), "Tip", "Button") != nullptr, "destroyed: a new Tip is made");
+		fx.frame(0.016f);
+		CHECK(back.done && back.ok && back.detail == "Root.Tip: visible, enabled", "destroyed: and the wait finds the new one");
+	}
+
+	void test_wait_refused_and_cancelled()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+
+		// a wait that cannot run ends before wait() returns
+		WaitRecord bad;
+		const int badId = fx.automation.wait(condition(gui::WaitCondition::Attached, "#"), 10, bad.callback());
+		if (!CHECK(badId == 0 && bad.done && !bad.ok && bad.detail.compare(0, 10, "#: column ") == 0,
+				"refused: a selector that does not parse"))
+			printf("  id %d: %s\n", badId, bad.detail.c_str());
+		gui::WaitCondition lua;
+		lua.kind = gui::WaitCondition::LuaTruthy;
+		lua.lua = "true";
+		WaitRecord luaRec;
+		CHECK(fx.automation.wait(lua, 10, luaRec.callback()) == 0 && luaRec.done && !luaRec.ok
+				&& luaRec.detail == "Lua waits need ScriptSystem::Evaluate",
+			"refused: Lua waits are not there yet");
+		CHECK(fx.automation.pendingSteps() == 0, "refused: they keep no step pending");
+
+		// a cancelled wait is never heard of again, and time stands without it
+		WaitRecord cancelled;
+		const int id = fx.automation.wait(condition(gui::WaitCondition::Visible, "#Late"), 30, cancelled.callback());
+		fx.frame(0.016f);
+		fx.automation.cancelWait(id);
+		CHECK(fx.automation.pendingSteps() == 0, "cancelled: no step pending");
+		for (int i = 0; i < 20; ++i)
+			fx.frame(0.016f);
+		CHECK(!cancelled.done && fx.system.getClock() == kStep, "cancelled: not called, and the clock stood");
+		fx.automation.cancelWait(id);
+		fx.automation.cancelWait(12345);
+
+		// a done may start a wait, cancel one and step
+		WaitRecord first, second, third;
+		int thirdId = 0;
+		fx.automation.wait(condition(gui::WaitCondition::Attached, "#Btn"), 5, [&](bool ok, const std::string& detail) {
+			first.callback()(ok, detail);
+			fx.automation.cancelWait(thirdId);
+			fx.automation.wait(condition(gui::WaitCondition::Attached, "#Tip"), 5, second.callback());
+			fx.automation.step(3);
+		});
+		thirdId = fx.automation.wait(condition(gui::WaitCondition::Attached, "#Btn"), 5, third.callback());
+		fx.frame(0.016f);
+		CHECK(first.done && first.ok && !third.done && !second.done && fx.automation.pendingSteps() == 3,
+			"re-entry: the first done cancelled the third, started the second and asked for 3 steps");
+		fx.frame(0.016f);
+		CHECK(second.done && second.ok && !third.done && fx.automation.pendingSteps() == 2,
+			"re-entry: the second is done on the next frame");
+	}
+
+	// Idle: no transition runs. A tooltip waiting to show and a blinking
+	// caret do not count.
+	void test_idle_after_transition()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+		CHECK(fx.automation.isIdle(), "idle: at rest");
+
+		CHECK(fx.automation.click(on(fx.btn)).ok && fx.automation.click(on(fx.edit)).ok
+				&& fx.automation.move(on(fx.tip)).ok,
+			"idle: the button and the edit box clicked, the pointer rests on Tip");
+		CHECK(!fx.automation.isIdle(), "idle: not while their looks change");
+
+		WaitRecord busy;
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 1, busy.callback());
+		bool moving = true;
+		WaitRecord rec;
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](bool ok, const std::string& detail) {
+			rec.callback()(ok, detail);
+			moving = fx.btn->isTransitioning() || fx.edit->isTransitioning() || fx.tip->isTransitioning();
+		});
+		const int frames = framesUntil(fx, rec, 60);
+		const std::string transitioning = " is transitioning";
+		if (!CHECK(busy.done && !busy.ok && busy.detail.size() > transitioning.size()
+				&& busy.detail.compare(busy.detail.size() - transitioning.size(), transitioning.size(), transitioning) == 0,
+				"idle: a wait that ran out names a window still changing its look"))
+			printf("  detail: %s\n", busy.detail.c_str());
+		if (!CHECK(rec.done && rec.ok && rec.detail == "idle" && !moving, "idle: done once no transition runs"))
+			printf("  done %d, ok %d after %d frames: %s\n", rec.done, rec.ok, frames, rec.detail.c_str());
+		// the transitions of 0.15 s ran out after 9 steps
+		if (!CHECK(frames >= 8 && frames <= 12, "idle: not before the transitions could end"))
+			printf("  %d frames\n", frames);
+		CHECK(fx.system.getWindowWithFocus() == fx.edit && fx.edit->getCaretBlink() > 0.f,
+			"idle: the caret blinks on and did not hold it up");
+		CHECK(fx.tips->getText() == "0", "idle: nor did the tooltip still to show");
+	}
 }
 
 int main(int argc, char** argv)
@@ -819,6 +1337,18 @@ int main(int argc, char** argv)
 	test_touch_scrolls();
 	test_buttons_wheel_navigate();
 	test_key_names();
+	test_lockstep_freezes();
+	test_lockstep_tooltip();
+	test_lockstep_step_exact();
+	test_transition_same_state_every_run();
+	test_no_double_click_in_lockstep();
+	test_lockstep_input_steps();
+	test_wait_kinds();
+	test_wait_visible_completes();
+	test_wait_times_out_with_state();
+	test_wait_target_destroyed();
+	test_wait_refused_and_cancelled();
+	test_idle_after_transition();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
