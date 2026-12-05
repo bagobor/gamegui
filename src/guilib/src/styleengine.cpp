@@ -183,8 +183,38 @@ namespace gui
 	{
 		++m_generation;
 		m_matches.clear();
-		// the tooltip, the menu and the drag container are the root's children
-		queueTree(m_system.getRootWindow());
+		// the scheme's sheets load before the root exists; the root's
+		// children are matched as they join it
+		if (WindowBase* root = m_system.rootWindow())
+			queueTree(*root);	// the tooltip, the menu and the drag container are its children
+	}
+
+	void StyleEngine::setVar(const std::string& name, const std::string& text)
+	{
+		std::unordered_map<std::string, std::string>::iterator it = m_vars.find(name);
+		if (it != m_vars.end() && it->second == text)
+			return;
+		m_vars[name] = text;
+		bool used = false;
+		for (const Layer& l : m_layers)
+			for (const std::shared_ptr<StyleSheet>& sheet : l.sheets)
+				used = used || sheet->usesVariable(name);
+		if (!used)
+			return;
+		++m_generation;
+		m_matches.clear();
+		// a window with no style data matched no rule: no variable reaches it
+		for (WindowBase* w : m_styled)
+			queue(*w, true);
+	}
+
+	bool StyleEngine::getVar(const std::string& name, std::string& text) const
+	{
+		std::unordered_map<std::string, std::string>::const_iterator it = m_vars.find(name);
+		if (it == m_vars.end())
+			return false;
+		text = it->second;
+		return true;
 	}
 
 	void StyleEngine::windowReady(WindowBase& wnd)
@@ -202,6 +232,7 @@ namespace gui
 			m_queue[q->second].wnd = nullptr;
 			m_queued.erase(q);
 		}
+		if (wnd.m_style) m_styled.erase(&wnd);
 		delete wnd.m_style;
 		wnd.m_style = nullptr;
 	}
@@ -279,7 +310,10 @@ namespace gui
 	StyleData& StyleEngine::data(WindowBase& wnd)
 	{
 		if (!wnd.m_style)
+		{
 			wnd.m_style = new StyleData();
+			m_styled.insert(&wnd);
+		}
 		return *wnd.m_style;
 	}
 
@@ -289,6 +323,7 @@ namespace gui
 		if (d && d->classes.empty() && !d->matched && !d->shown && d->locals.empty()
 			&& std::none_of(d->held.begin(), d->held.end(), [](const HeldProp& h) { return h.own; }))
 		{
+			m_styled.erase(&wnd);
 			delete d;
 			wnd.m_style = nullptr;
 		}
@@ -382,21 +417,33 @@ namespace gui
 			for (unsigned i = 0; i < f.rule->declarations.size(); ++i)
 			{
 				const StyleDeclaration& d = f.rule->declarations[i];
-				if (!d.text.empty() && d.text[0] == '$')
-					continue;	// variables: task 3.6
+				const std::string* text = &d.text;
+				if (d.text.size() > 1 && d.text[0] == '$')
+				{
+					const std::unordered_map<std::string, std::string>::const_iterator v = m_vars.find(d.text.substr(1));
+					if (v == m_vars.end())
+					{
+						// once per sheet and name
+						if (m_warned.insert(f.sheet->source() + '\x1f' + d.text).second)
+							m_system.logEvent(log::warning, f.sheet->source() + ": no variable " + d.text
+								+ "; the declarations that use it are left out until it is set");
+						continue;
+					}
+					text = &v->second;
+				}
 				StyleDecl out;
 				out.id = table.find(type, d.property);
 				out.states = sel.states;
 				if (out.id == InvalidProp)
 					continue;	// a rule with no type: this window has no such property
-				if (!table.parse(out.id, d.text, out.value))
+				if (!table.parse(out.id, *text, out.value))
 				{
 					// once per declaration, however many windows meet it
 					std::ostringstream id;
 					id << f.sheet->source() << '\x1f' << f.rule->order << '\x1f' << i;
 					if (m_warned.insert(id.str()).second)
 						m_system.logEvent(log::warning, f.sheet->source() + ": " + f.rule->text + ": " + d.property
-							+ " cannot read \"" + d.text + "\"; the declaration is left out");
+							+ " cannot read \"" + *text + "\"; the declaration is left out");
 					continue;
 				}
 				k.decl = i;

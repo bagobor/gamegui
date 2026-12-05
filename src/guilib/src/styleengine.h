@@ -44,6 +44,12 @@ namespace gui
 		void addSheet(const std::shared_ptr<StyleSheet>& sheet, const std::string& layer = "app");
 		void removeSheet(const std::shared_ptr<StyleSheet>& sheet);
 
+		/// A variable a declaration names as "$name". A change matches the
+		/// styled windows again when a loaded sheet uses the name, and does
+		/// nothing else otherwise. The scheme's <Colors> and <Vars> set them.
+		void setVar(const std::string& name, const std::string& text);
+		bool getVar(const std::string& name, std::string& text) const;
+
 		/// The window has its name and classes, or will have them by the
 		/// next flush: match it then. Nothing happens while no sheet was
 		/// ever added and the window has no style data.
@@ -118,6 +124,8 @@ namespace gui
 		std::unordered_map<std::string, std::weak_ptr<MatchedRules> > m_matches;
 		std::unordered_map<const void*, std::vector<std::string> > m_chains;	// by props class record
 		std::unordered_set<std::string> m_warned;	// declarations whose value a property could not read
+		std::unordered_map<std::string, std::string> m_vars;
+		std::unordered_set<WindowBase*> m_styled;	// windows with style data
 		// windows to resolve in the order they came, and whether each needs
 		// a new match; a destroyed window's entry is left null
 		struct Queued

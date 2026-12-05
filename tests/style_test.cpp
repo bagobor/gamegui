@@ -487,6 +487,52 @@ namespace
 {
 	bool near(float a, float b) { return std::fabs(a - b) < 0.02f; }
 
+	void test_variables()
+	{
+		{
+			Fixture f;
+			f.add(rule("Button", "<Forecolor>$text</Forecolor>"));
+			gui::WindowBase* b = f.make("Button", "b");
+			gui::WindowBase* label = f.make("Label", "l");
+			f.system.updateStyles();
+			const gui::Color text = f.system.getSchemeColor("text", gui::Color(1.f, 0.f, 1.f, 1.f));
+			CHECK(b->getForeColor() == text && text != gui::Color(1.f, 0.f, 1.f, 1.f), "$text reads the scheme colour, as getSchemeColor does");
+			std::string value;
+			CHECK(f.system.styles().getVar("text", value) && !value.empty(), "a scheme colour is a variable");
+
+			const std::size_t matches = f.system.styles().matchCount(), generation = f.system.styles().generation();
+			f.system.styles().setVar("text", "1 0 0 1");
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Forecolor", red), "setVar applies at the next flush");
+			CHECK(f.system.styles().matchCount() == matches + 1 && !label->hasStyleData(), "only the styled window group is matched again");
+			CHECK(f.system.styles().generation() == generation + 1, "a variable a sheet uses raises the generation");
+			f.system.styles().setVar("nobodyUsesThis", "3");
+			CHECK(f.system.styles().generation() == generation + 1 && f.system.styles().pending() == 0, "one no sheet uses changes nothing");
+		}
+		{
+			Fixture f;
+			f.add(rule("Button", "<Forecolor>$undefined</Forecolor><Backcolor>0 1 0 1</Backcolor>")
+				+ rule("Button:hovered", "<Forecolor>$undefined</Forecolor>"), "app", "vars.styles");
+			f.make("Button", "one");
+			gui::WindowBase* two = f.make("Label", "two");
+			two->addClass("x");
+			gui::WindowBase* b = f.make("Button", "b");
+			f.system.updateStyles();
+			CHECK(f.warningsWith("vars.styles") == 1 && f.warningsWith("$undefined") == 1, "an undefined variable warns once for the sheet");
+			CHECK(f.shows(*b, "Backcolor", green), "the rule's other declarations apply");
+			f.system.styles().setVar("undefined", "0 0 1 1");
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Forecolor", blue), "defining the variable later applies it");
+		}
+		{
+			Fixture f("styletest");
+			gui::WindowBase* b = f.make("Button", "b");
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", "0 0.5 1 1"), "a scheme's <Styles> and <Vars> style a window made afterwards");
+			CHECK(f.log.warnings.empty(), "with nothing to warn about");
+		}
+	}
+
 	void test_reset_bits()
 	{
 		namespace State = gui::State;
@@ -641,6 +687,7 @@ int main(int argc, char** argv)
 	test_own_values();
 	test_transitions();
 	test_reset_bits();
+	test_variables();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

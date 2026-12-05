@@ -502,6 +502,20 @@ colour at half strength without it). A script reads any of them with `gui:scheme
 1))`, the second argument being what it gets from a scheme that has no such colour, and C++ with
 `System::getSchemeColor`.
 
+Each colour is also a style variable of its name, so a style sheet can write
+`<Forecolor>$text</Forecolor>`. `<Vars>` adds variables that are not colours, and `<Styles>` loads a
+style sheet into the scheme layer, below the application's sheets:
+
+```xml
+<Vars>
+	<Var name="gap" value="8" />
+</Vars>
+<Styles file="skin.styles" />
+```
+
+`StyleEngine::setVar` changes a variable at run time, a theme switch for one: the windows whose
+rules use it are styled again at the next flush.
+
 ### Transitions
 
 Controls ease from one look to the next (a button under the cursor, a box checked, an edit box

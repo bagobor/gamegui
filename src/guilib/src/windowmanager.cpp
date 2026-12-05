@@ -156,7 +156,9 @@ void WindowManager::loadScheme(const std::string& scheme)
 			m_fontRegistry[m_defaultFont->getName()] = m_defaultFont;
 	}
 
-	// the colours of what the skin does not draw: text
+	// the colours of what the skin does not draw: text; each is a style
+	// variable of its name too
+	StyleEngine& styles = m_system.styles();
 	m_schemeColors.clear();
 	xml::node colors = schemenode("Colors");
 	if (!colors.empty())
@@ -165,7 +167,35 @@ void WindowManager::loadScheme(const std::string& scheme)
 		{
 			const std::string name = color["name"].value();
 			if (!name.empty())
+			{
 				m_schemeColors[name] = StringToColor(color["value"].value());
+				styles.setVar(name, color["value"].value());
+			}
+		}
+	}
+	xml::node vars = schemenode("Vars");
+	for (xml::node var = vars.first_child(); !var.empty(); var = var.next_sibling())
+	{
+		const std::string name = var["name"].value();
+		if (var.type() == xml::node_element && !name.empty())
+			styles.setVar(name, var["value"].value());
+	}
+	// the scheme's sheets: those of a scheme loaded before go first
+	for (const std::shared_ptr<StyleSheet>& sheet : m_schemeSheets)
+		styles.removeSheet(sheet);
+	m_schemeSheets.clear();
+	for (xml::node node = schemenode.first_child(); !node.empty(); node = node.next_sibling())
+	{
+		if (node.type() != xml::node_element || std::string(node.name()) != "Styles")
+			continue;
+		const std::string sheetFile = node["file"].value();
+		std::shared_ptr<StyleSheet> sheet = sheetFile.empty() ? std::shared_ptr<StyleSheet>() : StyleSheet::load(m_system, sheetFile);
+		if (sheetFile.empty())
+			m_system.logEvent(log::warning, "The scheme " + scheme + " has a <Styles> with no file.");
+		if (sheet)
+		{
+			styles.addSheet(sheet, "scheme");
+			m_schemeSheets.push_back(sheet);
 		}
 	}
 

@@ -13,6 +13,7 @@ typedef std::shared_ptr<xml::document> XmlDocumentPtr;
 
 namespace gui
 {
+	class StyleSheet;
 
 	class Font;
 	typedef std::shared_ptr<Font> FontPtr;
@@ -118,6 +119,7 @@ namespace gui
 		FocusMark m_focusMark;
 		Easing m_transitionEasing = Easing::standard();
 		int m_templateDepth = 0;	// inside a file= link
+		std::vector<std::shared_ptr<StyleSheet> > m_schemeSheets;	// in the engine's scheme layer
 		typedef std::list<std::string> TypesList;
 		TypesList m_registeredTypes;
 

@@ -305,6 +305,8 @@ namespace gui
 		void countInputTransform(bool on) { if (on) ++m_inputTransforms; else if (m_inputTransforms) --m_inputTransforms; }
 
 		WindowBase&	getRootWindow() const { return *(m_rootWindow.get()); }
+		/// Null while a reset builds the window tree again.
+		WindowBase*	rootWindow() const { return m_rootWindow.get(); }
 		window_ptr		getRootPtr();
 
 		WindowBase*	getWindowWithFocus() const { return m_focusWindow; }
