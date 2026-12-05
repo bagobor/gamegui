@@ -787,6 +787,7 @@
     "On_ResumeLayout",
     "On_TooltipShow",
     "On_TooltipHide",
+    "On_AnimationEnd",
     "On_DragStarted",
     "On_DragStopped",
     "On_DragDropped"

@@ -546,7 +546,118 @@ bool WindowBase::hitTest(const point& pt)
 	if(!m_visible || m_ignoreInputEvents)
 		return false;
 
-	return m_area.isPointInRect(transformToWndCoord(pt));
+	// One test for the whole system: while no window has TransformInput this
+	// is the arithmetic it always was, a loop with no call in it. Every
+	// pointer move runs it for each window on the way to the one under it.
+	if (m_system.hasInputTransforms())
+		return hitTestMapped(pt);
+	point local(pt);
+	for (const WindowBase* p = m_parent; p; p = p->m_parent)
+		local -= p->m_area.getPosition();
+	return m_area.isPointInRect(local);
+}
+
+GUI_NOINLINE bool WindowBase::hitTestMapped(const point& pt) const
+{
+	// nothing of a window scaled to nothing
+	if (m_renderProps && m_renderProps->transformInput && !(m_renderProps->scale.x > 0.f && m_renderProps->scale.y > 0.f))
+		return false;
+	return m_area.isPointInRect(mappedToWndCoord(pt));
+}
+
+namespace
+{
+	bool finite(const point& p) { return std::isfinite(p.x) && std::isfinite(p.y); }
+}
+
+WindowBase::RenderProps& WindowBase::renderProps()
+{
+	if (!m_renderProps)
+		m_renderProps.reset(new RenderProps);
+	return *m_renderProps;
+}
+
+void WindowBase::renderPropsChanged()
+{
+	if (m_renderProps && m_renderProps->isDefault())
+		m_renderProps.reset();
+	invalidate();
+}
+
+void WindowBase::setModulate(Color c)
+{
+	if (!std::isfinite(c.getRed()) || !std::isfinite(c.getGreen()) || !std::isfinite(c.getBlue()) || !std::isfinite(c.getAlpha()))
+		return;
+	const Color now = getModulate();
+	if (now.getRed() == c.getRed() && now.getGreen() == c.getGreen() && now.getBlue() == c.getBlue() && now.getAlpha() == c.getAlpha())
+		return;
+	renderProps().modulate = c;
+	renderPropsChanged();
+}
+
+void WindowBase::setOpacity(float alpha)
+{
+	if (std::isnan(alpha))
+		return;
+	Color c = getModulate();
+	c.setAlpha(alpha < 0.f ? 0.f : alpha > 1.f ? 1.f : alpha);
+	setModulate(c);
+}
+
+void WindowBase::setTranslate(point t)
+{
+	if (!finite(t) || t == getTranslate())
+		return;
+	renderProps().translate = t;
+	renderPropsChanged();
+}
+
+void WindowBase::setScale(point s)
+{
+	if (!finite(s))
+		return;
+	if (s.x < 0.f) s.x = 0.f;
+	if (s.y < 0.f) s.y = 0.f;
+	if (s == getScale())
+		return;
+	renderProps().scale = s;
+	renderPropsChanged();
+}
+
+void WindowBase::setPivot(point share)
+{
+	if (!finite(share) || share == getPivot())
+		return;
+	renderProps().pivot = share;
+	renderPropsChanged();
+}
+
+void WindowBase::setTransformInput(bool on)
+{
+	if (on == getTransformInput())
+		return;
+	renderProps().transformInput = on;
+	m_system.countInputTransform(on);
+	renderPropsChanged();
+}
+
+bool WindowBase::drawnToLayout(point& p) const
+{
+	const RenderProps& own = *m_renderProps;
+	if (!(own.scale.x > 0.f) || !(own.scale.y > 0.f))
+		return false;
+	const point pivot(m_area.m_left + own.pivot.x * m_area.getWidth(), m_area.m_top + own.pivot.y * m_area.getHeight());
+	p.x = (p.x - own.translate.x - pivot.x) / own.scale.x + pivot.x;
+	p.y = (p.y - own.translate.y - pivot.y) / own.scale.y + pivot.y;
+	return true;
+}
+
+void WindowBase::layoutToDrawn(point& p) const
+{
+	const RenderProps& own = *m_renderProps;
+	const point pivot(m_area.m_left + own.pivot.x * m_area.getWidth(), m_area.m_top + own.pivot.y * m_area.getHeight());
+	p.x = (p.x - pivot.x) * own.scale.x + pivot.x + own.translate.x;
+	p.y = (p.y - pivot.y) * own.scale.y + pivot.y + own.translate.y;
 }
 
 WindowBase* WindowBase::findChildWindow(const std::string& name)
@@ -1275,6 +1386,12 @@ void WindowBase::callAfterRenderCallback(const Rect& dest, const Rect& clip)
 {
 	if (!m_afterRenderCallback) return;
 	Renderer& r = m_system.getRenderer();
+	// the callback draws by itself: it is told where the window is on screen
+	if (const RenderTransform* transform = r.getRenderTransform())
+	{
+		r.addCallback(m_afterRenderCallback, this, transform->map(dest), transform->map(clip).getIntersection(transform->clip));
+		return;
+	}
 	r.addCallback(m_afterRenderCallback, this, dest, clip);
 }
 
@@ -1290,6 +1407,88 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	if (!m_visible || m_area.getWidth() < 1.f)
 		return;
 
+	if (m_renderProps)
+	{
+		drawTransformed(offset, clip);
+		return;
+	}
+	drawBody(offset, clip, nullptr);
+}
+
+namespace
+{
+	// r, a rectangle drawn at p * scale + offset, before it was mapped
+	Rect unmapped(const Rect& r, const point& scale, const point& offset)
+	{
+		return Rect((r.m_left - offset.x) / scale.x, (r.m_top - offset.y) / scale.y,
+			(r.m_right - offset.x) / scale.x, (r.m_bottom - offset.y) / scale.y);
+	}
+}
+
+GUI_NOINLINE void WindowBase::drawTransformed(const point& offset, const Rect& clip)
+{
+	const RenderProps& own = *m_renderProps;
+	if (own.drawsPlain())
+	{
+		drawBody(offset, clip, nullptr);
+		return;
+	}
+	const Rect bleed = (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
+	// nothing of a window scaled to nothing
+	if (!(own.scale.x > 0.f) || !(own.scale.y > 0.f))
+		return;
+
+	Renderer& renderer = m_system.getRenderer();
+	const RenderTransform* outer = renderer.getRenderTransform();
+
+	// This window's own: a point p draws at p * scale + move, which leaves
+	// the pivot in place before Translate moves it.
+	const point pivot(m_area.m_left + offset.x + own.pivot.x * m_area.getWidth(),
+		m_area.m_top + offset.y + own.pivot.y * m_area.getHeight());
+	const point move(pivot.x * (1.f - own.scale.x) + own.translate.x, pivot.y * (1.f - own.scale.y) + own.translate.y);
+
+	// with the one the windows above set
+	RenderTransform composed;
+	if (outer)
+	{
+		composed.scale = vec2(own.scale.x * outer->scale.x, own.scale.y * outer->scale.y);
+		composed.offset = outer->map(move);
+		composed.modulate = Color(own.modulate.getRed() * outer->modulate.getRed(), own.modulate.getGreen() * outer->modulate.getGreen(),
+			own.modulate.getBlue() * outer->modulate.getBlue(), own.modulate.getAlpha() * outer->modulate.getAlpha());
+		// on screen, no further than the parent lets this window draw
+		composed.clip = outer->map(bleed).getIntersection(outer->clip);
+	}
+	else
+	{
+		composed.scale = own.scale;
+		composed.offset = move;
+		composed.modulate = own.modulate;
+		composed.clip = bleed;
+	}
+	// The cached quads of this window and of the windows in it are kept
+	// while they draw under the same transform: a new id draws them again.
+	RenderTransform& last = m_renderProps->composed;
+	if (last.id == 0 || !last.sameAs(composed))
+	{
+		composed.id = renderer.nextTransformId();
+		last = composed;
+	}
+	else
+		composed.id = last.id;
+
+	// The window draws in its own space, as it does without a transform:
+	// it is given the clip and the bleed region as they lie there, so a
+	// window moved into its parent draws and one moved out of it does not.
+	// A handler that runs inside may set the properties again: the renderer
+	// reads the copy made here.
+	renderer.setRenderTransform(&composed);
+	const Rect innerBleed = unmapped(bleed, own.scale, move);
+	drawBody(offset, unmapped(clip, own.scale, move), &innerBleed);
+	renderer.setRenderTransform(outer);
+}
+
+void WindowBase::drawBody(const point& offset, const Rect& clip, const Rect* bleed)
+{
 	Rect destrect(m_area);
 	destrect.offset(offset);
 	Rect cliprect(destrect);
@@ -1301,7 +1500,7 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 
 	// skin images with a shadow may draw past the window, inside its
 	// parent, or further when the parent is only a layout grouping
-	m_bleedRegion = (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
+	m_bleedRegion = bleed ? *bleed : (m_parent && m_parent->letsChildrenBleed()) ? m_parent->m_bleedRegion : clip;
 	Renderer& renderer = m_system.getRenderer();
 	renderer.setBleedClip(m_bleedRegion);
 
@@ -1363,7 +1562,9 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 		setScriptGlobal(L, 0, "eventArgs");
 	}
 
-	callAfterRenderCallback(destrect,cliprect);
+	// tested here: most windows have none, and the call is then not made
+	if (m_afterRenderCallback)
+		callAfterRenderCallback(destrect, cliprect);
 
 	m_system.getRenderer().setBleedClip(outerBleedClip);
 }
@@ -1434,6 +1635,8 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 	key.weight = shownWeight();
 	key.opacity = renderer.getAlphaScale();
 	key.generation = renderer.drawCacheGeneration();
+	if (const RenderTransform* transform = renderer.getRenderTransform())
+		key.xform = transform->id;
 
 	// a window with CacheDraw off renders every frame, still into its cache:
 	// comparing with the last frame's quads is what tells System::draw
@@ -1476,13 +1679,29 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 
 point WindowBase::transformToWndCoord(const point& global) const
 {
-	WindowBase* parent = m_parent;
+	if (m_system.hasInputTransforms())
+		return mappedToWndCoord(global);
 	point out(global);
-	if(parent)
+	for (const WindowBase* p = m_parent; p; p = p->m_parent)
+		out -= p->m_area.getPosition();
+	return out;
+}
+
+// A window with TransformInput takes the point where it draws: from the
+// outermost window in, the point goes back through each one's Translate and
+// Scale.
+GUI_NOINLINE point WindowBase::mappedToWndCoord(const point& global) const
+{
+	point out(global);
+	if (const WindowBase* parent = m_parent)
 	{
-		out -= parent->getArea().getPosition();
-		out = parent->transformToWndCoord(out);
+		out = parent->mappedToWndCoord(out);
+		out -= parent->m_area.getPosition();
 	}
+	// its own too: a control with the flag gets the pointer in the
+	// coordinates of its area
+	if (m_renderProps && m_renderProps->transformInput)
+		drawnToLayout(out);
 	return out;
 }
 
@@ -1490,6 +1709,9 @@ point WindowBase::transformToRootCoord(const point& local)
 {
 	WindowBase* parent = m_parent;
 	point out(local);
+	// a window with TransformInput is on screen where it draws
+	if (m_renderProps && m_renderProps->transformInput)
+		layoutToDrawn(out);
 	if(parent)
 	{
 		out += parent->getArea().getPosition();

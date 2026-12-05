@@ -1276,6 +1276,289 @@ static int checkEventSubscriptions()
 	return g_failures - before;
 }
 
+// wnd:animate, the Animation it returns, gui:animationStats and the user
+// states, run from Lua; the animator is stepped from here.
+static int checkAnimation(gui::System& system, CollectingLog& log)
+{
+	int failures = 0;
+	auto fail = [&](const std::string& what) { printf("FAIL: animation: %s\n", what.c_str()); ++failures; };
+	gui::ScriptSystem& scripts = system.getScriptSystem();
+	gui::Animator& animator = system.animator();
+
+	gui::WindowBase* w = system.createWindow(&system.getRootWindow(), "AnimProbe", "Panel");
+	if (!w)
+	{
+		fail("no probe window");
+		return failures;
+	}
+	w->setArea(gui::Rect(700.f, 700.f, 760.f, 740.f));
+	w->setBackColor(gui::Color(0.f, 0.f, 0.f, 1.f));
+	auto run = [&](const std::string& chunk, const char* what) {
+		if (!scripts.ExecuteString(chunk, w, "animation_test"))
+		{
+			fail(std::string(what) + ": " + scripts.GetLastError());
+			return false;
+		}
+		return true;
+	};
+	auto about = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
+	const size_t tracksBefore = animator.stats().tracks;
+
+	// one property, by its Lua type
+	run("AnimA = this:animate{ Backcolor = Color(1, 0, 0, 1), duration = 1, easing = 'linear' }\n"
+		"assert(AnimA:isRunning())", "a colour track starts");
+	animator.step(0.25f);
+	animator.step(0.25f);
+	if (!about(w->getBackColor().getRed(), 0.5f) || !about(w->getBackColor().getAlpha(), 1.f))
+		fail("after half its time the colour is not half way");
+	run("assert(AnimA:isRunning())\n"
+		"local s = gui:animationStats()\n"
+		"assert(s.tracks == " + std::to_string(tracksBefore + 1) + ", 'tracks is ' .. tostring(s.tracks))\n"
+		"assert(#s.list == s.tracks, 'the list has ' .. #s.list)\n"
+		"assert(s.writes >= 1 and s.layoutWrites == 0 and s.paused == 0)\n"
+		"local found = false\n"
+		"for _, t in ipairs(s.list) do\n"
+		"	if t.window == 'AnimProbe' and t.property == 'Backcolor' and t.forever == false then found = true end\n"
+		"end\n"
+		"assert(found, 'the track is not in the list')", "animationStats counts and lists the track");
+	run("AnimA:finish()\nassert(not AnimA:isRunning())", "finish ends it");
+	if (!(w->getBackColor() == gui::Color(1.f, 0.f, 0.f, 1.f)))
+		fail("finish does not give the end colour");
+	run("AnimA:finish() AnimA:cancel() AnimA:restore()", "an Animation that has ended takes every call");
+
+	// one number for both axes of Scale, the scheme's duration unless given
+	run("this:animate{ Scale = 0.5, duration = 0.1 }", "a Scale track starts");
+	animator.step(0.1f);
+	if (!(w->getScale() == gui::point(0.5f, 0.5f)))
+		fail("Scale = 0.5 does not end at 0.5 0.5");
+	const float schemeDuration = system.getWindowManager().getTransitionDuration();
+	run("AnimS = this:animate{ Scale = 1 }", "a track without a duration starts");
+	if (schemeDuration > 0.02f)
+	{
+		animator.step(schemeDuration * 0.5f);
+		run("assert(AnimS:isRunning(), 'it ended before the scheme\\'s duration')", "the scheme's duration applies");
+	}
+	animator.step(schemeDuration + 0.01f);
+	run("assert(not AnimS:isRunning())", "and ends after it");
+	if (!(w->getScale() == gui::point(1.f, 1.f)))
+		fail("Scale = 1 does not end at 1 1");
+
+	// onDone: true at the end, false when cancelled, once for a call with several properties
+	run("DoneWith = nil\n"
+		"this:animate{ Opacity = 0.5, duration = 0.1, onDone = function(finished) DoneWith = finished end }", "a track with onDone starts");
+	animator.step(0.2f);
+	run("assert(DoneWith == true, 'onDone got ' .. tostring(DoneWith))", "onDone runs with true at the end");
+	run("DoneWith = nil\n"
+		"AnimC = this:animate{ Opacity = 1, duration = 1, onDone = function(finished) DoneWith = finished end }\n"
+		"AnimC:cancel()\n"
+		"assert(DoneWith == false, 'onDone got ' .. tostring(DoneWith))\n"
+		"assert(not AnimC:isRunning())", "onDone runs with false after cancel");
+	run("DoneCount = 0 DoneAll = nil\n"
+		"AnimD = this:animate{ Opacity = 0.2, Translate = Point(10, 0), duration = 0.1,\n"
+		"	onDone = function(finished) DoneCount = DoneCount + 1 DoneAll = finished end }\n"
+		"assert(AnimD:isRunning())", "two properties in one call start");
+	animator.step(0.2f);
+	run("assert(DoneCount == 1 and DoneAll == true, 'onDone ran ' .. tostring(DoneCount) .. ' times')", "onDone runs once for the call");
+	if (!about(w->getOpacity(), 0.2f) || !(w->getTranslate() == gui::point(10.f, 0.f)))
+		fail("both properties of one call reach their ends");
+	run("DoneCount = 0 DoneAll = nil\n"
+		"AnimD = this:animate{ Opacity = 1, Translate = Point(0, 0), duration = 1,\n"
+		"	onDone = function(finished) DoneCount = DoneCount + 1 DoneAll = finished end }\n"
+		"this:animate{ Opacity = 0.2, duration = 0.1 }", "a second call takes one property over");
+	animator.step(2.f);
+	run("assert(DoneCount == 1 and DoneAll == false, 'onDone ran ' .. tostring(DoneCount) .. ' times with ' .. tostring(DoneAll))",
+		"onDone runs once, with false, when one of its tracks was replaced");
+
+	// onDone runs with `this` set to the window, as its handlers do: the
+	// press of docs/animation.md, as written there
+	run("this.scale = Point(1, 1)\n"
+		"this:animate{ Scale = 0.96, duration = 0.08, easing = 'quad-out',\n"
+		"	onDone = function(finished)\n"
+		"		DoneThis = this:getName()\n"
+		"		if finished then this:animate{ Scale = 1, duration = 0.25, easing = 'back-out' } end\n"
+		"	end }", "the documented press starts");
+	{
+		const size_t errors = log.errors.size();
+		animator.step(0.1f);
+		run("assert(DoneThis == 'AnimProbe', 'this in onDone is ' .. tostring(DoneThis))", "onDone sees the window as this");
+		if (!animator.hasTracks())
+			fail("onDone did not start the way back");
+		animator.step(0.5f);
+		if (!(w->getScale() == gui::point(1.f, 1.f)))
+			fail("the documented press does not come back to 1");
+		if (log.errors.size() != errors)
+			fail("the documented press logs an error");
+	}
+
+	// the render-only properties, set and read at once from a script
+	run("this.opacity = 0.25 assert(this.opacity == 0.25)\n"
+		"this.modulate = Color(1, 0.5, 0.25, 0.5) assert(this.modulate.g == 0.5 and this.opacity == 0.5)\n"
+		"this.translate = Point(5, 6) assert(this.translate.x == 5 and this.translate.y == 6)\n"
+		"this.scale = Point(2, 3) assert(this.scale.x == 2 and this.scale.y == 3)\n"
+		"this.pivot = Point(0, 1) assert(this.pivot.x == 0 and this.pivot.y == 1)\n"
+		"this.transformInput = true assert(this.transformInput == true)", "the render-only properties are script properties");
+	if (!(w->getTranslate() == gui::point(5.f, 6.f)) || !(w->getScale() == gui::point(2.f, 3.f)) || !w->getTransformInput() || !about(w->getOpacity(), 0.5f))
+		fail("the script's render-only values did not reach the window");
+	// a fade in: the start value is there before the first tick
+	run("this.opacity = 0 this:animate{ Opacity = 1, duration = 1, easing = 'linear' }", "a fade in from 0");
+	animator.step(0.5f);
+	if (!about(w->getOpacity(), 0.5f))
+		fail("the fade in did not start from the value the script set");
+	run("this:stopAnimations()\n"
+		"this.modulate = Color(1, 1, 1, 1) this.translate = Point(0, 0) this.scale = Point(1, 1) this.pivot = Point(0.5, 0.5) this.transformInput = false",
+		"back to the defaults");
+	if (w->hasRenderProps())
+		fail("the defaults set from a script do not free the storage");
+
+	// restore, as a call and as an option
+	run("AnimE = this:animate{ Translate = Point(50, 0), duration = 1, easing = 'linear' }", "a Translate track starts");
+	animator.step(0.5f);
+	if (!about(w->getTranslate().x, 25.f))
+		fail("Translate is not half way");
+	run("AnimE:restore()", "restore");
+	if (!(w->getTranslate() == gui::point(0.f, 0.f)))
+		fail("restore does not give the start value back");
+	run("this:animate{ Translate = Point(50, 0), duration = 0.1, restore = true }", "a track that restores starts");
+	animator.step(0.05f);
+	if (w->getTranslate().x <= 0.f)
+		fail("the restoring track does not move");
+	animator.step(0.1f);
+	if (!(w->getTranslate() == gui::point(0.f, 0.f)))
+		fail("restore = true does not put the start value back at the end");
+
+	// a delay, and a value in its text form
+	run("this:animate{ Backcolor = '0 1 0 1', duration = 0.1, delay = 0.5 }", "a text value starts");
+	animator.step(0.3f);
+	if (!(w->getBackColor() == gui::Color(1.f, 0.f, 0.f, 1.f)))
+		fail("a delayed track writes before its delay is over");
+	animator.step(0.4f);
+	if (!(w->getBackColor() == gui::Color(0.f, 1.f, 0.f, 1.f)))
+		fail("a colour given as text does not arrive");
+
+	// a property that does not exist, or a value that does not fit: one
+	// warning each, and the others in the call run
+	size_t warnings = log.warnings.size();
+	run("AnimF = this:animate{ NoSuch = 1, Opacity = 0, duration = 0.1 }\nassert(AnimF:isRunning())", "an unknown property is left out");
+	if (log.warnings.size() != warnings + 1)
+		fail("an unknown property gives " + std::to_string(log.warnings.size() - warnings) + " warnings, not one");
+	animator.step(0.1f);
+	if (w->getOpacity() != 0.f)
+		fail("Opacity does not animate beside an unknown property");
+	warnings = log.warnings.size();
+	run("this:animate{ Opacity = Point(1, 1), Scale = 2, duration = 0.1 }", "a value of the wrong type is left out");
+	if (log.warnings.size() != warnings + 1)
+		fail("a value that does not fit gives " + std::to_string(log.warnings.size() - warnings) + " warnings, not one");
+	animator.step(0.1f);
+	if (!(w->getScale() == gui::point(2.f, 2.f)) || w->getOpacity() != 0.f)
+		fail("the property beside a misfit does not animate, or the misfit did");
+	warnings = log.warnings.size();
+	run("local a = this:animate{ Layout = 'diagonal', duration = 0.1 }\nassert(not a:isRunning())",
+		"an enum word the property does not have is left out");
+	if (log.warnings.size() != warnings + 1)
+		fail("an enum word the property does not have gives " + std::to_string(log.warnings.size() - warnings) + " warnings, not one");
+	warnings = log.warnings.size();
+	run("local a = this:animate{ Opacity = 1, duration = 'soon', easing = 'no such curve', repeats = -3 }\n"
+		"assert(a:isRunning())", "options that cannot be read are left at their defaults");
+	if (log.warnings.size() != warnings + 3)
+		fail("three unreadable options give " + std::to_string(log.warnings.size() - warnings) + " warnings, not three");
+	run("this:stopAnimations()", "stopAnimations");
+	warnings = log.warnings.size();
+	run("local a = this:animate{ duration = 1 }\nassert(not a:isRunning())\n"
+		"local b = this:animate(5)\nassert(not b:isRunning())\nb:cancel()", "a call with nothing to animate returns an Animation");
+	if (log.warnings.size() != warnings + 1)
+		fail("animate(5) does not warn once");
+
+	// forever, in both directions, until stopped
+	run("AnimG = this:animate{ Opacity = 1, duration = 0.1, repeats = 'forever', reverse = true }\n"
+		"local forever = false\n"
+		"for _, t in ipairs(gui:animationStats().list) do\n"
+		"	if t.window == 'AnimProbe' and t.property == 'Opacity' then forever = t.forever end\n"
+		"end\n"
+		"assert(forever == true)", "a forever track is listed as one");
+	animator.step(0.15f);
+	const float there = w->getOpacity();
+	animator.step(0.07f);
+	if (!(there > 0.f && there < 1.f) || about(w->getOpacity(), there))
+		fail("a forever track with reverse does not keep moving");
+	run("this:stopAnimations()\nassert(not AnimG:isRunning())\n"
+		"assert(gui:animationStats().tracks == " + std::to_string(tracksBefore) + ")", "stopAnimations cancels every track of the window");
+
+	// the name reaches On_AnimationEnd once for a call
+	w->addScriptEventHandler("On_AnimationEnd", "if eventArgs.animation == 'pop' and eventArgs.finished then PopEnded = (PopEnded or 0) + 1 end");
+	run("PopEnded = 0\nthis:animate{ Scale = 1, Opacity = 1, duration = 0.1, name = 'pop' }", "a named call starts");
+	animator.step(0.2f);
+	run("assert(PopEnded == 1, 'On_AnimationEnd named pop ran ' .. tostring(PopEnded) .. ' times')", "On_AnimationEnd carries the name once");
+
+	// a hidden window's track waits unless told to run
+	w->setVisible(false);
+	run("this:animate{ Translate = Point(8, 0), duration = 0.1 }", "a track on a hidden window starts");
+	animator.step(0.2f);
+	if (!(w->getTranslate() == gui::point(0.f, 0.f)))
+		fail("a hidden window's track ran");
+	run("this:animate{ Translate = Point(8, 0), duration = 0.1, whenHidden = 'run' }", "whenHidden = 'run'");
+	animator.step(0.2f);
+	if (!(w->getTranslate() == gui::point(8.f, 0.f)))
+		fail("whenHidden = 'run' does not run a hidden window's track");
+	w->setVisible(true);
+
+	// user states by name
+	run("this:setState('User1', true)\nassert(this:hasState('user1'))\nassert(not this:hasState('User2'))", "setState sets a user state");
+	if (!w->hasState(gui::State::User1) || w->hasState(gui::State::User2))
+		fail("setState('User1', true) does not set the bit");
+	run("this:setState('USER1', false)\nassert(not this:hasState('User1'))", "setState clears it");
+	warnings = log.warnings.size();
+	const unsigned short mask = w->getStateMask();
+	run("this:setState('Hovered', true)\nassert(not this:hasState('Hovered'))", "setState refuses a state the library owns");
+	if (log.warnings.size() != warnings + 1 || w->getStateMask() != mask)
+		fail("setState('Hovered') must warn once and change nothing");
+	warnings = log.warnings.size();
+	run("this:setState('Nope', true)\nassert(this:hasState('Nope') == false)", "an unknown state name");
+	if (log.warnings.size() != warnings + 2 || w->getStateMask() != mask)
+		fail("an unknown state name must warn in setState and in hasState, and change nothing");
+
+	// A handler may destroy the window while a call replaces one of its
+	// tracks: the call ends without touching the window again, and no track
+	// is left on it.
+	{
+		gui::WindowBase* doomed = system.createWindow(&system.getRootWindow(), "AnimDoomed", "Panel");
+		const gui::PropId translate = doomed ? gui::PropertyTable::instance().find(*doomed, "Translate") : gui::InvalidProp;
+		if (!doomed || translate == gui::InvalidProp)
+			fail("no window to destroy");
+		else
+		{
+			gui::AnimOptions options;
+			options.onDone = [doomed](bool) {
+				gui::window_ptr keep = doomed->ptr();
+				doomed->getParentConst()->remove(keep);
+			};
+			animator.animateTo(*doomed, translate, gui::StyleValue::of(gui::point(9.f, 9.f)), 5.f, gui::Easing(), options);
+			// Translate is replaced first, then Scale and Opacity start
+			if (!scripts.ExecuteString("AnimDoom = this:animate{ Opacity = 0.2, Scale = 2, Translate = Point(4, 4), duration = 1 }",
+					doomed, "animation_test"))
+				fail(std::string("animate on a window its handler destroys: ") + scripts.GetLastError());
+			if (system.find("AnimDoomed"))
+				fail("the handler did not remove the window");
+			if (animator.stats().tracks != tracksBefore)
+				fail("tracks are left on a window destroyed during animate: " + std::to_string(animator.stats().tracks - tracksBefore));
+			if (!scripts.ExecuteString("assert(not AnimDoom:isRunning())\nAnimDoom:cancel()", "animation_test"))
+				fail(std::string("the Animation of a window destroyed during animate: ") + scripts.GetLastError());
+			animator.step(0.1f);
+		}
+	}
+
+	// an Animation outlives its window
+	run("AnimLast = this:animate{ Opacity = 0.5, duration = 5 }", "a last track starts");
+	{
+		gui::window_ptr keep = w->ptr();
+		w->getParentConst()->remove(keep);
+	}
+	if (!scripts.ExecuteString("assert(not AnimLast:isRunning())\nAnimLast:cancel() AnimLast:finish() AnimLast:restore()", "animation_test"))
+		fail(std::string("an Animation of a destroyed window: ") + scripts.GetLastError());
+	if (animator.stats().tracks != tracksBefore)
+		fail("tracks are left over");
+	return failures;
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2)
@@ -1424,6 +1707,7 @@ int main(int argc, char** argv)
 		failures += checkEmojiShaping(root);
 		failures += checkFieldSkin(system, device);
 		failures += checkControls(system, device);
+		failures += checkAnimation(system, log);
 		failures += checkSandbox(system);
 		failures += checkManyBatches(system, renderer, device, window);
 		failures += checkTiledClip(renderer, device);

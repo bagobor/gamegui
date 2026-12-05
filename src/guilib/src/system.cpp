@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <cstdlib>
 #include "system.h"
+#include "animator.h"
 
 #include "renderer.h"
 #include "renderhelper.h"
@@ -67,6 +68,7 @@ System::System(Renderer& render, const std::string& scheme,
 			logEvent(log::warning, "GAMEGUI_DRAW_CACHE: unknown mode '" + m + "', use 0, 1 or verify");
 	}
 	logEvent(log::system, "GUI system initialization started");
+	m_animator.reset(new Animator(*this));
 	m_windowMgr.reset(new WindowManager(*this, scheme));
 	m_cursor.setImageset(m_windowMgr->loadImageset("Cursors"));
 	logEvent(log::system, "GUI system initialization ended");
@@ -79,6 +81,7 @@ System::~System(void)
 {
 	// Destroy the window tree while the rest of the system is still alive:
 	// window destructors call back into onWindowDestroyed().
+	m_animator->clear();
 	m_tickedWnd.clear();
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
@@ -123,6 +126,7 @@ void System::onWindowDestroyed(WindowBase* wnd)
 	if (!wnd) return;
 
 	// No handlers are called here: the window is already half destroyed.
+	if (wnd->getTransformInput()) countInputTransform(false);
 	if (m_focusWindow == wnd) m_focusWindow = nullptr;
 	if (m_captureWindow == wnd) m_captureWindow = nullptr;
 	if (m_containsMouse == wnd)
@@ -165,6 +169,8 @@ void System::onWindowDestroyed(WindowBase* wnd)
 	m_subscribeTickWnd.erase(std::remove(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), wnd), m_subscribeTickWnd.end());
 	if (m_dirtyLayoutSet.erase(wnd))
 		m_dirtyLayouts.erase(std::remove(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), wnd), m_dirtyLayouts.end());
+	if (wnd->hasTracks())
+		m_animator->forget(*wnd);
 }
 
 void System::reset()
@@ -179,6 +185,8 @@ void System::reset(bool complete)
 
 void System::reset(bool resources, bool scripts)
 {
+	// before the windows and the script state go: no track outlives either
+	m_animator->clear();
 	m_render.cleanup(resources);
 	m_windowMgr->reset(resources);
 
@@ -1451,6 +1459,7 @@ void System::tick(float delta)
 {
 	m_clock += delta;
 	tickTouch(delta);
+	if (m_animator->hasTracks()) m_animator->step(delta);
 	m_inTick = true;
 	// While m_inTick is set nothing adds to or erases from m_tickedWnd:
 	// new subscribers wait in m_subscribeTickWnd and destroyed windows only

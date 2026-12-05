@@ -580,6 +580,21 @@ if(GAMEGUI_BUILD_TESTS)
 	target_link_libraries(transition_test PRIVATE guilib)
 	add_test(NAME transition_test COMMAND transition_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
+	add_executable(animator_test tests/animator_test.cpp)
+	target_include_directories(animator_test PRIVATE src/guilib)
+	target_link_libraries(animator_test PRIVATE guilib)
+	add_test(NAME animator_test COMMAND animator_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+	add_executable(render_props_test tests/render_props_test.cpp)
+	target_include_directories(render_props_test PRIVATE src/guilib)
+	target_link_libraries(render_props_test PRIVATE guilib)
+	add_test(NAME render_props_test COMMAND render_props_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+	# timings, run by hand: tests/style_bench.cpp says how
+	add_executable(style_bench tests/style_bench.cpp)
+	target_include_directories(style_bench PRIVATE src/guilib)
+	target_link_libraries(style_bench PRIVATE guilib)
+
 	add_executable(property_table_test tests/property_table_test.cpp)
 	gamegui_warnings(property_table_test)
 	target_include_directories(property_table_test PRIVATE src/guilib)

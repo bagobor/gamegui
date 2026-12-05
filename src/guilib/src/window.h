@@ -4,6 +4,8 @@
 #include <memory>
 #include "base.h"
 
+#include <memory>
+
 #include "rect.h"
 #include "color.h"
 #include "texteffects.h"
@@ -158,6 +160,40 @@ namespace gui
 		/// True for a control that sets State::Hovered itself, from the look
 		/// it draws; the system leaves the bit of such a window alone.
 		bool ownsHover() const { return m_ownsHover; }
+		/// The system that made the window.
+		System& getSystem() const { return m_system; }
+		/// True while the system's animator runs a track on this window.
+		bool hasTracks() const { return m_hasTracks; }
+
+		// The render-only properties change how this window and everything
+		// in it draws, and nothing else: the area stays, no layout solve
+		// runs, no On_Moved and no On_Sized. A change draws the window and
+		// the windows in it again. See docs/animation.md.
+		/// Multiplies the colours of every quad of the window and of what
+		/// is in it. White by default.
+		Color getModulate() const { return m_renderProps ? m_renderProps->modulate : Color(1.f, 1.f, 1.f, 1.f); }
+		void setModulate(Color c);
+		/// Modulate's alpha, kept within 0..1.
+		float getOpacity() const { return m_renderProps ? m_renderProps->modulate.getAlpha() : 1.f; }
+		void setOpacity(float alpha);
+		/// Moves the drawing, in GUI units.
+		point getTranslate() const { return m_renderProps ? m_renderProps->translate : point(0.f, 0.f); }
+		void setTranslate(point t);
+		/// Scales the drawing about the pivot. A number below 0 counts as
+		/// 0, and nothing of a window scaled to 0 draws.
+		point getScale() const { return m_renderProps ? m_renderProps->scale : point(1.f, 1.f); }
+		void setScale(point s);
+		/// The point Scale leaves in place, as a share of the size: 0.5 0.5,
+		/// the centre, by default.
+		point getPivot() const { return m_renderProps ? m_renderProps->pivot : point(0.5f, 0.5f); }
+		void setPivot(point share);
+		/// Input follows the layout rectangle unless this is set: then the
+		/// window and what is in it take the pointer where they draw.
+		bool getTransformInput() const { return m_renderProps && m_renderProps->transformInput; }
+		void setTransformInput(bool on);
+		/// Whether the window stores a render-only property: it does not
+		/// while every one of them has its default. For tests.
+		bool hasRenderProps() const { return m_renderProps != nullptr; }
 
 		void setBackColor(Color cl)
 		{
@@ -451,8 +487,47 @@ namespace gui
 		void syncDisabledBits(bool parentDisabled);
 		// render(), or the cached quads: see draw()
 		void drawSelf(const Rect& dest, const Rect& clip);
+		// draw() for a visible window. bleed: see m_bleedRegion; null for
+		// the region the parent gives, worked out where draw() always did
+		void drawBody(const point& offset, const Rect& clip, const Rect* bleed);
+		// draw() for a window with render-only properties
+		void drawTransformed(const point& offset, const Rect& clip);
+
+		// The render-only properties, kept apart: few windows set one.
+		struct RenderProps
+		{
+			Color modulate = Color(1.f, 1.f, 1.f, 1.f);
+			point translate = point(0.f, 0.f);
+			point scale = point(1.f, 1.f);
+			point pivot = point(0.5f, 0.5f);
+			bool transformInput = false;
+			// what the last draw() set on the renderer; its id changes
+			// when what it holds does
+			RenderTransform composed;
+
+			bool isWhite() const
+			{
+				return modulate.getAlpha() == 1.f && modulate.getRed() == 1.f && modulate.getGreen() == 1.f && modulate.getBlue() == 1.f;
+			}
+			// draws as a window without any does
+			bool drawsPlain() const { return isWhite() && translate.x == 0.f && translate.y == 0.f && scale.x == 1.f && scale.y == 1.f; }
+			bool isDefault() const { return drawsPlain() && pivot.x == 0.5f && pivot.y == 0.5f && !transformInput; }
+		};
+		RenderProps& renderProps();
+		// after a change: gives the storage up at the defaults; draws again
+		void renderPropsChanged();
+		// A point in the space of m_area, as drawn, to where the layout has
+		// it, through Translate and Scale; and the other way. False, and
+		// the point untouched, for a window scaled to nothing.
+		bool drawnToLayout(point& p) const;
+		// hitTest and transformToWndCoord while a window of the system has
+		// TransformInput; kept out of line so the usual path stays a loop
+		bool hitTestMapped(const point& pt) const;
+		point mappedToWndCoord(const point& global) const;
+		void layoutToDrawn(point& p) const;
 
 		friend struct LayoutAccess;
+		friend class Animator;	// sets m_hasTracks
 		/// What placeByLayout() changed, for notifyLaidOut().
 		enum { LayoutMoved = 1, LayoutResized = 2 };
 		/// The first half of a solve's apply: records the sizes the solve
@@ -514,6 +589,9 @@ namespace gui
 		StateTransition	m_transition;
 		bool			m_visualKnown = false;	// a visualState() was seen
 		bool			m_ownsHover = false;	// the control sets State::Hovered itself
+		bool			m_hasTracks = false;	// the animator runs a track on it
+		// null while every render-only property has its default
+		std::unique_ptr<RenderProps>	m_renderProps;
 		unsigned short	m_stateMask = 0;	// State bits
 		// 0 enabled, 1 disabled: the window fades between the two
 		StateTransition	m_enabledFade;

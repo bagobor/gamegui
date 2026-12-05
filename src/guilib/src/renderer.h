@@ -10,6 +10,14 @@
 
 #include <functional>
 
+// Keeps a function out of line. For a rare path beside a hot one: inlined, its
+// registers and its frame would be saved on every call of the hot function.
+#if defined(_MSC_VER)
+#	define GUI_NOINLINE __declspec(noinline)
+#else
+#	define GUI_NOINLINE __attribute__((noinline))
+#endif
+
 namespace gui
 {
 class WindowBase;
@@ -65,6 +73,37 @@ struct QuadInfo
 	{
 		// this is intentionally reversed.
 		return z > other.z;
+	}
+};
+
+// What the render-only properties of a window and of the windows above it
+// come to (WindowBase::setTranslate, setScale, setModulate): every quad
+// queued while one is set is drawn at p * scale + offset, in its colours
+// times modulate, and cut to clip. There is no rotation: a rectangle on the
+// axes stays one.
+struct RenderTransform
+{
+	vec2 scale = vec2(1.f, 1.f);	// final = p * scale + offset
+	vec2 offset = vec2(0.f, 0.f);
+	Color modulate = Color(1.f, 1.f, 1.f, 1.f);
+	Rect clip;						// in final space
+	// Names the transform in DrawCache::Key: a window's quads are kept
+	// while it draws under the same id. 0: none.
+	unsigned id = 0;
+
+	vec2 map(const vec2& p) const { return vec2(p.x * scale.x + offset.x, p.y * scale.y + offset.y); }
+	Rect map(const Rect& r) const
+	{
+		return Rect(r.m_left * scale.x + offset.x, r.m_top * scale.y + offset.y,
+			r.m_right * scale.x + offset.x, r.m_bottom * scale.y + offset.y);
+	}
+	// the same drawing: id apart
+	bool sameAs(const RenderTransform& t) const
+	{
+		return scale.x == t.scale.x && scale.y == t.scale.y && offset.x == t.offset.x && offset.y == t.offset.y
+			&& modulate.getRed() == t.modulate.getRed() && modulate.getGreen() == t.modulate.getGreen()
+			&& modulate.getBlue() == t.modulate.getBlue() && modulate.getAlpha() == t.modulate.getAlpha()
+			&& clip == t.clip;
 	}
 };
 
@@ -124,11 +163,13 @@ struct DrawCache
 		float weight = 0.f;
 		float opacity = 1.f;
 		unsigned generation = 0;
+		// RenderTransform::id of the transform the quads were drawn under
+		unsigned xform = 0;
 		bool operator==(const Key& k) const
 		{
 			return dest == k.dest && clip == k.clip && bleed == k.bleed
 				&& from == k.from && to == k.to && weight == k.weight
-				&& opacity == k.opacity && generation == k.generation;
+				&& opacity == k.opacity && generation == k.generation && xform == k.xform;
 		}
 	} key;
 
@@ -270,6 +311,16 @@ public:
 	Rect	applyBleed(const Rect& bleed, const Rect& dest_rect, Rect clipper) const;
 	const Rect& getBleedClip() const { return m_bleedClip; }
 
+	// The transform every quad queued from here on is drawn under; null for
+	// none. The renderer keeps the pointer: WindowBase::draw sets one for a
+	// window with render-only properties and what is in it, and puts the
+	// outer one back on its way out. Quads drawn at once (immediateDraw)
+	// and quads replayed from a cache are not transformed.
+	void	setRenderTransform(const RenderTransform* t) { m_transform = t; }
+	const RenderTransform* getRenderTransform() const { return m_transform; }
+	// an id no transform has had
+	unsigned nextTransformId() { return ++m_lastTransformId; }
+
 	void	immediateDraw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors);
 	void	doRender();
 
@@ -394,6 +445,12 @@ protected:
 	// where every quad goes: drawn now when not queueing, into the capture
 	// that is on, or batched into the frame
 	void emitQuad(const QuadInfo& q, Texture* texture, bool additive);
+	// Moves, tints and cuts a quad as the transform that is set says. False
+	// when nothing of it is left inside the transform's clip.
+	bool transformQuad(QuadInfo& q) const;
+	// addQuad under a transform, as a call of its own: addQuad keeps the
+	// frame it has without one
+	void emitTransformedQuad(QuadInfo& q, Texture* texture, bool additive);
 	// adds a quad to the frame's batches
 	void pushQuad(const QuadInfo& q, Texture* texture, bool additive);
 	void renderQuadDirect(const QuadInfo& q, Texture* texture, bool isAdditive = false) {
@@ -424,6 +481,8 @@ protected:
 	float m_sdfEdge = 0.f;
 	float m_sdfSoftness = 0.f;
 	Rect m_bleedClip = Rect(-1.0e9f, -1.0e9f, 1.0e9f, 1.0e9f);
+	const RenderTransform* m_transform = nullptr;
+	unsigned m_lastTransformId = 0;
 
 	bool m_isQueueing;
 	//bool m_autoScale;
