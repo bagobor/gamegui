@@ -147,6 +147,9 @@ void Renderer::immediateDraw(const Image& img, const Rect& dest_rect, float z, c
 
 void Renderer::immediateFill(const Rect& dest, const Color& color)
 {
+	// immediateDraw divides by the size of what it draws
+	if (dest.empty())
+		return;
 	if (!m_fillImage)
 	{
 		const unsigned char white[4] = { 255, 255, 255, 255 };

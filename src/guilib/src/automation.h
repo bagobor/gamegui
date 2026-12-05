@@ -273,8 +273,9 @@ namespace gui
 		// and under the cursor (drawOverlay): the highlighted window's
 		// screenBox() filled with one colour and outlined with another, one
 		// GUI unit wide inside the box, while that window is shown in the
-		// root window's tree. With no highlight set it draws nothing. A
-		// highlighted window that is destroyed is highlighted no more.
+		// root window's tree and has a width and a height. With no highlight
+		// set it draws nothing. A highlighted window that is destroyed is
+		// highlighted no more.
 
 		/// Highlights wnd, or none when it is null. Ignored while detached:
 		/// the automation would not hear of the window's destruction.
@@ -287,11 +288,13 @@ namespace gui
 		/// window over none), at the GUI point the system puts its pointer
 		/// on, and calls hovered when that window changes; the move goes on
 		/// to the GUI. The next left press calls picked with the window
-		/// under the pointer and goes no further, nor does its release; pick
-		/// mode then ends. Other events pass. Ending, by a pick or by
-		/// setPickMode(false), clears the highlight: a picked that wants one
-		/// sets it. hovered may set its own colours with setHighlight. Either
-		/// callback may be null. Ignored while detached.
+		/// under the pointer and goes no further, nor does its release, nor
+		/// a left double click a host reports after it (its second press)
+		/// and that one's release; pick mode then ends. Other events pass.
+		/// Ending, by a pick or by setPickMode(false), clears the highlight:
+		/// a picked that wants one sets it. hovered may set its own colours
+		/// with setHighlight. Either callback may be null. Ignored while
+		/// detached.
 		void setPickMode(bool on, std::function<void(WindowBase*)> hovered, std::function<void(WindowBase*)> picked);
 		bool pickMode() const { return m_picking; }
 
@@ -303,6 +306,8 @@ namespace gui
 		/// Whether drawOverlay would now draw other than it last drew:
 		/// System::draw counts that as a change of the frame.
 		bool overlayChanged() const;
+		/// Whether drawOverlay drew a box the last time it ran.
+		bool overlayShown() const { return m_overlayDrawn.shown; }
 
 		// Frame capture. The host reads back the frames it draws; the
 		// automation asks it for one.
@@ -420,6 +425,9 @@ namespace gui
 		std::function<void(WindowBase*)> m_onHovered, m_onPicked;
 		// the left release after the press that picked goes no further
 		bool m_swallowLeftUp = false;
+		// nor does a left double click right after it, a host's second
+		// press, until another left press comes
+		bool m_swallowDbClick = false;
 
 		std::function<void(FramePixels)> m_frameCapture;
 		// captures asked for and not handed back yet, shared with the

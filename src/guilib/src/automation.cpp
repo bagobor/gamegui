@@ -43,6 +43,9 @@ void Automation::detached()
 	// nor would it hear of the highlighted or hovered window's destruction
 	endPick();
 	m_swallowLeftUp = false;
+	m_swallowDbClick = false;
+	// the system draws its overlay no more (it noted the one last drawn)
+	m_overlayDrawn = Overlay();
 	// the system's clock is the host's again: so is its double-click timer
 	if (m_timeMode == TimeMode::Lockstep)
 	{
@@ -430,8 +433,11 @@ Automation::Overlay Automation::overlay() const
 	// a frame being captured shows the GUI alone
 	if (!m_highlight || *m_capturesPending > 0 || !onScreen(*m_highlight, m_system.getRootWindow()))
 		return o;
-	o.shown = true;
+	// a window with no width or height has no box to show
 	o.box = screenBox(*m_highlight);
+	if (o.box.empty())
+		return Overlay();
+	o.shown = true;
 	o.fill = m_highlightFill;
 	o.border = m_highlightBorder;
 	return o;
@@ -472,20 +478,36 @@ bool Automation::captureFrame(FramePixels done)
 		return false;
 
 	++*m_capturesPending;
-	// The host may hold the callback past the automation's life, and call
-	// it more than once: the count is checked out at most once, and done
-	// is called only while the automation is there.
-	const std::weak_ptr<unsigned> pending = m_capturesPending;
-	const std::shared_ptr<bool> answered = std::make_shared<bool>(false);
-	FramePixels handBack = [pending, answered, done](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
-		if (*answered)
-			return;
-		*answered = true;
-		const std::shared_ptr<unsigned> count = pending.lock();
-		if (!count)
-			return;
-		--*count;
-		if (done)
+	// The host may hold the callback past the automation's life, call it
+	// more than once, or drop it uncalled: the count is checked out once,
+	// by the first call or else when the last copy is gone, and done is
+	// called only while the automation is there.
+	struct Request
+	{
+		std::weak_ptr<unsigned> pending;
+		bool answered = false;
+
+		explicit Request(const std::weak_ptr<unsigned>& count) : pending(count) {}
+		~Request() { checkOut(); }
+		Request(const Request&) = delete;
+		Request& operator=(const Request&) = delete;
+
+		// true the first time, while the automation is there
+		bool checkOut()
+		{
+			if (answered)
+				return false;
+			answered = true;
+			const std::shared_ptr<unsigned> count = pending.lock();
+			if (!count)
+				return false;
+			--*count;
+			return true;
+		}
+	};
+	const std::shared_ptr<Request> request = std::make_shared<Request>(m_capturesPending);
+	FramePixels handBack = [request, done](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
+		if (request->checkOut() && done)
 			done(ok, rgba, width, height);
 	};
 	// a copy: the host may set another capture from inside its own

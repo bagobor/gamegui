@@ -101,7 +101,13 @@ void System::attachAutomation(Automation* a)
 	Automation* old = m_automation;
 	m_automation = a;
 	if (old && old != a)
+	{
+		// its overlay, if the last frame showed one, goes with it: the next
+		// draw() is a change, or a host that keeps the last image keeps it
+		if (old->overlayShown())
+			m_overlayDropped = true;
 		old->detached();
+	}
 }
 
 void System::onWindowDestroyed(WindowBase* wnd)
@@ -1514,9 +1520,10 @@ bool System::draw()
 	m_drawnCursorVisible = cursorVisible;
 	m_drawnCursorPos = m_cursor.getPosition();
 	m_drawnCursorImage = m_cursor.getImage();
-	// and so is the automation's highlight
-	if (m_automation && m_automation->overlayChanged())
+	// and so is the automation's highlight, or the last one's that left
+	if ((m_automation && m_automation->overlayChanged()) || m_overlayDropped)
 		changed = true;
+	m_overlayDropped = false;
 
 	m_lastDrawChanged = changed;
 	return changed;

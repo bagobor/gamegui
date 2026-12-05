@@ -253,10 +253,10 @@ namespace gui
 		/// different from the last one: false when every window drew the
 		/// same quads from its cache, nothing else drew, no texture changed,
 		/// the cursor did not move and the automation's highlight did not
-		/// change (Automation::overlayChanged). An application may then skip
-		/// render() and keep the last image (only where its device keeps
-		/// it: not on a swap chain that discards). Always true while the
-		/// draw cache is off.
+		/// change (Automation::overlayChanged), nor went with an automation
+		/// that detached. An application may then skip render() and keep
+		/// the last image (only where its device keeps it: not on a swap
+		/// chain that discards). Always true while the draw cache is off.
 		bool draw();
 		/// What the last draw() returned.
 		bool lastDrawChanged() const { return m_lastDrawChanged; }
@@ -540,6 +540,8 @@ namespace gui
 		bool						m_drawnCursorVisible = false;
 		point						m_drawnCursorPos;
 		const Image*				m_drawnCursorImage = nullptr;
+		// an automation left while the last frame showed its overlay
+		bool						m_overlayDropped = false;
 
 		std::vector<WindowBase*>	m_dirtyLayouts;
 		std::unordered_set<WindowBase*>	m_dirtyLayoutSet;	// what m_dirtyLayouts holds

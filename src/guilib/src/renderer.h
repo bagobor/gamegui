@@ -273,6 +273,7 @@ public:
 	void	immediateDraw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors);
 	// A rectangle of one colour, drawn at once as immediateDraw draws,
 	// clipped to the viewport: a white texel, made the first time, tinted.
+	// An empty one draws nothing.
 	void	immediateFill(const Rect& dest, const Color& color);
 	void	doRender();
 

@@ -1459,6 +1459,7 @@ namespace
 	void drawFrame(HostFixture& fx)
 	{
 		fx.device.immediate.clear();
+		fx.device.immediateBeforeRender = 0;
 		fx.system.draw();
 		fx.system.render();
 	}
@@ -1543,6 +1544,43 @@ namespace
 		fx.btn->setVisible(false);
 		drawFrame(fx);
 		CHECK(q.empty() && fx.automation.highlighted() == fx.btn, "highlight: not drawn while its window is hidden");
+	}
+
+	bool finite(const gui::QuadInfo& q)
+	{
+		for (const gui::QuadInfo::vec2& p : q.positions)
+		{
+			if (!std::isfinite(p.x) || !std::isfinite(p.y))
+				return false;
+		}
+		const gui::Rect& t = q.texPosition;
+		return std::isfinite(t.m_left) && std::isfinite(t.m_top) && std::isfinite(t.m_right) && std::isfinite(t.m_bottom);
+	}
+
+	// A window with no height or no width has an empty box: nothing is
+	// drawn for it, and an empty fill draws nothing at all.
+	void test_highlight_empty_box()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		fx.renderer.immediateFill(gui::Rect(10.f, 10.f, 50.f, 10.f), kFill);
+		fx.renderer.immediateFill(gui::Rect(10.f, 10.f, 10.f, 50.f), kFill);
+		CHECK(fx.device.immediate.empty(), "empty box: an empty fill draws nothing");
+
+		const gui::Size sizes[] = { gui::Size(100.f, 0.f), gui::Size(0.f, 28.f) };
+		for (const gui::Size& size : sizes)
+		{
+			fx.btn->setSize(size);
+			fx.automation.setHighlight(fx.btn, kFill, kBorder);
+			drawFrame(fx);
+			bool allFinite = true;
+			for (const gui::QuadInfo& q : fx.device.immediate)
+				allFinite = allFinite && finite(q);
+			if (!CHECK(fx.device.immediate.empty() && allFinite, "empty box: a highlight with no height or width draws nothing"))
+				printf("  %g x %g: %zu quads, finite %d\n", static_cast<double>(size.width), static_cast<double>(size.height),
+					fx.device.immediate.size(), allFinite);
+		}
+		fx.automation.clearHighlight();
 	}
 
 	// A highlighted window that is destroyed is highlighted no more: the
@@ -1638,6 +1676,42 @@ namespace
 		fx.automation.buttonUp(gui::button_left);
 		CHECK(fx.clicks->getText() == "2", "pick: its release still clicks the button");
 		fx.automation.setPickMode(false, nullptr, nullptr);
+	}
+
+	// A host that reports its own double clicks sends press, release,
+	// double click, release. When the press picks, none of the four reaches
+	// the GUI; a double click after a press of its own passes as before.
+	void test_pick_swallows_host_double_click()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		if (!CHECK(fx.automation.click(on(fx.edit)).ok && fx.system.getWindowWithFocus() == fx.edit,
+				"pick double: the edit box has the focus"))
+			return;
+		std::vector<gui::WindowBase*> picked;
+		fx.automation.setPickMode(true, nullptr, [&](gui::WindowBase* w) { picked.push_back(w); });
+		CHECK(fx.automation.click(on(fx.btn), gui::button_left, 2).ok, "pick double: the button double clicked");
+		CHECK(picked.size() == 1 && picked[0] == fx.btn, "pick double: the first press picks the button");
+		if (!CHECK(fx.clicks->getText() == "0" && fx.doubles->getText() == "0" && fx.system.getWindowWithFocus() == fx.edit,
+				"pick double: nothing of the double click reaches the GUI"))
+			printf("  clicks %s, doubles %s\n", fx.clicks->getText().c_str(), fx.doubles->getText().c_str());
+
+		CHECK(fx.automation.click(on(fx.btn), gui::button_left, 2).ok && fx.clicks->getText() == "1"
+				&& fx.doubles->getText() == "1" && picked.size() == 1,
+			"pick double: the next double click reaches the button");
+
+		// a pick, then a press of its own: the double click after that is the
+		// GUI's again
+		fx.automation.setPickMode(true, nullptr, nullptr);
+		fx.automation.click(on(fx.btn));
+		fx.automation.click(on(fx.btn));
+		gui::event dbclick = {};
+		dbclick.type = gui::event_mouse | gui::mouse_dbclick;
+		dbclick.mouse.button = gui::button_left;
+		fx.system.handle_event(dbclick);
+		if (!CHECK(fx.clicks->getText() == "2" && fx.doubles->getText() == "2",
+				"pick double: a double click after a later press passes"))
+			printf("  clicks %s, doubles %s\n", fx.clicks->getText().c_str(), fx.doubles->getText().c_str());
 	}
 
 	// Pick mode hits the GUI point the system puts its pointer on, however
@@ -1745,6 +1819,51 @@ namespace
 		kept(true, std::vector<unsigned char>(), 0, 0);
 		drawFrame(fx);
 		CHECK(calls == 2 && fx.device.immediate.size() == 5, "capture: a second call back is ignored");
+		fx.automation.clearHighlight();
+
+		// pick mode's highlight of the window under the pointer, the same
+		fx.automation.setPickMode(true, nullptr, nullptr);
+		fx.automation.move(on(fx.btn));
+		drawFrame(fx);
+		if (!CHECK(fx.automation.highlighted() == fx.btn && fx.device.immediate.size() == 5, "capture: pick mode hovers the button"))
+			return;
+		fx.automation.captureFrame(nullptr);
+		drawFrame(fx);
+		host.readBack(fx.device);
+		CHECK(host.overlayQuadsInCapture == 0, "capture: a frame captured in pick mode has no highlight in it");
+		drawFrame(fx);
+		CHECK(fx.device.immediate.size() == 5, "capture: and the frame after shows pick mode's again");
+		fx.automation.setPickMode(false, nullptr, nullptr);
+	}
+
+	// A host that drops a request without calling it back, as one that
+	// lets go of its capture does, answers nothing: the highlight shows
+	// again all the same.
+	void test_capture_dropped_unanswered()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		std::shared_ptr<std::vector<gui::Automation::FramePixels>> held = std::make_shared<std::vector<gui::Automation::FramePixels>>();
+		std::weak_ptr<std::vector<gui::Automation::FramePixels>> watch = held;
+		fx.automation.setFrameCapture([held](gui::Automation::FramePixels done) { held->push_back(done); });
+		held.reset();
+		fx.automation.setHighlight(fx.btn, kFill, kBorder);
+
+		int calls = 0;
+		fx.automation.captureFrame([&](bool, const std::vector<unsigned char>&, int, int) { ++calls; });
+		fx.automation.captureFrame([&](bool, const std::vector<unsigned char>&, int, int) { ++calls; });
+		drawFrame(fx);
+		CHECK(fx.device.immediate.empty(), "dropped capture: no highlight while two are asked for");
+
+		// one dropped by the host, one by letting go of the capture
+		if (!CHECK(!watch.expired() && watch.lock()->size() == 2, "dropped capture: the host holds both")) return;
+		watch.lock()->pop_back();
+		drawFrame(fx);
+		CHECK(fx.device.immediate.empty(), "dropped capture: one still pending hides it");
+		fx.automation.setFrameCapture(nullptr);
+		CHECK(watch.expired(), "dropped capture: the host's capture is gone");
+		drawFrame(fx);
+		CHECK(fx.device.immediate.size() == 5 && calls == 0, "dropped capture: both dropped, the highlight shows, done not called");
 	}
 
 	// A host that calls back after the automation is gone calls nothing.
@@ -1796,6 +1915,52 @@ namespace
 		CHECK(fx.system.draw(), "overlay change: a highlight cleared changes the frame");
 		fx.system.render();
 		CHECK(!fx.system.draw(), "overlay change: then it is unchanged again");
+		fx.system.render();
+	}
+
+	// An automation that leaves while its highlight is on the screen takes
+	// the highlight with it: the next frame is a change, so a host that
+	// keeps the last image does not keep the box in it.
+	void test_detach_changes_the_frame()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		fx.system.setDrawCacheMode(gui::System::DrawCacheOn);
+		drawFrame(fx);
+
+		fx.automation.setHighlight(fx.btn, kFill, kBorder);
+		drawFrame(fx);
+		if (!CHECK(fx.device.immediate.size() == 5 && !fx.system.draw(), "detach: the highlight drawn, and the frame steady"))
+			return;
+		fx.system.render();
+		fx.system.attachAutomation(nullptr);
+		CHECK(fx.system.draw(), "detach: the frame after detaching is a change");
+		fx.system.render();
+		CHECK(!fx.system.draw(), "detach: and the one after that is not");
+		fx.system.render();
+
+		// the same when it is destroyed
+		{
+			gui::Automation other(fx.system);
+			other.setHighlight(fx.btn, kFill, kBorder);
+			drawFrame(fx);
+			if (!CHECK(fx.device.immediate.size() == 5 && !fx.system.draw(), "detach: another one's highlight drawn"))
+				return;
+			fx.system.render();
+		}
+		CHECK(fx.system.draw(), "detach: the frame after it is destroyed is a change");
+		fx.system.render();
+		CHECK(!fx.system.draw(), "detach: and the one after that is not");
+		fx.system.render();
+
+		// one that showed nothing changes nothing when it goes
+		{
+			gui::Automation quiet(fx.system);
+			drawFrame(fx);
+		}
+		CHECK(!fx.system.draw(), "detach: one with no highlight leaves the frame as it was");
+		fx.system.render();
+		fx.system.attachAutomation(&fx.automation);
 	}
 }
 
@@ -1857,12 +2022,16 @@ int main(int argc, char** argv)
 	test_idle_wait_never_drawn();
 	test_no_highlight_draws_nothing();
 	test_highlight_draws_box();
+	test_highlight_empty_box();
 	test_highlight_cleared_on_destroy();
 	test_pick_mode_hover_and_pick();
+	test_pick_swallows_host_double_click();
 	test_pick_on_scaled_host();
 	test_capture_hides_highlight();
+	test_capture_dropped_unanswered();
 	test_capture_outlives_automation();
 	test_overlay_changes_the_frame();
+	test_detach_changes_the_frame();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

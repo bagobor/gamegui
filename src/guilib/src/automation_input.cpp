@@ -44,15 +44,17 @@ namespace
 	// System reads a host's mouse and touch positions in its viewport's
 	// units and scales them into GUI units by the renderer's original size
 	// over the viewport (Cursor::getPosition). This is that scale, GUI units
-	// per host unit, worked out as Cursor works it out; 0 with no viewport.
-	point hostScale(System& sys)
+	// per host unit, worked out as Cursor works it out. False, with scale
+	// of no use, while the original size or the viewport is empty.
+	bool hostScale(System& sys, point& scale)
 	{
 		Renderer& render = sys.getRenderer();
 		const RenderDevice::ViewPort& vp = render.renderDevice().getViewport();
 		if (vp.w == 0 || vp.h == 0)
-			return point(0.f, 0.f);
+			return false;
 		const Size& original = render.getOriginalSize();
-		return point(original.width / static_cast<float>(vp.w), original.height / static_cast<float>(vp.h));
+		scale = point(original.width / static_cast<float>(vp.w), original.height / static_cast<float>(vp.h));
+		return scale.x > 0.f && scale.y > 0.f && std::isfinite(scale.x) && std::isfinite(scale.y);
 	}
 
 	std::string units(float value)
@@ -102,18 +104,32 @@ bool Automation::handlePickEvent(const event& e)
 		return false;
 	const int what = e.mouse.type & mouse_event_filter;
 
+	// A host that reports its own double clicks sends the second press of
+	// one as a double click: one right after the press that picked is part
+	// of the pick too, and so is its release.
+	if (what == mouse_dbclick && e.mouse.button == button_left)
+	{
+		if (!m_swallowDbClick)
+			return false;
+		m_swallowDbClick = false;
+		m_swallowLeftUp = true;
+		return true;
+	}
+
 	if (what == mouse_button && e.mouse.button == button_left)
 	{
 		if (!(e.mouse.type & event_key_down))
 		{
-			// the release of the press that picked
+			// the release of the press that picked, or of its double click
 			const bool swallow = m_swallowLeftUp;
 			m_swallowLeftUp = false;
 			return swallow;
 		}
 		// a press: a release still awaited was lost on the way (the host
-		// lost the focus in between)
+		// lost the focus in between), and a double click after it is the
+		// GUI's
 		m_swallowLeftUp = false;
+		m_swallowDbClick = false;
 		if (!m_picking)
 			return false;
 
@@ -122,6 +138,7 @@ bool Automation::handlePickEvent(const event& e)
 		const std::function<void(WindowBase*)> picked = std::move(m_onPicked);
 		endPick();
 		m_swallowLeftUp = true;
+		m_swallowDbClick = true;
 		if (picked)
 			picked(&wnd);
 		return true;
@@ -131,8 +148,8 @@ bool Automation::handlePickEvent(const event& e)
 	{
 		// The move has not reached the system yet: the point it will put
 		// its pointer on, worked out as Cursor::getPosition works it out.
-		const point scale = hostScale(m_system);
-		if (!(scale.x > 0.f && scale.y > 0.f && std::isfinite(scale.x) && std::isfinite(scale.y)))
+		point scale;
+		if (!hostScale(m_system, scale))
 			return false;
 		const point pt(static_cast<float>(e.mouse.x) * scale.x, static_cast<float>(e.mouse.y) * scale.y);
 		WindowBase& wnd = windowAt(m_system, pt);
@@ -215,8 +232,8 @@ ActionResult Automation::actionable(const Target& target, const point& pt) const
 
 ActionResult Automation::hostPoint(const Target& target, point& host, point& landed) const
 {
-	const point scale = hostScale(m_system);
-	if (!(scale.x > 0.f && scale.y > 0.f && std::isfinite(scale.x) && std::isfinite(scale.y)))
+	point scale;
+	if (!hostScale(m_system, scale))
 		return refused("no GUI units on the screen yet: the renderer's original size or viewport is empty");
 
 	// A host's mouse is on whole units of its own, and so is the pointer a
