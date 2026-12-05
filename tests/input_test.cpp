@@ -985,6 +985,58 @@ namespace
 		CHECK(!menu->getVisible(), "menu: Escape closes it");
 	}
 
+	// a menu given less room than its items scrolls through them
+	void test_menu_scroll()
+	{
+		Fixture fx;
+		gui::Menu* menu = fx.system.getMenu();
+		if (!CHECK(menu != nullptr, "menu scroll: the system has one")) return;
+		menu->clear();
+		for (int i = 0; i < 20; ++i)
+		{
+			gui::MenuItem item;
+			item.text = "item " + std::to_string(i);
+			menu->addItem(item);
+		}
+		const float row = menu->getRowHeight();
+		CHECK(menu->getVisibleRows() == 20, "menu scroll: a menu sized by its items shows them all");
+
+		fx.mouseMove(300.f, 300.f);
+		gui::point at(0.f, 0.f);
+		menu->show(at);
+		gui::Rect area = menu->getArea();
+		area.setHeight(row * 5.f + row * 0.5f);	// room for five and a half
+		menu->setArea(area);
+		CHECK(menu->getVisibleRows() == 5, "menu scroll: only whole items show");
+		CHECK(menu->getScroll() == 0, "menu scroll: starts at the top");
+
+		fx.key(K::K_END);
+		CHECK(menu->getSelected() == 19 && menu->getScroll() == 15, "menu scroll: End scrolls to the last item");
+		fx.key(K::K_DOWN);
+		CHECK(menu->getSelected() == 0 && menu->getScroll() == 0, "menu scroll: Down from the last goes back to the top");
+		fx.key(K::K_UP);
+		CHECK(menu->getScroll() == 15, "menu scroll: Up from the first scrolls to the end");
+
+		menu->setScroll(0);
+		const gui::point corner = area.getPosition();
+		fx.mouseMove(corner.x + 4.f, corner.y + row * 1.5f);
+		CHECK(menu->getSelected() == 1, "menu scroll: the cursor is on the second item");
+		fx.mouseWheel(-1);
+		CHECK(menu->getScroll() == 3, "menu scroll: a notch down moves three items");
+		CHECK(menu->getSelected() == 4, "menu scroll: the item under the cursor follows the scroll");
+		fx.mouseWheel(-10);
+		CHECK(menu->getScroll() == 15, "menu scroll: never past the last item");
+		fx.mouseWheel(1);
+		CHECK(menu->getScroll() == 12, "menu scroll: a notch up moves back");
+		fx.mouseMove(corner.x + 4.f, corner.y + row * 5.2f);
+		CHECK(menu->getSelected() == -1, "menu scroll: the gap under the last whole item selects nothing");
+		menu->setScroll(100);
+		CHECK(menu->getScroll() == 15, "menu scroll: setScroll stops at the end");
+		menu->clear();
+		CHECK(menu->getScroll() == 0, "menu scroll: clear starts over at the top");
+		menu->reset();
+	}
+
 	bool at(float a, float b) { return a > b - 0.1f && a < b + 0.1f; }
 
 	/// The box round every quad of the last frame.
@@ -2078,6 +2130,7 @@ int main(int argc, char** argv)
 	test_list_keys();
 	test_combobox_keys();
 	test_menu_keys();
+	test_menu_scroll();
 	test_focus_mark();
 	test_tab_order();
 

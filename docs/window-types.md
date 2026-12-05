@@ -1484,6 +1484,12 @@ round the items, Home and End to the first and last, Return and Space choose the
 a click does, Escape hides the menu. Other keys go where they went. In script `selected` is the
 index of the item the cursor or the arrows are on, -1 for none, and `itemCount` counts the items.
 
+**Scrolling.** A menu grows to fit its items. A script that gives it a shorter `area` gets a
+menu that shows as many whole items as fit and scrolls through the rest: the wheel moves three
+items a notch, and the arrows, Home and End scroll to the item they select. A thin bar on the
+right marks the part shown. `rowHeight` is one item's height, to size the area in whole items;
+`scroll` is the first item shown, and `visibleRows` counts the items shown.
+
 ```xml
 <root>
 	<Children>

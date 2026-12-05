@@ -30,6 +30,7 @@ Menu::Menu(System& sys, const std::string& name) :
 	Panel(sys, name),
 	m_selImg(nullptr),
 	m_selected((size_t)-1),
+	m_first(0),
 	m_fadein(0.f),
 	m_fadeout(0.f),
 	m_itemHeight(16.f),
@@ -92,13 +93,15 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 	Rect iconrect(left, Size(m_itemHeight, m_itemHeight));
 	
 	Renderer& r = m_system.getRenderer();
-	const float step = 2 * m_margin + m_itemHeight;
+	const float step = getRowHeight();
+	// only the items the area has room for, from the first one scrolled to
+	const size_t last = (std::min)(m_items.size(), m_first + getVisibleRows());
 
 	// The selection and icons first, then every item's text effects, then
 	// the text: drawn item by item, an item's glow could cover its
 	// neighbour's text.
 	float h = 0.f;
-	for (size_t index = 0; index < m_items.size(); ++index, h += step)
+	for (size_t index = m_first; index < last; ++index, h += step)
 	{
 		const MenuItem& item = m_items[index];
 		if(index == m_selected && m_selImg)
@@ -120,7 +123,7 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 	for (int pass = effects ? 0 : 1; pass < 2; ++pass)
 	{
 		h = 0.f;
-		for (size_t index = 0; index < m_items.size(); ++index, h += step)
+		for (size_t index = m_first; index < last; ++index, h += step)
 		{
 			const MenuItem& item = m_items[index];
 			const ColorRect colour(index == m_selected ? item.selcol : item.col);
@@ -132,6 +135,66 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 				m_font->drawText(item.text, itemrect, 1.0f, finalClip, LeftAligned, colour, 1.f, 1.f);
 		}
 	}
+
+	// A scrolled menu marks where its window onto the items is: a thin bar
+	// on the right, in the selection's imagery, as long as the share shown.
+	const size_t count = m_items.size();
+	if (m_selImg && last - m_first < count)
+	{
+		const float height = finalRect.getHeight();
+		const float top = height * (float)m_first / (float)count;
+		const float bottom = height * (float)last / (float)count;
+		Rect bar(finalRect.getWidth() - 3.f, top, finalRect.getWidth() - 1.f, bottom);
+		bar.offset(finalRect.getPosition());
+		r.draw(*m_selImg, bar, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+	}
+}
+
+size_t Menu::getVisibleRows() const
+{
+	const size_t count = m_items.size();
+	const float step = getRowHeight();
+	if (step <= 0.f || m_area.getHeight() >= step * (float)count - 0.5f)
+		return count;
+	return (std::max)((size_t)1, (size_t)(m_area.getHeight() / step));
+}
+
+void Menu::setScroll(size_t first)
+{
+	const size_t count = m_items.size();
+	const size_t rows = getVisibleRows();
+	const size_t most = count > rows ? count - rows : 0;
+	first = (std::min)(first, most);
+	if (first != m_first)
+	{
+		m_first = first;
+		invalidate();
+	}
+}
+
+void Menu::showSelected()
+{
+	if (m_selected >= m_items.size())
+		return;
+	const size_t rows = getVisibleRows();
+	if (m_selected < m_first)
+		setScroll(m_selected);
+	else if (m_selected >= m_first + rows)
+		setScroll(m_selected + 1 - rows);
+}
+
+bool Menu::onMouseWheel(int delta)
+{
+	// three items a notch, as an edit box scrolls three lines; the wheel
+	// turned towards the user (a negative delta) goes down the list
+	const size_t notch = 3 * (size_t)(delta < 0 ? -delta : delta);
+	if (delta < 0)
+		setScroll(m_first + notch);
+	else if (delta > 0)
+		setScroll(m_first > notch ? m_first - notch : 0);
+	// the cursor now points at another item
+	onMouseMove();
+	return true;
 }
 
 void Menu::addItem(MenuItem item)
@@ -171,6 +234,7 @@ void Menu::clear()
 {
 	invalidate();
 	m_selected = (size_t)-1;
+	m_first = 0;
 	m_items.clear();
 	m_area.setHeight(0.f);
 	// the next items set the width again
@@ -243,10 +307,9 @@ bool Menu::onMouseMove(void)
 	point pt = transformToWndCoord(m_system.getCursor().getPosition());
 	pt -= m_area.getPosition();
 	
-	float item = pt.y / (2 * m_margin + m_itemHeight);
-	m_selected = (size_t)item;
-	
-	if(pt.y < 0.f || m_selected >= m_items.size())
+	const float row = pt.y / getRowHeight();
+	m_selected = pt.y < 0.f || row >= (float)getVisibleRows() ? (size_t)-1 : m_first + (size_t)row;
+	if(m_selected >= m_items.size())
 		m_selected = (size_t)-1;
 
 	invalidate();
@@ -309,6 +372,7 @@ bool Menu::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 	default:
 		return false;
 	}
+	showSelected();
 	invalidate();
 	return true;
 }
