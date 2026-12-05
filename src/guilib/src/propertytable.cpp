@@ -2,6 +2,7 @@
 #include "propertytable.h"
 
 #include <cstdlib>
+#include <type_traits>
 #include <typeinfo>
 
 #include "properties.h"
@@ -75,9 +76,53 @@ namespace gui
 		}
 
 		template <typename V>
-		bool read(const BoundProp& p, const props::property& prop, V& out)
+		bool accessorOf(const props::class_info& owner, const props::property& p, PropAccessor& out)
 		{
-			return prop.try_get(p.object, out);
+			if (p.value_type != typeid(V)) return false;
+			const props::bound_property<V> a = props::bind_property<V>(owner, p);
+			if (a) out = a;
+			return true;
+		}
+
+		PropAccessor accessorFor(const props::class_info& owner, const props::property& p)
+		{
+			PropAccessor a;
+			accessorOf<float>(owner, p, a) || accessorOf<int>(owner, p, a) || accessorOf<bool>(owner, p, a)
+				|| accessorOf<Color>(owner, p, a) || accessorOf<point>(owner, p, a) || accessorOf<Size>(owner, p, a)
+				|| accessorOf<Rect>(owner, p, a) || accessorOf<SizeRule>(owner, p, a) || accessorOf<std::string>(owner, p, a);
+			return a;
+		}
+
+		// true when PropAccessor has an alternative for V
+		template <typename V, typename A> struct hasAccessor;
+		template <typename V, typename... A> struct hasAccessor<V, std::variant<A...> >
+			: std::disjunction<std::is_same<props::bound_property<V>, A>...> {};
+
+		// through the entry's accessor when it has one for V, else through
+		// props' checked access (another value type, or the text form)
+		template <typename V>
+		bool read(const PropertyEntry& e, const BoundProp& p, V& out)
+		{
+			if constexpr (hasAccessor<V, PropAccessor>::value)
+			{
+				if (const props::bound_property<V>* a = std::get_if<props::bound_property<V> >(&e.access))
+				{
+					out = a->get(p.object.data());
+					return true;
+				}
+			}
+			return e.prop->try_get(p.object, out);
+		}
+
+		template <typename V>
+		bool write(const PropertyEntry& e, const BoundProp& p, const V& v)
+		{
+			if constexpr (hasAccessor<V, PropAccessor>::value)
+			{
+				if (const props::bound_property<V>* a = std::get_if<props::bound_property<V> >(&e.access))
+					return !p.object.is_const() && a->set(const_cast<void*>(p.object.data()), v);
+			}
+			return e.prop->set(p.object, v);
 		}
 	}
 
@@ -98,6 +143,7 @@ namespace gui
 		e.owner = props::registry::type_of(p.owner_type);
 		e.name = p.name;
 		e.kind = kindOf(p);
+		e.access = accessorFor(e.owner, p);
 		if (p.is_read_only())
 			e.flags |= PropReadOnly;
 		else if (!attributeIs(p.atributes, "animate", "no"))
@@ -154,7 +200,7 @@ namespace gui
 		{
 			// a double property reads through its text form
 			float v = 0.f;
-			if (!read(p, prop, v)) return false;
+			if (!read(e, p, v)) return false;
 			out = StyleValue::of(v);
 			return true;
 		}
@@ -163,24 +209,24 @@ namespace gui
 			// exact types first: any other goes through the text form
 			const std::type_info& t = prop.value_type;
 			long v = 0;
-			if (t == typeid(int)) { int x = 0; if (!read(p, prop, x)) return false; v = x; }
-			else if (t == typeid(unsigned)) { unsigned x = 0; if (!read(p, prop, x)) return false; v = static_cast<long>(x); }
-			else if (t == typeid(size_t)) { size_t x = 0; if (!read(p, prop, x)) return false; v = static_cast<long>(x); }
-			else if (!read(p, prop, v)) return false;
+			if (t == typeid(int)) { int x = 0; if (!read(e, p, x)) return false; v = x; }
+			else if (t == typeid(unsigned)) { unsigned x = 0; if (!read(e, p, x)) return false; v = static_cast<long>(x); }
+			else if (t == typeid(size_t)) { size_t x = 0; if (!read(e, p, x)) return false; v = static_cast<long>(x); }
+			else if (!read(e, p, v)) return false;
 			out = StyleValue::of(static_cast<int>(v));
 			return true;
 		}
-		case ValueKind::Bool: { bool v = false; if (!read(p, prop, v)) return false; out = StyleValue::of(v); return true; }
-		case ValueKind::Color: { Color v; if (!read(p, prop, v)) return false; out = StyleValue::of(v); return true; }
-		case ValueKind::Point: { point v; if (!read(p, prop, v)) return false; out = StyleValue::of(v); return true; }
-		case ValueKind::Size: { Size v; if (!read(p, prop, v)) return false; out = StyleValue::of(v); return true; }
-		case ValueKind::Rect: { Rect v; if (!read(p, prop, v)) return false; out = StyleValue::of(v); return true; }
-		case ValueKind::SizeRule: { SizeRule v; if (!read(p, prop, v)) return false; out = StyleValue::of(v); return true; }
+		case ValueKind::Bool: { bool v = false; if (!read(e, p, v)) return false; out = StyleValue::of(v); return true; }
+		case ValueKind::Color: { Color v; if (!read(e, p, v)) return false; out = StyleValue::of(v); return true; }
+		case ValueKind::Point: { point v; if (!read(e, p, v)) return false; out = StyleValue::of(v); return true; }
+		case ValueKind::Size: { Size v; if (!read(e, p, v)) return false; out = StyleValue::of(v); return true; }
+		case ValueKind::Rect: { Rect v; if (!read(e, p, v)) return false; out = StyleValue::of(v); return true; }
+		case ValueKind::SizeRule: { SizeRule v; if (!read(e, p, v)) return false; out = StyleValue::of(v); return true; }
 		default:
 		{
 			// a string as it is, an enum or any other type as its text form
 			std::string v;
-			if (!read(p, prop, v)) return false;
+			if (!read(e, p, v)) return false;
 			out = StyleValue::text(e.kind, v);
 			return true;
 		}
@@ -195,24 +241,36 @@ namespace gui
 		const props::property& prop = *e.prop;
 		switch (e.kind)
 		{
-		case ValueKind::Float: return prop.set(p.object, v.asFloat());
+		case ValueKind::Float: return write(e, p, v.asFloat());
 		case ValueKind::Int:
 		{
 			const std::type_info& t = prop.value_type;
 			const int x = v.asInt();
-			if (t == typeid(int)) return prop.set(p.object, x);
+			if (t == typeid(int)) return write(e, p, x);
 			if (x < 0) return false;
-			if (t == typeid(unsigned)) return prop.set(p.object, static_cast<unsigned>(x));
-			if (t == typeid(size_t)) return prop.set(p.object, static_cast<size_t>(x));
-			return prop.set(p.object, static_cast<long>(x));
+			if (t == typeid(unsigned)) return write(e, p, static_cast<unsigned>(x));
+			if (t == typeid(size_t)) return write(e, p, static_cast<size_t>(x));
+			return write(e, p, static_cast<long>(x));
 		}
-		case ValueKind::Bool: return prop.set(p.object, v.asBool());
-		case ValueKind::Color: return prop.set(p.object, v.asColor());
-		case ValueKind::Point: return prop.set(p.object, v.asPoint());
-		case ValueKind::Size: return prop.set(p.object, v.asSize());
-		case ValueKind::Rect: return prop.set(p.object, v.asRect());
-		case ValueKind::SizeRule: return prop.set(p.object, v.asSizeRule());
-		default: return prop.set(p.object, v.asText());
+		case ValueKind::Bool: return write(e, p, v.asBool());
+		case ValueKind::Color: return write(e, p, v.asColor());
+		case ValueKind::Point: return write(e, p, v.asPoint());
+		case ValueKind::Size: return write(e, p, v.asSize());
+		case ValueKind::Rect: return write(e, p, v.asRect());
+		case ValueKind::SizeRule: return write(e, p, v.asSizeRule());
+		default: return write(e, p, v.asText());
 		}
+	}
+
+	bool PropertyTable::parse(PropId id, const std::string& text, StyleValue& out) const
+	{
+		if (id >= m_entries.size()) return false;
+		const PropertyEntry& e = m_entries[id];
+		StyleValue v;
+		if (!parseStyleValue(e.kind, text, v, (e.flags & PropScalarBoth) != 0)) return false;
+		// the table reads the other kinds itself
+		if ((e.kind == ValueKind::Enum || e.kind == ValueKind::Text) && !e.prop->parse(v.asText()).has_value()) return false;
+		out = v;
+		return true;
 	}
 }

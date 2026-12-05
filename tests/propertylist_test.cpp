@@ -87,7 +87,8 @@ namespace
 	void test_text_forms()
 	{
 		gui::point p;
-		CHECK(read(" 10  -2.5 ", p) && p.x == 10.f && p.y == -2.5f && write(p) == "10 -2.5", "point reads and writes");
+		// props refuses space in front of a value; setPropertyText trims it
+		CHECK(read("10  -2.5 ", p) && p.x == 10.f && p.y == -2.5f && write(p) == "10 -2.5", "point reads and writes");
 		CHECK(!read("10", p) && !read("1 2 3", p) && !read("1 x", p) && !read("", p) && p.x == 10.f, "point rejects other text");
 
 		gui::Size s;
@@ -190,6 +191,14 @@ namespace
 		pos->onKeyboardButton(gui::EventArgs::K_RETURN, gui::EventArgs::Down);
 		CHECK(box->getPosition() == gui::point(10.f, 20.f) && pos->getText() == "10 20", "bad text is replaced by the value");
 		CHECK(fx.log.warnings.size() == warnings + 1, "and logs a warning");
+
+		// space around typed text is not part of the value, except in a string
+		pos->setText(" 12 30 ");
+		pos->onKeyboardButton(gui::EventArgs::K_RETURN, gui::EventArgs::Down);
+		CHECK(box->getPosition() == gui::point(12.f, 30.f) && pos->getText() == "12 30", "space around a typed point is dropped");
+		CHECK(list->setValue("Spacing", " 0.25\t") && list->getValue("Spacing") == "0.25", "and around a number");
+		CHECK(list->setValue("Checked", " 0 ") && !box->isChecked(), "and around a bool");
+		CHECK(list->setValue("Text", " two ") && box->getText() == " two " && list->setValue("Text", "hello"), "a string keeps its spaces");
 
 		// losing the focus commits too
 		gui::Editbox* name = editor(*list, "Name");

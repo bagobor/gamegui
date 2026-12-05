@@ -9,6 +9,7 @@
 #include <deque>
 #include <string>
 #include <unordered_map>
+#include <variant>
 
 #include <props/props.h>
 
@@ -33,9 +34,18 @@ namespace gui
 		PropScalarBoth = 32		///< a Point whose text may be one number for both axes
 	};
 
+	/// A property's typed accessor for objects of the class that registered
+	/// it, made once: get and set through it check no type. Empty for a
+	/// value type the table reads through another type or the text form.
+	typedef std::variant<std::monostate,
+		props::bound_property<float>, props::bound_property<int>, props::bound_property<bool>,
+		props::bound_property<Color>, props::bound_property<point>, props::bound_property<Size>,
+		props::bound_property<Rect>, props::bound_property<SizeRule>, props::bound_property<std::string> > PropAccessor;
+
 	struct PropertyEntry
 	{
 		const props::property* prop = nullptr;
+		PropAccessor access;
 		props::class_info owner;	///< the class that registered it
 		std::string name;
 		ValueKind kind = ValueKind::Text;
@@ -77,6 +87,11 @@ namespace gui
 		/// Calls the property's setter. False for a read-only property, a
 		/// value of another kind, or text the property's type cannot read.
 		bool set(const BoundProp& p, const StyleValue& v) const;
+		/// Reads text as a value of the property's kind, with no window, as
+		/// parseStyleValue does. An enum word or the text of a type the
+		/// table does not know must also read as the property's own type.
+		/// out is untouched on failure.
+		bool parse(PropId id, const std::string& text, StyleValue& out) const;
 
 		std::size_t size() const { return m_entries.size(); }
 

@@ -166,7 +166,7 @@ FetchContent_Declare(clay
 # PropertyList control without changing the window classes.
 FetchContent_Declare(props
 	GIT_REPOSITORY https://github.com/bagobor/cpp-props-nonintrusive.git
-	GIT_TAG        e36e7338137486b97c3477485be4bc2e7aa8c396)
+	GIT_TAG        51268d6c5eda864ceed6247cd5de2f63a05e1b80)
 
 FetchContent_MakeAvailable(luau luabridge3 clay props)
 
