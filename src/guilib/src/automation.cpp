@@ -14,7 +14,7 @@ Automation::Automation(System& sys)
 	if (m_system.automation())
 	{
 		m_system.logEvent(log::error, "Automation: this system already has one attached; "
-			"the new one stays detached and hears nothing");
+			"the new one stays detached, hears nothing and gives out no ids");
 		return;
 	}
 	m_system.attachAutomation(this);
@@ -22,12 +22,26 @@ Automation::Automation(System& sys)
 
 Automation::~Automation()
 {
-	if (m_system.automation() == this)
+	if (attached())
 		m_system.attachAutomation(nullptr);
+}
+
+bool Automation::attached() const
+{
+	return m_system.automation() == this;
+}
+
+void Automation::detached()
+{
+	m_ids.clear();
+	m_windows.clear();
 }
 
 int Automation::nodeId(WindowBase& wnd)
 {
+	if (!attached())
+		return 0;
+
 	auto found = m_ids.find(&wnd);
 	if (found != m_ids.end())
 		return found->second;
@@ -40,6 +54,9 @@ int Automation::nodeId(WindowBase& wnd)
 
 WindowBase* Automation::window(int id) const
 {
+	if (!attached())
+		return nullptr;
+
 	auto found = m_windows.find(id);
 	return found == m_windows.end() ? nullptr : found->second;
 }

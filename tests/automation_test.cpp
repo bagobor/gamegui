@@ -241,8 +241,10 @@ namespace
 
 			RecordingObserver secondRec;
 			second.addTreeListener(&secondRec);
-			const int id = second.nodeId(*fx.button);
-			CHECK(second.window(id) == fx.button, "one per system: the second's window() answers for its ids");
+			CHECK(second.nodeId(*fx.button) == 0, "one per system: the second gives out no ids");
+			const int firstId = first.nodeId(*fx.button);
+			CHECK(second.window(firstId) == nullptr && second.window(0) == nullptr,
+				"one per system: the second's window() finds nothing");
 			fx.system.createWindow(fx.panel, "Quiet", "Label");
 			CHECK(secondRec.events.empty(), "one per system: the second's listeners hear nothing");
 			CHECK(firstRec.events.size() == 1, "one per system: the first's listeners still hear");
@@ -251,6 +253,25 @@ namespace
 		fx.system.createWindow(fx.panel, "Loud", "Label");
 		CHECK(firstRec.events.size() == 2, "one per system: and the first still hears");
 		fx.log.errors.clear();
+	}
+
+	void test_detaching_forgets_ids()
+	{
+		Fixture fx;
+		if (!fx.load()) return;
+		gui::Automation automation(fx.system);
+		const int id = automation.nodeId(*fx.button);
+		if (!CHECK(automation.window(id) == fx.button, "detaching: the id resolves while attached")) return;
+
+		// whatever it held may be destroyed unseen from here on
+		fx.system.attachAutomation(nullptr);
+		CHECK(automation.window(id) == nullptr, "detaching: the old id resolves to null");
+		CHECK(automation.nodeId(*fx.button) == 0, "detaching: no new ids while detached");
+
+		fx.system.attachAutomation(&automation);
+		const int again = automation.nodeId(*fx.button);
+		CHECK(again > id && automation.window(again) == fx.button, "detaching: attached again, the window gets a new id");
+		CHECK(automation.window(id) == nullptr, "detaching: and the old one stays dead");
 	}
 
 	void test_detached_system_calls_nothing()
@@ -298,6 +319,7 @@ int main(int argc, char** argv)
 	test_destroying_a_subtree();
 	test_focus_seen_while_destroyed();
 	test_second_automation_stays_detached();
+	test_detaching_forgets_ids();
 	test_detached_system_calls_nothing();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);

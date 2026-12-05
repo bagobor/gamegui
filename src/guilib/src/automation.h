@@ -33,12 +33,15 @@ namespace gui
 	///
 	/// One Automation per System. A second one made while another is
 	/// attached logs an error and stays detached: its hooks never fire, so
-	/// its listeners hear nothing and window() keeps answering for the ids
-	/// it gave out even after their windows are destroyed.
+	/// its listeners hear nothing, and it gives out no ids.
 	///
 	/// Node ids: each window gets an id the first time nodeId() sees it,
 	/// stable until the window is destroyed and never reused. Ids start at
-	/// 2; kDocumentId (1) is the document node above the root window.
+	/// 2; kDocumentId (1) is the document node above the root window. Ids
+	/// live only while the automation is attached: detached, it would not
+	/// hear of a window's destruction, so nodeId() gives 0 and window()
+	/// null, and losing its place in the system (System::attachAutomation)
+	/// drops every id it gave out.
 	///
 	/// Tree listeners hear every hook the system's windows report.
 	class Automation : public TreeObserver
@@ -51,10 +54,11 @@ namespace gui
 		Automation(const Automation&) = delete;
 		Automation& operator=(const Automation&) = delete;
 
-		/// The window's id, given to it now if it has none.
+		/// The window's id, given to it now if it has none; 0 while
+		/// detached.
 		int nodeId(WindowBase& wnd);
-		/// The window with this id; null for an id never given or a window
-		/// since destroyed.
+		/// The window with this id; null for an id never given, a window
+		/// since destroyed, or any id while detached.
 		WindowBase* window(int id) const;
 
 		/// The windows the selector matches inside root (the root window
@@ -77,6 +81,12 @@ namespace gui
 		void destroyed(WindowBase& wnd) override;
 
 	private:
+		friend class System;
+
+		bool attached() const;
+		// The system took this automation's place away: drop every id.
+		void detached();
+
 		template <class Call> void notify(Call call);
 
 		System& m_system;

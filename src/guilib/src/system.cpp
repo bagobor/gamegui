@@ -96,6 +96,14 @@ System::~System(void)
 	m_menuWindow.reset();
 }
 
+void System::attachAutomation(Automation* a)
+{
+	Automation* old = m_automation;
+	m_automation = a;
+	if (old && old != a)
+		old->detached();
+}
+
 void System::onWindowDestroyed(WindowBase* wnd)
 {
 	if (!wnd) return;

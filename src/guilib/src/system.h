@@ -239,8 +239,9 @@ namespace gui
 
 		/// The automation core its windows report tree changes to; null, the
 		/// default, for none. Automation's constructor attaches it and its
-		/// destructor detaches it.
-		void attachAutomation(Automation* a) { m_automation = a; }
+		/// destructor detaches it. The automation this replaces forgets the
+		/// ids it gave out: it would not hear of their windows' destruction.
+		void attachAutomation(Automation* a);
 		Automation* automation() const { return m_automation; }
 
 		/// Batches the GUI for render(). Returns whether the frame may look
