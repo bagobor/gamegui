@@ -14,6 +14,8 @@
 #include "../common/gui_filesystem.h"
 #include "../common/gui_log.h"
 
+#include <guilib/src/keynames.h>
+
 using namespace gui;
 
 namespace
@@ -58,6 +60,8 @@ ApplicationGUI::~ApplicationGUI()
 	// the swatches' textures must go before their render device
 	m_formatSwatches.clear();
 	m_formatImages.reset();
+	// the automation must not outlive its system
+	m_automation.reset();
 	m_system.reset();
 	m_render.reset();
 	m_render_device.reset();
@@ -93,10 +97,14 @@ void ApplicationGUI::createGUISystem()
 	if (width() > 0)
 		m_render->setPixelScale((float)framebufferWidth() / (float)width());
 
+	m_automation.reset();
 	if(m_system)
 		m_system.reset();
 	
 	m_system = std::make_shared<System>(*m_render, m_scheme, nullptr, *m_log);
+	// One per system: the replay's input goes through it. Its time stays
+	// real: update() ticks the GUI by 1/60 s a frame while a script runs.
+	m_automation = std::make_unique<gui::Automation>(*m_system);
 	// GLFW reports presses only: the library pairs them into double clicks
 	m_system->setDoubleClickTime(0.4f);
 	// A replay keeps the library's own clipboard: a test must not replace
@@ -366,28 +374,30 @@ void ApplicationGUI::stepScript()
 	}
 }
 
-void ApplicationGUI::sendMouseMove(const gui::point& pt)
+namespace
 {
-	gui::event e = {0};
-	e.type = gui::event_mouse | gui::mouse_move;
-	e.mouse.x = (int)pt.x;
-	e.mouse.y = (int)pt.y;
-	m_system->handle_event(e);
+	// whether the input went through; error says why not
+	bool sent(const gui::ActionResult& result, std::string& error)
+	{
+		if (!result.ok)
+			error = result.error;
+		return result.ok;
+	}
+
+	// what follows the command, without the spaces before it
+	std::string restOfLine(std::istream& args)
+	{
+		std::string text;
+		std::getline(args, text);
+		const size_t from = text.find_first_not_of(' ');
+		return from == std::string::npos ? std::string() : text.substr(from);
+	}
 }
 
-void ApplicationGUI::sendMouseButton(int button, bool down)
-{
-	gui::event e = {0};
-	e.type = gui::event_mouse | gui::mouse_button;
-	e.type |= down ? gui::event_key_down : gui::event_key_up;
-	e.mouse.button = button;
-	m_system->handle_event(e);
-}
-
-// Reads where a mouse command points: "<x> <y>", or "<window> [<dx> <dy>]"
+// Reads where a mouse or touch command points: "<x> <y>", or "<window> [<dx> <dy>]"
 // for the middle of a window or an offset from its top left corner. A window
 // is named by its path from the root, as in TestWindow.TestButton.
-bool ApplicationGUI::scriptTarget(std::istream& args, gui::point& out, std::string& error)
+bool ApplicationGUI::scriptTarget(std::istream& args, gui::Target& out, std::string& error)
 {
 	std::string first;
 	if (!(args >> first))
@@ -396,6 +406,7 @@ bool ApplicationGUI::scriptTarget(std::istream& args, gui::point& out, std::stri
 		return false;
 	}
 
+	out = gui::Target();
 	char* end = nullptr;
 	const float x = strtof(first.c_str(), &end);
 	if (end && !*end)
@@ -406,25 +417,35 @@ bool ApplicationGUI::scriptTarget(std::istream& args, gui::point& out, std::stri
 			error = "expected y after x";
 			return false;
 		}
-		out = gui::point(x, y);
+		out.at = gui::point(x, y);
 		return true;
 	}
 
-	gui::WindowBase* wnd = m_system->find(first);
-	if (!wnd)
+	std::string unparsed;
+	const std::vector<gui::WindowBase*> found = m_automation->query("path:" + first, nullptr, false, unparsed);
+	if (found.empty())
 	{
 		error = "no window named " + first;
 		return false;
 	}
+	out.window = found.front();
+	// The replay tests raw input, as a host sends it: a click on a disabled
+	// control too, which the GUI must ignore. No check stops it.
+	out.force = true;
 
-	const gui::Rect area = wnd->getArea();
-	out = wnd->transformToRootCoord(area.getPosition());
-
+	const gui::Rect box = m_automation->screenBox(*out.window);
+	gui::point at = box.getPosition();
 	float dx = 0, dy = 0;
 	if (args >> dx >> dy)
-		out += gui::point(dx, dy);
+		at += gui::point(dx, dy);
 	else
-		out += gui::point(floorf(area.getWidth() / 2), floorf(area.getHeight() / 2));
+		at += gui::point(floorf(box.getWidth() / 2), floorf(box.getHeight() / 2));
+	// The replay has always put the pointer on the unit the point falls in;
+	// Automation takes the nearest one. Aimed at that unit, a window at a
+	// fractional place (a scroll bar's thumb) is pressed where it was, and
+	// the screenshots show the hover looks they always showed.
+	out.hasOffset = true;
+	out.offset = gui::point(truncf(at.x), truncf(at.y)) - box.getPosition();
 	return true;
 }
 
@@ -464,19 +485,17 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 		}
 		return true;
 	}
-	if (cmd == "move" || cmd == "click" || cmd == "rclick")
+	if (cmd == "move" || cmd == "click" || cmd == "rclick" || cmd == "dblclick")
 	{
-		gui::point pt;
-		if (!scriptTarget(args, pt, error))
+		gui::Target target;
+		if (!scriptTarget(args, target, error))
 			return false;
-		sendMouseMove(pt);
-		if (cmd != "move")
-		{
-			const int button = cmd == "click" ? gui::button_left : gui::button_right;
-			sendMouseButton(button, true);
-			sendMouseButton(button, false);
-		}
-		return true;
+		if (cmd == "move")
+			return sent(m_automation->move(target), error);
+		// a double click as a host with double clicks of its own sends it
+		if (cmd == "dblclick")
+			return sent(m_automation->click(target, gui::button_left, 2), error);
+		return sent(m_automation->click(target, cmd == "click" ? gui::button_left : gui::button_right), error);
 	}
 	if (cmd == "down" || cmd == "up")
 	{
@@ -485,8 +504,7 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 		int button = gui::button_left;
 		if (which == "right") button = gui::button_right;
 		else if (which == "middle") button = gui::button_middle;
-		sendMouseButton(button, cmd == "down");
-		return true;
+		return sent(cmd == "down" ? m_automation->buttonDown(button) : m_automation->buttonUp(button), error);
 	}
 	if (cmd == "wheel")
 	{
@@ -496,108 +514,36 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 			error = "wheel needs a number";
 			return false;
 		}
-		gui::event e = {0};
-		e.type = gui::event_mouse | gui::mouse_wheel;
-		e.mouse.delta = delta;
-		m_system->handle_event(e);
-		return true;
-	}
-	if (cmd == "dblclick")
-	{
-		// what a host with double clicks of its own sends: press, release,
-		// double click, release
-		gui::point pt;
-		if (!scriptTarget(args, pt, error))
-			return false;
-		sendMouseMove(pt);
-		sendMouseButton(gui::button_left, true);
-		sendMouseButton(gui::button_left, false);
-		gui::event e = {0};
-		e.type = gui::event_mouse | gui::mouse_dbclick;
-		e.mouse.button = gui::button_left;
-		m_system->handle_event(e);
-		sendMouseButton(gui::button_left, false);
-		return true;
+		return sent(m_automation->wheel(delta), error);
 	}
 	if (cmd == "key" || cmd == "keydown" || cmd == "keyup")
 	{
-		// a letter or digit, one of the names below, or a key code
-		static const struct { const char* name; int key; } names[] = {
-			{ "RETURN", gui::EventArgs::K_RETURN }, { "BACK", gui::EventArgs::K_BACK },
-			{ "DELETE", gui::EventArgs::K_DELETE }, { "TAB", gui::EventArgs::K_TAB },
-			{ "ESCAPE", gui::EventArgs::K_ESCAPE }, { "SPACE", gui::EventArgs::K_SPACE },
-			{ "LEFT", gui::EventArgs::K_LEFT }, { "RIGHT", gui::EventArgs::K_RIGHT },
-			{ "UP", gui::EventArgs::K_UP }, { "DOWN", gui::EventArgs::K_DOWN },
-			{ "HOME", gui::EventArgs::K_HOME }, { "END", gui::EventArgs::K_END },
-			{ "PAGEUP", gui::EventArgs::K_PRIOR }, { "PAGEDOWN", gui::EventArgs::K_NEXT },
-			{ "SHIFT", gui::EventArgs::K_SHIFT }, { "CONTROL", gui::EventArgs::K_CONTROL },
-			{ "ALT", gui::EventArgs::K_MENU }, { "WIN", gui::EventArgs::K_LWIN },
-		};
-
+		// a letter or digit, a key's name or a key code (gui::keyFromName)
 		std::string name;
 		if (!(args >> name))
 		{
 			error = cmd + " needs a key";
 			return false;
 		}
-
-		int key = 0;
-		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
-			if (name == names[i].name)
-				key = names[i].key;
-		// the shortcut and the word modifier of the platform the script runs on
-		if (name == "COMMAND" || name == "WORD")
-		{
-			const unsigned int mod = name == "COMMAND" ? m_system->getCommandKey() : m_system->getWordKey();
-			key = mod == gui::WIN ? gui::EventArgs::K_LWIN
-				: mod == gui::MENU ? gui::EventArgs::K_MENU : gui::EventArgs::K_CONTROL;
-		}
-		if (!key && name.size() == 1 && isalnum((unsigned char)name[0]))
-			key = toupper((unsigned char)name[0]);
-		if (!key)
-			key = atoi(name.c_str());
-		if (!key)
+		gui::EventArgs::Keys key{};
+		if (!gui::keyFromName(name, key, m_system.get()))
 		{
 			error = "unknown key " + name;
 			return false;
 		}
-
-		gui::event e = {0};
-		e.keyboard.key = (gui::EventArgs::Keys)key;
-		if (cmd != "keyup")
-		{
-			e.type = gui::event_keyboard | gui::event_key_down;
-			m_system->handle_event(e);
-		}
-		if (cmd != "keydown")
-		{
-			e.type = gui::event_keyboard | gui::event_key_up;
-			m_system->handle_event(e);
-		}
-		return true;
+		if (cmd == "keydown")
+			return sent(m_automation->keyDown(key), error);
+		if (cmd == "keyup")
+			return sent(m_automation->keyUp(key), error);
+		return sent(m_automation->key(key), error);
 	}
 	if (cmd == "text")
-	{
-		std::string text;
-		std::getline(args, text);
-		for (size_t i = text.find_first_not_of(' '); i < text.size(); ++i)
-		{
-			gui::event e = {0};
-			e.type = gui::event_char;
-			e.text.code = (unsigned char)text[i];
-			m_system->handle_event(e);
-		}
-		return true;
-	}
+		return sent(m_automation->text(restOfLine(args)), error);
 
 	if (cmd == "compose")
 	{
 		// text an input method is composing at the caret; no text ends the composing
-		std::string text;
-		std::getline(args, text);
-		const size_t from = text.find_first_not_of(' ');
-		m_system->handleComposition(from == std::string::npos ? std::string() : text.substr(from));
-		return true;
+		return sent(m_automation->compose(restOfLine(args)), error);
 	}
 
 	if (cmd == "nav")
@@ -615,14 +561,7 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 			error = "nav needs left, right, up, down, accept or cancel";
 			return false;
 		}
-		if (code <= gui::nav_down)
-			m_system->handleNavigation((gui::nav_code)code);
-		else
-		{
-			m_system->handleAction((gui::nav_code)code, true);
-			m_system->handleAction((gui::nav_code)code, false);
-		}
-		return true;
+		return sent(m_automation->navigate((gui::nav_code)code), error);
 	}
 
 	if (cmd == "touch")
@@ -640,11 +579,10 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 			error = "touch needs down, move, up or cancel";
 			return false;
 		}
-		gui::point pt;
-		if (!scriptTarget(args, pt, error))
+		gui::Target target;
+		if (!scriptTarget(args, target, error))
 			return false;
-		m_system->handleTouch(0, phase, pt.x, pt.y);
-		return true;
+		return sent(m_automation->touch(0, phase, target), error);
 	}
 
 	error = "unknown command " + cmd;
