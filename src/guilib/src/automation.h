@@ -61,7 +61,7 @@ namespace gui
 			Disabled,		///< it matches one that is disabled
 			Focused,		///< it matches the window with the focus
 			PropertyEquals,	///< it matches one whose property's text is value
-			LuaTruthy,		///< the Lua expression lua is truthy (not yet: see wait)
+			LuaTruthy,		///< the Luau expression lua is truthy (see wait)
 			Idle			///< Automation::isIdle(), once a frame is drawn (see wait)
 		};
 
@@ -250,11 +250,16 @@ namespace gui
 		/// that had drawn none when it began, a tick is enough. A wait holds
 		/// no window: each check runs the selector again, so a window
 		/// destroyed meanwhile is simply not matched, and a new one is.
+		/// A LuaTruthy wait reads no selector: each check evaluates lua
+		/// (ScriptSystem::Evaluate, given 0.1 s at most, so a check that
+		/// never ends cannot hang the tick), and it holds when the value is
+		/// neither nil nor false; its state is "<lua>: <value>". One whose
+		/// evaluation fails, or runs past its 0.1 s, ends at once:
+		/// done(false, "<lua>: <error>").
 		/// Returns the wait's id. A wait that cannot run (a selector that
-		/// does not parse, a Lua wait until ScriptSystem::Evaluate is
-		/// there, any wait while detached) calls done(false, why) before it
-		/// returns, and its id is 0. done may call wait, cancelWait and
-		/// step.
+		/// does not parse, any wait while detached) calls done(false, why)
+		/// before it returns, and its id is 0. done may call wait,
+		/// cancelWait and step.
 		int wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone done);
 		/// Drops a pending wait: its done is never called. An id that is
 		/// not pending is ignored.
@@ -332,6 +337,27 @@ namespace gui
 		void addTreeListener(TreeObserver* listener);
 		void removeTreeListener(TreeObserver* listener);
 
+		// The log tee. Every message the system logs (System::logEvent,
+		// and a script's log:msg and the like) goes to the host's log as
+		// before, and then, unchanged, to each log listener. A script's
+		// print goes to the host's log as a message and to each print
+		// listener, but to no log listener: a client that hears both sees
+		// it once. A message logged or printed while a listener of either
+		// kind is being told reaches the host's log alone, so a listener
+		// that logs cannot loop. Listeners are told in the order they were
+		// added; one may remove itself or another, and one added meanwhile
+		// hears the next message. A detached automation's listeners hear
+		// nothing.
+
+		/// Returns the listener's id, above 0.
+		int addLogListener(std::function<void(log::level, const std::string&)> listener);
+		/// An id that is not a log listener's is ignored.
+		void removeLogListener(int id);
+		/// Returns the listener's id, above 0.
+		int addPrintListener(std::function<void(const std::string&)> listener);
+		/// An id that is not a print listener's is ignored.
+		void removePrintListener(int id);
+
 		// TreeObserver, called by the system's windows: passed on to the
 		// listeners. destroyed() drops the window's id, and its highlight,
 		// after the listeners heard it, so they can still look the id up.
@@ -349,6 +375,11 @@ namespace gui
 
 		// An input call that went through runs one step in lockstep.
 		ActionResult acted(const ActionResult& result);
+
+		// Called by the system with each message it logs, and each line a
+		// script prints, after the host's log has it.
+		void logged(log::level level, const std::string& message);
+		void printed(const std::string& text);
 
 		template <class Call> void notify(Call call);
 
@@ -384,8 +415,9 @@ namespace gui
 			bool matched = false;	// the selector matched a window when it began or at a check
 			WaitDone done;
 		};
-		// Whether the wait's condition holds now, with what it saw in detail.
-		bool holds(Wait& w, std::string& detail);
+		// Whether the wait's condition holds now, with what it saw in
+		// detail; failed, when the wait must end at once (a Lua error).
+		bool holds(Wait& w, std::string& detail, bool& failed);
 		// What is still moving, as an Idle wait reports it; empty when idle.
 		std::string busy() const;
 
@@ -428,6 +460,13 @@ namespace gui
 		// nor does a left double click right after it, a host's second
 		// press, until another left press comes
 		bool m_swallowDbClick = false;
+
+		int m_nextListenerId = 1;
+		// by id, which is the order they were added in
+		std::map<int, std::function<void(log::level, const std::string&)>> m_logListeners;
+		std::map<int, std::function<void(const std::string&)>> m_printListeners;
+		// a listener is being told: what it logs or prints goes no further
+		bool m_telling = false;
 
 		std::function<void(FramePixels)> m_frameCapture;
 		// captures asked for and not handed back yet, shared with the

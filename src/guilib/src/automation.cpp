@@ -159,12 +159,11 @@ int Automation::wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone
 {
 	Wait w;
 	std::string why;
+	const bool selects = cond.kind != WaitCondition::Idle && cond.kind != WaitCondition::LuaTruthy;
 	// only the attached automation's waits are checked (afterTick)
 	if (!attached())
 		why = "this automation is not attached to its system";
-	else if (cond.kind == WaitCondition::LuaTruthy)
-		why = "Lua waits need ScriptSystem::Evaluate";
-	else if (cond.kind != WaitCondition::Idle && !parseSelector(cond.selector, w.selector, why))
+	else if (selects && !parseSelector(cond.selector, w.selector, why))
 		why = cond.selector + ": " + why;
 	if (!why.empty())
 	{
@@ -175,7 +174,7 @@ int Automation::wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone
 
 	// a window matched now and destroyed before the first check no longer
 	// exists; it was not "never found"
-	if (cond.kind != WaitCondition::Idle)
+	if (selects)
 		w.matched = !matchSelector(m_system, w.selector, m_system.getRootWindow(), false).empty();
 	w.cond = cond;
 	w.drawCount = m_system.getDrawCount();
@@ -208,9 +207,10 @@ void Automation::afterTick()
 			continue;
 		Wait& w = found->second;
 		std::string detail;
-		const bool ok = holds(w, detail);
+		bool failed = false;
+		const bool ok = holds(w, detail, failed);
 		++w.frames;
-		if (!ok && w.frames < w.timeoutFrames)
+		if (!ok && !failed && w.frames < w.timeoutFrames)
 			continue;
 		WaitDone done = std::move(w.done);
 		m_waits.erase(found);
@@ -219,9 +219,27 @@ void Automation::afterTick()
 	}
 }
 
-bool Automation::holds(Wait& w, std::string& detail)
+namespace
+{
+	// how long a Lua wait's expression may run at each check
+	const double kLuaWaitSeconds = 0.1;
+}
+
+bool Automation::holds(Wait& w, std::string& detail, bool& failed)
 {
 	const WaitCondition& cond = w.cond;
+	if (cond.kind == WaitCondition::LuaTruthy)
+	{
+		const EvalResult r = m_system.getScriptSystem().Evaluate(cond.lua, "wait", kLuaWaitSeconds);
+		if (!r.ok)
+		{
+			detail = cond.lua + ": " + r.error;
+			failed = true;
+			return false;
+		}
+		detail = cond.lua + ": " + r.text;
+		return r.type != "nil" && !(r.type == "boolean" && r.text == "false");
+	}
 	if (cond.kind == WaitCondition::Idle)
 	{
 		// Some looks start to change in the first frame drawn after the
@@ -335,6 +353,72 @@ void Automation::removeTreeListener(TreeObserver* listener)
 		*found = nullptr;
 	else
 		m_listeners.erase(found);
+}
+
+int Automation::addLogListener(std::function<void(log::level, const std::string&)> listener)
+{
+	const int id = m_nextListenerId++;
+	m_logListeners.emplace(id, std::move(listener));
+	return id;
+}
+
+void Automation::removeLogListener(int id)
+{
+	m_logListeners.erase(id);
+}
+
+int Automation::addPrintListener(std::function<void(const std::string&)> listener)
+{
+	const int id = m_nextListenerId++;
+	m_printListeners.emplace(id, std::move(listener));
+	return id;
+}
+
+void Automation::removePrintListener(int id)
+{
+	m_printListeners.erase(id);
+}
+
+namespace
+{
+	// Calls each listener with args. The ids are taken first and each is
+	// looked up again, and called by a copy: a listener may remove itself
+	// or another, and one added meanwhile is told from the next time on.
+	template <class Listeners, class... Args>
+	void tell(const Listeners& listeners, const Args&... args)
+	{
+		std::vector<int> ids;
+		ids.reserve(listeners.size());
+		for (const auto& listener : listeners)
+			ids.push_back(listener.first);
+		for (int id : ids)
+		{
+			auto found = listeners.find(id);
+			if (found == listeners.end() || !found->second)
+				continue;
+			const auto call = found->second;
+			call(args...);
+		}
+	}
+}
+
+void Automation::logged(log::level level, const std::string& message)
+{
+	// what a listener logs while it is told goes to the host's log alone
+	if (m_telling)
+		return;
+	m_telling = true;
+	tell(m_logListeners, level, message);
+	m_telling = false;
+}
+
+void Automation::printed(const std::string& text)
+{
+	if (m_telling)
+		return;
+	m_telling = true;
+	tell(m_printListeners, text);
+	m_telling = false;
 }
 
 template <class Call>

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <map>
 #include <string>
@@ -23,6 +24,21 @@ namespace gui
 		void pop(lua_State* state);
 	private:
 		std::vector<ScriptObjectBase*> m_stack;
+	};
+
+	/// What ScriptSystem::Evaluate made of a piece of Luau. ok: it ran, and
+	/// type and text describe the first value it gave (nil for none). Not
+	/// ok: it did not compile or failed as it ran, and error says why.
+	struct EvalResult
+	{
+		bool ok = false;
+		/// Luau's name for the value's type: nil, boolean, number, string,
+		/// table, function, userdata, and so on
+		std::string type;
+		/// tostring of the value, but "table (N entries)" for a table and
+		/// "<Type> <path>" for a window (the path as System::find takes it)
+		std::string text;
+		std::string error;
 	};
 
 	class  ScriptSystem
@@ -59,6 +75,26 @@ namespace gui
 
 		const std::string& GetLastError() { return m_error; }
 
+		/// Runs source as a console runs what is typed into it: as an
+		/// expression ("return <source>") when it compiles as one, else as
+		/// a chunk, in the environment ExecuteString runs scripts in, with
+		/// the rights a layout's script has. chunkName names it in errors.
+		/// The run may take timeoutSeconds: past that it is stopped with
+		/// the error "evaluation took longer than <timeoutSeconds> s". The
+		/// stop comes where Luau checks in (loops, calls and returns): a
+		/// single long call into C, such as string.rep, is not cut short.
+		/// Not ok, with the reason, when there is no Lua state, or the
+		/// host's has been closed.
+		EvalResult Evaluate(const std::string& source, const std::string& chunkName, double timeoutSeconds = 5.0);
+
+		/// Where the global print sends its line, the arguments as tostring
+		/// makes them, joined by tabs; it writes the line to stdout too, as
+		/// Luau's own print does. Null for stdout alone, the default. The
+		/// print that does this replaces Luau's in a state the script system
+		/// makes itself, before sandbox() locks it; a host's own state
+		/// keeps its print.
+		void setPrintHandler(std::function<void(const std::string&)> handler);
+
 		filesystem_ptr filesystem() { return m_filesystem; }
 
 	protected:
@@ -70,6 +106,11 @@ namespace gui
 	private:
 		lua_State* m_state;
 		std::string m_error;
+
+		std::function<void(const std::string&)> m_print;
+		// the global print, in a state of our own: what calls m_print
+		static int print(lua_State* L);
+		void installPrint();
 
 		ScriptStack m_thisStack;
 		bool m_ext;

@@ -72,6 +72,8 @@ System::System(Renderer& render, const std::string& scheme,
 	m_cursor.setImageset(m_windowMgr->loadImageset("Cursors"));
 	logEvent(log::system, "GUI system initialization ended");
 
+	// print goes to the log too (a state of the host's keeps its own print)
+	m_scriptSys.setPrintHandler([this](const std::string& text) { logPrint(text); });
 	// makes the bindings too
 	reset(true);
 }
@@ -1303,8 +1305,19 @@ bool System::isSysKeyPressed(unsigned int key)
 
 void System::logEvent(log::level level, const std::string& message)
 {
-	if (!message.empty())
-		m_logger.write(level, message);
+	if (message.empty())
+		return;
+	m_logger.write(level, message);
+	if (m_automation)
+		m_automation->logged(level, message);
+}
+
+void System::logPrint(const std::string& text)
+{
+	if (!text.empty())
+		m_logger.write(log::message, text);
+	if (m_automation)
+		m_automation->printed(text);
 }
 
 WindowBase* System::find(const std::string& name)

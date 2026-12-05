@@ -216,6 +216,9 @@ namespace gui
 		const Cursor& getCursorConst() const { return m_cursor; }
 		void setShowCursor(bool visible);
 		
+		/// Writes message to the host's log, and passes it on to the
+		/// attached automation's log listeners (Automation::addLogListener).
+		/// An empty message is dropped.
 		void logEvent(log::level level, const std::string& message);
 
 		WindowBase* find(const std::string& name);
@@ -522,6 +525,18 @@ namespace gui
 #endif
 
 		log&	m_logger;
+		// What scripts reach as the global log: m_logger by way of
+		// logEvent, so the automation hears a script's log:msg too.
+		struct ScriptLog : log
+		{
+			explicit ScriptLog(System& owner) : sys(owner) {}
+			void write(level lv, const std::string& text) override { sys.logEvent(lv, text); }
+			System& sys;
+		};
+		ScriptLog	m_scriptLog{ *this };
+		// A line a script printed: the host's log has it as a message, the
+		// automation's print listeners hear it, its log listeners do not.
+		void logPrint(const std::string& text);
 
 		Automation*	m_automation = nullptr;
 

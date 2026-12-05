@@ -14,6 +14,9 @@
 // while none is set; pick mode highlights the window under the pointer and
 // takes the left press that picks it; a captured frame never shows the
 // highlight.
+// Scripts: Luau evaluated as the console runs it (a window told by its type
+// and path, a runaway stopped with the GUI still running), Lua waits, print
+// to the host's log and the print listeners, and the log tee.
 // Arguments: the bin/data directory, then the tests/data directory.
 
 #include "guilib.h"
@@ -1300,14 +1303,7 @@ namespace
 		if (!CHECK(badId == 0 && bad.done && !bad.ok && bad.detail.compare(0, 10, "#: column ") == 0,
 				"refused: a selector that does not parse"))
 			printf("  id %d: %s\n", badId, bad.detail.c_str());
-		gui::WaitCondition lua;
-		lua.kind = gui::WaitCondition::LuaTruthy;
-		lua.lua = "true";
-		WaitRecord luaRec;
-		CHECK(fx.automation.wait(lua, 10, luaRec.callback()) == 0 && luaRec.done && !luaRec.ok
-				&& luaRec.detail == "Lua waits need ScriptSystem::Evaluate",
-			"refused: Lua waits are not there yet");
-		CHECK(fx.automation.pendingSteps() == 0, "refused: they keep no step pending");
+		CHECK(fx.automation.pendingSteps() == 0, "refused: it keeps no step pending");
 
 		// a cancelled wait is never heard of again, and time stands without it
 		WaitRecord cancelled;
@@ -1337,6 +1333,198 @@ namespace
 		fx.frame(0.016f);
 		CHECK(second.done && second.ok && !third.done && fx.automation.pendingSteps() == 2,
 			"re-entry: the second is done on the next frame");
+	}
+
+	gui::WaitCondition luaCondition(const std::string& lua)
+	{
+		gui::WaitCondition c;
+		c.kind = gui::WaitCondition::LuaTruthy;
+		c.lua = lua;
+		return c;
+	}
+
+	// A Lua wait holds once its expression is truthy (not nil, not false).
+	// One that fails as it runs, or runs too long, ends the wait at once.
+	void test_wait_lua()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+
+		WaitRecord truthy;
+		const std::string clicked = "gui:find('Root.Clicks').text == '0'";
+		CHECK(fx.automation.wait(luaCondition(clicked), 5, truthy.callback()) > 0, "lua wait: starts");
+		fx.frame(0.016f);
+		if (!CHECK(truthy.done && truthy.ok && truthy.detail == clicked + ": true", "lua wait: truthy at the first check"))
+			printf("  done %d, ok %d: %s\n", truthy.done, truthy.ok, truthy.detail.c_str());
+
+		// falsy (nil) for two frames, then truthy
+		WaitRecord later;
+		fx.automation.wait(luaCondition("WaitReady"), 10, later.callback());
+		fx.frame(0.016f);
+		fx.frame(0.016f);
+		CHECK(!later.done && fx.automation.pendingSteps() == 1, "lua wait: nil holds nothing, and the wait goes on");
+		if (!CHECK(fx.system.getScriptSystem().ExecuteString("WaitReady = 'yes'", "wait_ready"), "lua wait: a script sets it"))
+			printf("  %s\n", fx.system.getScriptSystem().GetLastError().c_str());
+		fx.frame(0.016f);
+		if (!CHECK(later.done && later.ok && later.detail == "WaitReady: yes", "lua wait: truthy once a script set it"))
+			printf("  done %d, ok %d: %s\n", later.done, later.ok, later.detail.c_str());
+
+		// false to the end
+		WaitRecord never;
+		fx.automation.wait(luaCondition("1 > 2"), 3, never.callback());
+		const int frames = framesUntil(fx, never, 10);
+		if (!CHECK(never.done && !never.ok && frames == 3 && never.detail == "1 > 2: false", "lua wait: false until it times out"))
+			printf("  done %d after %d frames, ok %d: %s\n", never.done, frames, never.ok, never.detail.c_str());
+
+		// an error ends it at once, with the error
+		WaitRecord broken;
+		fx.automation.wait(luaCondition("nil + 1"), 30, broken.callback());
+		fx.frame(0.016f);
+		if (!CHECK(broken.done && !broken.ok && broken.detail.compare(0, 9, "nil + 1: ") == 0
+				&& broken.detail.find("attempt to perform arithmetic") != std::string::npos,
+				"lua wait: an error fails it at once"))
+			printf("  done %d, ok %d: %s\n", broken.done, broken.ok, broken.detail.c_str());
+
+		// so does a check that runs too long
+		WaitRecord runaway;
+		fx.automation.wait(luaCondition("(function() while true do end end)()"), 30, runaway.callback());
+		fx.frame(0.016f);
+		if (!CHECK(runaway.done && !runaway.ok && runaway.detail.find("took longer than 0.1 s") != std::string::npos,
+				"lua wait: a check past its time fails it at once"))
+			printf("  done %d, ok %d: %s\n", runaway.done, runaway.ok, runaway.detail.c_str());
+		CHECK(fx.automation.pendingSteps() == 0, "lua wait: none left pending");
+	}
+
+	// ScriptSystem::Evaluate tells a window by its type and path; a
+	// runaway evaluation leaves the GUI and its handlers running.
+	void test_evaluate_window()
+	{
+		HostFixture fx;
+		if (!CHECK(fx.system.loadXml("automation/selectors.xml") != nullptr, "loads automation/selectors.xml"))
+			return;
+		gui::ScriptSystem& scripts = fx.system.getScriptSystem();
+		const gui::EvalResult ok = scripts.Evaluate("gui:find('Left.Ok')", "console");
+		if (!CHECK(ok.ok && ok.type == "userdata" && ok.text == "Button Left.Ok", "evaluate window: Button Left.Ok"))
+			printf("  ok %d, type %s, text \"%s\", error \"%s\"\n", ok.ok, ok.type.c_str(), ok.text.c_str(), ok.error.c_str());
+		const gui::EvalResult hint = scripts.Evaluate("gui:find('Hint')", "console");
+		CHECK(hint.ok && hint.text == "Label Hint", "evaluate window: a child of the root window, by its name alone");
+		const gui::EvalResult none = scripts.Evaluate("gui:find('Left.Nope')", "console");
+		CHECK(none.ok && none.type == "nil", "evaluate window: none found is nil");
+	}
+
+	void test_evaluate_runaway_keeps_gui()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		gui::ScriptSystem& scripts = fx.system.getScriptSystem();
+		const gui::EvalResult stopped = scripts.Evaluate("while true do end", "console", 0.2);
+		if (!CHECK(!stopped.ok && stopped.error.find("took longer than 0.2 s") != std::string::npos,
+				"runaway: stopped after 0.2 s"))
+			printf("  ok %d: %s\n", stopped.ok, stopped.error.c_str());
+		CHECK(fx.automation.click(on(fx.btn)).ok && fx.clicks->getText() == "1", "runaway: a click still runs the button's handler");
+		const gui::EvalResult text = scripts.Evaluate("gui:find('Root.Clicks').text", "console");
+		CHECK(text.ok && text.type == "string" && text.text == "1", "runaway: and the console still reads the GUI");
+		fx.system.tick(0.016f);
+		fx.system.draw();
+		fx.system.render();
+	}
+
+	bool has(const std::vector<std::string>& lines, const std::string& line)
+	{
+		return std::find(lines.begin(), lines.end(), line) != lines.end();
+	}
+
+	// print in a layout's script, or in the console, goes to the host's log
+	// as a message and to the print listeners, never to the log listeners.
+	void test_print_goes_to_log()
+	{
+		HostFixture fx;
+		fx.log.quiet = true;
+		std::vector<std::string> printed, logged;
+		const int printId = fx.automation.addPrintListener([&](const std::string& text) { printed.push_back(text); });
+		fx.automation.addLogListener([&](gui::log::level, const std::string& message) { logged.push_back(message); });
+		if (!CHECK(fx.system.loadXml("automation/print.xml") != nullptr, "loads automation/print.xml")) return;
+		CHECK(has(fx.log.messages, "a\t1") && !has(fx.log.warnings, "a\t1"), "print: the host's log has a\\t1 as a message");
+		CHECK(printed.size() == 1 && printed[0] == "a\t1", "print: the print listener heard it");
+		CHECK(!logged.empty() && !has(logged, "a\t1"), "print: the log listener heard the load, not the print");
+
+		fx.system.getScriptSystem().Evaluate("print('from the console', nil, true)", "console");
+		CHECK(printed.size() == 2 && printed[1] == "from the console\tnil\ttrue" && fx.log.messages.back() == printed[1],
+			"print: the console's print too");
+
+		fx.automation.removePrintListener(printId);
+		fx.system.getScriptSystem().Evaluate("print('unheard')", "console");
+		CHECK(printed.size() == 2 && fx.log.messages.back() == "unheard", "print: a removed listener hears no more");
+	}
+
+	// Every message the system logs reaches the host's log as before and
+	// each log listener as it is.
+	void test_log_tee_passes_on()
+	{
+		HostFixture fx;
+		fx.log.quiet = true;
+		struct Heard
+		{
+			gui::log::level level;
+			std::string text;
+		};
+		std::vector<Heard> heard;
+		const int id = fx.automation.addLogListener([&](gui::log::level level, const std::string& text) { heard.push_back({ level, text }); });
+		CHECK(id > 0, "tee: a listener gets an id");
+
+		fx.system.logEvent(gui::log::warning, "tee: a warning");
+		CHECK(heard.size() == 1 && heard[0].level == gui::log::warning && heard[0].text == "tee: a warning"
+				&& has(fx.log.warnings, "tee: a warning"),
+			"tee: the listener and the host's log both have a warning");
+		if (!CHECK(fx.system.getScriptSystem().ExecuteString("log:msg('tee: from a script')", "tee_script"), "tee: a script logs"))
+			printf("  %s\n", fx.system.getScriptSystem().GetLastError().c_str());
+		CHECK(heard.size() == 2 && heard[1].level == gui::log::message && heard[1].text == "tee: from a script"
+				&& has(fx.log.messages, "tee: from a script"),
+			"tee: a script's log:msg reaches both");
+
+		// in the order added; another kind's id is not this kind's
+		std::vector<int> order;
+		const int first = fx.automation.addLogListener([&](gui::log::level, const std::string&) { order.push_back(1); });
+		const int second = fx.automation.addLogListener([&](gui::log::level, const std::string&) { order.push_back(2); });
+		const int printer = fx.automation.addPrintListener([](const std::string&) {});
+		CHECK(first != second && printer != first && printer != second && printer != id, "tee: every id is new");
+		fx.automation.removeLogListener(printer);
+		fx.system.logEvent(gui::log::message, "tee: ordered");
+		CHECK(order.size() == 2 && order[0] == 1 && order[1] == 2, "tee: told in the order added, a print id removes no log listener");
+
+		fx.automation.removeLogListener(id);
+		fx.automation.removeLogListener(first);
+		fx.automation.removeLogListener(second);
+		fx.automation.removeLogListener(12345);
+		const size_t before = heard.size();
+		fx.log.quietErrors = true;
+		fx.system.logEvent(gui::log::error, "tee: after removal");
+		fx.log.errors.clear();
+		fx.log.quietErrors = false;
+		CHECK(heard.size() == before && order.size() == 2, "tee: removed listeners hear no more");
+
+		// one that removes itself while told, one that logs while told
+		int selfId = 0, selfCalls = 0, loggerCalls = 0;
+		selfId = fx.automation.addLogListener([&](gui::log::level, const std::string&) {
+			++selfCalls;
+			fx.automation.removeLogListener(selfId);
+		});
+		fx.automation.addLogListener([&](gui::log::level, const std::string&) {
+			++loggerCalls;
+			fx.system.logEvent(gui::log::message, "tee: logged by a listener");
+		});
+		fx.system.logEvent(gui::log::message, "tee: once");
+		CHECK(selfCalls == 1 && loggerCalls == 1 && has(fx.log.messages, "tee: logged by a listener"),
+			"tee: what a listener logs reaches the host's log, and no listener");
+		fx.system.logEvent(gui::log::message, "tee: twice");
+		CHECK(selfCalls == 1 && loggerCalls == 2, "tee: one that removed itself is not told again");
+
+		// a detached automation's listeners hear nothing
+		fx.system.attachAutomation(nullptr);
+		fx.system.logEvent(gui::log::message, "tee: detached");
+		CHECK(loggerCalls == 2 && fx.log.messages.back() == "tee: detached", "tee: detached, only the host's log has it");
+		fx.system.attachAutomation(&fx.automation);
 	}
 
 	// Idle: no transition runs. A tooltip waiting to show and a blinking
@@ -2016,6 +2204,7 @@ int main(int argc, char** argv)
 	test_wait_times_out_with_state();
 	test_wait_target_destroyed();
 	test_wait_refused_and_cancelled();
+	test_wait_lua();
 	test_detached_refuses_waits_and_steps();
 	test_idle_after_transition();
 	test_idle_waits_for_disabled_fade();
@@ -2032,6 +2221,10 @@ int main(int argc, char** argv)
 	test_capture_outlives_automation();
 	test_overlay_changes_the_frame();
 	test_detach_changes_the_frame();
+	test_evaluate_window();
+	test_evaluate_runaway_keeps_gui();
+	test_print_goes_to_log();
+	test_log_tee_passes_on();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
