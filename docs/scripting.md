@@ -367,11 +367,13 @@ Every window is a `BaseWindow`. The other classes add members to it or to the cl
 | `Slider` | `BaseWindow` | `to_slider` | `Slider` |
 | `ScrollBar` | `Slider` | `to_scrollbar` | `ScrollBar` |
 | `Checkbox` | `StaticText` | `to_checkbox` | `Checkbox` |
+| `RadioButton` | `Checkbox` | `to_radiobutton` | `RadioButton` |
 | `Editbox` | `StaticText` | `to_editbox` | `Editbox` |
 | `KeyBinder` | `StaticText` | | `KeyBinder` |
 | `Combobox` | `Editbox` | `to_combobox` | `Combobox` |
 | `Panel` | `BaseWindow` | `to_panel` | `Panel` |
 | `FrameWindow` | `Panel` | `to_framewindow` | `FrameWindow` |
+| `TabContainer` | `Panel` | `to_tabcontainer` | `TabContainer` |
 | `Progress` | `StaticText` | `to_progress` | `Progress`, `ProgressBar`, `ImageBar` |
 | `ScrollPane` | `BaseWindow` | `to_scrollpane` | `ScrollPane` |
 | `PropertyList` | `BaseWindow` | `to_propertylist` | `PropertyList` |
@@ -488,6 +490,8 @@ bar:updateLayout()
 | `ImageButton` | `getStateImage(state)`, `setStateImage(state, image)` | methods | The `Image` drawn for a state |
 | `Checkbox` | `checked` | read/write | Whether the box is checked |
 | | `isChecked()`, `setChecked(bool)` | methods | The same |
+| `RadioButton` | `group` | read/write | The `Group` property: the buttons of a parent with the same group check one at a time |
+| | `checkedInGroup()` | method | The checked button of the group, or `nil` |
 | `Editbox` | `text` | read/write | The text of the box, as UTF-8; bytes that are not UTF-8 read as U+FFFD (�) |
 | | `password`, `numeric` | read/write | The `Password` and `Numeric` properties of the layout |
 | | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted, in UTF-16 units (an emoji counts 2 or more); `setText` cuts longer text, never inside a character |
@@ -512,7 +516,8 @@ bar:updateLayout()
 | | `getProgress()`, `setProgress(number)`, `getTrackarea()`, `setTrackarea(rect)` | methods | The same |
 | `KeyBinder`, `MarkupBase`, `MarkupText`, `ScrollThumb` | | | No members of their own. Markup text is set through `text`; a markup window keeps its text as UTF-8, so bytes that are not UTF-8 read back as U+FFFD (�) |
 
-Assigning `checked` changes the box without raising `On_StateChanged`.
+Assigning `checked` changes the box without raising `On_StateChanged`. On a radio button it
+unchecks the others of the group as well.
 
 #### Images, panels and frame windows
 
@@ -528,6 +533,12 @@ Assigning `checked` changes the box without raising `On_StateChanged`.
 | | `formatting` | read/write | Alignment of the title, a `Font.*` constant |
 | | `captioncolor` | read/write | Colour of the title, a `Color` |
 | | `getCaption()`, `setCaption(text)`, `getMovable()`, `setMovable(bool)`, `getClamp()`, `setClamp(bool)`, `getCaptionFormatting()`, `setCaptionFormatting(format)`, `getCaptionColor()`, `setCaptionColor(colour)` | methods | The properties as methods |
+| `TabContainer` | `selected` | read/write | The index of the tab shown, from 0; -1 with no pages. Assigning it raises no `On_TabChanged` |
+| | `selectedPage` | read-only | The page shown, or `nil` |
+| | `tabCount` | read-only | How many pages there are |
+| | `getPage(index)` | method | The page of a tab, from 0, or `nil` |
+| | `selectPage(name)` | method | Shows the page of that name; `false` when there is none |
+| | `getTabTitle(index)`, `setTabTitle(index, text)` | methods | The text on a tab: its title, or the page's name |
 | `Tooltip` | `fadein`, `fadeout` | read/write | Fade times of the tooltip window |
 | `DragContainer` | | | No members of its own |
 

@@ -1,0 +1,27 @@
+<?xml version="1.0" ?>
+<!-- Pages under a row of tabs: every child window is a page, and its tab shows
+     its name or a <TabTitle page="name">title</TabTitle>. base\tabpage.xml is
+     a page with no look of its own. -->
+<TabContainer name ="" file="" >
+	<Properties>
+		<Font>Default</Font>
+		<Visible>true</Visible>
+		<TabStop>true</TabStop>
+		<Size>300 200</Size>
+		<HeaderHeight>28</HeaderHeight>
+		<TabPadding>12</TabPadding>
+		<PagePadding>1</PagePadding>
+		<TabImagery>
+			<Normal Image="TabNormal" />
+			<Hovered Image="TabHovered" />
+			<Pushed Image="TabPushed" />
+			<Selected Image="TabSelected" />
+			<Indicator Image="TabIndicator" />
+		</TabImagery>
+		<FrameImagery>
+			<Background Image="TabBody" />
+		</FrameImagery>
+	</Properties>
+	<Children />
+	<Events />
+</TabContainer >

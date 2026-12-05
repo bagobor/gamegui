@@ -172,7 +172,7 @@ key TAB
 keyup SHIFT
 lua assert(gui:getWindowWithFocus().name == "TestCheck2", "Shift+Tab went to " .. gui:getWindowWithFocus().name)
 # from the last tab stop of the window Tab goes round to the first, never to another window
-lua gui:find("TestWindow.MoreButton"):setInputFocus(true)
+lua gui:find("TestWindow.TabsButton"):setInputFocus(true)
 key TAB
 lua assert(gui:getWindowWithFocus().name == "TestButton", "Tab went to " .. gui:getWindowWithFocus().name)
 
@@ -279,6 +279,38 @@ lua assert(not to_checkbox(gui:find("TestWindow5.DisabledCheck")).checked, "the 
 click TestWindow.MoreButton
 frames 2
 lua assert(not gui:find("TestWindow5").visible, "the Text and states window did not close")
+
+# Tabs and radio buttons: the button opens the window. A radio button checks
+# itself and unchecks the others of its group; a click on a checked one keeps
+# it; the arrows move through the group. A tab shows its page and hides the
+# others; with the focus on the tabs, Right, Home and End pick a tab
+click TestWindow.TabsButton
+frames 2
+lua assert(gui:find("TabsWindow").visible, "the Tabs window did not open")
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
+click TabsWindow.Tabs.General.Hard 8 9
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Hard")
+lua assert(not to_radiobutton(gui:find("TabsWindow.Tabs.General.Normal")).checked, "Normal stayed checked next to Hard")
+click TabsWindow.Tabs.General.Hard 8 9
+lua assert(to_radiobutton(gui:find("TabsWindow.Tabs.General.Hard")).checked, "a second click unchecked Hard")
+key UP
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
+lua assert(gui:getWindowWithFocus().name == "Normal", "Up left the focus on " .. gui:getWindowWithFocus().name)
+lua assert(to_radiobutton(gui:find("TabsWindow.Tabs.Audio.Speakers")).checked, "the other group changed")
+click TabsWindow.Tabs 100 14
+lua Gallery.expect("TabsWindow.TabStatus", "tab: Audio, difficulty: Normal")
+lua assert(not gui:find("TabsWindow.Tabs.General").visible and gui:find("TabsWindow.Tabs.Audio").visible, "the click showed the wrong page")
+key RIGHT
+lua Gallery.expect("TabsWindow.TabStatus", "tab: Video, difficulty: Normal")
+key HOME
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
+key END
+lua Gallery.expect("TabsWindow.TabStatus", "tab: Video, difficulty: Normal")
+lua to_tabcontainer(gui:find("TabsWindow.Tabs")).selected = 0 Gallery.tabStatus()
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
+click TestWindow.TabsButton
+frames 2
+lua assert(not gui:find("TabsWindow").visible, "the Tabs window did not close")
 
 # Tooltip of the button
 move TestWindow.TestButton

@@ -14,6 +14,8 @@
 #include "editbox.h"
 #include "button.h"
 #include "checkbox.h"
+#include "radiobutton.h"
+#include "tabcontainer.h"
 #include "framewindow.h"
 #include "progress.h"
 #include "slider.h"
@@ -541,6 +543,8 @@ void System::makeLuaBinding(void)
 		.addFunction("to_label", &window_caster<Label>::apply)
 		.addFunction("to_imagebox", &window_caster<ImageBox>::apply)
 		.addFunction("to_checkbox", &window_caster<Checkbox>::apply)
+		.addFunction("to_radiobutton", &window_caster<RadioButton>::apply)
+		.addFunction("to_tabcontainer", &window_caster<TabContainer>::apply)
 		.addFunction("to_editbox", &window_caster<Editbox>::apply)
 		.addFunction("to_button", &window_caster<Button>::apply)
 		.addFunction("to_imagebutton", &window_caster<ImageButton>::apply)
@@ -658,6 +662,10 @@ void System::makeLuaBinding(void)
 			.addFunction("isChecked", &Checkbox::isChecked)
 			.addFunction("setChecked", &Checkbox::setChecked)
 		.endClass()
+		.deriveClass<RadioButton, Checkbox>("RadioButton")
+			.addProperty("group", &RadioButton::getGroup, &RadioButton::setGroup)
+			.addFunction("checkedInGroup", &RadioButton::checkedInGroup)
+		.endClass()
 		.deriveClass<Progress, Label>("Progress")
 			.addProperty("progress", &Progress::getProgress, &Progress::setProgress)
 			.addFunction("getProgress", &Progress::getProgress)
@@ -692,6 +700,15 @@ void System::makeLuaBinding(void)
 			.addFunction("setStepSize", &Slider::setStepSize)
 		.endClass()
 		.deriveClass<ScrollBar, Slider>("ScrollBar")
+		.endClass()
+		.deriveClass<TabContainer, Panel>("TabContainer")
+			.addProperty("selected", &TabContainer::getSelected, &TabContainer::setSelected)
+			.addProperty("tabCount", &TabContainer::getTabCount)
+			.addProperty("selectedPage", &TabContainer::getSelectedPage)
+			.addFunction("getPage", &TabContainer::getPage)
+			.addFunction("selectPage", &TabContainer::selectPage)
+			.addFunction("getTabTitle", &TabContainer::getTabTitle)
+			.addFunction("setTabTitle", &TabContainer::setTabTitle)
 		.endClass()
 		.deriveClass<ScrollPane, WindowBase>("ScrollPane")
 			.addFunction("setTarget", &ScrollPane::setTarget)
@@ -829,6 +846,8 @@ void System::makeLuaBinding(void)
 	script::registerWindowType<KeyBinder>();
 	script::registerWindowType<Combobox>();
 	script::registerWindowType<Checkbox>();
+	script::registerWindowType<RadioButton>();
+	script::registerWindowType<TabContainer>();
 	script::registerWindowType<Progress>();
 	script::registerWindowType<Thumb>();
 	script::registerWindowType<ScrollThumb>();

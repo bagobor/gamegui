@@ -57,10 +57,10 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
 
 ## Features
 
-- **Widgets:** labels, buttons and image buttons, check boxes, edit boxes (plain, numeric, password),
-  key binders, combo boxes, sliders, progress and image bars, scroll bars, scroll panes, image boxes,
-  list boxes, categorized lists, markup text with colours, inline images, links and tooltips, frame
-  windows that drag and resize, panels, tooltips and context menus.
+- **Widgets:** labels, buttons and image buttons, check boxes, radio buttons, edit boxes (plain,
+  numeric, password), key binders, combo boxes, sliders, progress and image bars, scroll bars, scroll
+  panes, image boxes, list boxes, categorized lists, markup text with colours, inline images, links and
+  tooltips, frame windows that drag and resize, panels, tab containers, tooltips and context menus.
 - **XML layouts** with templates: a window can inherit its look from a base file
   (`file="base\button.xml"`) and override only what differs. Windows align and stick to their
   parent's edges when it resizes.

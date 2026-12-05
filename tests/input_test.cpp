@@ -2135,6 +2135,159 @@ namespace
 		bar->setScrollPosition(0.f);
 		CHECK(go(gui::nav_up) && focus() != pane, "nav: at its top a step up leaves the pane");
 	}
+	/// Counts the StateChangedEvents and TabChangedEvents windows send.
+	struct ChangeCounter : gui::events::listener
+	{
+		int states = 0;
+		int tabs = 0;
+		void watchState(gui::WindowBase* w)
+		{
+			subscribe<gui::events::StateChangedEvent>([this](gui::events::StateChangedEvent) { ++states; }, w);
+		}
+		void watchTabs(gui::WindowBase* w)
+		{
+			subscribe<gui::events::TabChangedEvent>([this](gui::events::TabChangedEvent) { ++tabs; }, w);
+		}
+	};
+
+	void test_radio_buttons()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::RadioButton* a = make<gui::RadioButton>(fx, root, "base\\radiobutton.xml", "A", 10.f, 10.f, 120.f, 18.f);
+		gui::RadioButton* b = make<gui::RadioButton>(fx, root, "base\\radiobutton.xml", "B", 10.f, 30.f, 120.f, 18.f);
+		gui::RadioButton* c = make<gui::RadioButton>(fx, root, "base\\radiobutton.xml", "C", 10.f, 50.f, 120.f, 18.f);
+		gui::RadioButton* other = make<gui::RadioButton>(fx, root, "base\\radiobutton.xml", "Other", 10.f, 80.f, 120.f, 18.f);
+		if (!CHECK(a && b && c && other, "radio: makes the buttons")) return;
+		other->setGroup("second");
+		other->setChecked(true);
+		ChangeCounter counter;
+		counter.watchState(a);
+		counter.watchState(b);
+		counter.watchState(c);
+
+		CHECK(a->groupButtons().size() == 3 && other->groupButtons().size() == 1, "radio: the group is the buttons with the same name");
+		CHECK(a->checkedInGroup() == nullptr, "radio: none checked at first");
+
+		fx.click(14.f, 19.f);
+		CHECK(a->isChecked() && !b->isChecked() && counter.states == 1, "radio: a click checks it and raises one event");
+		fx.click(14.f, 39.f);
+		CHECK(!a->isChecked() && b->isChecked() && counter.states == 2, "radio: checking B unchecks A");
+		CHECK(b->hasState(gui::State::Checked) && !a->hasState(gui::State::Checked), "radio: the Checked bit follows");
+		fx.click(14.f, 39.f);
+		CHECK(b->isChecked() && counter.states == 2, "radio: a click on the checked button keeps it, with no event");
+		CHECK(other->isChecked(), "radio: another group is left alone");
+
+		// the arrows go through the group and round its ends, moving the focus
+		CHECK(fx.system.getWindowWithFocus() == b, "radio: a click focuses the button");
+		fx.key(K::K_DOWN);
+		CHECK(c->isChecked() && !b->isChecked() && fx.system.getWindowWithFocus() == c, "radio: Down checks the next");
+		fx.key(K::K_RIGHT);
+		CHECK(a->isChecked() && fx.system.getWindowWithFocus() == a, "radio: Right goes round to the first");
+		fx.key(K::K_UP);
+		CHECK(c->isChecked(), "radio: Up goes round to the last");
+		fx.key(K::K_LEFT);
+		CHECK(b->isChecked() && counter.states == 6, "radio: Left checks the one before; each step raises an event");
+
+		// a disabled button is stepped over
+		c->setEnabled(false);
+		fx.key(K::K_DOWN);
+		CHECK(a->isChecked(), "radio: a disabled button is stepped over");
+		c->setEnabled(true);
+
+		// Space on a checked button changes nothing
+		fx.key(K::K_SPACE);
+		CHECK(a->isChecked() && counter.states == 7, "radio: Space on the checked button keeps it");
+
+		// a pad's step stops at the ends of the group, so the focus can leave it
+		CHECK(!a->onNavigate(K::K_UP), "radio: a step up from the first leaves the group");
+		CHECK(a->onNavigate(K::K_DOWN) && b->isChecked(), "radio: a step down checks the next");
+
+		// from code: unchecks the others, no event
+		const int events = counter.states;
+		c->setChecked(true);
+		CHECK(c->isChecked() && !a->isChecked() && !b->isChecked() && counter.states == events, "radio: setChecked unchecks the others, with no event");
+		c->setChecked(false);
+		CHECK(c->checkedInGroup() == nullptr, "radio: setChecked(false) leaves none checked");
+
+		// joining a group that has a checked button gives up the check
+		other->setGroup("");
+		c->setChecked(true);
+		CHECK(!other->isChecked() && c->isChecked(), "radio: joined, the button is one of the group");
+	}
+
+	void test_tab_container()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::TabContainer* tabs = make<gui::TabContainer>(fx, root, "base\\tabcontainer.xml", "Tabs", 10.f, 10.f, 300.f, 200.f);
+		if (!CHECK(tabs != nullptr, "tabs: makes one")) return;
+		CHECK(tabs->getSelected() == -1 && tabs->getTabCount() == 0, "tabs: none selected without pages");
+		gui::WindowBase* one = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "One", 0.f, 0.f, 10.f, 10.f);
+		gui::WindowBase* two = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Two", 0.f, 0.f, 10.f, 10.f);
+		gui::WindowBase* three = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Three", 0.f, 0.f, 10.f, 10.f);
+		if (!CHECK(one && two && three, "tabs: makes the pages")) return;
+		gui::Button* inTwo = make<gui::Button>(fx, *two, "base\\button.xml", "InTwo", 10.f, 10.f, 80.f, 24.f);
+		if (!CHECK(inTwo != nullptr, "tabs: makes a button on a page")) return;
+		ChangeCounter counter;
+		counter.watchTabs(tabs);
+
+		// the first page shows, filling the area below the row of tabs
+		CHECK(tabs->getSelected() == 0 && one->getVisible() && !two->getVisible() && !three->getVisible(), "tabs: the first page shows");
+		const float header = tabs->getHeaderHeight();
+		const float pad = tabs->getPagePadding();
+		CHECK(near(two->getArea().m_top, header + pad) && near(two->getArea().getWidth(), 300.f - 2.f * pad)
+			&& near(two->getArea().getHeight(), 200.f - header - 2.f * pad), "tabs: a page fills the area below the tabs");
+
+		// titles: the page's name, or the one set for it
+		CHECK(tabs->getTabTitle(1) == "Two", "tabs: a tab shows its page's name");
+		tabs->setTabTitle(1, "Second");
+		CHECK(tabs->getTabTitle(1) == "Second", "tabs: a title replaces the name");
+		const gui::Rect r0 = tabs->getTabRect(0);
+		const gui::Rect r1 = tabs->getTabRect(1);
+		CHECK(near(r1.m_left, r0.m_right) && r1.getWidth() > 2.f * tabs->getTabPadding(), "tabs: tabs run left to right, text and padding wide");
+		CHECK(tabs->tabAt(gui::point(r1.m_left + 2.f, 5.f)) == 1 && tabs->tabAt(gui::point(5.f, header + 5.f)) == -1, "tabs: tabAt finds the tab, not the page");
+
+		// a click on a tab selects its page
+		const float y = 10.f + header / 2.f;
+		fx.click(10.f + r1.m_left + 4.f, y);
+		CHECK(tabs->getSelected() == 1 && two->getVisible() && !one->getVisible() && counter.tabs == 1, "tabs: a click selects the tab");
+		fx.click(10.f + r1.m_left + 4.f, y);
+		CHECK(counter.tabs == 1, "tabs: a click on the selected tab changes nothing");
+		// a press that leaves the tab selects nothing
+		fx.mouseMove(10.f + r1.m_right + 4.f, y);
+		fx.mouseButton(true);
+		fx.mouseMove(10.f + r0.m_left + 4.f, y);
+		fx.mouseButton(false);
+		CHECK(tabs->getSelected() == 1, "tabs: a press released on another tab selects nothing");
+
+		// keys, with the focus on the container
+		CHECK(fx.system.getWindowWithFocus() == tabs, "tabs: a press on a tab focuses the container");
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 2 && counter.tabs == 2, "tabs: Right selects the next tab");
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 2, "tabs: and stops at the last");
+		fx.key(K::K_HOME);
+		CHECK(tabs->getSelected() == 0, "tabs: Home selects the first");
+		fx.key(K::K_END);
+		CHECK(tabs->getSelected() == 2, "tabs: End the last");
+		fx.key(K::K_LEFT);
+		CHECK(tabs->getSelected() == 1 && counter.tabs == 5, "tabs: Left the one before");
+
+		// the focus leaves a page that is hidden
+		inTwo->setInputFocus(true);
+		CHECK(fx.system.getWindowWithFocus() == inTwo, "tabs: a button on the page takes the focus");
+		tabs->setSelected(0);
+		CHECK(fx.system.getWindowWithFocus() == tabs && counter.tabs == 5, "tabs: setSelected moves the focus out of the hidden page, with no event");
+
+		CHECK(tabs->selectPage("Three") && tabs->getSelectedPage() == three, "tabs: selectPage by name");
+		CHECK(!tabs->selectPage("Four"), "tabs: no page of that name");
+
+		// removing the selected page selects the first
+		tabs->remove(tabs->getChildren()[2]);
+		CHECK(tabs->getSelectedPage() == one && one->getVisible() && tabs->getTabCount() == 2, "tabs: removing the selected page selects the first");
+	}
+
 }
 
 int main(int argc, char** argv)
@@ -2168,6 +2321,8 @@ int main(int argc, char** argv)
 	test_menu_scroll();
 	test_focus_mark();
 	test_tab_order();
+	test_radio_buttons();
+	test_tab_container();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

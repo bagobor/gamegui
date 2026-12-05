@@ -11,7 +11,8 @@
 	<!-- The colours of text on this skin: Material's "on surface" for windows,
 	     "on primary" for the title of a frame window (its caption is primary),
 	     the same on the menu row under the cursor (it is marked by a state
-	     layer, not by a colour), "inverse on surface" on the dark tooltip.
+	     layer, not by a colour), "inverse on surface" on the dark tooltip,
+	     primary on the selected tab.
 	     Windows and scripts ask for them by name (gui:schemeColor). -->
 	<!-- The mark round the control that has the keyboard focus, shown while
 	     the keyboard is in use: an image of the skin, drawn this far outside
@@ -24,5 +25,6 @@
 		<Color name="menuText" value="0.110 0.110 0.110 1" />
 		<Color name="menuSelectedText" value="0.110 0.110 0.110 1" />
 		<Color name="tooltipText" value="0.960 0.960 0.960 1" />
+		<Color name="selectedTabText" value="0.259 0.455 0.686 1" />
 	</Colors>
 </Scheme>

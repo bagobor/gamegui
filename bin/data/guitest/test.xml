@@ -197,6 +197,15 @@
 						<On_Clicked>Gallery.toggleMore()</On_Clicked>
 					</Events>
 				</Button>
+				<Button name="TabsButton" file="base\button.xml">
+					<Properties>
+						<Area>174 392 140 28</Area>
+						<Text>Tabs and radios</Text>
+					</Properties>
+					<Events>
+						<On_Clicked>Gallery.toggleTabs()</On_Clicked>
+					</Events>
+				</Button>
 			</Children>
 		</FrameWindow>
 
@@ -850,6 +859,126 @@
 
 		<!-- Text entry and the looks of states: opened by the button in the
 		     first window -->
+		<!-- Tabs and radio buttons -->
+		<FrameWindow name="TabsWindow" file="guitest\testfr.xml" >
+			<Properties>
+				<Area>360 140 360 272</Area>
+				<Title>Tabs and radio buttons</Title>
+				<Visible>false</Visible>
+			</Properties>
+			<Children>
+				<TabContainer name="Tabs" file="base\tabcontainer.xml">
+					<Properties>
+						<Area>12 40 336 190</Area>
+						<TabTitle page="Audio">Sound</TabTitle>
+					</Properties>
+					<Events>
+						<On_TabChanged>Gallery.onTab()</On_TabChanged>
+					</Events>
+					<Children>
+						<Panel name="General" file="base\tabpage.xml">
+							<Children>
+								<Label name="DifficultyLabel" file="base\label.xml">
+									<Properties>
+										<Area>12 10 200 16</Area>
+										<Formatting>LeftAligned</Formatting>
+										<Text>Difficulty</Text>
+									</Properties>
+								</Label>
+								<RadioButton name="Easy" file="base\radiobutton.xml">
+									<Properties>
+										<Area>12 34 140 18</Area>
+										<Group>difficulty</Group>
+										<Text>Easy</Text>
+									</Properties>
+									<Events>
+										<On_StateChanged>Gallery.onRadio()</On_StateChanged>
+									</Events>
+								</RadioButton>
+								<RadioButton name="Normal" file="base\radiobutton.xml">
+									<Properties>
+										<Area>12 58 140 18</Area>
+										<Group>difficulty</Group>
+										<Checked>true</Checked>
+										<Text>Normal</Text>
+									</Properties>
+									<Events>
+										<On_StateChanged>Gallery.onRadio()</On_StateChanged>
+									</Events>
+								</RadioButton>
+								<RadioButton name="Hard" file="base\radiobutton.xml">
+									<Properties>
+										<Area>12 82 140 18</Area>
+										<Group>difficulty</Group>
+										<Text>Hard</Text>
+									</Properties>
+									<Events>
+										<On_StateChanged>Gallery.onRadio()</On_StateChanged>
+									</Events>
+								</RadioButton>
+							</Children>
+						</Panel>
+						<Panel name="Audio" file="base\tabpage.xml">
+							<Children>
+								<Label name="OutputLabel" file="base\label.xml">
+									<Properties>
+										<Area>12 10 200 16</Area>
+										<Formatting>LeftAligned</Formatting>
+										<Text>Output</Text>
+									</Properties>
+								</Label>
+								<RadioButton name="Speakers" file="base\radiobutton.xml">
+									<Properties>
+										<Area>12 34 140 18</Area>
+										<Group>output</Group>
+										<Checked>true</Checked>
+										<Text>Speakers</Text>
+									</Properties>
+									<Events>
+										<On_StateChanged>Gallery.onRadio()</On_StateChanged>
+									</Events>
+								</RadioButton>
+								<RadioButton name="Headphones" file="base\radiobutton.xml">
+									<Properties>
+										<Area>12 58 140 18</Area>
+										<Group>output</Group>
+										<Text>Headphones</Text>
+									</Properties>
+									<Events>
+										<On_StateChanged>Gallery.onRadio()</On_StateChanged>
+									</Events>
+								</RadioButton>
+								<Checkbox name="Mute" file="base\checkbox.xml">
+									<Properties>
+										<Area>12 92 140 18</Area>
+										<Text>Mute</Text>
+									</Properties>
+								</Checkbox>
+							</Children>
+						</Panel>
+						<Panel name="Video" file="base\tabpage.xml">
+							<Children>
+								<Label name="VideoLabel" file="base\label.xml">
+									<Properties>
+										<Area>12 10 300 16</Area>
+										<Formatting>LeftAligned</Formatting>
+										<Text>A third page, with nothing on it</Text>
+									</Properties>
+								</Label>
+							</Children>
+						</Panel>
+					</Children>
+				</TabContainer>
+				<Label name="TabStatus" file="base\label.xml">
+					<Properties>
+						<Area>12 240 336 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>tab: General, difficulty: Normal</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</FrameWindow>
+
 		<FrameWindow name="TestWindow5" file="guitest\testfr.xml" >
 			<Properties>
 				<Area>300 150 424 400</Area>
