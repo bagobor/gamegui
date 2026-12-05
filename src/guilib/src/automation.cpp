@@ -117,6 +117,9 @@ void Automation::setTimeMode(TimeMode mode, float seconds)
 
 void Automation::step(unsigned frames)
 {
+	// only the attached automation's steps are run (tickDelta)
+	if (!attached())
+		return;
 	const unsigned room = std::numeric_limits<unsigned>::max() - m_steps;
 	m_steps += frames < room ? frames : room;
 }
@@ -149,7 +152,10 @@ int Automation::wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone
 {
 	Wait w;
 	std::string why;
-	if (cond.kind == WaitCondition::LuaTruthy)
+	// only the attached automation's waits are checked (afterTick)
+	if (!attached())
+		why = "this automation is not attached to its system";
+	else if (cond.kind == WaitCondition::LuaTruthy)
 		why = "Lua waits need ScriptSystem::Evaluate";
 	else if (cond.kind != WaitCondition::Idle && !parseSelector(cond.selector, w.selector, why))
 		why = cond.selector + ": " + why;
@@ -160,6 +166,10 @@ int Automation::wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone
 		return 0;
 	}
 
+	// a window matched now and destroyed before the first check no longer
+	// exists; it was not "never found"
+	if (cond.kind != WaitCondition::Idle)
+		w.matched = !matchSelector(m_system, w.selector, m_system.getRootWindow(), false).empty();
 	w.cond = cond;
 	w.drawCount = m_system.getDrawCount();
 	w.timeoutFrames = timeoutFrames;

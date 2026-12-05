@@ -96,7 +96,8 @@ namespace gui
 	///
 	/// One Automation per System. A second one made while another is
 	/// attached logs an error and stays detached: its hooks never fire, so
-	/// its listeners hear nothing, and it gives out no ids.
+	/// its listeners hear nothing, it gives out no ids, and it refuses
+	/// waits and steps.
 	///
 	/// Node ids: each window gets an id the first time nodeId() sees it,
 	/// stable until the window is destroyed and never reused. Ids start at
@@ -220,7 +221,8 @@ namespace gui
 		TimeMode timeMode() const { return m_timeMode; }
 		float timeStep() const { return m_timeStep; }
 		/// Runs frames more steps, one in each host frame. In real time it
-		/// counts host frames, which tick with the host's delta.
+		/// counts host frames, which tick with the host's delta. While
+		/// detached it adds none: no tick would run them.
 		void step(unsigned frames);
 		/// Steps still to run: at least 1 in lockstep while a wait is
 		/// pending.
@@ -247,8 +249,9 @@ namespace gui
 		/// destroyed meanwhile is simply not matched, and a new one is.
 		/// Returns the wait's id. A wait that cannot run (a selector that
 		/// does not parse, a Lua wait until ScriptSystem::Evaluate is
-		/// there) calls done(false, why) before it returns, and its id is
-		/// 0. done may call wait, cancelWait and step.
+		/// there, any wait while detached) calls done(false, why) before it
+		/// returns, and its id is 0. done may call wait, cancelWait and
+		/// step.
 		int wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone done);
 		/// Drops a pending wait: its done is never called. An id that is
 		/// not pending is ignored.
@@ -317,7 +320,7 @@ namespace gui
 			unsigned timeoutFrames = 0;
 			size_t drawCount = 0;	// System::getDrawCount() when it began
 			unsigned frames = 0;	// checks so far
-			bool matched = false;	// the selector matched a window at some check
+			bool matched = false;	// the selector matched a window when it began or at a check
 			WaitDone done;
 		};
 		// Whether the wait's condition holds now, with what it saw in detail.

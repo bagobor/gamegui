@@ -148,13 +148,15 @@ namespace test_support
 		std::vector<std::string> messages;   // every non-error message, warnings included
 		std::vector<std::string> warnings;   // the warnings alone
 		bool quiet = false;                  // collect without printing
+		bool quietErrors = false;            // errors too: for a test that expects one
 
 		void write(level l, const std::string& msg) override
 		{
 			if (l >= error)
 			{
 				errors.push_back(msg);
-				printf("[error] %s\n", msg.c_str());
+				if (!quietErrors)
+					printf("[error] %s\n", msg.c_str());
 			}
 			else if (l != system)
 			{

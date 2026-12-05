@@ -251,9 +251,14 @@ namespace
 		RecordingObserver firstRec;
 		first.addTreeListener(&firstRec);
 		{
+			// the error is expected: collected, not printed
+			fx.log.quietErrors = true;
 			gui::Automation second(fx.system);
+			fx.log.quietErrors = false;
 			CHECK(fx.system.automation() == &first, "one per system: the first stays attached");
-			CHECK(fx.log.errors.size() == 1, "one per system: the second logs an error");
+			CHECK(fx.log.errors.size() == 1 && fx.log.errors[0] == "Automation: this system already has one attached; "
+					"the new one stays detached, hears nothing and gives out no ids",
+				"one per system: the second logs an error");
 
 			RecordingObserver secondRec;
 			second.addTreeListener(&secondRec);
@@ -575,14 +580,16 @@ namespace
 	}
 
 	// A host whose units are not a power of two of the GUI's: 800 GUI units
-	// across a 1920 pixel viewport. The pointer goes to the host pixel
-	// nearest the point aimed at, never a whole one short of it.
+	// to every 1920 host pixels, so the 1024 pixel viewport holds 426.7
+	// units. The pointer goes to the host pixel nearest the point aimed at,
+	// never a whole one short of it.
 	void test_non_dyadic_scale()
 	{
 		InputFixture fx(800.f / 1920.f);
 		if (!fx.load()) return;
+		// half a host pixel, in GUI units
 		const gui::Size original = fx.renderer.getOriginalSize();
-		const float half = original.width / 1024.f / 2.f + 1e-3f;
+		const float half = original.width / fx.renderer.getViewportSize().width / 2.f + 1e-3f;
 
 		int misses = 0;
 		for (int i = 0; i < 100; ++i)
@@ -1213,6 +1220,48 @@ namespace
 		CHECK(fx.system.createWindow(fx.system.find("Root"), "Tip", "Button") != nullptr, "destroyed: a new Tip is made");
 		fx.frame(0.016f);
 		CHECK(back.done && back.ok && back.detail == "Root.Tip: visible, enabled", "destroyed: and the wait finds the new one");
+
+		// a window there when the wait began, gone before its first check
+		WaitRecord early;
+		fx.automation.wait(condition(gui::WaitCondition::Visible, "#Late"), 1, early.callback());
+		destroy(fx.late);
+		fx.late = nullptr;
+		fx.frame(0.016f);
+		if (!CHECK(early.done && !early.ok && early.detail == "#Late: no longer exists",
+				"destroyed: a window gone before the first check no longer exists"))
+			printf("  done %d, ok %d: %s\n", early.done, early.ok, early.detail.c_str());
+	}
+
+	// Only the attached automation's ticks run: a detached one refuses
+	// waits and steps rather than take them and never end them.
+	void test_detached_refuses_waits_and_steps()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.log.quietErrors = true;
+		gui::Automation second(fx.system);
+		fx.log.quietErrors = false;
+		CHECK(fx.log.errors.size() == 1, "detached waits: the second automation stays detached");
+		fx.log.errors.clear();
+
+		const std::string notAttached = "this automation is not attached to its system";
+		WaitRecord rec;
+		const int id = second.wait(condition(gui::WaitCondition::Attached, "#Btn"), 10, rec.callback());
+		if (!CHECK(id == 0 && rec.done && !rec.ok && rec.calls == 1 && rec.detail == notAttached,
+				"detached waits: a wait is refused at once"))
+			printf("  id %d, done %d: %s\n", id, rec.done, rec.detail.c_str());
+		second.step(5);
+		CHECK(second.pendingSteps() == 0, "detached waits: steps are not taken");
+
+		// the same for one whose place was taken away
+		fx.system.attachAutomation(nullptr);
+		WaitRecord gone;
+		CHECK(fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 10, gone.callback()) == 0
+				&& gone.done && !gone.ok && gone.detail == notAttached,
+			"detached waits: refused by one detached from its system");
+		fx.automation.step(5);
+		CHECK(fx.automation.pendingSteps() == 0, "detached waits: and its steps too");
+		fx.system.attachAutomation(&fx.automation);
 	}
 
 	void test_wait_refused_and_cancelled()
@@ -1275,10 +1324,19 @@ namespace
 		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
 		CHECK(fx.automation.isIdle(), "idle: at rest");
 
-		CHECK(fx.automation.click(on(fx.btn)).ok && fx.automation.click(on(fx.edit)).ok
-				&& fx.automation.move(on(fx.tip)).ok,
-			"idle: the button and the edit box clicked, the pointer rests on Tip");
-		CHECK(!fx.automation.isIdle(), "idle: not while their looks change");
+		// The button clicked, until it shows its hover look in full: leaving
+		// it then starts its change of look of 0.2 s, the longest here. (Left
+		// at once, it would go back the way it came, in no time.)
+		WaitRecord settled;
+		CHECK(fx.automation.click(on(fx.btn)).ok
+				&& fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, settled.callback()) > 0,
+			"idle: the button clicked");
+		framesUntil(fx, settled, 60);
+		CHECK(settled.done && settled.ok && !fx.btn->isTransitioning(), "idle: the button shows its hover look in full");
+
+		CHECK(fx.automation.click(on(fx.edit)).ok && fx.automation.move(on(fx.tip)).ok,
+			"idle: the edit box clicked, the pointer rests on Tip");
+		CHECK(!fx.automation.isIdle() && fx.btn->isTransitioning(), "idle: not while their looks change");
 
 		WaitRecord busy;
 		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 2, busy.callback());
@@ -1289,15 +1347,15 @@ namespace
 			moving = fx.btn->isTransitioning() || fx.edit->isTransitioning() || fx.tip->isTransitioning();
 		});
 		const int frames = framesUntil(fx, rec, 60);
-		const std::string transitioning = " is transitioning";
-		if (!CHECK(busy.done && !busy.ok && busy.detail.size() > transitioning.size()
-				&& busy.detail.compare(busy.detail.size() - transitioning.size(), transitioning.size(), transitioning) == 0,
+		if (!CHECK(busy.done && !busy.ok && busy.detail == "Root.Btn is transitioning",
 				"idle: a wait that ran out names a window still changing its look"))
 			printf("  detail: %s\n", busy.detail.c_str());
 		if (!CHECK(rec.done && rec.ok && rec.detail == "idle" && !moving, "idle: done once no transition runs"))
 			printf("  done %d, ok %d after %d frames: %s\n", rec.done, rec.ok, frames, rec.detail.c_str());
-		// the transitions of 0.15 s ran out after 9 steps
-		if (!CHECK(frames >= 8 && frames <= 12, "idle: not before the transitions could end"))
+		// Btn's 0.2 s runs out in 12 steps of 1/60 s, or 13 where the float
+		// steps add up a hair short; the 0.15 s changes of Edit and Tip were
+		// over by the 10th
+		if (!CHECK(frames >= 12 && frames <= 13, "idle: not before the button's change of look could end"))
 			printf("  %d frames\n", frames);
 		CHECK(fx.system.getWindowWithFocus() == fx.edit && fx.edit->getCaretBlink() > 0.f,
 			"idle: the caret blinks on and did not hold it up");
@@ -1415,6 +1473,7 @@ int main(int argc, char** argv)
 	test_wait_times_out_with_state();
 	test_wait_target_destroyed();
 	test_wait_refused_and_cancelled();
+	test_detached_refuses_waits_and_steps();
 	test_idle_after_transition();
 	test_idle_waits_for_disabled_fade();
 	test_idle_wait_never_drawn();
