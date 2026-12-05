@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <cstdlib>
 #include "system.h"
+#include "styleengine.h"
 #include "animator.h"
 
 #include "renderer.h"
@@ -69,6 +70,7 @@ System::System(Renderer& render, const std::string& scheme,
 	}
 	logEvent(log::system, "GUI system initialization started");
 	m_animator.reset(new Animator(*this));
+	m_styles.reset(new StyleEngine(*this));
 	m_windowMgr.reset(new WindowManager(*this, scheme));
 	m_cursor.setImageset(m_windowMgr->loadImageset("Cursors"));
 	logEvent(log::system, "GUI system initialization ended");
@@ -171,6 +173,8 @@ void System::onWindowDestroyed(WindowBase* wnd)
 		m_dirtyLayouts.erase(std::remove(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), wnd), m_dirtyLayouts.end());
 	if (wnd->hasTracks())
 		m_animator->forget(*wnd);
+	if (wnd->hasStyleData() || m_styles->pending())
+		m_styles->windowDestroyed(*wnd);
 }
 
 void System::reset()
@@ -1592,8 +1596,15 @@ namespace
 	}
 }
 
+void System::updateStyles()
+{
+	if (m_styles->pending()) m_styles->flush();
+}
+
 void System::updateLayouts()
 {
+	// styles first: a styled value may change a layout
+	updateStyles();
 	// A handler run by a solve may ask for another flush: what it queues is
 	// solved by the next pass of this one.
 	if (m_flushingLayouts || m_dirtyLayouts.empty()) return;

@@ -21,6 +21,7 @@ namespace gui
 	class WindowManager;
 	class Size;
 	class Animator;
+	class StyleEngine;
 
 	enum sys_keys {
 		SHIFT	=	1,
@@ -228,6 +229,11 @@ namespace gui
 		/// Property animation: tracks on registered properties (animator.h).
 		/// tick() steps it while a track runs.
 		Animator& animator() { return *m_animator; }
+		/// Cascading styles: sheets, layers, the change queue (styleengine.h).
+		StyleEngine& styles() { return *m_styles; }
+		/// Resolves the windows whose styles changed. updateLayouts() runs it
+		/// first.
+		void updateStyles();
 		/// How many times draw() has run: a window not drawn in the last one
 		/// was off screen.
 		size_t getDrawCount() const { return m_drawCount; }
@@ -553,5 +559,6 @@ namespace gui
 
 		// last, so it goes first: its tracks may hold script functions
 		std::unique_ptr<Animator>	m_animator;
+		std::unique_ptr<StyleEngine>	m_styles;
 	};
 }

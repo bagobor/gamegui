@@ -4,6 +4,8 @@
 
 #include "guilib.h"
 #include "src/selector.h"
+#include "src/propertytable.h"
+#include "src/styleengine.h"
 #include "src/stylesheet.h"
 #include "test_support.h"
 
@@ -40,6 +42,39 @@ namespace
 		std::shared_ptr<gui::StyleSheet> sheet(const std::string& text, const std::string& source = "inline")
 		{
 			return gui::StyleSheet::parseText(system, text, source);
+		}
+
+		/// Adds a sheet of the given rules to a layer.
+		std::shared_ptr<gui::StyleSheet> add(const std::string& rules, const std::string& layer = "app", const std::string& source = "inline")
+		{
+			std::shared_ptr<gui::StyleSheet> s = sheet("<Styles>" + rules + "</Styles>", source);
+			if (s) system.styles().addSheet(s, layer);
+			return s;
+		}
+
+		gui::WindowBase* make(const char* type, const char* name = "", gui::WindowBase* parent = nullptr)
+		{
+			gui::WindowBase* w = system.createWindow(parent ? parent : &system.getRootWindow(), name, type);
+			CHECK(w != nullptr, "makes a window by type");
+			return w;
+		}
+
+		ProbeWindow* probe(const char* name = "probe")
+		{
+			std::shared_ptr<ProbeWindow> w = std::make_shared<ProbeWindow>(system, name);
+			system.getRootWindow().add(w);
+			return w.get();
+		}
+
+		/// True when the window's property reads as text would.
+		bool shows(gui::WindowBase& w, const char* prop, const char* text)
+		{
+			gui::PropertyTable& t = gui::PropertyTable::instance();
+			const gui::PropId id = t.find(w, prop);
+			gui::StyleValue want, got;
+			if (id == gui::InvalidProp || !t.parse(id, text, want) || !t.get(t.bind(id, w), got))
+				return false;
+			return got == want;
 		}
 
 		std::size_t warningsWith(const std::string& part) const
@@ -169,6 +204,185 @@ namespace
 	}
 }
 
+namespace
+{
+	std::string rule(const char* select, const char* body)
+	{
+		return std::string("<Style select='") + select + "'>" + body + "</Style>";
+	}
+
+	const char* const red = "1 0 0 1";
+	const char* const green = "0 1 0 1";
+	const char* const blue = "0 0 1 1";
+	const char* const white = "1 1 1 1";
+
+	void test_cascade()
+	{
+		namespace State = gui::State;
+		{
+			Fixture f;
+			CHECK(f.system.loadXml("guitest/test.xml") != nullptr, "the gallery loads");
+			f.system.updateStyles();
+			std::size_t styled = 0, all = 0;
+			std::vector<gui::WindowBase*> stack{ &f.system.getRootWindow() };
+			while (!stack.empty())
+			{
+				gui::WindowBase* w = stack.back();
+				stack.pop_back();
+				++all;
+				if (w->hasStyleData()) ++styled;
+				for (const gui::window_ptr& c : w->getChildren())
+					stack.push_back(c.get());
+			}
+			CHECK(all > 50 && styled == 0 && f.system.styles().pending() == 0, "with no sheet no window has style data");
+		}
+		{
+			Fixture f;
+			f.add(rule("Button", "<Forecolor>1 0 0 1</Forecolor>"));
+			gui::WindowBase* button = f.make("Button");
+			gui::WindowBase* image = f.make("ImageButton");
+			gui::WindowBase* label = f.make("Label");
+			gui::StyleValue before;
+			f.system.updateStyles();
+			CHECK(f.shows(*button, "Forecolor", red) && f.shows(*image, "Forecolor", red), "a type rule colours a Button and an ImageButton");
+			CHECK(!f.shows(*label, "Forecolor", red), "and not a Label");
+		}
+		{
+			Fixture f;
+			f.add(rule("Button:hovered", "<Backcolor>1 0 0 1</Backcolor>"), "scheme");
+			f.add(rule("Button", "<Backcolor>0 1 0 1</Backcolor>"));
+			gui::WindowBase* b = f.make("Button");
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", green), "the app rule at rest");
+			b->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", red), "a state rule in the scheme beats a stateless one in the app");
+			b->setStateBits(State::Hovered, false);
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", green), "leave: the hover gone, the earlier colour is back");
+		}
+		{
+			Fixture f;
+			f.add(rule("Button:hovered", "<Backcolor>1 0 0 1</Backcolor>") + rule("Button:pressed", "<Backcolor>0 1 0 1</Backcolor>")
+				+ rule("Button:pressed:focused", "<Forecolor>0 0 1 1</Forecolor>"));
+			gui::WindowBase* b = f.make("Button");
+			b->setStateBits(State::Hovered | State::Pressed, true);
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", green), ":pressed outweighs :hovered");
+			CHECK(!f.shows(*b, "Forecolor", blue), "pressed:focused needs both bits");
+			b->setStateBits(State::Focused, true);
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Forecolor", blue), "with both, it applies");
+			f.add(rule("Button:disabled", "<Backcolor>0 0 1 1</Backcolor>"));
+			b->setStateBits(State::Disabled, true);
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", blue), ":disabled outweighs both");
+		}
+		{
+			Fixture f;
+			f.add(rule("Button", "<Backcolor>1 0 0 1</Backcolor>"), "app");
+			f.add(rule("Button", "<Backcolor>0 1 0 1</Backcolor>"), "scheme");
+			gui::WindowBase* b = f.make("Button");
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", red), "origin: the app layer beats the scheme, whatever the load order");
+		}
+		{
+			Fixture f;
+			f.add(rule("#Ok", "<Backcolor>1 0 0 1</Backcolor>") + rule(".danger", "<Backcolor>0 1 0 1</Backcolor><Forecolor>0 1 0 1</Forecolor>")
+				+ rule("Button", "<Backcolor>0 0 1 1</Backcolor><Forecolor>0 0 1 1</Forecolor>")
+				+ rule("Button", "<Forecolor>1 1 1 1</Forecolor>"));
+			gui::WindowBase* ok = f.make("Button", "Ok");
+			gui::WindowBase* other = f.make("Button", "Other");
+			ok->addClass("danger");
+			other->addClass("danger");
+			gui::WindowBase* plain = f.make("Button", "Plain");
+			f.system.updateStyles();
+			CHECK(f.shows(*ok, "Backcolor", red) && f.shows(*other, "Backcolor", green) && f.shows(*plain, "Backcolor", blue),
+				"selector weight: #Ok beats .danger beats Button, in any order in the sheet");
+			CHECK(f.shows(*plain, "Forecolor", white), "source order: the later Button rule wins");
+			other->removeClass("danger");
+			f.system.updateStyles();
+			CHECK(f.shows(*other, "Backcolor", blue) && f.shows(*other, "Forecolor", white), "removeClass takes the class's rule back");
+			plain->addClass("danger");
+			CHECK(f.shows(*plain, "Backcolor", blue), "addClass waits for the flush");
+			f.system.updateStyles();
+			CHECK(f.shows(*plain, "Backcolor", green) && plain->hasClass("danger") && plain->getClasses() == "danger", "and applies at it");
+			plain->setClasses("b a  a");
+			CHECK(plain->getClasses() == "a b" && !plain->hasClass("danger"), "setClasses sorts and drops repeats");
+		}
+		{
+			Fixture f;
+			f.add(rule("ProbeWindow:hovered", "<Level>0.5</Level>"));
+			ProbeWindow* p = f.probe();
+			f.system.updateStyles();
+			const int sets = p->levelSets;
+			const std::size_t resolves = f.system.styles().resolveCount();
+			for (int i = 0; i < 11; ++i)
+				p->setStateBits(State::Hovered, i % 2 == 0);
+			CHECK(f.system.styles().pending() == 1, "eleven flips queue the window once");
+			f.system.updateStyles();
+			CHECK(f.system.styles().resolveCount() <= resolves + 1 && p->levelSets == sets + 1, "and cost one resolve and one setter call");
+			CHECK(p->level == 0.5f, "the hovered rule applies");
+
+			const std::size_t r2 = f.system.styles().resolveCount();
+			const int s2 = p->levelSets;
+			p->setStateBits(State::Focused, true);
+			f.system.updateStyles();
+			CHECK(f.system.styles().resolveCount() == r2 && p->levelSets == s2, "a state no rule mentions builds nothing and sets nothing");
+
+			p->setStateBits(State::Hovered, false);
+			p->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(p->levelSets == s2, "a flap before the flush calls no setter");
+		}
+		{
+			Fixture f;
+			f.add(rule(".a", "<Backcolor>1 0 0 1</Backcolor>"));
+			const std::size_t matches = f.system.styles().matchCount();
+			for (int i = 0; i < 100; ++i)
+				f.make("Button")->addClass("a");
+			f.system.updateStyles();
+			CHECK(f.system.styles().matchCount() == matches + 1, "100 Buttons with the same classes share one match");
+		}
+		{
+			Fixture f;
+			gui::WindowBase* b = f.make("Button");
+			f.system.updateStyles();
+			gui::StyleValue before;
+			CHECK(!f.shows(*b, "Backcolor", red), "a colour of its own at first");
+			std::shared_ptr<gui::StyleSheet> s = f.add(rule("Button", "<Backcolor>1 0 0 1</Backcolor>"));
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", red), "a sheet added later styles windows that exist");
+			f.system.styles().removeSheet(s);
+			f.system.updateStyles();
+			CHECK(!f.shows(*b, "Backcolor", red) && !b->hasStyleData(), "removed, they return to their earlier values");
+
+			f.add(rule("Label", "<Forecolor>0 0 1 1</Forecolor>"));
+			gui::window_ptr late = f.system.getWindowManager().createWindow("Label", "late");
+			f.system.updateStyles();
+			CHECK(!f.shows(*late, "Forecolor", blue), "a window out of the tree is not styled");
+			f.system.getRootWindow().add(late);
+			f.system.updateStyles();
+			CHECK(f.shows(*late, "Forecolor", blue), "it is once it joins the tree");
+		}
+		{
+			Fixture f;
+			f.add(rule(".x", "<Backcolor>red</Backcolor><Forecolor>0 1 0 1</Forecolor>"), "app", "late.styles");
+			std::vector<gui::WindowBase*> panels;
+			for (int i = 0; i < 5; ++i)
+			{
+				panels.push_back(f.make("Panel"));
+				panels.back()->addClass("x");
+			}
+			gui::WindowBase* button = f.make("Button");
+			button->addClass("x");
+			f.system.updateStyles();
+			CHECK(f.warningsWith("late.styles: .x: ") == 1, "a value a property cannot read warns once, naming the sheet and the selector");
+			CHECK(f.shows(*panels[4], "Forecolor", green) && f.shows(*button, "Forecolor", green), "and the rule's other declarations apply");
+		}
+	}
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2)
@@ -178,11 +392,13 @@ int main(int argc, char** argv)
 	}
 	setvbuf(stdout, nullptr, _IONBF, 0);
 	g_root = argv[1];
+	registerProbeWindow();
 	if (g_root.empty() || g_root[g_root.size() - 1] != '/')
 		g_root += '/';
 
 	test_selectors();
 	test_sheets();
+	test_cascade();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
