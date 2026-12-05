@@ -48,12 +48,24 @@ namespace gui
 		/// The item the cursor or the arrows are on, or -1 for none.
 		int			getSelected() const { return m_selected < m_items.size() ? (int)m_selected : -1; }
 
+		/// The height of one item, margins included. A menu given a shorter
+		/// area than its items need shows as many whole items as fit and
+		/// scrolls through the rest: wheel, arrows, Home and End.
+		float		getRowHeight() const { return 2 * m_margin + m_itemHeight; }
+		/// The first item shown.
+		size_t		getScroll() const { return firstShown(); }
+		void		setScroll(size_t first);
+		/// How many items the area shows at once.
+		size_t		getVisibleRows() const;
+
 		void init(xml::node& node) override;
 		void render(const Rect& finalRect, const Rect& finalClip) override;
 
 		bool onMouseMove(void) override;
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
 		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		bool onMouseWheel(int delta) override;
+		bool onMouseDouble(EventArgs::MouseButtons btn) override;
 		bool onMouseEnter(void) override;
 		bool onMouseLeave(void) override;
 
@@ -61,6 +73,9 @@ namespace gui
 		FontPtr m_font;
 		const Image* m_selImg;
 		size_t m_selected;
+		size_t m_first;	///< the first item shown
+		bool m_arrowPressed;	///< the left button went down on a scroll arrow
+		bool m_arrowLastPress;	///< the last left press was on a scroll arrow
 
 		typedef std::vector<MenuItem> MenuItemVector;
 		MenuItemVector	m_items;
@@ -74,5 +89,18 @@ namespace gui
 		float	m_margin;
 		float	m_rightPadding;	// room after the longest item's text, on top of the margin
 		float	m_actualWidth;
+
+	private:
+		/// Scrolls just enough to show the selected item.
+		void showSelected();
+		/// The first item shown when scrolled to the end.
+		size_t lastScroll() const;
+		/// m_first, kept within the area as it is now.
+		size_t firstShown() const;
+		/// -1 or 1 when the point, in the area's coordinates, is on the up
+		/// or the down scroll arrow; 0 elsewhere.
+		int arrowAt(const point& pt) const;
+		/// Scrolls when the cursor is on an arrow; false when it is not.
+		bool pressArrow();
 	};
 }

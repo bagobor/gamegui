@@ -275,7 +275,7 @@ images and glyphs, or drawing text after the frames it does not overlap.
 ## Quick start
 
 You need CMake 3.24 or newer and a C++17 compiler. Every dependency (zlib, libpng, FreeType, glm,
-Luau, LuaBridge3, Clay, Skribidi with HarfBuzz, SheenBidi, libunibreak and budouxc and, for the sample, GLFW and efsw) is downloaded at configure time, at the
+Luau, LuaBridge3, Clay, UTF8-CPP, Skribidi with HarfBuzz, SheenBidi, libunibreak and budouxc and, for the sample, GLFW and efsw) is downloaded at configure time, at the
 versions pinned in `CMakeLists.txt`.
 
 ```bash
