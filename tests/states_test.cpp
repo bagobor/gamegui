@@ -354,11 +354,16 @@ namespace
 	public:
 		explicit CountingPanel(gui::System& sys, const std::string& name) : gui::Panel(sys, name) {}
 		int enters = 0, leaves = 0;
-		std::function<void()> lostFocus;
+		std::function<void()> lostFocus, left;
 		bool* destroyed = nullptr;
 		~CountingPanel() override { if (destroyed) *destroyed = true; }
 		bool onMouseEnter() override { ++enters; return gui::Panel::onMouseEnter(); }
-		bool onMouseLeave() override { ++leaves; return gui::Panel::onMouseLeave(); }
+		bool onMouseLeave() override
+		{
+			++leaves;
+			if (left) left();
+			return gui::Panel::onMouseLeave();
+		}
 		bool onFocusLost(gui::WindowBase* next) override
 		{
 			if (lostFocus) lostFocus();
@@ -437,6 +442,31 @@ namespace
 		(void)root;
 	}
 
+	// the leave handler of the window the cursor goes from destroys the one
+	// it goes onto: the system does not take that one as hovered
+	void test_leave_destroys_next()
+	{
+		Fixture f;
+		gui::WindowBase& root = f.system.getRootWindow();
+		std::shared_ptr<CountingPanel> from = addCounting(f.system, root, "from", gui::Rect(100.f, 100.f, 200.f, 200.f));
+		std::shared_ptr<CountingPanel> onto = addCounting(f.system, root, "onto", gui::Rect(300.f, 100.f, 400.f, 200.f));
+		f.frame();
+		f.system.handle_event(mouseMove(150.f, 150.f));
+		if (!CHECK(f.system.getMouseWindow() == from.get(), "the cursor is on the first window"))
+			return;
+		bool gone = false;
+		onto->destroyed = &gone;
+		const gui::WindowBase* ontoAddress = onto.get();
+		from->left = [&root, &onto]() {
+			root.remove(onto->ptr());
+			onto.reset();
+		};
+		f.system.handle_event(mouseMove(350.f, 150.f));
+		CHECK(gone && f.system.getMouseWindow() != ontoAddress, "the handler destroyed it, and the system holds no pointer to it");
+		CHECK(from->leaves == 1 && from->enters == 1, "the first window had one enter and one leave");
+		from->left = nullptr;
+	}
+
 	void test_open()
 	{
 		Fixture f;
@@ -503,6 +533,7 @@ int main(int argc, char** argv)
 	test_enable();
 	test_hover_events();
 	test_disable_destroys_hovered();
+	test_leave_destroys_next();
 	test_open();
 	test_unchanged_frame();
 

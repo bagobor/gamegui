@@ -80,6 +80,10 @@ for r in gl metal vulkan software; do
 	elif (( oldrc )); then
 		print "screenshots $r: FAIL, the base's control script exits with $oldrc, see $OUT/base-$r.log"
 		failed=1
+	elif [[ ! -s $OUT/base-$r.png || ! -s $OUT/new-$r.png ]]; then
+		# --allow-diff must not let a run through that saved no picture
+		print "screenshots $r: FAIL, a run saved no screenshot, see $OUT/base-$r.log and $OUT/new-$r.log"
+		failed=1
 	elif cmp -s $OUT/base-$r.png $OUT/new-$r.png; then
 		print "screenshots $r: identical"
 	elif (( ${ALLOW[(Ie)$r]} )); then

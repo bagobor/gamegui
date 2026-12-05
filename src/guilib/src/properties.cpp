@@ -332,18 +332,21 @@ namespace gui
 		const char* point = localePoint();
 		if (!point)
 			return std::strtod(text, end);
-		// the characters a number may have, its '.' given as the locale's
-		// point; the locale's own point is not one of them
+		// the space strtod skips, then the characters a number may have, its
+		// '.' given as the locale's point; the locale's own point is not one
+		// of them. The copy ends at the space after the number: a text of
+		// many numbers is not copied whole for each.
 		const size_t pointLen = std::strlen(point);
 		std::string copy;
 		const char* p = text;
+		for (; *p && std::isspace(static_cast<unsigned char>(*p)); ++p)
+			copy += *p;
 		for (; *p; ++p)
 		{
 			const char c = *p;
 			if (c == '.')
 				copy += point;
-			else if (std::isalnum(static_cast<unsigned char>(c)) || c == '+' || c == '-' || c == ' ' || c == '\t'
-				|| c == '\n' || c == '\r' || c == '\f' || c == '\v')
+			else if (std::isalnum(static_cast<unsigned char>(c)) || c == '+' || c == '-')
 				copy += c;
 			else
 				break;

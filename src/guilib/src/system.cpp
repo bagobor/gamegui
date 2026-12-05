@@ -455,8 +455,11 @@ bool System::handleMouseMove(int x, int y)
 					m_hoverSent = false;
 					setMouseHover(m_containsMouse, false);
 				}
+				// the tooltip and leave handlers may have destroyed or moved
+				// the window found above: look again
+				mouseWnd = getTargetWindow(m_cursor.getPosition());
 			}
-			
+
 			m_containsMouse = mouseWnd;
 
 			if(m_containsMouse)

@@ -258,7 +258,13 @@ namespace gui
 			case ValueKind::Float:
 				return StyleValue::of(mix(a.asFloat(), b.asFloat(), t));
 			case ValueKind::Int:
-				return StyleValue::of(static_cast<int>(std::lround(mix(static_cast<float>(a.asInt()), static_cast<float>(b.asInt()), t))));
+			{
+				// in double, which holds every int; past either end of the
+				// int range it stops there
+				const double x = a.asInt(), y = b.asInt();
+				const double v = std::round(x + (y - x) * static_cast<double>(t));
+				return StyleValue::of(v >= INT_MAX ? INT_MAX : (v <= INT_MIN ? INT_MIN : static_cast<int>(v)));
+			}
 			case ValueKind::Color:
 			{
 				const Color x = a.asColor(), y = b.asColor();
