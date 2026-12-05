@@ -519,6 +519,11 @@ if(GAMEGUI_BUILD_SAMPLE)
 		target_link_libraries(guitest PRIVATE guiplatform_software)
 		target_compile_definitions(guitest PRIVATE GAMEGUI_HAS_SOFTWARE=1)
 	endif()
+	if(TARGET guidevtools)
+		# guitest --devtools
+		target_link_libraries(guitest PRIVATE guidevtools)
+		target_compile_definitions(guitest PRIVATE GAMEGUI_HAS_DEVTOOLS=1)
+	endif()
 	target_compile_definitions(guitest PRIVATE
 		_CRT_SECURE_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE STRSAFE_NO_DEPRECATE
 		# Where the sample looks for its data when ./data is not there.
