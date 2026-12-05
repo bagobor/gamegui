@@ -72,7 +72,8 @@ namespace gui::devtools
 	/// A connection closed: the fingers it holds down are taken away
 	/// (touch_cancelled), so that the system hears them end and takes the
 	/// next finger, and the keys it sent down go up, so that no modifier
-	/// stays held for the user. (domain_input.cpp)
+	/// stays held for the user. In lockstep it all runs one step.
+	/// (domain_input.cpp)
 	void inputClosed(Core& core, Session& session);
 
 	class Core
@@ -116,7 +117,7 @@ namespace gui::devtools
 		void event(Session& session, const std::string& method, const json& params);
 		/// Sends the event to every connection that enabled domain.
 		void emit(const std::string& domain, const std::string& method, const json& params);
-		/// The reply a handler deferred.
+		/// The reply a handler deferred: sent the first time only.
 		void answer(const Later& later, const json& result);
 		void answerError(const Later& later, int code, const std::string& message);
 
@@ -165,6 +166,9 @@ namespace gui::devtools
 		void receive(int conn, std::string text);
 		void close(int conn);
 		void pump(Session& session);
+		// A connection that closed: the steps it asked for that have not
+		// run are taken back (Automation::withdrawSteps).
+		void withdrawSteps(const Session& gone);
 		void sendText(int conn, const std::string& text);
 		// the log listener's and the print listener's (domain_log.cpp,
 		// domain_runtime.cpp)

@@ -5,6 +5,9 @@
 
 #include "guilib/src/system.h"
 
+#include <algorithm>
+#include <climits>
+#include <cstdint>
 #include <iterator>
 #include <utility>
 
@@ -18,6 +21,18 @@ namespace
 {
 	// gamegui sets no version number; /json/version names this one.
 	const char* const kVersion = "dev";
+
+	// True the first time a deferred reply is answered, which sends it; a
+	// Later that no defer() made is not counted.
+	bool firstAnswer(const Later& later)
+	{
+		if (!later.answered)
+			return true;
+		if (*later.answered)
+			return false;
+		*later.answered = true;
+		return true;
+	}
 }
 
 Core::Core(System& sys, const DevToolsOptions& opts)
@@ -232,6 +247,7 @@ void Core::pump(Session& session)
 			// the reply, and the next command, wait for the steps
 			session.blocked = true;
 			session.stepsTarget = m_automation->stepsAsked();
+			session.stepsOwn = session.stepsTarget - asked;
 			session.held = std::move(reply);
 		}
 		else if (!reply.is_null())
@@ -250,6 +266,7 @@ void Core::close(int conn)
 
 	for (int id : session->waits)
 		m_automation->cancelWait(id);
+	withdrawSteps(*session);
 	overlayClosed(*this, *session);
 	inputClosed(*this, *session);
 
@@ -265,6 +282,26 @@ void Core::close(int conn)
 			m_lockstepBySessions = false;
 			m_automation->setTimeMode(TimeMode::Real);
 		}
+	}
+}
+
+void Core::withdrawSteps(const Session& gone)
+{
+	// Its own steps not run yet (none for a connection not held): steps
+	// run in the order they were asked for, so they are the last of those
+	// up to its target that have not run.
+	const uint64_t run = m_automation->stepsRun();
+	if (!gone.blocked || !attached() || gone.stepsTarget <= run)
+		return;
+	const uint64_t left = std::min(gone.stepsOwn, gone.stepsTarget - run);
+	const unsigned taken = m_automation->withdrawSteps(static_cast<unsigned>(std::min<uint64_t>(left, UINT_MAX)));
+	// the steps asked for after them move up in line, and the connections
+	// that wait for those wait for as many fewer
+	for (auto& entry : m_sessions)
+	{
+		Session& other = *entry.second;
+		if (other.blocked && other.stepsTarget > gone.stepsTarget)
+			other.stepsTarget -= taken;
 	}
 }
 
@@ -340,12 +377,14 @@ void Core::emit(const std::string& domain, const std::string& method, const json
 
 void Core::answer(const Later& later, const json& result)
 {
-	send(later.conn, json{ { "id", later.id }, { "result", result } });
+	if (firstAnswer(later))
+		send(later.conn, json{ { "id", later.id }, { "result", result } });
 }
 
 void Core::answerError(const Later& later, int code, const std::string& message)
 {
-	send(later.conn, errorReply(later.id, code, message));
+	if (firstAnswer(later))
+		send(later.conn, errorReply(later.id, code, message));
 }
 
 int Core::wait(Session& session, const WaitCondition& cond, unsigned timeoutFrames, WaitDone done, std::string& why)

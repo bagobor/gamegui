@@ -244,6 +244,15 @@ json execute(Core& core, Session& session, const std::string& text)
 
 	const json none = json::object();
 	Command cmd(core, session, method, *id, noParams ? none : *params);
+	// The error a handler threw. One that deferred its reply answers
+	// through its Later, which drops the error when the reply went already:
+	// a command gets one reply, whatever its handler did before it threw.
+	const auto failure = [&cmd, &id](int code, const std::string& why) {
+		if (!cmd.deferred())
+			return errorReply(*id, code, why);
+		cmd.core.answerError(cmd.later(), code, why);
+		return json();
+	};
 	try
 	{
 		json result = handler->second(cmd);
@@ -255,16 +264,16 @@ json execute(Core& core, Session& session, const std::string& text)
 	}
 	catch (const ProtocolError& e)
 	{
-		return errorReply(*id, e.code, e.message);
+		return failure(e.code, e.message);
 	}
 	catch (const json::exception& e)
 	{
 		// the params helpers throw ProtocolError: this is the handler's bug
-		return errorReply(*id, kInternalError, e.what());
+		return failure(kInternalError, e.what());
 	}
 	catch (const std::exception& e)
 	{
-		return errorReply(*id, kInternalError, e.what());
+		return failure(kInternalError, e.what());
 	}
 }
 
@@ -420,11 +429,13 @@ int Command::nodeId(WindowBase& wnd)
 
 Later Command::defer()
 {
-	m_deferred = true;
-	Later later;
-	later.conn = session.conn;
-	later.id = m_id;
-	return later;
+	if (!m_later.answered)
+	{
+		m_later.conn = session.conn;
+		m_later.id = m_id;
+		m_later.answered = std::make_shared<bool>(false);
+	}
+	return m_later;
 }
 
 }

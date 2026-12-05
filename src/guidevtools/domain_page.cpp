@@ -158,6 +158,10 @@ namespace
 			return &m_core;
 		}
 
+		/// The reply goes another way (execute() sends what the host's
+		/// capture threw): this one answers nothing.
+		void drop() { m_answered = true; }
+
 		const Later& later() const { return m_later; }
 
 	private:
@@ -179,11 +183,21 @@ namespace
 		const Clip clip = clipParam(cmd);
 
 		const auto shot = std::make_shared<PendingShot>(cmd.core, cmd.defer());
-		const bool asked = cmd.core.automation().captureFrame(
-			[shot, clip](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
-				if (Core* to = shot->answering())
-					answerFrame(*to, shot->later(), clip, static_cast<double>(to->system().getRenderer().getPixelScale()), ok, rgba, width, height);
-			});
+		bool asked = false;
+		try
+		{
+			asked = cmd.core.automation().captureFrame(
+				[shot, clip](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
+					if (Core* to = shot->answering())
+						answerFrame(*to, shot->later(), clip, static_cast<double>(to->system().getRenderer().getPixelScale()), ok, rgba, width, height);
+				});
+		}
+		catch (...)
+		{
+			// the hook threw, dropping the frame: the reply is what it threw
+			shot->drop();
+			throw;
+		}
 		if (!asked)
 		{
 			if (Core* to = shot->answering())

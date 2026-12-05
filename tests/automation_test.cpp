@@ -1378,6 +1378,32 @@ namespace
 		CHECK(a.stepsAsked() == asked + 2 && a.stepsRun() == asked + 2, "steps counted: real-time steps count");
 	}
 
+	// Steps taken back (their asker is gone) never run: the clock moves by
+	// the others alone, and the counts drop as though they were never asked.
+	void test_withdraw_steps()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		gui::Automation& a = fx.automation;
+		a.setTimeMode(gui::TimeMode::Lockstep);
+		const double start = fx.system.getClock();
+		a.step(5);
+		fx.frame(0.016f);
+		fx.frame(0.016f);
+		CHECK(a.stepsRun() == 2 && a.pendingSteps() == 3, "withdraw: two of five steps ran");
+
+		CHECK(a.withdrawSteps(2) == 2 && a.pendingSteps() == 1 && a.stepsAsked() == 3 && a.stepsRun() == 2,
+			"withdraw: two taken back, one left, three asked for in all");
+		for (int i = 0; i < 4; ++i)
+			fx.frame(0.016f);
+		CHECK(a.pendingSteps() == 0 && a.stepsRun() == 3 && a.stepsAsked() == 3 && fabs(fx.system.getClock() - start - 3 * kStep) < 1e-9,
+			"withdraw: three steps ran in all");
+
+		a.step(2);
+		CHECK(a.withdrawSteps(5) == 2 && a.pendingSteps() == 0 && a.stepsAsked() == 3, "withdraw: no more than are pending");
+		CHECK(a.withdrawSteps(1) == 0 && a.stepsAsked() == 3, "withdraw: none pending, none taken");
+	}
+
 	// Every kind of condition, met.
 	void test_wait_kinds()
 	{
@@ -2594,6 +2620,7 @@ int main(int argc, char** argv)
 	test_lockstep_input_steps();
 	test_step_batch();
 	test_steps_counted();
+	test_withdraw_steps();
 	test_wait_kinds();
 	test_wait_visible_completes();
 	test_wait_times_out_with_state();

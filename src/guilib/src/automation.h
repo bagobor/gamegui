@@ -264,6 +264,13 @@ namespace gui
 		/// neither, nor do steps a detached automation was asked for.
 		uint64_t stepsAsked() const { return m_stepsAsked; }
 		uint64_t stepsRun() const { return m_stepsRun; }
+		/// Takes back up to n of the steps asked for that have not run, for
+		/// an asker that is gone (a DevTools connection that closed): they
+		/// never run. pendingSteps() and stepsAsked() drop by the steps
+		/// taken back, as though they had never been asked for, so whoever
+		/// waits for steps asked after them must wait for that many fewer.
+		/// Returns how many it took back: no more than are pending.
+		unsigned withdrawSteps(unsigned n);
 
 		/// Makes the input calls made while it lives one action: in lockstep
 		/// each call that goes through runs no step of its own, and the

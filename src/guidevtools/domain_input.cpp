@@ -308,6 +308,8 @@ namespace
 void inputClosed(Core& core, Session& session)
 {
 	Automation& a = core.automation();
+	// in lockstep all of it runs one step, as one event does
+	const Automation::StepBatch batch(a);
 	liftFingers(a, session, touch_cancelled, [](int) { return false; });
 	for (int code : session.keysDown)
 		a.keyUp(static_cast<EventArgs::Keys>(code));

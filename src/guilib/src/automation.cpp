@@ -128,6 +128,14 @@ void Automation::step(unsigned frames)
 	m_stepsAsked += added;
 }
 
+unsigned Automation::withdrawSteps(unsigned n)
+{
+	const unsigned taken = n < m_steps ? n : m_steps;
+	m_steps -= taken;
+	m_stepsAsked -= taken;
+	return taken;
+}
+
 unsigned Automation::pendingSteps() const
 {
 	if (m_steps == 0 && m_timeMode == TimeMode::Lockstep && !m_waits.empty())
