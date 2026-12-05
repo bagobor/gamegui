@@ -327,6 +327,10 @@ bool System::handle_event(event e)
 		EventArgs::Left, EventArgs::Middle, EventArgs::Right
 	};
 
+	// pick mode takes the press that picks, and its release
+	if (m_automation && m_automation->handlePickEvent(e))
+		return true;
+
 	int event_type = e.type & event_type_filter;
 	int mouse_event = e.mouse.type & mouse_event_filter;
 
@@ -1412,6 +1416,9 @@ void System::setShowCursor(bool visible) {
 void System::render()
 {	
 	m_render.doRender();
+	// the automation's highlight goes over the GUI, under the cursor
+	if (m_automation)
+		m_automation->drawOverlay(m_render);
 	if(m_cursor.isVisible())
 		getCursor().render();
 }
@@ -1507,6 +1514,9 @@ bool System::draw()
 	m_drawnCursorVisible = cursorVisible;
 	m_drawnCursorPos = m_cursor.getPosition();
 	m_drawnCursorImage = m_cursor.getImage();
+	// and so is the automation's highlight
+	if (m_automation && m_automation->overlayChanged())
+		changed = true;
 
 	m_lastDrawChanged = changed;
 	return changed;

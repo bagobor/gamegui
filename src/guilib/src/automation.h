@@ -1,18 +1,21 @@
 #pragma once
 
+#include "color.h"
 #include "rect.h"
 #include "selector.h"
-#include "system.h"	// EventArgs, touch_phase, nav_code, button_left
+#include "system.h"	// EventArgs, touch_phase, nav_code, button_left, event
 
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace gui
 {
+	class Renderer;
 	class WindowBase;
 
 	/// What an input call did: ok, or refused with the reason.
@@ -266,14 +269,67 @@ namespace gui
 		/// next one, is not seen yet. An Idle wait waits for that frame.
 		bool isIdle() const;
 
+		// Highlight and pick. System::render draws the overlay over the GUI
+		// and under the cursor (drawOverlay): the highlighted window's
+		// screenBox() filled with one colour and outlined with another, one
+		// GUI unit wide inside the box, while that window is shown in the
+		// root window's tree. With no highlight set it draws nothing. A
+		// highlighted window that is destroyed is highlighted no more.
+
+		/// Highlights wnd, or none when it is null. Ignored while detached:
+		/// the automation would not hear of the window's destruction.
+		void setHighlight(WindowBase* wnd, const Color& fill, const Color& border);
+		void clearHighlight();
+		WindowBase* highlighted() const { return m_highlight; }
+
+		/// Pick mode, the frontend's "select an element". While it is on,
+		/// a mouse move highlights the window under the pointer (the root
+		/// window over none), at the GUI point the system puts its pointer
+		/// on, and calls hovered when that window changes; the move goes on
+		/// to the GUI. The next left press calls picked with the window
+		/// under the pointer and goes no further, nor does its release; pick
+		/// mode then ends. Other events pass. Ending, by a pick or by
+		/// setPickMode(false), clears the highlight: a picked that wants one
+		/// sets it. hovered may set its own colours with setHighlight. Either
+		/// callback may be null. Ignored while detached.
+		void setPickMode(bool on, std::function<void(WindowBase*)> hovered, std::function<void(WindowBase*)> picked);
+		bool pickMode() const { return m_picking; }
+
+		/// Called by System::handle_event first with each host event: true
+		/// when pick mode takes it, and the system then ignores it.
+		bool handlePickEvent(const event& e);
+		/// Called by System::render after the GUI and before the cursor.
+		void drawOverlay(Renderer& render);
+		/// Whether drawOverlay would now draw other than it last drew:
+		/// System::draw counts that as a change of the frame.
+		bool overlayChanged() const;
+
+		// Frame capture. The host reads back the frames it draws; the
+		// automation asks it for one.
+
+		/// A frame handed back: when ok, its pixels, width x height of them,
+		/// four bytes (RGBA) each, the top row first.
+		using FramePixels = std::function<void(bool ok, const std::vector<unsigned char>& rgba, int width, int height)>;
+		/// host is called once for each capture asked for, with the
+		/// FramePixels to call back once: with the first frame the host
+		/// draws in full after the call (System::render), or ok false. Null
+		/// for none.
+		void setFrameCapture(std::function<void(FramePixels)> host);
+		/// Asks the host for a frame; done is called when the host calls
+		/// back. False, with done not called, when the host has no capture.
+		/// While any capture is pending drawOverlay draws nothing, so
+		/// captured frames never show the highlight. A host that calls back
+		/// after the automation is gone calls nothing.
+		bool captureFrame(FramePixels done);
+
 		/// listener hears every hook until removed. Adding one twice adds
 		/// it once; either call may come from inside a hook.
 		void addTreeListener(TreeObserver* listener);
 		void removeTreeListener(TreeObserver* listener);
 
 		// TreeObserver, called by the system's windows: passed on to the
-		// listeners. destroyed() drops the window's id after the listeners
-		// heard it, so they can still look the id up.
+		// listeners. destroyed() drops the window's id, and its highlight,
+		// after the listeners heard it, so they can still look the id up.
 		void childAdded(WindowBase& parent, WindowBase& child, size_t index) override;
 		void childRemoved(WindowBase& parent, WindowBase& child) override;
 		void destroyed(WindowBase& wnd) override;
@@ -282,8 +338,8 @@ namespace gui
 		friend class System;
 
 		bool attached() const;
-		// The system took this automation's place away: drop every id, and
-		// leave the time real.
+		// The system took this automation's place away: drop every id, end
+		// pick mode, clear the highlight, and leave the time real.
 		void detached();
 
 		// An input call that went through runs one step in lockstep.
@@ -337,5 +393,37 @@ namespace gui
 		int m_nextWaitId = 1;
 		// by id, which is the order they were made in
 		std::map<int, Wait> m_waits;
+
+		// what drawOverlay draws: a box and its colours, or nothing
+		struct Overlay
+		{
+			bool shown = false;
+			Rect box;
+			Color fill, border;
+			bool operator==(const Overlay& o) const
+			{
+				return shown == o.shown && (!shown || (box == o.box && fill == o.fill && border == o.border));
+			}
+		};
+		// what drawOverlay would draw now
+		Overlay overlay() const;
+		// pick mode off: no window hovered, no callbacks, no highlight
+		void endPick();
+
+		WindowBase* m_highlight = nullptr;
+		Color m_highlightFill, m_highlightBorder;
+		Overlay m_overlayDrawn;
+
+		bool m_picking = false;
+		// the window last hovered in pick mode
+		WindowBase* m_pickHover = nullptr;
+		std::function<void(WindowBase*)> m_onHovered, m_onPicked;
+		// the left release after the press that picked goes no further
+		bool m_swallowLeftUp = false;
+
+		std::function<void(FramePixels)> m_frameCapture;
+		// captures asked for and not handed back yet, shared with the
+		// callbacks the host holds, which may outlive the automation
+		std::shared_ptr<unsigned> m_capturesPending = std::make_shared<unsigned>(0u);
 	};
 }

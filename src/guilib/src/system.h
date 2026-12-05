@@ -251,8 +251,9 @@ namespace gui
 
 		/// Batches the GUI for render(). Returns whether the frame may look
 		/// different from the last one: false when every window drew the
-		/// same quads from its cache, nothing else drew, no texture changed
-		/// and the cursor did not move. An application may then skip
+		/// same quads from its cache, nothing else drew, no texture changed,
+		/// the cursor did not move and the automation's highlight did not
+		/// change (Automation::overlayChanged). An application may then skip
 		/// render() and keep the last image (only where its device keeps
 		/// it: not on a swap chain that discards). Always true while the
 		/// draw cache is off.

@@ -83,6 +83,71 @@ namespace
 		e.keyboard.key = k;
 		sys.handle_event(e);
 	}
+
+	// pick mode's highlight: Chrome's own content colour, with a solid edge
+	const Color kPickFill(111.f / 255.f, 168.f / 255.f, 220.f / 255.f, 0.66f);
+	const Color kPickBorder(111.f / 255.f, 168.f / 255.f, 220.f / 255.f, 1.f);
+
+	// the window a press at pt goes to: over none, the root window
+	WindowBase& windowAt(System& sys, const point& pt)
+	{
+		WindowBase* wnd = sys.getTargetWindow(pt);
+		return wnd ? *wnd : sys.getRootWindow();
+	}
+}
+
+bool Automation::handlePickEvent(const event& e)
+{
+	if ((e.type & event_type_filter) != event_mouse)
+		return false;
+	const int what = e.mouse.type & mouse_event_filter;
+
+	if (what == mouse_button && e.mouse.button == button_left)
+	{
+		if (!(e.mouse.type & event_key_down))
+		{
+			// the release of the press that picked
+			const bool swallow = m_swallowLeftUp;
+			m_swallowLeftUp = false;
+			return swallow;
+		}
+		// a press: a release still awaited was lost on the way (the host
+		// lost the focus in between)
+		m_swallowLeftUp = false;
+		if (!m_picking)
+			return false;
+
+		// where the system's pointer is, which is where the press would go
+		WindowBase& wnd = windowAt(m_system, m_system.getCursor().getPosition());
+		const std::function<void(WindowBase*)> picked = std::move(m_onPicked);
+		endPick();
+		m_swallowLeftUp = true;
+		if (picked)
+			picked(&wnd);
+		return true;
+	}
+
+	if (what == mouse_move && m_picking)
+	{
+		// The move has not reached the system yet: the point it will put
+		// its pointer on, worked out as Cursor::getPosition works it out.
+		const point scale = hostScale(m_system);
+		if (!(scale.x > 0.f && scale.y > 0.f && std::isfinite(scale.x) && std::isfinite(scale.y)))
+			return false;
+		const point pt(static_cast<float>(e.mouse.x) * scale.x, static_cast<float>(e.mouse.y) * scale.y);
+		WindowBase& wnd = windowAt(m_system, pt);
+		if (&wnd != m_pickHover)
+		{
+			m_pickHover = &wnd;
+			setHighlight(&wnd, kPickFill, kPickBorder);
+			// a copy: hovered may end pick mode, or start it afresh
+			const std::function<void(WindowBase*)> hovered = m_onHovered;
+			if (hovered)
+				hovered(&wnd);
+		}
+	}
+	// the move goes on: the system's pointer follows it
+	return false;
 }
 
 point Automation::targetPoint(const Target& target) const

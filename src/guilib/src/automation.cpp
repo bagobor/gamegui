@@ -2,6 +2,7 @@
 #include "automation.h"
 
 #include "properties.h"
+#include "renderer.h"
 #include "selector.h"
 #include "system.h"
 #include "window.h"
@@ -39,6 +40,9 @@ void Automation::detached()
 {
 	m_ids.clear();
 	m_windows.clear();
+	// nor would it hear of the highlighted or hovered window's destruction
+	endPick();
+	m_swallowLeftUp = false;
 	// the system's clock is the host's again: so is its double-click timer
 	if (m_timeMode == TimeMode::Lockstep)
 	{
@@ -358,11 +362,136 @@ void Automation::destroyed(WindowBase& wnd)
 {
 	notify([&](TreeObserver& l) { l.destroyed(wnd); });
 
+	if (m_highlight == &wnd)
+		clearHighlight();
+	if (m_pickHover == &wnd)
+		m_pickHover = nullptr;
+
 	auto found = m_ids.find(&wnd);
 	if (found == m_ids.end())
 		return;
 	m_windows.erase(found->second);
 	m_ids.erase(found);
+}
+
+void Automation::setHighlight(WindowBase* wnd, const Color& fill, const Color& border)
+{
+	if (!attached())
+		return;
+	m_highlight = wnd;
+	m_highlightFill = fill;
+	m_highlightBorder = border;
+}
+
+void Automation::clearHighlight()
+{
+	m_highlight = nullptr;
+}
+
+void Automation::setPickMode(bool on, std::function<void(WindowBase*)> hovered, std::function<void(WindowBase*)> picked)
+{
+	if (!on)
+	{
+		if (m_picking)
+			endPick();
+		return;
+	}
+	if (!attached())
+		return;
+	m_picking = true;
+	m_onHovered = std::move(hovered);
+	m_onPicked = std::move(picked);
+}
+
+void Automation::endPick()
+{
+	m_picking = false;
+	m_pickHover = nullptr;
+	m_onHovered = nullptr;
+	m_onPicked = nullptr;
+	clearHighlight();
+}
+
+namespace
+{
+	// on the screen: shown, and in the root window's tree
+	bool onScreen(const WindowBase& wnd, const WindowBase& root)
+	{
+		const WindowBase* top = &wnd;
+		while (top->getParent())
+			top = top->getParent();
+		return top == &root && isShown(wnd);
+	}
+}
+
+Automation::Overlay Automation::overlay() const
+{
+	Overlay o;
+	// a frame being captured shows the GUI alone
+	if (!m_highlight || *m_capturesPending > 0 || !onScreen(*m_highlight, m_system.getRootWindow()))
+		return o;
+	o.shown = true;
+	o.box = screenBox(*m_highlight);
+	o.fill = m_highlightFill;
+	o.border = m_highlightBorder;
+	return o;
+}
+
+bool Automation::overlayChanged() const
+{
+	return !(overlay() == m_overlayDrawn);
+}
+
+void Automation::drawOverlay(Renderer& render)
+{
+	m_overlayDrawn = overlay();
+	const Overlay& o = m_overlayDrawn;
+	if (!o.shown)
+		return;
+
+	render.immediateFill(o.box, o.fill);
+	// the outline, one unit wide, inside the box
+	const float l = o.box.m_left, t = o.box.m_top, r = o.box.m_right, b = o.box.m_bottom;
+	render.immediateFill(Rect(l, t, r, t + 1.f), o.border);
+	render.immediateFill(Rect(l, b - 1.f, r, b), o.border);
+	if (b - t > 2.f)
+	{
+		render.immediateFill(Rect(l, t + 1.f, l + 1.f, b - 1.f), o.border);
+		render.immediateFill(Rect(r - 1.f, t + 1.f, r, b - 1.f), o.border);
+	}
+}
+
+void Automation::setFrameCapture(std::function<void(FramePixels)> host)
+{
+	m_frameCapture = std::move(host);
+}
+
+bool Automation::captureFrame(FramePixels done)
+{
+	if (!m_frameCapture)
+		return false;
+
+	++*m_capturesPending;
+	// The host may hold the callback past the automation's life, and call
+	// it more than once: the count is checked out at most once, and done
+	// is called only while the automation is there.
+	const std::weak_ptr<unsigned> pending = m_capturesPending;
+	const std::shared_ptr<bool> answered = std::make_shared<bool>(false);
+	FramePixels handBack = [pending, answered, done](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
+		if (*answered)
+			return;
+		*answered = true;
+		const std::shared_ptr<unsigned> count = pending.lock();
+		if (!count)
+			return;
+		--*count;
+		if (done)
+			done(ok, rgba, width, height);
+	};
+	// a copy: the host may set another capture from inside its own
+	const std::function<void(FramePixels)> host = m_frameCapture;
+	host(handBack);
+	return true;
 }
 
 }

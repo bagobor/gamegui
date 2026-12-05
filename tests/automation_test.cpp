@@ -10,6 +10,10 @@
 // the same state however fast the host runs. Waits: a condition checked
 // after each tick until it holds or its frames run out, with the state last
 // seen; idle when no transition runs.
+// Overlay: a highlighted window's box is drawn over the GUI, and nothing
+// while none is set; pick mode highlights the window under the pointer and
+// takes the left press that picks it; a captured frame never shows the
+// highlight.
 // Arguments: the bin/data directory, then the tests/data directory.
 
 #include "guilib.h"
@@ -318,11 +322,31 @@ namespace
 		CHECK(fx.system.automation() == nullptr, "detached: destroying a window after the automation went is safe");
 	}
 
+	// A NullDevice that keeps the quads drawn at once (renderImmediate), as
+	// the cursor and the automation's overlay draw over the GUI, and how
+	// many of them came before the GUI's own render().
+	struct CountingDevice : NullDevice
+	{
+		std::vector<gui::QuadInfo> immediate;
+		size_t immediateBeforeRender = 0;
+
+		void renderImmediate(const gui::QuadInfo& q, gui::Texture*, bool) override
+		{
+			immediate.push_back(q);
+		}
+
+		void render(const gui::Batches& batches, const gui::Quads& all, size_t num_batches, gui::Size scale) override
+		{
+			immediateBeforeRender = immediate.size();
+			NullDevice::render(batches, all, num_batches, scale);
+		}
+	};
+
 	// A system as a host runs it, with an automation attached.
 	struct HostFixture
 	{
 		CollectingLog log;
-		NullDevice device;
+		CountingDevice device;
 		gui::filesystem_ptr fs;
 		gui::Renderer renderer;
 		gui::System system;
@@ -1419,6 +1443,360 @@ namespace
 		if (!CHECK(rec.done && rec.ok && rec.detail == "idle", "never drawn: idle after one tick"))
 			printf("  done %d, ok %d: %s\n", rec.done, rec.ok, rec.detail.c_str());
 	}
+
+	gui::Rect rectOf(const gui::QuadInfo& q)
+	{
+		return gui::Rect(q.positions[0].x, q.positions[0].y, q.positions[3].x, q.positions[3].y);
+	}
+
+	bool coloured(const gui::QuadInfo& q, const gui::Color& c)
+	{
+		const unsigned long argb = c.getARGB();
+		return q.topLeftCol == argb && q.topRightCol == argb && q.bottomLeftCol == argb && q.bottomRightCol == argb;
+	}
+
+	// One host frame drawn: the GUI batched, then rendered.
+	void drawFrame(HostFixture& fx)
+	{
+		fx.device.immediate.clear();
+		fx.system.draw();
+		fx.system.render();
+	}
+
+	const gui::Color kFill(1.f, 0.f, 0.f, 0.5f);
+	const gui::Color kBorder(0.f, 0.f, 1.f, 1.f);
+
+	// With no highlight set the automation draws nothing: a frame shows
+	// what it would show with no automation at all.
+	void test_no_highlight_draws_nothing()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		fx.system.getCursor().setType("CursorNormal");
+
+		// the cursor's quads alone, with no automation attached
+		fx.system.attachAutomation(nullptr);
+		drawFrame(fx);
+		const size_t cursor = fx.device.immediate.size();
+		if (!CHECK(cursor > 0, "no highlight: the cursor draws at once")) return;
+		fx.system.attachAutomation(&fx.automation);
+
+		drawFrame(fx);
+		CHECK(fx.automation.highlighted() == nullptr && fx.device.immediate.size() == cursor,
+			"no highlight: an automation with none set draws nothing more");
+
+		fx.automation.setHighlight(fx.btn, kFill, kBorder);
+		fx.automation.clearHighlight();
+		drawFrame(fx);
+		CHECK(fx.automation.highlighted() == nullptr && fx.device.immediate.size() == cursor,
+			"no highlight: nor once one is cleared");
+
+		fx.automation.setPickMode(true, nullptr, nullptr);
+		drawFrame(fx);
+		CHECK(fx.device.immediate.size() == cursor, "no highlight: nor in pick mode before the pointer moves");
+		fx.automation.setPickMode(false, nullptr, nullptr);
+	}
+
+	// A highlight fills the window's screen box and outlines it, one unit
+	// wide inside the box, over the GUI and under the cursor.
+	void test_highlight_draws_box()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		fx.automation.setHighlight(fx.btn, kFill, kBorder);
+		if (!CHECK(fx.automation.highlighted() == fx.btn, "highlight: the button is highlighted")) return;
+
+		drawFrame(fx);
+		const std::vector<gui::QuadInfo>& q = fx.device.immediate;
+		const gui::Rect box = fx.automation.screenBox(*fx.btn);
+		if (!CHECK(q.size() == 5 && fx.device.immediateBeforeRender == 0,
+				"highlight: a fill and four sides, drawn after the GUI"))
+		{
+			printf("  %zu quads, %zu before the GUI\n", q.size(), fx.device.immediateBeforeRender);
+			return;
+		}
+		CHECK(rectOf(q[0]) == box && coloured(q[0], kFill), "highlight: the fill covers the screen box");
+		const float l = box.m_left, t = box.m_top, r = box.m_right, b = box.m_bottom;
+		const gui::Rect sides[] = {
+			gui::Rect(l, t, r, t + 1.f),
+			gui::Rect(l, b - 1.f, r, b),
+			gui::Rect(l, t + 1.f, l + 1.f, b - 1.f),
+			gui::Rect(r - 1.f, t + 1.f, r, b - 1.f),
+		};
+		for (size_t i = 0; i < 4; ++i)
+		{
+			if (!CHECK(rectOf(q[i + 1]) == sides[i] && coloured(q[i + 1], kBorder), "highlight: a side of the outline"))
+			{
+				const gui::Rect got = rectOf(q[i + 1]);
+				printf("  side %zu at %g %g %g %g\n", i, static_cast<double>(got.m_left), static_cast<double>(got.m_top),
+					static_cast<double>(got.m_right), static_cast<double>(got.m_bottom));
+			}
+		}
+
+		// the cursor goes over it
+		fx.system.getCursor().setType("CursorNormal");
+		drawFrame(fx);
+		CHECK(q.size() > 5 && rectOf(q[0]) == box && rectOf(q[5]) != box, "highlight: the cursor is drawn after it");
+
+		// a window not shown has no box on the screen
+		fx.system.getCursor().setType("");
+		fx.btn->setVisible(false);
+		drawFrame(fx);
+		CHECK(q.empty() && fx.automation.highlighted() == fx.btn, "highlight: not drawn while its window is hidden");
+	}
+
+	// A highlighted window that is destroyed is highlighted no more: the
+	// automation keeps no pointer to it.
+	void test_highlight_cleared_on_destroy()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		fx.automation.setHighlight(fx.btn, kFill, kBorder);
+		destroy(fx.btn);
+		fx.btn = nullptr;
+		CHECK(fx.automation.highlighted() == nullptr, "destroyed highlight: cleared");
+		drawFrame(fx);
+		CHECK(fx.device.immediate.empty(), "destroyed highlight: nothing drawn");
+
+		// the window hovered in pick mode, the same
+		std::vector<gui::WindowBase*> hovered;
+		fx.automation.setPickMode(true, [&](gui::WindowBase* w) { hovered.push_back(w); }, nullptr);
+		CHECK(fx.automation.move(on(fx.check)).ok && hovered.size() == 1 && hovered[0] == fx.check,
+			"destroyed highlight: the check box hovered");
+		const gui::point where = fx.system.getCursor().getPosition();
+		destroy(fx.check);
+		fx.check = nullptr;
+		CHECK(fx.automation.highlighted() == nullptr, "destroyed highlight: the hovered window's highlight is cleared");
+		// the same point again: what is there now is hovered afresh
+		CHECK(fx.automation.move(at(where.x, where.y)).ok && hovered.size() == 2 && hovered[1] == fx.root
+				&& fx.automation.highlighted() == fx.root,
+			"destroyed highlight: and what is under the pointer now is hovered");
+		fx.automation.setPickMode(false, nullptr, nullptr);
+
+		// nor does a detached automation hold one
+		fx.automation.setHighlight(fx.edit, kFill, kBorder);
+		fx.system.attachAutomation(nullptr);
+		CHECK(fx.automation.highlighted() == nullptr, "destroyed highlight: detaching clears it");
+		fx.automation.setHighlight(fx.edit, kFill, kBorder);
+		CHECK(fx.automation.highlighted() == nullptr, "destroyed highlight: and a detached one sets none");
+		fx.system.attachAutomation(&fx.automation);
+	}
+
+	// Pick mode: a move highlights the window under the pointer and says
+	// so; a left press picks it and goes no further, nor does its release.
+	void test_pick_mode_hover_and_pick()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		// a press or a release that reached the GUI would move the focus
+		if (!CHECK(fx.automation.click(on(fx.edit)).ok && fx.system.getWindowWithFocus() == fx.edit,
+				"pick: the edit box has the focus"))
+			return;
+		std::vector<gui::WindowBase*> hovered, picked;
+		fx.automation.setPickMode(true,
+			[&](gui::WindowBase* w) { hovered.push_back(w); },
+			[&](gui::WindowBase* w) { picked.push_back(w); });
+		CHECK(fx.automation.pickMode(), "pick: on");
+
+		CHECK(fx.automation.move(on(fx.btn)).ok && hovered.size() == 1 && hovered[0] == fx.btn
+				&& fx.automation.highlighted() == fx.btn,
+			"pick: the button hovered is highlighted");
+		CHECK(fx.system.getCursor().getPosition() == gui::point(80.f, 44.f), "pick: the move still moves the pointer");
+		fx.automation.move(on(fx.btn, 3.f, 3.f));
+		CHECK(hovered.size() == 1, "pick: moving over the same window says nothing more");
+		fx.automation.move(at(5.f, 5.f));
+		CHECK(hovered.size() == 2 && hovered[1] == &fx.system.getRootWindow()
+				&& fx.automation.highlighted() == &fx.system.getRootWindow(),
+			"pick: over no window, the root window");
+
+		CHECK(fx.automation.click(on(fx.btn)).ok, "pick: the button clicked");
+		CHECK(picked.size() == 1 && picked[0] == fx.btn, "pick: the press picks the button");
+		CHECK(fx.clicks->getText() == "0" && fx.system.getWindowWithFocus() == fx.edit,
+			"pick: neither the press nor its release reaches the GUI");
+		CHECK(!fx.automation.pickMode() && fx.automation.highlighted() == nullptr, "pick: pick mode ends, with no highlight left");
+
+		CHECK(fx.automation.click(on(fx.btn)).ok && fx.clicks->getText() == "1" && picked.size() == 1,
+			"pick: the next click reaches the button");
+
+		// a picked that highlights what it picked keeps it
+		fx.automation.setPickMode(true, nullptr, [&](gui::WindowBase* w) { fx.automation.setHighlight(w, kFill, kBorder); });
+		fx.automation.click(on(fx.edit));
+		CHECK(!fx.automation.pickMode() && fx.automation.highlighted() == fx.edit, "pick: picked may set a highlight");
+		fx.automation.clearHighlight();
+
+		// turned off, it leaves no highlight; other buttons pass through
+		fx.automation.setPickMode(true, nullptr, nullptr);
+		fx.automation.move(on(fx.btn));
+		fx.automation.click(on(fx.btn), gui::button_right);
+		CHECK(fx.automation.pickMode() && fx.automation.highlighted() == fx.btn, "pick: a right click picks nothing");
+		fx.automation.setPickMode(false, nullptr, nullptr);
+		CHECK(!fx.automation.pickMode() && fx.automation.highlighted() == nullptr, "pick: turned off, no highlight left");
+
+		// a release whose press went to the GUI before pick mode began passes
+		CHECK(fx.automation.move(on(fx.btn)).ok && fx.automation.buttonDown(gui::button_left).ok, "pick: a press on the button");
+		fx.automation.setPickMode(true, nullptr, nullptr);
+		fx.automation.buttonUp(gui::button_left);
+		CHECK(fx.clicks->getText() == "2", "pick: its release still clicks the button");
+		fx.automation.setPickMode(false, nullptr, nullptr);
+	}
+
+	// Pick mode hits the GUI point the system puts its pointer on, however
+	// the host's units scale to the GUI's.
+	void test_pick_on_scaled_host()
+	{
+		const float scales[] = { 0.5f, 2.f, 800.f / 1920.f };
+		for (float scale : scales)
+		{
+			InputFixture fx(scale);
+			if (!fx.load()) return;
+			gui::WindowBase* last = nullptr;
+			fx.automation.setPickMode(true, [&](gui::WindowBase* w) { last = w; }, nullptr);
+			const gui::Rect box = fx.automation.screenBox(*fx.btn);
+			int misses = 0;
+			// points across the button's left and top edges
+			for (int i = -4; i <= 4; ++i)
+			{
+				const float d = 0.3f * static_cast<float>(i);
+				const gui::point points[] = { gui::point(box.m_left + d, box.m_top + 10.f), gui::point(box.m_left + 30.f, box.m_top + d) };
+				for (const gui::point& p : points)
+				{
+					fx.automation.move(at(5.f, 5.f));
+					fx.automation.move(at(p.x, p.y));
+					gui::WindowBase* under = fx.system.getTargetWindow(fx.system.getCursor().getPosition());
+					if (!under)
+						under = &fx.system.getRootWindow();
+					if (last != under && ++misses == 1)
+						printf("  scale %g at %g %g: hovered %s, the system's pointer is over %s\n", static_cast<double>(scale),
+							static_cast<double>(p.x), static_cast<double>(p.y), last ? last->getName().c_str() : "nothing",
+							under->getName().c_str());
+				}
+			}
+			CHECK(misses == 0, "pick on a scaled host: the window hovered is the one under the system's pointer");
+			fx.automation.setPickMode(false, nullptr, nullptr);
+		}
+	}
+
+	// A fake host that reads back the frame it draws after a capture is
+	// asked for, as guitest does after its render.
+	struct FakeCapture
+	{
+		std::vector<gui::Automation::FramePixels> pending;
+		size_t overlayQuadsInCapture = 99;
+
+		std::function<void(gui::Automation::FramePixels)> hook()
+		{
+			return [this](gui::Automation::FramePixels done) { pending.push_back(done); };
+		}
+
+		// the frame just drawn, handed to whoever asked
+		void readBack(const CountingDevice& device)
+		{
+			std::vector<gui::Automation::FramePixels> asked;
+			asked.swap(pending);
+			overlayQuadsInCapture = device.immediate.size();
+			const std::vector<unsigned char> red = { 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255 };
+			for (const gui::Automation::FramePixels& done : asked)
+				done(true, red, 2, 2);
+		}
+	};
+
+	// A frame captured while a highlight is on shows the GUI without it;
+	// the frame after shows it again.
+	void test_capture_hides_highlight()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		bool called = false;
+		CHECK(!fx.automation.captureFrame([&](bool, const std::vector<unsigned char>&, int, int) { called = true; }) && !called,
+			"capture: refused with no host capture");
+
+		FakeCapture host;
+		fx.automation.setFrameCapture(host.hook());
+		fx.automation.setHighlight(fx.btn, kFill, kBorder);
+		int calls = 0;
+		bool ok = false;
+		int width = 0, height = 0;
+		size_t bytes = 0;
+		if (!CHECK(fx.automation.captureFrame([&](bool success, const std::vector<unsigned char>& rgba, int w, int h) {
+				++calls;
+				ok = success;
+				bytes = rgba.size();
+				width = w;
+				height = h;
+			}) && host.pending.size() == 1 && calls == 0,
+			"capture: the host is asked, and nothing is handed back yet"))
+			return;
+
+		drawFrame(fx);
+		host.readBack(fx.device);
+		CHECK(host.overlayQuadsInCapture == 0, "capture: the captured frame has no highlight in it");
+		CHECK(calls == 1 && ok && width == 2 && height == 2 && bytes == 16, "capture: done gets the host's pixels");
+		CHECK(fx.automation.highlighted() == fx.btn, "capture: the highlight stays set");
+
+		drawFrame(fx);
+		CHECK(fx.device.immediate.size() == 5, "capture: the frame after shows the highlight again");
+
+		// a host that calls back twice is heard once
+		fx.automation.captureFrame([&](bool, const std::vector<unsigned char>&, int, int) { ++calls; });
+		if (!CHECK(host.pending.size() == 1, "capture: asked again")) return;
+		gui::Automation::FramePixels kept = host.pending.back();
+		drawFrame(fx);
+		host.readBack(fx.device);
+		kept(true, std::vector<unsigned char>(), 0, 0);
+		drawFrame(fx);
+		CHECK(calls == 2 && fx.device.immediate.size() == 5, "capture: a second call back is ignored");
+	}
+
+	// A host that calls back after the automation is gone calls nothing.
+	void test_capture_outlives_automation()
+	{
+		Fixture fx;
+		if (!fx.load()) return;
+		gui::Automation::FramePixels late;
+		int calls = 0;
+		{
+			gui::Automation automation(fx.system);
+			automation.setFrameCapture([&](gui::Automation::FramePixels done) { late = done; });
+			CHECK(automation.captureFrame([&](bool, const std::vector<unsigned char>&, int, int) { ++calls; }),
+				"late capture: asked");
+		}
+		if (!CHECK(static_cast<bool>(late), "late capture: the host holds the request")) return;
+		late(true, std::vector<unsigned char>(4, 0), 1, 1);
+		CHECK(calls == 0, "late capture: answered after the automation went, it calls nothing");
+	}
+
+	// A host that keeps the last image while System::draw says nothing
+	// changed must still show the highlight come and go.
+	void test_overlay_changes_the_frame()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		fx.system.setDrawCacheMode(gui::System::DrawCacheOn);
+		drawFrame(fx);
+		drawFrame(fx);
+		if (!CHECK(!fx.system.draw(), "overlay change: a frame like the last is unchanged")) return;
+		fx.system.render();
+
+		fx.automation.setHighlight(fx.btn, kFill, kBorder);
+		CHECK(fx.system.draw(), "overlay change: a highlight set changes the frame");
+		fx.system.render();
+		CHECK(!fx.system.draw(), "overlay change: drawn, the next frame is unchanged");
+		fx.system.render();
+
+		FakeCapture host;
+		fx.automation.setFrameCapture(host.hook());
+		fx.automation.captureFrame(nullptr);
+		CHECK(fx.system.draw(), "overlay change: a capture asked for hides it: a change");
+		fx.system.render();
+		host.readBack(fx.device);
+		CHECK(fx.system.draw(), "overlay change: the capture done shows it again: a change");
+		fx.system.render();
+
+		fx.automation.clearHighlight();
+		CHECK(fx.system.draw(), "overlay change: a highlight cleared changes the frame");
+		fx.system.render();
+		CHECK(!fx.system.draw(), "overlay change: then it is unchanged again");
+	}
 }
 
 int main(int argc, char** argv)
@@ -1477,6 +1855,14 @@ int main(int argc, char** argv)
 	test_idle_after_transition();
 	test_idle_waits_for_disabled_fade();
 	test_idle_wait_never_drawn();
+	test_no_highlight_draws_nothing();
+	test_highlight_draws_box();
+	test_highlight_cleared_on_destroy();
+	test_pick_mode_hover_and_pick();
+	test_pick_on_scaled_host();
+	test_capture_hides_highlight();
+	test_capture_outlives_automation();
+	test_overlay_changes_the_frame();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
