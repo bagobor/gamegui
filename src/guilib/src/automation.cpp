@@ -7,6 +7,7 @@
 #include "system.h"
 #include "window.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -128,6 +129,14 @@ void Automation::step(unsigned frames)
 	m_stepsAsked += added;
 }
 
+unsigned Automation::withdrawSteps(unsigned n)
+{
+	const unsigned taken = n < m_steps ? n : m_steps;
+	m_steps -= taken;
+	m_stepsAsked -= taken;
+	return taken;
+}
+
 unsigned Automation::pendingSteps() const
 {
 	if (m_steps == 0 && m_timeMode == TimeMode::Lockstep && !m_waits.empty())
@@ -188,7 +197,7 @@ int Automation::wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone
 	if (!why.empty())
 	{
 		if (done)
-			done(false, why);
+			done(WaitOutcome::Failed, why);
 		return 0;
 	}
 
@@ -240,7 +249,7 @@ void Automation::afterTick()
 		WaitDone done = std::move(w.done);
 		m_waits.erase(found);
 		if (done)
-			done(ok, detail);
+			done(ok ? WaitOutcome::Held : failed ? WaitOutcome::Failed : WaitOutcome::TimedOut, detail);
 	}
 }
 
@@ -313,14 +322,14 @@ bool Automation::holds(Wait& w, std::string& detail, bool& failed)
 	case WaitCondition::PropertyEquals:
 	{
 		const props::object_ref obj = windowProperties(wnd);
-		const props::property& p = obj.type().get(cond.property);
+		const props::property* p = findProperty(obj, cond.property);
 		if (!p)
 		{
 			detail += ", no property " + cond.property;
 			return false;
 		}
-		const std::string text = propertyText(p, obj);
-		detail += ", " + cond.property + " = \"" + text + "\"";
+		const std::string text = propertyText(*p, obj);
+		detail += ", " + p->name + " = \"" + text + "\"";
 		return text == cond.value;
 	}
 	case WaitCondition::Detached:

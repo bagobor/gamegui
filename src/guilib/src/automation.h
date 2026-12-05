@@ -71,7 +71,7 @@ namespace gui
 			Enabled,		///< it matches a window that is enabled
 			Disabled,		///< it matches one that is disabled
 			Focused,		///< it matches the window with the focus
-			PropertyEquals,	///< it matches one whose property's text is value
+			PropertyEquals,	///< it matches one whose property's text is value (the name in any letter case)
 			LuaTruthy,		///< the Luau expression lua is truthy (see wait)
 			Idle			///< Automation::isIdle(), once a frame is drawn (see wait)
 		};
@@ -83,9 +83,18 @@ namespace gui
 		std::string lua;
 	};
 
-	/// How a wait ended: ok when its condition held, not ok when its frames
-	/// ran out or it could not run. detail is the state the wait saw last.
-	using WaitDone = std::function<void(bool ok, const std::string& detail)>;
+	/// How a wait ended: its condition held, its frames ran out, or it
+	/// failed (it could not run, or its Lua check raised an error).
+	enum class WaitOutcome
+	{
+		Held,
+		TimedOut,
+		Failed,
+	};
+
+	/// Told how a wait ended. detail is the state the wait saw last, or
+	/// why it failed.
+	using WaitDone = std::function<void(WaitOutcome outcome, const std::string& detail)>;
 
 	/// Told when a window joins or leaves a parent, changes its place among
 	/// its siblings, or is destroyed.
@@ -232,6 +241,18 @@ namespace gui
 		/// A pad's step one way, or its accept or cancel button pressed and
 		/// released.
 		ActionResult navigate(nav_code code);
+		/// Gives wnd the focus (System::queryInputFocus), whether or not it
+		/// is a tab stop. Refused with "<path> is hidden" when
+		/// it, or a window it is in, is hidden, or it is out of the root
+		/// window's tree; "<path> is disabled" when it, or a window it is
+		/// in, is disabled; "<path> did not take the focus" when the focus
+		/// went elsewhere.
+		ActionResult focus(WindowBase& wnd);
+
+		/// Where a target points in GUI units: its point, or its window's
+		/// middle or offset, before the pointer is put on whole units.
+		/// Unchecked.
+		point targetPoint(const Target& target) const;
 
 		// Time. In lockstep the system's clock moves only by steps of
 		// timeStep() seconds, one in each host frame (System::tick) while
@@ -264,6 +285,13 @@ namespace gui
 		/// neither, nor do steps a detached automation was asked for.
 		uint64_t stepsAsked() const { return m_stepsAsked; }
 		uint64_t stepsRun() const { return m_stepsRun; }
+		/// Takes back up to n of the steps asked for that have not run, for
+		/// an asker that is gone (a DevTools connection that closed): they
+		/// never run. pendingSteps() and stepsAsked() drop by the steps
+		/// taken back, as though they had never been asked for, so whoever
+		/// waits for steps asked after them must wait for that many fewer.
+		/// Returns how many it took back: no more than are pending.
+		unsigned withdrawSteps(unsigned n);
 
 		/// Makes the input calls made while it lives one action: in lockstep
 		/// each call that goes through runs no step of its own, and the
@@ -290,8 +318,8 @@ namespace gui
 		void afterTick();
 
 		/// Waits for cond, checked after each tick for up to timeoutFrames
-		/// ticks (at least one): done(true, state) once it holds,
-		/// done(false, state) when the frames run out. state is what the
+		/// ticks (at least one): done(Held, state) once it holds,
+		/// done(TimedOut, state) when the frames run out. state is what the
 		/// wait saw last: the matched window's path and state, as in
 		/// "Root.Btn: visible, disabled" (with ", focused" and a property's
 		/// text when they count), "<selector>: matches nothing",
@@ -308,13 +336,13 @@ namespace gui
 		/// never ends cannot hang the tick), and it holds when the value is
 		/// neither nil nor false; its state is "<lua>: <value>". One whose
 		/// evaluation fails, or runs past its 0.1 s, ends at once:
-		/// done(false, "<lua>: <error>"). The 0.1 s are wall time, so near
+		/// done(Failed, "<lua>: <error>"). The 0.1 s are wall time, so near
 		/// the limit the outcome depends on the machine: an expression that
 		/// takes 0.08 s here may fail on a slower one. Keep the expression a
 		/// quick read of state, and do longer work in a script before the
 		/// wait.
 		/// Returns the wait's id. A wait that cannot run (a selector that
-		/// does not parse, any wait while detached) calls done(false, why)
+		/// does not parse, any wait while detached) calls done(Failed, why)
 		/// before it returns, and its id is 0. done may call wait,
 		/// cancelWait and step.
 		int wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone done);
@@ -441,8 +469,6 @@ namespace gui
 
 		template <class Call> void notify(Call call);
 
-		// Where a target points, before the pointer is put on whole units.
-		point targetPoint(const Target& target) const;
 		// The checks a window target must pass for input at pt, in GUI
 		// units; a point target passes, and a forced one needs only to be
 		// in the root window's tree.

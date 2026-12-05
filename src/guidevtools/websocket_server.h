@@ -80,6 +80,7 @@ namespace gui::devtools
 		static constexpr size_t kMaxRequestHead = 16 * 1024;
 		static constexpr int kHeadTimeoutMs = 10000;
 		static constexpr int kCloseTimeoutMs = 5000;
+		static constexpr int kStopFlushMs = 1000;
 		static constexpr size_t kMaxConnections = 64;
 		static constexpr size_t kMaxBacklog = 64 * 1024 * 1024;
 		static constexpr size_t kMaxTotalBacklog = 256 * 1024 * 1024;
@@ -121,8 +122,12 @@ namespace gui::devtools
 		bool start(const Options& options, std::string& error);
 		/// The port it listens on while it runs, else 0.
 		int port() const;
-		/// Closes every connection and the listening socket and joins the
-		/// thread. The destructor calls it.
+		/// Stops taking connections, writes what the host queued (send)
+		/// before the call, for kStopFlushMs at most in all, then closes
+		/// every connection and the listening socket and joins the thread.
+		/// A reply sent just before the stop reaches a peer that reads it;
+		/// a peer that reads nothing holds the stop up kStopFlushMs. The
+		/// destructor calls it.
 		void stop();
 		/// Queues text as one text message to conn. False when conn is not
 		/// an open WebSocket connection (closed, closing or never opened),

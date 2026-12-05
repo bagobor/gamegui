@@ -52,3 +52,6 @@ Release Library
 /build/site*/
 /cmake-build*/
 /out/
+
+# Python bytecode
+__pycache__/

@@ -984,6 +984,47 @@ namespace
 			"ORIGIN is still checked");
 	}
 
+	// stop() sends what the host queued before it: a reply queued just
+	// before the stop reaches the client whole (a client's GameGUI.exit
+	// reply, for one). A peer that reads nothing holds stop() up for
+	// kStopFlushMs at most.
+	void test_stop_sends_what_was_queued()
+	{
+		printf("stop_sends_what_was_queued\n");
+		Server s;
+		Client client;
+		const int conn = s.open(client);
+		CHECK(conn > 0, "client opens");
+		// more than the sockets hold, so the thread is still writing it when
+		// stop() comes
+		const std::string reply(8u << 20, 'r');
+		int opcode = 0;
+		std::string got;
+		bool read = false;
+		std::thread reader([&client, &opcode, &got, &read] { read = client.readFrame(opcode, got); });
+		CHECK(s.server.send(conn, reply), "a reply is queued");
+		s.server.stop();
+		reader.join();
+		if (!CHECK(read && opcode == 1 && got == reply, "stop: the reply queued before it reaches the client whole"))
+			printf("  read %d, opcode %d, %zu of %zu bytes\n", read ? 1 : 0, opcode, got.size(), reply.size());
+		CHECK(client.readEof(), "stop: then the connection closes");
+		CHECK(s.nextIs(Incoming::Closed, conn), "stop: and the host hears Closed");
+
+		Server deaf;
+		Client never;	// reads nothing
+		const int deafConn = deaf.open(never);
+		const std::string mb(1 << 20, 'd');
+		int queued = 0;
+		while (queued < 16 && deaf.server.send(deafConn, mb))
+			++queued;
+		CHECK(queued == 16, "16 MiB queued to a peer that reads nothing");
+		const auto start = std::chrono::steady_clock::now();
+		deaf.server.stop();
+		const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+		if (!CHECK(seconds < WebSocketServer::kStopFlushMs / 1000.0 + 1.0, "stop: a peer that reads nothing holds it up kStopFlushMs at most"))
+			printf("  stop took %.2f s\n", seconds);
+	}
+
 	void test_start_and_stop()
 	{
 		printf("start_and_stop\n");
@@ -1070,6 +1111,7 @@ int main()
 	test_connection_cap();
 	test_header_names_ignore_case();
 	test_start_and_stop();
+	test_stop_sends_what_was_queued();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	net::cleanup();

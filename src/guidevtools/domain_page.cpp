@@ -40,16 +40,6 @@ namespace
 		return { { "frameTree", { { "frame", frame }, { "resources", json::array() } } } };
 	}
 
-	// A part of the frame in GUI units (Page.captureScreenshot's clip).
-	struct Clip
-	{
-		bool set = false;
-		double x = 0;
-		double y = 0;
-		double width = 0;
-		double height = 0;
-	};
-
 	Clip clipParam(Command& cmd)
 	{
 		Clip clip;
@@ -81,8 +71,10 @@ namespace
 	}
 
 	// The reply for a frame the host handed back: a PNG of it, or of the
-	// clip's part of it, scale pixels to a GUI unit.
-	void answerFrame(Core& core, const Later& later, const Clip& clip, double scale, bool ok, const std::vector<unsigned char>& rgba, int width, int height)
+	// clip's part of it, scale pixels to a GUI unit; with its size when
+	// sized.
+	void answerFrame(Core& core, const Later& later, const Clip& clip, bool sized, double scale, bool ok, const std::vector<unsigned char>& rgba,
+		int width, int height)
 	{
 		if (!ok)
 		{
@@ -120,7 +112,13 @@ namespace
 			core.answerError(later, kServerError, "libpng could not encode the frame");
 			return;
 		}
-		core.answer(later, json{ { "data", base64Encode(png) } });
+		json result = { { "data", base64Encode(png) } };
+		if (sized)
+		{
+			result["width"] = right - left;
+			result["height"] = bottom - top;
+		}
+		core.answer(later, result);
 	}
 
 	// A screenshot's reply, held by the callback the host is handed. It
@@ -158,6 +156,10 @@ namespace
 			return &m_core;
 		}
 
+		/// The reply goes another way (execute() sends what the host's
+		/// capture threw): this one answers nothing.
+		void drop() { m_answered = true; }
+
 		const Later& later() const { return m_later; }
 
 	private:
@@ -176,20 +178,33 @@ namespace
 		const std::string format = cmd.string("format", "png");
 		if (format != "png")
 			throw invalid("format must be png");
-		const Clip clip = clipParam(cmd);
-
-		const auto shot = std::make_shared<PendingShot>(cmd.core, cmd.defer());
-		const bool asked = cmd.core.automation().captureFrame(
-			[shot, clip](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
-				if (Core* to = shot->answering())
-					answerFrame(*to, shot->later(), clip, static_cast<double>(to->system().getRenderer().getPixelScale()), ok, rgba, width, height);
-			});
-		if (!asked)
-		{
-			if (Core* to = shot->answering())
-				to->answerError(shot->later(), kServerError, "this host cannot capture frames");
-		}
+		replyWithFrame(cmd, clipParam(cmd), false);
 		return json();
+	}
+}
+
+void replyWithFrame(Command& cmd, const Clip& clip, bool sized)
+{
+	const auto shot = std::make_shared<PendingShot>(cmd.core, cmd.defer());
+	bool asked = false;
+	try
+	{
+		asked = cmd.core.automation().captureFrame([shot, clip, sized](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
+			if (Core* to = shot->answering())
+				answerFrame(*to, shot->later(), clip, sized, static_cast<double>(to->system().getRenderer().getPixelScale()), ok, rgba, width,
+					height);
+		});
+	}
+	catch (...)
+	{
+		// the hook threw, dropping the frame: the reply is what it threw
+		shot->drop();
+		throw;
+	}
+	if (!asked)
+	{
+		if (Core* to = shot->answering())
+			to->answerError(shot->later(), kServerError, "this host cannot capture frames");
 	}
 }
 

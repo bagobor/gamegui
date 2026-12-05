@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -105,7 +106,7 @@ namespace gui::devtools
 		/// counts its own, from 1
 		int nextException = 1;
 
-		// Input (domain_input.cpp)
+		// Input (domain_input.cpp, and GameGUI.touch in domain_gamegui.cpp)
 
 		/// its fingers down, by their id, where each touched last (GUI
 		/// units): taken away when it closes
@@ -119,9 +120,12 @@ namespace gui::devtools
 		size_t queuedBytes = 0;
 		/// A command asked for steps: its reply, held (null for one that
 		/// answers later), goes out and the queue moves on once
-		/// Automation::stepsRun() reaches stepsTarget.
+		/// Automation::stepsRun() reaches stepsTarget. The command asked for
+		/// the last stepsOwn of the steps up to stepsTarget: those not run
+		/// when the connection closes are taken back (Core::close).
 		bool blocked = false;
 		uint64_t stepsTarget = 0;
+		uint64_t stepsOwn = 0;
 		json held;
 	};
 
@@ -129,17 +133,21 @@ namespace gui::devtools
 
 	/// A reply a handler sends later (Command::defer), through
 	/// Core::answer or Core::answerError: to its connection, if it is
-	/// still open.
+	/// still open. It goes once: an answer after the first is dropped.
 	struct Later
 	{
 		int conn = 0;
 		json id;
+		/// set once it was answered, shared by its copies
+		std::shared_ptr<bool> answered;
 	};
 
 	/// What a method's handler is given. A handler returns the command's
 	/// result (null for {}), throws ProtocolError, or calls defer() and
 	/// answers once through the Later it got; then what it returns is not
-	/// used.
+	/// used. A handler that throws after defer() has its error sent through
+	/// the Later, unless the reply went already: every command gets one
+	/// reply.
 	///
 	/// The params helpers read params checked: one of another type, or
 	/// out of range, throws kInvalidParams naming the key. A key that is
@@ -199,15 +207,18 @@ namespace gui::devtools
 		/// reply.
 		int nodeId(WindowBase& wnd);
 
-		/// The reply will come later: answer it through what this returns.
+		/// The reply will come later: answer it through what this returns
+		/// (the same Later each time it is called).
 		Later defer();
-		bool deferred() const { return m_deferred; }
+		bool deferred() const { return m_later.answered != nullptr; }
+		/// What defer() returned; a Later with no connection before.
+		const Later& later() const { return m_later; }
 
 	private:
 		const json* find(const char* key) const;
 
 		const json m_id;
-		bool m_deferred = false;
+		Later m_later;
 	};
 
 	using Handler = json (*)(Command&);
@@ -226,10 +237,13 @@ namespace gui::devtools
 	void addRuntimeMethods(Methods& m);
 	void addLogMethods(Methods& m);
 	void addInputMethods(Methods& m);
+	void addGameGuiMethods(Methods& m);
 
 	/// Runs one message a connection sent: the reply to send, or null when
 	/// the handler answers later. Never throws for anything the client
 	/// sent: a message that does not parse gets -32700, one that is not a
-	/// command -32600, an unknown method -32601.
+	/// command -32600, an unknown method -32601. Nor for what a handler or
+	/// a host's hook throws: -32603 with its what(), or "unknown
+	/// exception" for something that is no std::exception.
 	json execute(Core& core, Session& session, const std::string& text);
 }

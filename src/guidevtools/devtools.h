@@ -57,6 +57,9 @@ namespace gui
 		static constexpr const char* kFrontendUrlPrefix = "devtools://devtools/bundled/devtools_app.html?ws=";
 
 		explicit DevTools(System& system, DevToolsOptions options = DevToolsOptions());
+		/// Stops the server: what the clients were sent (a GameGUI.exit
+		/// reply, say) is written out first, for 1 s at most, then every
+		/// connection closes.
 		~DevTools();
 		DevTools(const DevTools&) = delete;
 		DevTools& operator=(const DevTools&) = delete;

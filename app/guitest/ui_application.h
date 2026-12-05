@@ -142,6 +142,11 @@ protected:
 	void stepScript();
 	bool runScriptLine(const std::string& line, std::string& error);
 	bool scriptTarget(std::istream& args, gui::Target& out, std::string& error);
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	// Starts the server and prints its listening line; false, with the
+	// reason printed, when it cannot listen.
+	bool startDevTools();
+#endif
 
 	const std::string& getActionName(efsw::Action action);
 	// efsw changed the last parameter of this callback from a string to a
@@ -167,7 +172,6 @@ protected:
 	// changed.
 	std::vector<gui::Automation::FramePixels> m_captures;
 #ifdef GAMEGUI_HAS_DEVTOOLS
-	bool startDevTools();
 	gui::DevToolsOptions m_devtoolsOptions;
 	bool m_devtoolsOn = false;
 	// drives m_automation: the destructor resets it first
