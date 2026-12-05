@@ -102,18 +102,46 @@ void WindowBase::setEnabled(bool enable)
 {
 	if (m_enabled == enable)
 		return;
+	// the window under the cursor, if it is this one or one inside it
+	WindowBase* hovered = m_system.getMouseWindow();
+	if (hovered && hovered != this && !hovered->isChildrenOf(this))
+		hovered = nullptr;
+	const bool hoveredWasEnabled = hovered && hovered->isEnabled();
+
 	m_enabled = enable;
-	setStateBits(State::Disabled, !enable);
+	syncDisabledBits(m_parent && !m_parent->isEnabled());
 	invalidate();
-	if (enable)
+	if (!enable)
+	{
+		// what the window, or one inside it, was in the middle of ends here
+		WindowBase* focus = m_system.getWindowWithFocus();
+		if (focus && (focus == this || focus->isChildrenOf(this)))
+			m_system.queryInputFocus(nullptr);
+		WindowBase* capture = m_system.getCaptureWindow();
+		if (capture && (capture == this || capture->isChildrenOf(this)))
+			m_system.queryCaptureInput(nullptr);
+	}
+	// a disabled window takes no hover: the one under the cursor leaves it,
+	// or gets it back
+	if (hovered && hovered->isEnabled() != hoveredWasEnabled)
+		m_system.setMouseHover(hovered, !hoveredWasEnabled);
+}
+
+void WindowBase::syncDisabledBits(bool parentDisabled)
+{
+	const bool off = parentDisabled || !m_enabled;
+	// the windows inside already match this one's bit
+	if (hasState(State::Disabled) == off)
 		return;
-	// what the window, or one inside it, was in the middle of ends here
-	WindowBase* focus = m_system.getWindowWithFocus();
-	if (focus && (focus == this || focus->isChildrenOf(this)))
-		m_system.queryInputFocus(nullptr);
-	WindowBase* capture = m_system.getCaptureWindow();
-	if (capture && (capture == this || capture->isChildrenOf(this)))
-		m_system.queryCaptureInput(nullptr);
+	setStateBits(State::Disabled, off);
+	for (const node_ptr& child : m_children)
+		child->syncDisabledBits(off);
+}
+
+void WindowBase::onParentChange(WindowBase* /*old_parent*/)
+{
+	// put into a disabled window, or taken out of one
+	syncDisabledBits(m_parent && !m_parent->isEnabled());
 }
 
 const std::string& WindowBase::getFocusLink(int direction) const
@@ -1013,7 +1041,7 @@ void WindowBase::init(xml::node& node)
 	if(!setting.empty())
 	{
 		m_enabled = StringToBool(setting.first_child().value());
-		setStateBits(State::Disabled, !m_enabled);
+		syncDisabledBits(m_parent && !m_parent->isEnabled());
 	}
 
 	setting = node("Align");

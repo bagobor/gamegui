@@ -143,7 +143,9 @@ namespace gui
 		bool isEnabled() const;
 
 		/// The State bits set on this window. The library keeps its own:
-		/// Focused and Disabled here, Hovered by the system or by a control
+		/// Focused and Disabled here (Disabled while isEnabled() is false,
+		/// so a window inside a disabled one has it too), Hovered by the
+		/// system or by a control
 		/// that draws a hovered look, Pressed, Checked and Open by the
 		/// controls that have them.
 		unsigned short getStateMask() const { return m_stateMask; }
@@ -441,8 +443,13 @@ namespace gui
 		// a child added or removed changes this window's layout
 		void onChildAdd(node_ptr& node) override;
 		void onChildRemove(node_ptr& node) override;
+		// put into a disabled window, or taken out of one: a control that
+		// overrides it calls this one too
+		void onParentChange(WindowBase* old_parent) override;
 
 	private:
+		// Sets State::Disabled here and inside to match isEnabled().
+		void syncDisabledBits(bool parentDisabled);
 		// render(), or the cached quads: see draw()
 		void drawSelf(const Rect& dest, const Rect& clip);
 
