@@ -11,6 +11,11 @@ namespace gui
 	/// The same into a string of the caller's, whose memory is used again.
 	void UTF8ToUTF16(const std::string& text, std::wstring& out);
 	std::string UTF16ToUTF8(const std::wstring& wtext);
+	/// 'text' as well-formed UTF-8, as UTF8ToUTF16 reads it: a byte that
+	/// cannot start a character (Latin-1 text) becomes one U+FFFD, and so
+	/// does an ill-formed or cut sequence together with its trail bytes. Code that keeps byte offsets into a text and measures it as
+	/// UTF-16 starts from this, so the two agree.
+	std::string UTF8ReplaceInvalid(const std::string& text);
 
 	/// One flag per offset 0..length of UTF-16 text: true where a character
 	/// starts or the text ends. A character is one of Unicode's extended
