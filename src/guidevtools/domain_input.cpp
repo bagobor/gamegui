@@ -4,8 +4,9 @@
 // aimed at, so no actionability check runs (GameGUI's actions have them).
 // Modifiers (Alt 1, Ctrl 2, Meta 4, Shift 8) are held down around the
 // event and let go after it, also when it fails (HeldModifiers). In
-// lockstep each input call runs a step, and the reply waits for them
-// (Core::pump).
+// lockstep one event runs one step, whatever it sends (the modifier keys
+// around it, the move before a press: Automation::StepBatch), and the
+// reply waits for that step (Core::pump).
 
 #include "core.h"
 #include "domain_common.h"
@@ -15,7 +16,6 @@
 #include "guilib/src/system.h"
 
 #include <climits>
-#include <cmath>
 #include <initializer_list>
 #include <set>
 #include <string>
@@ -80,6 +80,7 @@ namespace
 		}
 
 		Automation& a = cmd.core.automation();
+		const Automation::StepBatch batch(a);
 		const HeldModifiers held(cmd.core.system(), a, modifiers);
 		acted(held.result());
 		sendMouse(a, at, input);
@@ -107,6 +108,7 @@ namespace
 		const int modifiers = modifiersParam(cmd) & ~modifierOf(key);
 
 		Automation& a = cmd.core.automation();
+		const Automation::StepBatch batch(a);
 		const HeldModifiers held(cmd.core.system(), a, modifiers);
 		acted(held.result());
 		if (code != 0 && down)
@@ -128,7 +130,10 @@ namespace
 	// any composition, whatever it holds.
 	json insertText(Command& cmd)
 	{
-		acted(cmd.core.automation().text(cmd.string("text")));
+		const std::string text = cmd.string("text");
+		Automation& a = cmd.core.automation();
+		const Automation::StepBatch batch(a);
+		acted(a.text(text));
 		return json::object();
 	}
 
@@ -141,7 +146,9 @@ namespace
 		const std::string text = cmd.string("text");
 		for (const char* key : { "selectionStart", "selectionEnd", "replacementStart", "replacementEnd" })
 			cmd.integer(key, 0, INT_MIN, INT_MAX);
-		acted(cmd.core.automation().compose(text));
+		Automation& a = cmd.core.automation();
+		const Automation::StepBatch batch(a);
+		acted(a.compose(text));
 		return json::object();
 	}
 
@@ -151,20 +158,6 @@ namespace
 		int id = 0;
 		point at;
 	};
-
-	float pointCoordinate(const json& p, size_t index, const char* key)
-	{
-		const std::string name = "touchPoints[" + std::to_string(index) + "]." + key;
-		const auto it = p.find(key);
-		if (it == p.end() || it->is_null())
-			throw invalid(name + " is missing");
-		if (!it->is_number())
-			throw invalid(name + " must be a number");
-		const double n = it->get<double>();
-		if (!std::isfinite(n) || std::fabs(n) > 1e9)
-			throw invalid(name + " is out of range");
-		return static_cast<float>(n);
-	}
 
 	// touchPoints, checked: each an object with x and y, and an id (its
 	// index when it has none) that no other point has.
@@ -180,7 +173,7 @@ namespace
 			if (!p.is_object())
 				throw invalid(name + " must be an object");
 			Finger f;
-			f.at = point(pointCoordinate(p, i, "x"), pointCoordinate(p, i, "y"));
+			f.at = point(static_cast<float>(numberField(p, "x", name + ".", true)), static_cast<float>(numberField(p, "y", name + ".", true)));
 			f.id = static_cast<int>(i);
 			const auto id = p.find("id");
 			if (id != p.end() && !id->is_null())
@@ -229,12 +222,46 @@ namespace
 		return first;
 	}
 
+	// touchEnd (phase touch_ended) and touchCancel (touch_cancelled): every
+	// finger comes up, each where the event lists it or else where it
+	// touched last. They come up also when the params are refused, or when
+	// the system refuses one: a finger left down would leave the system
+	// deaf to every finger after it.
+	json endTouches(Command& cmd, touch_phase phase)
+	{
+		Automation& a = cmd.core.automation();
+		Session& session = cmd.session;
+		std::vector<Finger> fingers;
+		int modifiers = 0;
+		try
+		{
+			fingers = fingersParam(cmd);
+			modifiers = modifiersParam(cmd);
+		}
+		catch (...)
+		{
+			liftFingers(a, session, phase, [](int) { return false; });
+			throw;
+		}
+		const HeldModifiers held(cmd.core.system(), a, modifiers);
+		for (const Finger& f : fingers)
+		{
+			const auto down = session.touches.find(f.id);
+			if (down != session.touches.end())
+				down->second = f.at;
+		}
+		const ActionResult lifted = liftFingers(a, session, phase, [](int) { return false; });
+		acted(held.result());
+		acted(lifted);
+		return json::object();
+	}
+
 	// Input.dispatchTouchEvent {type, touchPoints, modifiers}. touchStart
 	// and touchMove list every finger down after the event: a finger down
 	// that the list leaves out lifts, a new one goes down, one that moved
 	// moves. touchEnd lifts every finger, touchCancel takes every one
-	// away (no click); either moves a finger it lists there first. The
-	// system follows one finger: the first down works the pointer.
+	// away (no click): endTouches. The system follows one finger: the
+	// first down works the pointer.
 	json dispatchTouchEvent(Command& cmd)
 	{
 		const std::string type = cmd.string("type");
@@ -244,28 +271,17 @@ namespace
 		const bool cancel = type == "touchCancel";
 		if (!start && !move && !end && !cancel)
 			throw invalid("type must be touchStart, touchMove, touchEnd or touchCancel");
+		Automation& a = cmd.core.automation();
+		const Automation::StepBatch batch(a);
+		if (end || cancel)
+			return endTouches(cmd, end ? touch_ended : touch_cancelled);
+
 		const std::vector<Finger> fingers = fingersParam(cmd);
-		if ((start || move) && fingers.empty())
+		if (fingers.empty())
 			throw invalid("touchPoints must hold a point for " + type);
 		const int modifiers = modifiersParam(cmd);
-
-		Automation& a = cmd.core.automation();
 		Session& session = cmd.session;
 		const HeldModifiers held(cmd.core.system(), a, modifiers);
-		if (end || cancel)
-		{
-			// every finger comes up, whatever else fails
-			for (const Finger& f : fingers)
-			{
-				const auto down = session.touches.find(f.id);
-				if (down != session.touches.end())
-					down->second = f.at;
-			}
-			const ActionResult lifted = liftFingers(a, session, end ? touch_ended : touch_cancelled, [](int) { return false; });
-			acted(held.result());
-			acted(lifted);
-			return json::object();
-		}
 		acted(held.result());
 		std::set<int> listed;
 		for (const Finger& f : fingers)

@@ -237,8 +237,9 @@ namespace gui
 		// timeStep() seconds, one in each host frame (System::tick) while
 		// any is pending; a frame with none ticks with 0, whatever the
 		// host's delta. Each input call above that goes through runs one
-		// step, step() runs more, and a pending wait runs one in each frame
-		// until it ends. In real time the clock moves by the host's delta.
+		// step (the calls a StepBatch holds run one between them), step()
+		// runs more, and a pending wait runs one in each frame until it
+		// ends. In real time the clock moves by the host's delta.
 
 		/// Lockstep turns the system's double-click timer off
 		/// (System::setDoubleClickTime 0), so that two clicks a step apart
@@ -263,6 +264,25 @@ namespace gui
 		/// neither, nor do steps a detached automation was asked for.
 		uint64_t stepsAsked() const { return m_stepsAsked; }
 		uint64_t stepsRun() const { return m_stepsRun; }
+
+		/// Makes the input calls made while it lives one action: in lockstep
+		/// each call that goes through runs no step of its own, and the
+		/// outermost scope runs one step when it ends if any call went
+		/// through, none if none did. One event a client sends (the
+		/// DevTools' Input events, with the modifier keys around them and
+		/// the move before a press) is one step, as one host event is.
+		/// Scopes nest; it must not outlive the automation.
+		class StepBatch
+		{
+		public:
+			explicit StepBatch(Automation& a);
+			~StepBatch();
+			StepBatch(const StepBatch&) = delete;
+			StepBatch& operator=(const StepBatch&) = delete;
+
+		private:
+			Automation& m_automation;
+		};
 		/// The delta System::tick ticks with, for the host's: called first
 		/// thing in each tick.
 		float tickDelta(float hostDelta);
@@ -468,6 +488,9 @@ namespace gui
 		unsigned m_steps = 0;
 		uint64_t m_stepsAsked = 0;
 		uint64_t m_stepsRun = 0;
+		// StepBatch scopes open, and whether a call went through in them
+		unsigned m_batchDepth = 0;
+		bool m_batchActed = false;
 		// the system's double-click time before lockstep turned it off
 		float m_savedDoubleClickTime = 0.f;
 

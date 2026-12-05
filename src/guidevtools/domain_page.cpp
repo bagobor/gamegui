@@ -50,19 +50,6 @@ namespace
 		double height = 0;
 	};
 
-	double clipNumber(const json& clip, const char* key)
-	{
-		const auto it = clip.find(key);
-		if (it == clip.end() || it->is_null())
-			throw invalid(std::string("clip.") + key + " is missing");
-		if (!it->is_number())
-			throw invalid(std::string("clip.") + key + " must be a number");
-		const double n = it->get<double>();
-		if (!std::isfinite(n) || std::fabs(n) > 1e9)
-			throw invalid(std::string("clip.") + key + " is out of range");
-		return n;
-	}
-
 	Clip clipParam(Command& cmd)
 	{
 		Clip clip;
@@ -70,10 +57,10 @@ namespace
 			return clip;
 		const json& c = cmd.object("clip");
 		clip.set = true;
-		clip.x = clipNumber(c, "x");
-		clip.y = clipNumber(c, "y");
-		clip.width = clipNumber(c, "width");
-		clip.height = clipNumber(c, "height");
+		clip.x = numberField(c, "x", "clip.", true);
+		clip.y = numberField(c, "y", "clip.", true);
+		clip.width = numberField(c, "width", "clip.", true);
+		clip.height = numberField(c, "height", "clip.", true);
 		if (clip.width <= 0 || clip.height <= 0)
 			throw invalid("clip.width and clip.height must be above 0");
 		const auto scale = c.find("scale");
@@ -136,6 +123,50 @@ namespace
 		core.answer(later, json{ { "data", base64Encode(png) } });
 	}
 
+	// A screenshot's reply, held by the callback the host is handed. It
+	// goes out once: with the frame, or, when the host lets go of every
+	// copy of the callback without calling it (Automation allows that), as
+	// -32000 "the host dropped the frame". Nothing goes out once the
+	// DevTools is gone; a connection closed by then is sent nothing either
+	// (Core::send drops it).
+	class PendingShot
+	{
+	public:
+		PendingShot(Core& core, const Later& later)
+			: m_core(core)
+			, m_alive(core.lifetime())
+			, m_later(later)
+		{
+		}
+
+		~PendingShot()
+		{
+			if (Core* to = answering())
+				to->answerError(m_later, kServerError, "the host dropped the frame");
+		}
+
+		PendingShot(const PendingShot&) = delete;
+		PendingShot& operator=(const PendingShot&) = delete;
+
+		/// The Core to answer through: the first time it is asked, while
+		/// the DevTools is there; null after.
+		Core* answering()
+		{
+			if (m_answered || m_alive.expired())
+				return nullptr;
+			m_answered = true;
+			return &m_core;
+		}
+
+		const Later& later() const { return m_later; }
+
+	private:
+		Core& m_core;
+		const std::weak_ptr<void> m_alive;
+		const Later m_later;
+		bool m_answered = false;
+	};
+
 	// Page.captureScreenshot {format = "png", clip}: the next frame the host
 	// draws in full, as a base64 PNG. clip is in GUI units, as the DOM's
 	// boxes are; its scale must be 1. quality, fromSurface,
@@ -147,20 +178,17 @@ namespace
 			throw invalid("format must be png");
 		const Clip clip = clipParam(cmd);
 
-		Core* core = &cmd.core;
-		const std::weak_ptr<void> alive = core->lifetime();
-		const Later later = cmd.defer();
-		// The frame comes in a later frame of the host's, or never: a
-		// connection closed by then is sent nothing (Core::send drops it),
-		// and a DevTools gone by then is not touched.
-		const bool asked = core->automation().captureFrame(
-			[core, alive, later, clip](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
-				if (alive.expired())
-					return;
-				answerFrame(*core, later, clip, static_cast<double>(core->system().getRenderer().getPixelScale()), ok, rgba, width, height);
+		const auto shot = std::make_shared<PendingShot>(cmd.core, cmd.defer());
+		const bool asked = cmd.core.automation().captureFrame(
+			[shot, clip](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
+				if (Core* to = shot->answering())
+					answerFrame(*to, shot->later(), clip, static_cast<double>(to->system().getRenderer().getPixelScale()), ok, rgba, width, height);
 			});
 		if (!asked)
-			core->answerError(later, kServerError, "this host cannot capture frames");
+		{
+			if (Core* to = shot->answering())
+				to->answerError(shot->later(), kServerError, "this host cannot capture frames");
+		}
 		return json();
 	}
 }

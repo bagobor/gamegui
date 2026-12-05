@@ -1295,6 +1295,51 @@ namespace
 			"input steps: a refused call runs none");
 	}
 
+	// A step batch: the input calls made while one lives run one step
+	// between them, when the outermost scope ends, and none when none went
+	// through. A DevTools input event (the modifier keys around it, the
+	// move before a press) is one batch.
+	void test_step_batch()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		gui::Automation& a = fx.automation;
+		a.setTimeMode(gui::TimeMode::Lockstep);
+		uint64_t asked = a.stepsAsked();
+		{
+			gui::Automation::StepBatch outer(a);
+			{
+				gui::Automation::StepBatch inner(a);
+				CHECK(a.keyDown(gui::EventArgs::K_SHIFT).ok && a.click(on(fx.btn)).ok, "step batch: the calls go through");
+			}
+			CHECK(a.stepsAsked() == asked, "step batch: an inner scope that ends runs none");
+			a.keyUp(gui::EventArgs::K_SHIFT);
+			CHECK(a.stepsAsked() == asked && a.pendingSteps() == 0, "step batch: none while the outer scope lives");
+		}
+		CHECK(a.stepsAsked() == asked + 1 && a.pendingSteps() == 1, "step batch: one step when the outer scope ends");
+		CHECK(a.click(on(fx.btn)).ok && a.stepsAsked() == asked + 2, "step batch: a call after the scope runs its own step");
+
+		asked = a.stepsAsked();
+		fx.btn->setVisible(false);
+		{
+			gui::Automation::StepBatch batch(a);
+			CHECK(!a.click(on(fx.btn)).ok, "step batch: a refused call");
+		}
+		CHECK(a.stepsAsked() == asked, "step batch: none when no call went through");
+		{
+			gui::Automation::StepBatch batch(a);
+		}
+		CHECK(a.stepsAsked() == asked, "step batch: none for an empty scope");
+		fx.btn->setVisible(true);
+
+		a.setTimeMode(gui::TimeMode::Real);
+		{
+			gui::Automation::StepBatch batch(a);
+			a.click(on(fx.btn));
+		}
+		CHECK(a.stepsAsked() == asked, "step batch: none in real time");
+	}
+
 	// The steps asked for and the steps run, counted: a client that asked
 	// for steps knows they ran once stepsRun() reaches what stepsAsked()
 	// said after it asked. A wait's own steps count in neither.
@@ -2547,6 +2592,7 @@ int main(int argc, char** argv)
 	test_transition_same_state_every_run();
 	test_no_double_click_in_lockstep();
 	test_lockstep_input_steps();
+	test_step_batch();
 	test_steps_counted();
 	test_wait_kinds();
 	test_wait_visible_completes();

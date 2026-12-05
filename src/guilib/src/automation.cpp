@@ -151,8 +151,28 @@ float Automation::tickDelta(float hostDelta)
 ActionResult Automation::acted(const ActionResult& result)
 {
 	if (result.ok && m_timeMode == TimeMode::Lockstep)
-		step(1);
+	{
+		// a batch's calls share the step its scope runs when it ends
+		if (m_batchDepth > 0)
+			m_batchActed = true;
+		else
+			step(1);
+	}
 	return result;
+}
+
+Automation::StepBatch::StepBatch(Automation& a)
+	: m_automation(a)
+{
+	++m_automation.m_batchDepth;
+}
+
+Automation::StepBatch::~StepBatch()
+{
+	if (--m_automation.m_batchDepth > 0 || !m_automation.m_batchActed)
+		return;
+	m_automation.m_batchActed = false;
+	m_automation.step(1);
 }
 
 int Automation::wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone done)

@@ -645,8 +645,12 @@ if(GAMEGUI_BUILD_TESTS)
 		add_executable(devtools_protocol_test tests/devtools_protocol_test.cpp)
 		gamegui_warnings(devtools_protocol_test)
 		target_include_directories(devtools_protocol_test PRIVATE src/guilib)
-		# libpng reads the screenshots back
-		target_link_libraries(devtools_protocol_test PRIVATE guidevtools nlohmann_json::nlohmann_json png_static Threads::Threads)
+		# libpng reads the screenshots back: png.h from png_static, whose
+		# code comes in through guidevtools (linked once, so ld names no
+		# duplicate library)
+		target_include_directories(devtools_protocol_test SYSTEM PRIVATE
+			$<TARGET_PROPERTY:png_static,INTERFACE_INCLUDE_DIRECTORIES>)
+		target_link_libraries(devtools_protocol_test PRIVATE guidevtools nlohmann_json::nlohmann_json Threads::Threads)
 		if(WIN32)
 			target_link_libraries(devtools_protocol_test PRIVATE ws2_32)
 		endif()

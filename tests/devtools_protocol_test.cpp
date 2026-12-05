@@ -1462,6 +1462,13 @@ namespace
 		reply = f.call(c, "DOM.querySelector", { { "nodeId", 1 }, { "selector", "#(" } });
 		CHECK(isError(reply, -32602) && errorText(reply).compare(0, 11, "#(: column ") == 0,
 			"query: a selector that does not parse is -32602 with the parser's message");
+		for (const char* method : { "DOM.querySelector", "DOM.querySelectorAll" })
+		{
+			reply = f.call(c, method, { { "selector", "#Ok" } });
+			CHECK(isError(reply, -32602) && errorText(reply) == "nodeId is missing", (std::string("query: ") + method + " needs nodeId").c_str());
+			reply = f.call(c, method, { { "backendNodeId", f.id("Right") }, { "selector", "#Ok" } });
+			CHECK(isError(reply, -32602), (std::string("query: ") + method + " takes no backendNodeId for it").c_str());
+		}
 	}
 
 	// performSearch finds the query as a selector and as text in names,
@@ -2401,6 +2408,16 @@ namespace
 		f.devtools.closeLoopback(d);
 		f.devtools.update();
 		CHECK(!f.system.isSysKeyPressed(gui::SHIFT), "keys: the keys a closed connection held go up");
+
+		// and so do those it sent down through DOM.dispatchKeyEvent
+		const int e = f.devtools.openLoopback();
+		const json shift = { { "type", "keyPressed" }, { "keyCode", 16 } };
+		CHECK(isEmptyResult(f.call(e, "DOM.dispatchKeyEvent", { { "nodeId", f.id("Root.Edit") }, { "event", shift } })) &&
+				f.system.isSysKeyPressed(gui::SHIFT),
+			"keys: Shift down through the DOM");
+		f.devtools.closeLoopback(e);
+		f.devtools.update();
+		CHECK(!f.system.isSysKeyPressed(gui::SHIFT), "keys: the DOM's keys go up when the connection closes");
 	}
 
 	// Input.dispatchTouchEvent: touchStart and touchMove name the fingers
@@ -2456,10 +2473,24 @@ namespace
 		touch(c, "touchStart", one);
 		touch(c, "touchEnd", json::array());
 		CHECK(clicks->getText() == "4", "touch: refused events left no finger down");
+
+		// a touchEnd or touchCancel with params it refuses still lifts every
+		// finger: the end lifts it (a click), the cancel takes it away
+		touch(c, "touchStart", one);
+		CHECK(isError(touch(c, "touchEnd", json::array({ 7 })), -32602) && clicks->getText() == "5",
+			"touch: a malformed touchEnd lifts the finger");
+		touch(c, "touchStart", one);
+		const json cancel = { { "type", "touchCancel" }, { "touchPoints", json::array() }, { "modifiers", 99 } };
+		CHECK(isError(f.call(c, "Input.dispatchTouchEvent", cancel), -32602) && clicks->getText() == "5",
+			"touch: a malformed touchCancel takes the finger away");
+		touch(c, "touchStart", one);
+		touch(c, "touchEnd", json::array());
+		CHECK(clicks->getText() == "6", "touch: and the pointer is free for the next finger");
 	}
 
-	// In lockstep each input call runs a step (the modifier's keys too):
-	// the reply, and the command after it, wait until they ran.
+	// In lockstep one input event runs one step, the modifier keys around
+	// it and the move before a press included: the reply, and the command
+	// after it, wait until it ran.
 	void test_input_lockstep_holds_reply()
 	{
 		Fixture f;
@@ -2472,25 +2503,56 @@ namespace
 		gui::Automation& a = f.devtools.automation();
 		const int c = f.devtools.openLoopback();
 		f.send(c, R"({"id":1,"method":"GameGUI.setTimePolicy","params":{"mode":"lockstep"}})");
+		const json centre = centreOf(f, *btn);
 		json press = { { "type", "mousePressed" }, { "button", "left" }, { "clickCount", 1 }, { "modifiers", 8 } };
-		press.update(centreOf(f, *btn));
+		press.update(centre);
 		f.devtools.sendLoopback(c, json({ { "id", 2 }, { "method", "Input.dispatchMouseEvent" }, { "params", press } }).dump());
 		f.devtools.sendLoopback(c, R"({"id":3,"method":"Foo.bar"})");
 		f.devtools.update();
-		CHECK(f.take(c).empty() && a.pendingSteps() > 1, "lockstep input: the reply waits for the event's steps, and holds the next command");
-		for (int i = 0; i < 10 && a.pendingSteps() > 0; ++i)
-			f.frame();
+		CHECK(f.take(c).empty() && a.pendingSteps() == 1, "lockstep input: the reply waits for the event's one step, and holds the next command");
+		f.frame();
 		const std::vector<json> got = f.take(c);
 		if (!CHECK(got.size() == 2 && isEmptyResult(got[0]) && got[0]["id"] == 2 && isError(got[1], -32601),
-				"lockstep input: once they ran, the reply, then the next command"))
+				"lockstep input: once it ran, the reply, then the next command"))
 			dump(got);
+
+		// each event moves stepsAsked by exactly one
+		int id = 10;
+		const auto oneStep = [&](const char* method, const json& params) {
+			const uint64_t before = a.stepsAsked();
+			f.devtools.sendLoopback(c, json({ { "id", id }, { "method", method }, { "params", params } }).dump());
+			f.devtools.update();
+			const uint64_t steps = a.stepsAsked() - before;
+			for (int i = 0; i < 10 && a.pendingSteps() > 0; ++i)
+				f.frame();
+			const json reply = replyTo(f.take(c), id++);
+			if (!CHECK(steps == 1 && isEmptyResult(reply), (std::string("lockstep input: one step for ") + method + " " + params.dump()).c_str()))
+			{
+				printf("  steps: %llu\n", static_cast<unsigned long long>(steps));
+				dump({ reply });
+			}
+		};
 		press["type"] = "mouseReleased";
-		f.devtools.sendLoopback(c, json({ { "id", 4 }, { "method", "Input.dispatchMouseEvent" }, { "params", press } }).dump());
-		f.devtools.update();
-		for (int i = 0; i < 10 && a.pendingSteps() > 0; ++i)
-			f.frame();
-		CHECK(isEmptyResult(replyTo(f.take(c), 4)) && clicks->getText() == "1" && !f.system.isSysKeyPressed(gui::SHIFT),
-			"lockstep input: the click landed, Shift up after it");
+		oneStep("Input.dispatchMouseEvent", press);
+		json plain = press;
+		plain.erase("modifiers");
+		plain["type"] = "mousePressed";
+		oneStep("Input.dispatchMouseEvent", plain);
+		plain["type"] = "mouseReleased";
+		oneStep("Input.dispatchMouseEvent", plain);
+		CHECK(clicks->getText() == "2" && !f.system.isSysKeyPressed(gui::SHIFT), "lockstep input: both clicks landed, Shift up after them");
+		oneStep("Input.dispatchKeyEvent", { { "type", "keyDown" }, { "windowsVirtualKeyCode", 65 }, { "text", "a" }, { "modifiers", 10 } });
+		oneStep("Input.dispatchKeyEvent", { { "type", "keyUp" }, { "windowsVirtualKeyCode", 65 }, { "modifiers", 10 } });
+		oneStep("Input.insertText", { { "text", "ab" } });
+		oneStep("Input.imeSetComposition", { { "text", "" } });
+		json finger = centre;
+		oneStep("Input.dispatchTouchEvent", { { "type", "touchStart" }, { "touchPoints", json::array({ finger }) } });
+		finger["x"] = finger["x"].get<double>() + 1;
+		oneStep("Input.dispatchTouchEvent", { { "type", "touchMove" }, { "touchPoints", json::array({ finger }) }, { "modifiers", 8 } });
+		oneStep("Input.dispatchTouchEvent", { { "type", "touchEnd" }, { "touchPoints", json::array() } });
+		const json box = { { "type", "mousePressed" }, { "button", "left" }, { "x", 1 }, { "y", 1 } };
+		oneStep("DOM.dispatchMouseEvent", { { "nodeId", f.id("Root.Btn") }, { "event", box } });
+		oneStep("DOM.dispatchKeyEvent", { { "nodeId", f.id("Root.Btn") }, { "event", { { "type", "keyPressed" }, { "keyCode", 65 } } } });
 	}
 
 	// RFC 4648 base64, padded; "" for text that is not.
@@ -2657,6 +2719,30 @@ namespace
 		// handed back after the DevTools went, it reaches nothing (no crash)
 		if (CHECK(static_cast<bool>(late), "screenshot: the host holds the request"))
 			late(true, red, 2, 2);
+	}
+
+	// A host that drops the callback uncalled: the screenshot gets an
+	// error, when the host lets go of it, and the connection goes on.
+	void test_capture_dropped_by_host()
+	{
+		Fixture f;
+		f.devtools.setFrameCapture([](gui::Automation::FramePixels) {});
+		const int c = f.devtools.openLoopback();
+		std::vector<json> got = f.send(c, R"({"id":1,"method":"Page.captureScreenshot"})");
+		const json reply = replyTo(got, 1);
+		if (!CHECK(got.size() == 1 && isError(reply, -32000) && errorText(reply) == "the host dropped the frame",
+				"dropped: -32000 when the host drops the frame uncalled"))
+			dump(got);
+		CHECK(isEmptyResult(f.call(c, "Runtime.compileScript")), "dropped: the connection answers its next command");
+
+		std::vector<gui::Automation::FramePixels> held;
+		f.devtools.setFrameCapture([&held](gui::Automation::FramePixels done) { held.push_back(std::move(done)); });
+		f.devtools.sendLoopback(c, R"({"id":2,"method":"Page.captureScreenshot"})");
+		f.devtools.update();
+		CHECK(f.take(c).empty(), "dropped later: no reply while the host holds the frame");
+		held.clear();
+		got = f.take(c);
+		CHECK(got.size() == 1 && isError(replyTo(got, 2), -32000), "dropped later: the error when the host lets go of it");
 	}
 
 	// A host with no readback cannot capture.
@@ -2903,6 +2989,7 @@ int main(int argc, char** argv)
 	test_input_touch();
 	test_input_lockstep_holds_reply();
 	test_capture_screenshot_png();
+	test_capture_dropped_by_host();
 	test_capture_without_host_errors();
 	test_server_reaches_sessions();
 

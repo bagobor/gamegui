@@ -225,10 +225,13 @@ namespace
 	}
 
 	// The windows selector picks under the window nodeId names (the
-	// document's: the root window's).
+	// document's: the root window's). CDP's querySelector takes a nodeId,
+	// which it needs, and no backendNodeId.
 	std::vector<WindowBase*> query(Command& cmd, bool all)
 	{
-		WindowBase& root = cmd.nodeOrDocument();
+		WindowBase& root = cmd.integer("nodeId", INT_MIN, INT_MAX) == Automation::kDocumentId
+			? cmd.core.system().getRootWindow()
+			: cmd.window("nodeId");
 		const std::string selector = cmd.string("selector");
 		std::string error;
 		std::vector<WindowBase*> found = cmd.core.automation().query(selector, &root, all, error);
@@ -577,19 +580,6 @@ namespace
 		return value->get<std::string>();
 	}
 
-	double fieldNumber(const json& event, const char* key)
-	{
-		const json* value = field(event, key);
-		if (!value)
-			return 0;
-		if (!value->is_number())
-			throw invalid(std::string("event.") + key + " must be a number");
-		const double n = value->get<double>();
-		if (!std::isfinite(n) || std::fabs(n) > 1e9)
-			throw invalid(std::string("event.") + key + " is out of range");
-		return n;
-	}
-
 	long long fieldInteger(const json& event, const char* key, long long min, long long max)
 	{
 		const json* value = field(event, key);
@@ -618,8 +608,8 @@ namespace
 		WindowBase& wnd = cmd.node();
 		const json& event = eventParam(cmd);
 		const std::string type = fieldString(event, "type", "");
-		const double x = fieldNumber(event, "x");
-		const double y = fieldNumber(event, "y");
+		const double x = numberField(event, "x", "event.", false);
+		const double y = numberField(event, "y", "event.", false);
 		const std::string buttonName = fieldString(event, "button", "none");
 		const std::string direction = fieldString(event, "wheelDirection", "none");
 
@@ -651,6 +641,8 @@ namespace
 		}
 
 		Automation& a = cmd.core.automation();
+		// the move and the button: one event, one step
+		const Automation::StepBatch batch(a);
 		sendMouse(a, a.screenBox(wnd).getPosition() + point(static_cast<float>(x), static_cast<float>(y)), input);
 		return json::object();
 	}
@@ -670,6 +662,7 @@ namespace
 		if (isChar && !isChar->is_boolean())
 			throw invalid("event.isChar must be a boolean");
 		Automation& a = cmd.core.automation();
+		const Automation::StepBatch batch(a);
 		if (isChar && isChar->get<bool>())
 		{
 			const long long code = fieldInteger(event, "key", 1, 0x10FFFF);
@@ -679,8 +672,20 @@ namespace
 				acted(a.text(utf8(static_cast<unsigned>(code))));
 			return json::object();
 		}
-		const EventArgs::Keys key = static_cast<EventArgs::Keys>(fieldInteger(event, "keyCode", 1, 255));
-		acted(type == "keyPressed" ? a.keyDown(key) : a.keyUp(key));
+		// a key the connection holds down goes up when it closes, as the
+		// Input domain's do (inputClosed)
+		const int code = static_cast<int>(fieldInteger(event, "keyCode", 1, 255));
+		const EventArgs::Keys key = static_cast<EventArgs::Keys>(code);
+		if (type == "keyPressed")
+		{
+			acted(a.keyDown(key));
+			cmd.session.keysDown.insert(code);
+		}
+		else
+		{
+			cmd.session.keysDown.erase(code);
+			acted(a.keyUp(key));
+		}
 		return json::object();
 	}
 }
