@@ -25,15 +25,25 @@ namespace gui
 		m_imgChecked = nullptr;
 		m_imgUncheckedPushed = nullptr;
 		m_imgCheckedPushed = nullptr;
+		m_ownsHover = true;
 	}
 
 	Checkbox::~Checkbox(void)
 	{
 	}
 
+	void Checkbox::syncStateBits()
+	{
+		const int look = visualState();
+		setStateBits(State::Checked, (look & 1) != 0);
+		setStateBits(State::Hovered, (look & 2) != 0);
+		setStateBits(State::Pressed, (look & 4) != 0);
+	}
+
 	bool Checkbox::onMouseEnter(void)
 	{
 		m_hovered = true;
+		syncStateBits();
 		invalidate();
 		return true;
 	}
@@ -41,8 +51,17 @@ namespace gui
 	bool Checkbox::onMouseLeave(void)
 	{
 		m_hovered = false;
+		syncStateBits();
 		invalidate();
 		return true;
+	}
+
+	bool Checkbox::onMouseMove(void)
+	{
+		// held down, the box shows pushed only while the cursor is on it
+		if (m_pushed)
+			syncStateBits();
+		return Label::onMouseMove();
 	}
 
 	bool Checkbox::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
@@ -55,14 +74,19 @@ namespace gui
 		{
 			m_system.queryCaptureInput(this);
 			m_pushed = true;
+			syncStateBits();
 		}
 		else if (m_pushed)
 		{
 			m_pushed = false;
 			m_system.queryCaptureInput(nullptr);
 
-			if (isCursorInside()) {
+			const bool toggled = isCursorInside();
+			if (toggled)
 				m_checked = !m_checked;
+			// before the handler: it reads the state the box is in now
+			syncStateBits();
+			if (toggled) {
 				EventArgs a;
 				a.name = "On_StateChanged";
 				callHandler(&a);
@@ -80,6 +104,7 @@ namespace gui
 		if (m_pushed)
 		{
 			m_pushed = false;
+			syncStateBits();
 			invalidate();
 		}
 		return Label::onCaptureLost();
@@ -100,6 +125,7 @@ namespace gui
 			{
 				//m_system.queryCaptureInput(0);
 				m_checked = !m_checked;
+				syncStateBits();
 				EventArgs a;
 				a.name = "On_StateChanged";
 				callHandler(&a);
@@ -189,6 +215,7 @@ namespace gui
 		if(!setting.empty())
 		{
 			m_checked = StringToBool(setting.first_child().value());
+			syncStateBits();
 		}
 
 		xml::node state = node("StateImagery");
@@ -222,6 +249,7 @@ namespace gui
 	void Checkbox::setChecked(bool check)
 	{
 		m_checked = check;
+		syncStateBits();
 		syncVisualState();
 		invalidate();
 	}

@@ -1045,6 +1045,12 @@ one for all four sides). They are described once in
 windows' existing getters and setters; a window of a type with none registered shows those of
 `WindowBase`.
 
+The text effects appear as their seven values, one row each, where the XML groups them into three
+elements: `TextOutlineColor` and `TextOutlineWidth`, `TextGlowColor` and `TextGlowSize`,
+`TextShadowColor`, `TextShadowOffset` (`x y`) and `TextShadowSoftness`. `ChildAlign` is written
+as in XML (`hcenter | vcenter`), and `TabStop` is a bool. `Align`, `Stick` and `Area` have no
+row.
+
 | Property | Value | Meaning |
 | --- | --- | --- |
 | `LabelWidth` | number, 0 or more | Width of the name column. Initially 110 |
