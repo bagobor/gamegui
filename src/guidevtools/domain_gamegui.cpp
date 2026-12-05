@@ -422,19 +422,15 @@ namespace
 	json startWait(Command& cmd, const WaitCondition& cond)
 	{
 		const unsigned frames = static_cast<unsigned>(cmd.integer("timeoutFrames", 600, 1, UINT_MAX));
-		// a Luau wait that ran out of frames saw a value that is nil or
-		// false; anything else it saw is the expression's error
-		const bool lua = cond.kind == WaitCondition::LuaTruthy;
-		const std::string nil = cond.lua + ": nil";
-		const std::string no = cond.lua + ": false";
 		Core* core = &cmd.core;
 		const Later later = cmd.defer();
 		std::string why;
+		// a wait that started fails only when its Luau expression does
 		const int started = core->wait(cmd.session, cond, frames,
-			[core, later, frames, lua, nil, no](bool ok, const std::string& detail) {
-				if (ok)
+			[core, later, frames](WaitOutcome outcome, const std::string& detail) {
+				if (outcome == WaitOutcome::Held)
 					core->answer(later, json::object());
-				else if (lua && detail != nil && detail != no)
+				else if (outcome == WaitOutcome::Failed)
 					core->answerError(later, kServerError, "the expression failed: " + jsonSafe(detail));
 				else
 					core->answerError(later, kServerError, "timed out after " + std::to_string(frames) + " frames: " + jsonSafe(detail));

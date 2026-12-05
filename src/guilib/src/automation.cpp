@@ -8,7 +8,6 @@
 #include "window.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <limits>
 
@@ -198,7 +197,7 @@ int Automation::wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone
 	if (!why.empty())
 	{
 		if (done)
-			done(false, why);
+			done(WaitOutcome::Failed, why);
 		return 0;
 	}
 
@@ -250,7 +249,7 @@ void Automation::afterTick()
 		WaitDone done = std::move(w.done);
 		m_waits.erase(found);
 		if (done)
-			done(ok, detail);
+			done(ok ? WaitOutcome::Held : failed ? WaitOutcome::Failed : WaitOutcome::TimedOut, detail);
 	}
 }
 
@@ -258,24 +257,6 @@ namespace
 {
 	// how long a Lua wait's expression may run at each check
 	const double kLuaWaitSeconds = 0.1;
-
-	// The property of that name, in that letter case first, else in any
-	// (as the DevTools' getProperty finds it); null when there is none.
-	const props::property* propertyNamed(const props::object_ref& obj, const std::string& name)
-	{
-		const props::property& exact = obj.type().get(name);
-		if (exact)
-			return &exact;
-		const auto sameLetter = [](char a, char b) {
-			return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-		};
-		const props::property* found = nullptr;
-		obj.type().for_each([&found, &name, &sameLetter](const props::property& p) {
-			if (!found && p.name.size() == name.size() && std::equal(p.name.begin(), p.name.end(), name.begin(), sameLetter))
-				found = &p;
-		});
-		return found;
-	}
 }
 
 bool Automation::holds(Wait& w, std::string& detail, bool& failed)
@@ -341,7 +322,7 @@ bool Automation::holds(Wait& w, std::string& detail, bool& failed)
 	case WaitCondition::PropertyEquals:
 	{
 		const props::object_ref obj = windowProperties(wnd);
-		const props::property* p = propertyNamed(obj, cond.property);
+		const props::property* p = findProperty(obj, cond.property);
 		if (!p)
 		{
 			detail += ", no property " + cond.property;

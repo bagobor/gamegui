@@ -242,6 +242,8 @@ namespace gui::devtools
 	/// Runs one message a connection sent: the reply to send, or null when
 	/// the handler answers later. Never throws for anything the client
 	/// sent: a message that does not parse gets -32700, one that is not a
-	/// command -32600, an unknown method -32601.
+	/// command -32600, an unknown method -32601. Nor for what a handler or
+	/// a host's hook throws: -32603 with its what(), or "unknown
+	/// exception" for something that is no std::exception.
 	json execute(Core& core, Session& session, const std::string& text);
 }

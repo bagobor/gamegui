@@ -697,6 +697,15 @@ namespace
 		if (!CHECK(isError(failed, -32000) && errorText(failed) == "the expression failed: error('no'): wait:1: no" && frames == 1,
 				"waitFor: lua: an error ends it after one frame, with the error"))
 			dump({ failed });
+		// an error whose message reads like a falsy value is still an error
+		id = f.post(c, "GameGUI.waitFor", { { "lua", "error('nil', 0)" }, { "timeoutFrames", 100 } });
+		const json nilError = f.replyAfterFrames(c, id, 100, &frames);
+		if (!CHECK(isError(nilError, -32000) && errorText(nilError) == "the expression failed: error('nil', 0): nil" && frames == 1,
+				"waitFor: lua: error('nil', 0) is a failure, not a timeout"))
+		{
+			printf("  frames: %d\n", frames);
+			dump({ nilError });
+		}
 
 		refusedParams(f.call(c, "GameGUI.waitFor", { { "selector", "#Btn" }, { "equals", "x" } }), "waitFor: equals with no property");
 		refusedParams(f.call(c, "GameGUI.waitFor", { { "selector", "#Btn" }, { "property", "Text" } }), "waitFor: property with no equals");

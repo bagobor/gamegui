@@ -201,6 +201,11 @@ json execute(Core& core, Session& session, const std::string& text)
 	{
 		return failure(kInternalError, e.what());
 	}
+	catch (...)
+	{
+		// a host's hook (a frame capture) may throw anything
+		return failure(kInternalError, "unknown exception");
+	}
 }
 
 Command::Command(Core& c, Session& s, std::string name, json id, const json& p)

@@ -83,9 +83,18 @@ namespace gui
 		std::string lua;
 	};
 
-	/// How a wait ended: ok when its condition held, not ok when its frames
-	/// ran out or it could not run. detail is the state the wait saw last.
-	using WaitDone = std::function<void(bool ok, const std::string& detail)>;
+	/// How a wait ended: its condition held, its frames ran out, or it
+	/// failed (it could not run, or its Lua check raised an error).
+	enum class WaitOutcome
+	{
+		Held,
+		TimedOut,
+		Failed,
+	};
+
+	/// Told how a wait ended. detail is the state the wait saw last, or
+	/// why it failed.
+	using WaitDone = std::function<void(WaitOutcome outcome, const std::string& detail)>;
 
 	/// Told when a window joins or leaves a parent, changes its place among
 	/// its siblings, or is destroyed.
@@ -309,8 +318,8 @@ namespace gui
 		void afterTick();
 
 		/// Waits for cond, checked after each tick for up to timeoutFrames
-		/// ticks (at least one): done(true, state) once it holds,
-		/// done(false, state) when the frames run out. state is what the
+		/// ticks (at least one): done(Held, state) once it holds,
+		/// done(TimedOut, state) when the frames run out. state is what the
 		/// wait saw last: the matched window's path and state, as in
 		/// "Root.Btn: visible, disabled" (with ", focused" and a property's
 		/// text when they count), "<selector>: matches nothing",
@@ -327,13 +336,13 @@ namespace gui
 		/// never ends cannot hang the tick), and it holds when the value is
 		/// neither nil nor false; its state is "<lua>: <value>". One whose
 		/// evaluation fails, or runs past its 0.1 s, ends at once:
-		/// done(false, "<lua>: <error>"). The 0.1 s are wall time, so near
+		/// done(Failed, "<lua>: <error>"). The 0.1 s are wall time, so near
 		/// the limit the outcome depends on the machine: an expression that
 		/// takes 0.08 s here may fail on a slower one. Keep the expression a
 		/// quick read of state, and do longer work in a script before the
 		/// wait.
 		/// Returns the wait's id. A wait that cannot run (a selector that
-		/// does not parse, any wait while detached) calls done(false, why)
+		/// does not parse, any wait while detached) calls done(Failed, why)
 		/// before it returns, and its id is 0. done may call wait,
 		/// cancelWait and step.
 		int wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone done);

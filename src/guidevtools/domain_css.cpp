@@ -23,13 +23,6 @@ namespace gui::devtools
 
 namespace
 {
-	bool sameLetters(const std::string& a, const std::string& b)
-	{
-		return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-			return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-		});
-	}
-
 	// A value as a declaration writes it: in double quotes, with \ escapes,
 	// when it is empty, begins or ends with a space, or holds what would
 	// end the declaration or start a comment.
@@ -406,19 +399,6 @@ std::vector<const props::property*> propertiesOf(const props::object_ref& obj)
 			[](unsigned char x, unsigned char y) { return std::tolower(x) < std::tolower(y); });
 	});
 	return list;
-}
-
-const props::property* findProperty(const props::object_ref& obj, const std::string& name)
-{
-	const props::property& exact = obj.type().get(name);
-	if (exact)
-		return &exact;
-	const props::property* found = nullptr;
-	obj.type().for_each([&found, &name](const props::property& p) {
-		if (!found && sameLetters(p.name, name))
-			found = &p;
-	});
-	return found;
 }
 
 void setProperties(Core& core, WindowBase& wnd, const std::vector<std::pair<std::string, std::string>>& values)

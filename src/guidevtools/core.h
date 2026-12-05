@@ -71,9 +71,6 @@ namespace gui::devtools
 	/// order a PropertyList shows them: by name, letter case aside.
 	/// (domain_css.cpp)
 	std::vector<const props::property*> propertiesOf(const props::object_ref& obj);
-	/// The property of that name, in that letter case first, else in any;
-	/// null when the class has none. (domain_css.cpp)
-	const props::property* findProperty(const props::object_ref& obj, const std::string& name);
 
 	/// A part of the frame in GUI units, as the DOM's boxes are: a
 	/// screenshot's clip. Unset, the whole frame.

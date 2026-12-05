@@ -59,6 +59,10 @@ namespace gui
 	/// everything else in its text form.
 	std::string propertyText(const props::property& p, const props::object_ref& owner);
 
+	/// The property of that name, in that letter case first, else in any;
+	/// null when the class has none.
+	const props::property* findProperty(const props::object_ref& obj, const std::string& name);
+
 	/// Sets a property from text, the way a PropertyList edit does. False
 	/// when the property is read-only, the text is not of its form, a number
 	/// is outside the property's "min"/"max" attributes, or the setter

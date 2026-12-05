@@ -3,7 +3,8 @@
 gamegui's DevTools server speaks a subset of the Chrome DevTools Protocol, and adds a domain of its
 own, `GameGUI`, for test clients and agents. Chrome's frontend never calls it. This page lists its
 methods. The examples come from the replies `tests/devtools_gamegui_test.cpp` receives, on the layout
-`tests/data/automation/input.xml`.
+`tests/data/automation/input.xml`. Each example comes from its own run, so one node id can name a
+different window in each.
 
 ## Connecting
 
@@ -113,7 +114,7 @@ one.
 | -32000 | a selector that matches nothing | `#Nothing: matches nothing` |
 | -32000 | the automation refused the action | see [Targets](#targets) and each method |
 | -32000 | a wait ran out of frames | `timed out after 3 frames: Root.Btn: visible, enabled` |
-| -32603 | a host's frame capture threw | what it threw |
+| -32603 | a host's frame capture threw | what it threw, or `unknown exception` |
 
 ## Nodes
 
@@ -293,6 +294,8 @@ Types text into the window with the focus, one character at a time.
 | --- | --- | --- |
 | `text` | required | |
 
+Errors: -32602 for a `text` that is missing or not a string.
+
 ```json
 {"id":1000,"method":"GameGUI.type","params":{"text":"héllo"}}
 {"id":1000,"result":{}}
@@ -345,6 +348,8 @@ A pad's step one way, or its accept or cancel button pressed and released.
 | Param | Default | |
 | --- | --- | --- |
 | `direction` | required | `left`, `right`, `up`, `down`, `accept` or `cancel` |
+
+Errors: -32602 for a `direction` that is missing or not in that list.
 
 ```json
 {"id":1000,"method":"GameGUI.navigate","params":{"direction":"accept"}}
@@ -440,6 +445,11 @@ Lockstep turns the double-click timer off, so two clicks a step apart stay two c
 puts it back. Lockstep a connection asked for ends when it closes, unless the host set lockstep
 before.
 
+Reply: `{}`.
+
+Errors: -32602 for a `mode` that is missing or not `real` or `lockstep`, or a `step` out of its
+range.
+
 ```json
 {"id":1001,"method":"GameGUI.setTimePolicy","params":{"mode":"lockstep","step":0.02}}
 {"id":1001,"result":{}}
@@ -453,6 +463,12 @@ commands wait for them too. In real time it counts host frames.
 | Param | Default | |
 | --- | --- | --- |
 | `frames` | required | 0 or more |
+
+Reply: `{}`, once the steps ran.
+
+Errors: -32602 for `frames` missing, not an integer, or out of range; -32000 `the automation is
+detached from its system: no steps run` when the host gave its system another automation
+(`System::attachAutomation`), as no step would run.
 
 ```json
 {"id":1001,"method":"GameGUI.step","params":{"frames":3}}
@@ -487,7 +503,8 @@ Errors: the node errors, and -32000:
 | `the host could not read the frame back` | |
 | `the host dropped the frame` | the host let go of the capture without an answer |
 
-A capture hook that throws is -32603 with what it threw.
+A capture hook that throws is -32603 with what it threw, or `unknown exception` for something that
+is no `std::exception`.
 
 ```json
 {"id":1000,"method":"GameGUI.screenshot","params":{}}
@@ -500,11 +517,16 @@ The test's host hands back a 4 x 3 frame.
 
 Asks the host to quit. The reply goes out first; the host reads the code through
 `DevTools::exitRequested` and decides when to stop. `guitest` ends the frame it is in and exits
-with the code.
+with the code. A host that destroys its `gui::DevTools` right away loses no reply: the server
+writes what it was sent before it closes, for 1 s at most.
 
 | Param | Default | |
 | --- | --- | --- |
 | `code` | `0` | the exit code, from 0 to 255 |
+
+Reply: `{}`.
+
+Errors: -32602 for a code that is not an integer from 0 to 255.
 
 ```json
 {"id":1000,"method":"GameGUI.exit","params":{"code":3}}

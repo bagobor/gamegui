@@ -984,9 +984,9 @@ namespace
 		CHECK(fx.automation.navigate(gui::nav_accept).ok && fx.check->isChecked(), "navigate: accept ticks the check box");
 	}
 
-	// focus: the focus to a window, as a click gives it; refused for one
-	// that hands it on, a hidden or disabled one, and one out of the root
-	// window's tree.
+	// focus: the focus to a window through System::queryInputFocus, tab
+	// stop or not; refused for one that hands it on, a hidden or disabled
+	// one, and one out of the root window's tree.
 	void test_focus()
 	{
 		HostFixture fx;
@@ -1107,14 +1107,16 @@ namespace
 	{
 		bool done = false;
 		bool ok = false;
+		gui::WaitOutcome outcome = gui::WaitOutcome::Held;
 		int calls = 0;
 		std::string detail;
 
 		gui::WaitDone callback()
 		{
-			return [this](bool success, const std::string& state) {
+			return [this](gui::WaitOutcome how, const std::string& state) {
 				done = true;
-				ok = success;
+				ok = how == gui::WaitOutcome::Held;
+				outcome = how;
 				detail = state;
 				++calls;
 			};
@@ -1527,7 +1529,7 @@ namespace
 		WaitRecord nothing;
 		fx.automation.wait(condition(gui::WaitCondition::Visible, "#Nope"), 3, nothing.callback());
 		framesUntil(fx, nothing, 20);
-		CHECK(nothing.done && !nothing.ok && nothing.detail == "#Nope: matches nothing",
+		CHECK(nothing.done && nothing.outcome == gui::WaitOutcome::TimedOut && nothing.detail == "#Nope: matches nothing",
 			"timeout: a selector that never matched says so");
 
 		gui::WaitCondition text = condition(gui::WaitCondition::PropertyEquals, "#Clicks");
@@ -1629,7 +1631,7 @@ namespace
 		fx.system.attachAutomation(nullptr);
 		WaitRecord gone;
 		CHECK(fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 10, gone.callback()) == 0
-				&& gone.done && !gone.ok && gone.detail == notAttached,
+				&& gone.done && gone.outcome == gui::WaitOutcome::Failed && gone.detail == notAttached,
 			"detached waits: refused by one detached from its system");
 		fx.automation.step(5);
 		CHECK(fx.automation.pendingSteps() == 0, "detached waits: and its steps too");
@@ -1645,7 +1647,7 @@ namespace
 		// a wait that cannot run ends before wait() returns
 		WaitRecord bad;
 		const int badId = fx.automation.wait(condition(gui::WaitCondition::Attached, "#"), 10, bad.callback());
-		if (!CHECK(badId == 0 && bad.done && !bad.ok && bad.detail.compare(0, 10, "#: column ") == 0,
+		if (!CHECK(badId == 0 && bad.done && bad.outcome == gui::WaitOutcome::Failed && bad.detail.compare(0, 10, "#: column ") == 0,
 				"refused: a selector that does not parse"))
 			printf("  id %d: %s\n", badId, bad.detail.c_str());
 		CHECK(fx.automation.pendingSteps() == 0, "refused: it keeps no step pending");
@@ -1665,8 +1667,8 @@ namespace
 		// a done may start a wait, cancel one and step
 		WaitRecord first, second, third;
 		int thirdId = 0;
-		fx.automation.wait(condition(gui::WaitCondition::Attached, "#Btn"), 5, [&](bool ok, const std::string& detail) {
-			first.callback()(ok, detail);
+		fx.automation.wait(condition(gui::WaitCondition::Attached, "#Btn"), 5, [&](gui::WaitOutcome outcome, const std::string& detail) {
+			first.callback()(outcome, detail);
 			fx.automation.cancelWait(thirdId);
 			fx.automation.wait(condition(gui::WaitCondition::Attached, "#Tip"), 5, second.callback());
 			fx.automation.step(3);
@@ -1719,14 +1721,15 @@ namespace
 		WaitRecord never;
 		fx.automation.wait(luaCondition("1 > 2"), 3, never.callback());
 		const int frames = framesUntil(fx, never, 10);
-		if (!CHECK(never.done && !never.ok && frames == 3 && never.detail == "1 > 2: false", "lua wait: false until it times out"))
+		if (!CHECK(never.done && never.outcome == gui::WaitOutcome::TimedOut && frames == 3 && never.detail == "1 > 2: false",
+				"lua wait: false until it times out"))
 			printf("  done %d after %d frames, ok %d: %s\n", never.done, frames, never.ok, never.detail.c_str());
 
 		// an error ends it at once, with the error
 		WaitRecord broken;
 		fx.automation.wait(luaCondition("nil + 1"), 30, broken.callback());
 		fx.frame(0.016f);
-		if (!CHECK(broken.done && !broken.ok && broken.detail.compare(0, 9, "nil + 1: ") == 0
+		if (!CHECK(broken.done && broken.outcome == gui::WaitOutcome::Failed && broken.detail.compare(0, 9, "nil + 1: ") == 0
 				&& broken.detail.find("attempt to perform arithmetic") != std::string::npos,
 				"lua wait: an error fails it at once"))
 			printf("  done %d, ok %d: %s\n", broken.done, broken.ok, broken.detail.c_str());
@@ -1735,9 +1738,17 @@ namespace
 		WaitRecord runaway;
 		fx.automation.wait(luaCondition("(function() while true do end end)()"), 30, runaway.callback());
 		fx.frame(0.016f);
-		if (!CHECK(runaway.done && !runaway.ok && runaway.detail.find("took longer than 0.1 s") != std::string::npos,
+		if (!CHECK(runaway.done && runaway.outcome == gui::WaitOutcome::Failed && runaway.detail.find("took longer than 0.1 s") != std::string::npos,
 				"lua wait: a check past its time fails it at once"))
 			printf("  done %d, ok %d: %s\n", runaway.done, runaway.ok, runaway.detail.c_str());
+
+		// an error whose text reads like a value is still a failure
+		WaitRecord nilError;
+		fx.automation.wait(luaCondition("error('nil', 0)"), 30, nilError.callback());
+		fx.frame(0.016f);
+		if (!CHECK(nilError.done && nilError.outcome == gui::WaitOutcome::Failed && nilError.detail == "error('nil', 0): nil",
+				"lua wait: an error with the text nil fails it at once"))
+			printf("  done %d, ok %d: %s\n", nilError.done, nilError.ok, nilError.detail.c_str());
 		CHECK(fx.automation.pendingSteps() == 0, "lua wait: none left pending");
 	}
 
@@ -2012,8 +2023,8 @@ namespace
 		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 2, busy.callback());
 		bool moving = true;
 		WaitRecord rec;
-		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](bool ok, const std::string& detail) {
-			rec.callback()(ok, detail);
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](gui::WaitOutcome outcome, const std::string& detail) {
+			rec.callback()(outcome, detail);
 			moving = fx.btn->isTransitioning() || fx.edit->isTransitioning() || fx.tip->isTransitioning();
 		});
 		const int frames = framesUntil(fx, rec, 60);
@@ -2049,8 +2060,8 @@ namespace
 		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 1, undrawn.callback());
 		bool fading = true;
 		WaitRecord rec;
-		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](bool ok, const std::string& detail) {
-			rec.callback()(ok, detail);
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](gui::WaitOutcome outcome, const std::string& detail) {
+			rec.callback()(outcome, detail);
 			fading = label.isEnabledFading();
 		});
 

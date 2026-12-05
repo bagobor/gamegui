@@ -395,7 +395,7 @@ int Core::wait(Session& session, const WaitCondition& cond, unsigned timeoutFram
 	auto id = std::make_shared<int>(0);
 	auto refusal = std::make_shared<std::string>();
 	const int made = m_automation->wait(cond, timeoutFrames,
-		[this, conn, id, refusal, then = std::move(done)](bool ok, const std::string& detail) {
+		[this, conn, id, refusal, then = std::move(done)](WaitOutcome outcome, const std::string& detail) {
 			if (*id == 0)
 			{
 				*refusal = detail;
@@ -407,7 +407,7 @@ int Core::wait(Session& session, const WaitCondition& cond, unsigned timeoutFram
 			// the wait ends in a tick: what that tick changed goes out
 			// before the reply, as it does before a step's
 			m_dom.compareAttributes();
-			then(ok, detail);
+			then(outcome, detail);
 		});
 	if (made == 0)
 	{

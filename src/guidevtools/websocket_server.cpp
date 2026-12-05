@@ -486,16 +486,30 @@ void WebSocketServer::Impl::run()
 {
 	std::vector<PollFd> fds;
 	std::vector<Connection*> polled;
+	// stop() was called: what the host queued before it goes out first,
+	// until flushEnds at the latest, and no connection is taken
+	bool flushing = false;
+	Clock::time_point flushEnds;
 	for (;;)
 	{
 		bool paused = false;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
-			if (stopping)
-				break;
 			takeOutgoingLocked();
+			if (stopping && !flushing)
+			{
+				flushing = true;
+				flushEnds = Clock::now() + std::chrono::milliseconds(kStopFlushMs);
+			}
 			paused = incomingBytes >= options.maxMessage;
 			readPaused = paused;
+		}
+		if (flushing)
+		{
+			const bool waiting = std::any_of(connections.begin(), connections.end(),
+				[](const std::unique_ptr<Connection>& c) { return !c->dead && c->backlog() > 0; });
+			if (!waiting || Clock::now() >= flushEnds)
+				break;
 		}
 
 		// Read everything but WebSocket connections while the host lags
@@ -505,9 +519,11 @@ void WebSocketServer::Impl::run()
 		fds.clear();
 		polled.clear();
 		addPoll(fds, wakeSocket, POLLIN);
-		const bool accepting = now >= acceptResumes;
+		const bool accepting = !flushing && now >= acceptResumes;
 		if (accepting)
 			addPoll(fds, listener, POLLIN);
+		else if (flushing)
+			timeoutMs = untilMs(now, flushEnds);
 		else
 			timeoutMs = untilMs(now, acceptResumes);
 		for (const auto& c : connections)
