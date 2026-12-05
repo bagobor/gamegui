@@ -449,6 +449,100 @@ Each step is one PR.
 5. **MCP server, documentation** (`docs/devtools.md`, a README section with
    screenshots of DevTools on the gallery), GitHub description and topics.
 
+### Spike results
+
+Run on 2026-12-04 against Chrome 158.0.8127.108 (macOS), with a bare server
+in guitest on port 9223 answering `DOM.enable`, `DOM.getDocument` (the whole
+tree), `CSS.enable`, `CSS.getMatchedStylesForNode` (one inline `Text`
+property), `Overlay.highlightNode`, `Runtime.enable` (one context named
+"Luau", `auxData.frameId` "main"), `Runtime.evaluate` (`ExecuteString`, reply
+`undefined`), and -32601 for every other method. Playwright opened the
+frontend pages in Chrome; Chrome loaded `devtools://` URLs that way without
+complaint.
+
+**Chosen frontend URL prefix:** `devtools://devtools/bundled/devtools_app.html?ws=`
+(followed by `127.0.0.1:<port>/0`). Both modes behaved the same in Chrome
+158, and the standard mode is the one the frontend has to keep the Console
+in, so a later Chrome that trims `uiDevTools=true` mode cannot take the
+Console away. `/json/list` reports the same URL as `devtoolsFrontendUrl`.
+
+| | `?uiDevTools=true&ws=...` | `?ws=...` |
+| --- | --- | --- |
+| Panel tabs | Elements, Console, Sources, Network, Performance, Memory, Application, Security, Lighthouse, Recorder | the same |
+| Elements | the window tree (`<FrameWindow name="TestWindow">`), expandable, breadcrumbs | the same |
+| Styles | `element.style { Text: ...; }` for the selected node | the same |
+| Hover in the tree | `Overlay.highlightNode {nodeId}`, then `Overlay.hideHighlight` | the same |
+| Console | context picker shows "Luau"; `print("hello from devtools")` reached `ExecuteString`, which returned true; the console printed `undefined` | the same |
+| Methods on connect | the list below | the same set (one call in a different order) |
+
+The `uiDevTools=true` parameter changed nothing visible in Chrome 158. The
+Console worked even though `Page.getResourceTree` failed with -32601.
+The spike did not confirm that Luau's `print` output reached stdout
+(stdout is buffered and the process was killed); `ExecuteString` returning
+true is the evidence the line ran.
+
+**chrome://inspect** (a non-incognito profile; Playwright's default context
+is incognito and the page then says remote debugging is unavailable): with
+"Discover network targets" on and `localhost:9223` added under Configure…,
+it polls `/json/version` and `/json/list` and lists "localhost:9223 (spike)"
+with the target "guitest gamegui://guitest" and the links inspect, pause and
+inspect fallback. "inspect" opens
+`devtools://devtools/bundled/inspector.html?remoteFrontend=true&disableSelfXssWarnings=true`
+in its own window: an empty screencast pane on the left, Elements with the
+window tree and Styles on the right. The browser process makes that
+WebSocket connection itself: `GET /0` with Host `127.0.0.1:9223` and **no
+Origin header**, so the security check has to accept a missing Origin. That
+session sends the same connect list as below, plus
+`Page.getNavigationHistory` and `Page.startScreencast`.
+
+**Methods the frontend called on connect** (standard mode, first-seen order,
+before any user action; the server answered all but the six it implements
+with -32601, and the frontend carried on):
+
+`Network.enable`, `Network.configureDurableMessages`,
+`Network.setAttachDebugStack`, `Page.enable`, `Page.getResourceTree`,
+`Profiler.enable`, `Runtime.enable`, `Debugger.enable`,
+`Debugger.setPauseOnExceptions`, `Debugger.setAsyncCallStackDepth`,
+`Log.enable`, `Log.startViolationsReport`, `DOM.enable`, `CSS.enable`,
+`Overlay.enable`, `Overlay.setShowViewportSizeOnResize`,
+`Emulation.setEmulatedMedia`, `Emulation.setEmulatedVisionDeficiency`,
+`Accessibility.enable`, `Animation.enable`, `Autofill.enable`,
+`Autofill.setAddresses`, `Audits.enable`, `ServiceWorker.enable`,
+`Inspector.enable`, `Target.setAutoAttach` (`autoAttach`,
+`waitForDebuggerOnStart`, `flatten` all true), `Target.setDiscoverTargets`,
+`Target.setRemoteLocations`, `Runtime.addBinding`,
+`CSS.trackComputedStyleUpdates`, `CSS.takeComputedStyleUpdates`,
+`DOM.getDocument` (params `{}`, so no `depth`), `Network.setBlockedURLs`,
+`Network.emulateNetworkConditionsByRule`, `Network.overrideNetworkState`,
+`Runtime.getIsolateId`, `Debugger.setBlackboxPatterns`,
+`DOMDebugger.setBreakOnCSPViolation`, `Runtime.runIfWaitingForDebugger`,
+`Page.setAdBlockingEnabled`, `Emulation.setFocusEmulationEnabled`,
+`Overlay.setShowGridOverlays`, `Overlay.setShowFlexOverlays`,
+`Overlay.setShowScrollSnapOverlays`, `Overlay.setShowContainerQueryOverlays`,
+`Overlay.setShowIsolatedElements`, `Page.addScriptToEvaluateOnNewDocument`,
+`DOM.pushNodesByBackendIdsToFrontend` (`backendNodeIds: []`), and
+`CSS.getComputedStyleForNode` once per node it received (80 calls for the
+guitest tree).
+
+Selecting a node adds `DOM.setInspectedNode`, `DOM.getBoxModel`,
+`CSS.getInlineStylesForNode`, `CSS.getPlatformFontsForNode`,
+`CSS.getMatchedStylesForNode`, `CSS.getAnimatedStylesForNode`,
+`DOM.resolveNode`, `CSS.getEnvironmentVariables` and
+`CSS.trackComputedStyleUpdatesForNode`. Typing in the Console adds
+`Runtime.compileScript` on each keystroke, `Runtime.evaluate` previews,
+`Runtime.releaseObjectGroup` and `Runtime.globalLexicalScopeNames`.
+
+**The Console evaluates while you type.** For eager previews and
+autocompletion the frontend sends `Runtime.evaluate` with
+`throwOnSideEffect: true` (and `timeout: 500`), with partial input such as
+`print("hello from` and `globalThis`. The spike ran those through
+`ExecuteString`. The real server must not run an evaluate that carries
+`throwOnSideEffect: true`; it should answer with an `EvalError`-style
+exception (or `undefined`) and leave the GUI alone. Only the evaluate sent
+on Enter (`objectGroup: "console"`, `userGesture: true`, no
+`throwOnSideEffect`) runs the line. `Runtime.compileScript` can answer with
+an empty success.
+
 ## Tests
 
 - **Unit (ctest, no window, no GPU):** node ids across create, reparent and
