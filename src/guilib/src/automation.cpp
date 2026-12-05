@@ -88,13 +88,8 @@ std::vector<WindowBase*> Automation::query(const std::string& selector, WindowBa
 
 std::string Automation::pathOf(const WindowBase& wnd) const
 {
-	const WindowBase* top = &m_system.getRootWindow();
-	std::string path = wnd.getName();
-	if (&wnd == top)
-		return path;
-	for (const WindowBase* a = wnd.getParent(); a && a != top; a = a->getParent())
-		path = a->getName() + "." + path;
-	return path;
+	// one function, so the console (ScriptSystem::Evaluate) says the same
+	return wnd.getPath();
 }
 
 Rect Automation::screenBox(const WindowBase& wnd) const
@@ -205,10 +200,15 @@ void Automation::afterTick()
 		auto found = m_waits.find(id);
 		if (found == m_waits.end())
 			continue;
-		Wait& w = found->second;
 		std::string detail;
 		bool failed = false;
-		const bool ok = holds(w, detail, failed);
+		const bool ok = holds(found->second, detail, failed);
+		// A Lua check may have reached host code (a print listener) that
+		// cancelled this wait: look it up again.
+		found = m_waits.find(id);
+		if (found == m_waits.end())
+			continue;
+		Wait& w = found->second;
 		++w.frames;
 		if (!ok && !failed && w.frames < w.timeoutFrames)
 			continue;
@@ -230,14 +230,17 @@ bool Automation::holds(Wait& w, std::string& detail, bool& failed)
 	const WaitCondition& cond = w.cond;
 	if (cond.kind == WaitCondition::LuaTruthy)
 	{
-		const EvalResult r = m_system.getScriptSystem().Evaluate(cond.lua, "wait", kLuaWaitSeconds);
+		// The evaluation may reach host code that cancels this wait, and
+		// w with it: what is needed after it is copied first.
+		const std::string lua = cond.lua;
+		const EvalResult r = m_system.getScriptSystem().Evaluate(lua, "wait", kLuaWaitSeconds);
 		if (!r.ok)
 		{
-			detail = cond.lua + ": " + r.error;
+			detail = lua + ": " + r.error;
 			failed = true;
 			return false;
 		}
-		detail = cond.lua + ": " + r.text;
+		detail = lua + ": " + r.text;
 		return r.type != "nil" && !(r.type == "boolean" && r.text == "false");
 	}
 	if (cond.kind == WaitCondition::Idle)
@@ -400,6 +403,19 @@ namespace
 			call(args...);
 		}
 	}
+
+	// Sets a flag for its own life: cleared even when a listener throws.
+	class FlagSet
+	{
+	public:
+		explicit FlagSet(bool& flag) : m_flag(flag) { m_flag = true; }
+		~FlagSet() { m_flag = false; }
+		FlagSet(const FlagSet&) = delete;
+		FlagSet& operator=(const FlagSet&) = delete;
+
+	private:
+		bool& m_flag;
+	};
 }
 
 void Automation::logged(log::level level, const std::string& message)
@@ -407,18 +423,16 @@ void Automation::logged(log::level level, const std::string& message)
 	// what a listener logs while it is told goes to the host's log alone
 	if (m_telling)
 		return;
-	m_telling = true;
+	const FlagSet telling(m_telling);
 	tell(m_logListeners, level, message);
-	m_telling = false;
 }
 
 void Automation::printed(const std::string& text)
 {
 	if (m_telling)
 		return;
-	m_telling = true;
+	const FlagSet telling(m_telling);
 	tell(m_printListeners, text);
-	m_telling = false;
 }
 
 template <class Call>

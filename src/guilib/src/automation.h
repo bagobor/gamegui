@@ -135,8 +135,9 @@ namespace gui
 		/// parses clears it.
 		std::vector<WindowBase*> query(const std::string& selector, WindowBase* root, bool all, std::string& error);
 
-		/// The window's path as System::find takes it: the names from the
-		/// window at the top (a child of the root window) down to it,
+		/// The window's path as System::find takes it (WindowBase::getPath,
+		/// which the console's text of a window uses too): the names from
+		/// the window at the top (a child of the root window) down to it,
 		/// joined by dots, as in "Root.Btn". The root window's path is its
 		/// own name.
 		std::string pathOf(const WindowBase& wnd) const;
@@ -255,7 +256,11 @@ namespace gui
 		/// never ends cannot hang the tick), and it holds when the value is
 		/// neither nil nor false; its state is "<lua>: <value>". One whose
 		/// evaluation fails, or runs past its 0.1 s, ends at once:
-		/// done(false, "<lua>: <error>").
+		/// done(false, "<lua>: <error>"). The 0.1 s are wall time, so near
+		/// the limit the outcome depends on the machine: an expression that
+		/// takes 0.08 s here may fail on a slower one. Keep the expression a
+		/// quick read of state, and do longer work in a script before the
+		/// wait.
 		/// Returns the wait's id. A wait that cannot run (a selector that
 		/// does not parse, any wait while detached) calls done(false, why)
 		/// before it returns, and its id is 0. done may call wait,
@@ -416,7 +421,9 @@ namespace gui
 			WaitDone done;
 		};
 		// Whether the wait's condition holds now, with what it saw in
-		// detail; failed, when the wait must end at once (a Lua error).
+		// detail; failed, when the wait must end at once (a Lua error). A
+		// Lua check may reach host code that cancels waits, this one too:
+		// w may be gone when it returns.
 		bool holds(Wait& w, std::string& detail, bool& failed);
 		// What is still moving, as an Idle wait reports it; empty when idle.
 		std::string busy() const;

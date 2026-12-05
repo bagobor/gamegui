@@ -83,17 +83,23 @@ namespace gui
 		/// the error "evaluation took longer than <timeoutSeconds> s". The
 		/// stop comes where Luau checks in (loops, calls and returns): a
 		/// single long call into C, such as string.rep, is not cut short.
-		/// Not ok, with the reason, when there is no Lua state, or the
-		/// host's has been closed.
+		/// A run started inside another (by a print handler, say) stops
+		/// at the outer run's deadline when that comes first, with the
+		/// outer run's error. Not ok, with the reason, when there is no
+		/// Lua state, or the host's has been closed.
 		EvalResult Evaluate(const std::string& source, const std::string& chunkName, double timeoutSeconds = 5.0);
 
 		/// Where the global print sends its line, the arguments as tostring
 		/// makes them, joined by tabs; it writes the line to stdout too, as
-		/// Luau's own print does. Null for stdout alone, the default. The
-		/// print that does this replaces Luau's in a state the script system
-		/// makes itself, before sandbox() locks it; a host's own state
-		/// keeps its print.
+		/// Luau's own print does (see setPrintEcho). Null for stdout alone,
+		/// the default. The print that does this replaces Luau's in a state
+		/// the script system makes itself, before sandbox() locks it; a
+		/// host's own state keeps its print.
 		void setPrintHandler(std::function<void(const std::string&)> handler);
+		/// Whether that print writes its line to stdout: on by default. Off,
+		/// the line goes to the print handler alone (a test that prints
+		/// keeps its output clean).
+		void setPrintEcho(bool echo) { m_printEcho = echo; }
 
 		filesystem_ptr filesystem() { return m_filesystem; }
 
@@ -108,6 +114,7 @@ namespace gui
 		std::string m_error;
 
 		std::function<void(const std::string&)> m_print;
+		bool m_printEcho = true;
 		// the global print, in a state of our own: what calls m_print
 		static int print(lua_State* L);
 		void installPrint();

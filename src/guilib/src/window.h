@@ -192,6 +192,12 @@ namespace gui
 		bool getDisableRise() const { return m_disableRise; }
 
 		WindowBase* findChildWindow(const std::string& name);
+		/// The path System::find takes to this window: the names from the
+		/// window at the top (a child of the root window) down to this one,
+		/// joined by dots, as in "Root.Btn". The root window's path is its
+		/// own name. Out of the root window's tree, the path starts at the
+		/// window with no parent.
+		std::string getPath() const;
 		WindowBase const* getParent() const { return m_parent; }
 		void addChildWindow(WindowBase* wnd);
 

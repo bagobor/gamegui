@@ -548,17 +548,6 @@ namespace
 		return error;
 	}
 
-	// The window's path as System::find takes it (Automation::pathOf): the
-	// names from the window at the top, a child of the root window, down
-	// to it.
-	std::string windowPath(const WindowBase& wnd)
-	{
-		std::string path = wnd.getName();
-		for (const WindowBase* a = wnd.getParent(); a && a->getParent(); a = a->getParent())
-			path = a->getName() + "." + path;
-		return path;
-	}
-
 	// EvalResult::text for argument 1, pushed. Run protected: a script's
 	// __tostring may fail.
 	int describeValue(lua_State* L)
@@ -579,7 +568,7 @@ namespace
 		{
 			const luabridge::TypeResult<WindowBase*> wnd = luabridge::Stack<WindowBase*>::get(L, 1);
 			if (wnd && *wnd)
-				text = std::string((*wnd)->getType()) + " " + windowPath(**wnd);
+				text = std::string((*wnd)->getType()) + " " + (*wnd)->getPath();
 		}
 		if (text.empty())
 		{
@@ -636,6 +625,13 @@ EvalResult ScriptSystem::Evaluate(const std::string& source, const std::string& 
 	deadline.hostInterrupt = restore.interrupt == evaluationInterrupt
 		? (restore.outer ? restore.outer->hostInterrupt : nullptr)
 		: restore.interrupt;
+	// one run inside another (from a print handler, say) stops by the
+	// outer run's deadline when that comes first, with its message
+	if (restore.outer && restore.outer->at < deadline.at)
+	{
+		deadline.at = restore.outer->at;
+		deadline.message = restore.outer->message;
+	}
 	t_deadline = &deadline;
 	restore.callbacks->interrupt = evaluationInterrupt;
 
@@ -692,8 +688,11 @@ int ScriptSystem::print(lua_State* L)
 		lua_pop(L, 1);
 	}
 	// as Luau's own print writes it
-	fwrite(line.data(), 1, line.size(), stdout);
-	fputc('\n', stdout);
+	if (!self || self->m_printEcho)
+	{
+		fwrite(line.data(), 1, line.size(), stdout);
+		fputc('\n', stdout);
+	}
 	if (self && self->m_print)
 	{
 		// a copy: the handler may set another

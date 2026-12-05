@@ -15,8 +15,10 @@
 // takes the left press that picks it; a captured frame never shows the
 // highlight.
 // Scripts: Luau evaluated as the console runs it (a window told by its type
-// and path, a runaway stopped with the GUI still running), Lua waits, print
-// to the host's log and the print listeners, and the log tee.
+// and path, out of the root window's tree too; a runaway stopped with the
+// GUI still running; a run inside another stopped by the outer's time), Lua
+// waits (one cancelled while it is checked), print to the host's log and the
+// print listeners, and the log tee (a listener that throws leaves it working).
 // Arguments: the bin/data directory, then the tests/data directory.
 
 #include "guilib.h"
@@ -30,11 +32,13 @@
 #include "test_support.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <memory>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -1396,6 +1400,41 @@ namespace
 		CHECK(fx.automation.pendingSteps() == 0, "lua wait: none left pending");
 	}
 
+	// A Lua wait's check may reach host code that cancels the wait (a print
+	// listener here) while the check runs: its done is never called, and
+	// the wait is gone. One cancelled before its turn is not checked.
+	void test_wait_lua_cancelled_while_checked()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		fx.log.quiet = true;
+		fx.system.getScriptSystem().setPrintEcho(false);
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
+
+		WaitRecord cancelled, later;
+		int cancelledId = 0, laterId = 0, prints = 0;
+		fx.automation.addPrintListener([&](const std::string& text) {
+			++prints;
+			if (text == "cancel")
+			{
+				fx.automation.cancelWait(cancelledId);
+				fx.automation.cancelWait(laterId);
+			}
+		});
+		// truthy: a check that went on with the wait would call its done
+		cancelledId = fx.automation.wait(luaCondition("(function() print('cancel') return true end)()"), 5,
+			cancelled.callback());
+		laterId = fx.automation.wait(luaCondition("(function() print('later') return true end)()"), 5, later.callback());
+		fx.frame(0.016f);
+		if (!CHECK(prints == 1 && !cancelled.done && cancelled.calls == 0 && !later.done,
+				"lua wait cancelled while checked: no done for it, and the other cancelled one never checked"))
+			printf("  prints %d, done %d (calls %d): %s; later done %d\n", prints, cancelled.done, cancelled.calls,
+				cancelled.detail.c_str(), later.done);
+		CHECK(fx.automation.pendingSteps() == 0, "lua wait cancelled while checked: none left pending");
+		fx.frame(0.016f);
+		CHECK(prints == 1 && cancelled.calls == 0 && later.calls == 0, "lua wait cancelled while checked: never checked again");
+	}
+
 	// ScriptSystem::Evaluate tells a window by its type and path; a
 	// runaway evaluation leaves the GUI and its handlers running.
 	void test_evaluate_window()
@@ -1430,6 +1469,48 @@ namespace
 		fx.system.render();
 	}
 
+	// An evaluation inside another (a print listener's here) stops by the
+	// outer one's deadline when that comes first, and says so.
+	void test_nested_evaluate_keeps_outer_deadline()
+	{
+		HostFixture fx;
+		fx.log.quiet = true;
+		gui::ScriptSystem& scripts = fx.system.getScriptSystem();
+		scripts.setPrintEcho(false);
+		gui::EvalResult inner;
+		fx.automation.addPrintListener([&](const std::string&) { inner = scripts.Evaluate("while true do end", "inner", 2.0); });
+		const auto started = std::chrono::steady_clock::now();
+		scripts.Evaluate("print('go')", "outer", 0.2);
+		const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+		if (!CHECK(!inner.ok && inner.error.find("took longer than 0.2 s") != std::string::npos && took < 1.5,
+				"nested evaluate: the inner run stops at the outer's 0.2 s, not its own 2 s"))
+			printf("  inner ok %d: %s; %g s\n", inner.ok, inner.error.c_str(), took);
+		const gui::EvalResult after = scripts.Evaluate("1 + 1", "console");
+		CHECK(after.ok && after.text == "2", "nested evaluate: the next run has its own time");
+	}
+
+	// A window out of the root window's tree has one path, in the console's
+	// text of it and in the automation: from the window with no parent.
+	void test_path_outside_root_tree()
+	{
+		HostFixture fx;
+		if (!CHECK(fx.system.loadXml("automation/selectors.xml") != nullptr, "loads automation/selectors.xml"))
+			return;
+		gui::ScriptSystem& scripts = fx.system.getScriptSystem();
+		gui::WindowBase* ok = fx.system.find("Left.Ok");
+		gui::WindowBase* left = fx.system.find("Left");
+		if (!CHECK(ok && left && scripts.ExecuteString("Kept = gui:find('Left.Ok')", "keep"), "path outside: the button is kept"))
+			return;
+		// out of the tree, kept alive here
+		const gui::window_ptr kept = left->ptr();
+		fx.system.getRootWindow().remove(kept);
+		const gui::EvalResult told = scripts.Evaluate("Kept", "console");
+		if (!CHECK(fx.automation.pathOf(*ok) == "Left.Ok" && told.ok && told.text == "Button Left.Ok",
+				"path outside: the console and the automation both say Left.Ok"))
+			printf("  pathOf %s, console \"%s\"\n", fx.automation.pathOf(*ok).c_str(), told.text.c_str());
+		scripts.ExecuteString("Kept = nil", "unkeep");
+	}
+
 	bool has(const std::vector<std::string>& lines, const std::string& line)
 	{
 		return std::find(lines.begin(), lines.end(), line) != lines.end();
@@ -1441,6 +1522,7 @@ namespace
 	{
 		HostFixture fx;
 		fx.log.quiet = true;
+		fx.system.getScriptSystem().setPrintEcho(false);
 		std::vector<std::string> printed, logged;
 		const int printId = fx.automation.addPrintListener([&](const std::string& text) { printed.push_back(text); });
 		fx.automation.addLogListener([&](gui::log::level, const std::string& message) { logged.push_back(message); });
@@ -1525,6 +1607,41 @@ namespace
 		fx.system.logEvent(gui::log::message, "tee: detached");
 		CHECK(loggerCalls == 2 && fx.log.messages.back() == "tee: detached", "tee: detached, only the host's log has it");
 		fx.system.attachAutomation(&fx.automation);
+	}
+
+	// A listener that throws: the exception reaches whoever logged or
+	// printed, and the listeners of both kinds hear the next message.
+	void test_throwing_listener_keeps_tee()
+	{
+		HostFixture fx;
+		fx.log.quiet = true;
+		gui::ScriptSystem& scripts = fx.system.getScriptSystem();
+		scripts.setPrintEcho(false);
+		std::vector<std::string> logged, printed;
+		const int thrower = fx.automation.addLogListener([](gui::log::level, const std::string&) {
+			throw std::runtime_error("a listener failed");
+		});
+		fx.automation.addLogListener([&](gui::log::level, const std::string& message) { logged.push_back(message); });
+		fx.automation.addPrintListener([&](const std::string& text) { printed.push_back(text); });
+
+		bool caught = false;
+		try
+		{
+			fx.system.logEvent(gui::log::message, "tee: thrown");
+		}
+		catch (const std::runtime_error&)
+		{
+			caught = true;
+		}
+		CHECK(caught && logged.empty(), "throwing listener: its exception reaches the caller, the next listener is not told");
+
+		fx.automation.removeLogListener(thrower);
+		fx.system.logEvent(gui::log::message, "tee: after the throw");
+		scripts.Evaluate("print('printed after the throw')", "console");
+		if (!CHECK(logged.size() == 1 && logged[0] == "tee: after the throw" && printed.size() == 1
+				&& printed[0] == "printed after the throw",
+				"throwing listener: log and print listeners hear the next message"))
+			printf("  logged %zu, printed %zu\n", logged.size(), printed.size());
 	}
 
 	// Idle: no transition runs. A tooltip waiting to show and a blinking
@@ -2205,6 +2322,7 @@ int main(int argc, char** argv)
 	test_wait_target_destroyed();
 	test_wait_refused_and_cancelled();
 	test_wait_lua();
+	test_wait_lua_cancelled_while_checked();
 	test_detached_refuses_waits_and_steps();
 	test_idle_after_transition();
 	test_idle_waits_for_disabled_fade();
@@ -2223,8 +2341,11 @@ int main(int argc, char** argv)
 	test_detach_changes_the_frame();
 	test_evaluate_window();
 	test_evaluate_runaway_keeps_gui();
+	test_nested_evaluate_keeps_outer_deadline();
+	test_path_outside_root_tree();
 	test_print_goes_to_log();
 	test_log_tee_passes_on();
+	test_throwing_listener_keeps_tee();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

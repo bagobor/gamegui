@@ -510,6 +510,17 @@ WindowBase* WindowBase::findChildWindow(const std::string& name)
 	return p.get();
 }
 
+std::string WindowBase::getPath() const
+{
+	const WindowBase* top = &m_system.getRootWindow();
+	std::string path = getName();
+	if (this == top)
+		return path;
+	for (const WindowBase* a = getParent(); a && a != top; a = a->getParent())
+		path = a->getName() + "." + path;
+	return path;
+}
+
 void WindowBase::addChildWindow(WindowBase* wnd)
 {
 	// 'wnd' must already be owned by a shared_ptr (every window made by the
