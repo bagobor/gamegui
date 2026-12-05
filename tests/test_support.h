@@ -1,6 +1,7 @@
 // Shared by the headless tests: a render device that draws nothing, a
-// filesystem rooted at the data directory, a log that collects what the
-// library reports, and a CHECK helper that counts failures.
+// filesystem rooted at the data directory (and one that reads a test's own
+// files from tests/data), a log that collects what the library reports, and
+// a CHECK helper that counts failures.
 #pragma once
 
 #include "guilib.h"
@@ -79,7 +80,7 @@ namespace test_support
 		}
 
 		// The data files name each other with Windows separators.
-		std::string resolve(std::string filename)
+		virtual std::string resolve(std::string filename)
 		{
 			for (char& c : filename)
 				if (c == '\\') c = '/';
@@ -115,19 +116,47 @@ namespace test_support
 		}
 	};
 
+	/// A DiskFilesystem that reads the files under one prefix, such as
+	/// "automation/", from a second directory: a test keeps its own data
+	/// in tests/data and takes everything else from bin/data. Both text
+	/// and binary reads go there.
+	struct TestDataFilesystem : DiskFilesystem
+	{
+		TestDataFilesystem(const std::string& dataRoot, const std::string& testDataRoot, const std::string& overlayPrefix)
+			: DiskFilesystem(dataRoot), testRoot(testDataRoot), prefix(overlayPrefix)
+		{
+			if (testRoot.empty() || testRoot[testRoot.size() - 1] != '/')
+				testRoot += '/';
+		}
+
+		std::string resolve(std::string filename) override
+		{
+			for (char& c : filename)
+				if (c == '\\') c = '/';
+			if (filename.compare(0, prefix.size(), prefix) == 0)
+				return testRoot + filename;
+			return DiskFilesystem::resolve(filename);
+		}
+
+		std::string testRoot;
+		std::string prefix;
+	};
+
 	struct CollectingLog : gui::log
 	{
 		std::vector<std::string> errors;
 		std::vector<std::string> messages;   // every non-error message, warnings included
 		std::vector<std::string> warnings;   // the warnings alone
 		bool quiet = false;                  // collect without printing
+		bool quietErrors = false;            // errors too: for a test that expects one
 
 		void write(level l, const std::string& msg) override
 		{
 			if (l >= error)
 			{
 				errors.push_back(msg);
-				printf("[error] %s\n", msg.c_str());
+				if (!quietErrors)
+					printf("[error] %s\n", msg.c_str());
 			}
 			else if (l != system)
 			{

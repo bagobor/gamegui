@@ -1,10 +1,12 @@
 #pragma once
 
 #include <guilib/guilib.h>
+#include <guilib/src/automation.h>
 #include <guilib/src/imagesetmanager.h>
 #include "base_application.h"
 #include <efsw/efsw.hpp>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -33,11 +35,15 @@ public:
 	/// Loads an input script (see bin/data/guitest/controls.script for the
 	/// commands). While one is loaded the sample replays it instead of taking
 	/// input from the window, advances the GUI clock by 1/60 s a frame, and
-	/// run() returns when the script ends.
+	/// run() returns when the script ends. The input goes through the
+	/// system's gui::Automation, its window targets forced (Target::force):
+	/// a click on a hidden or disabled window goes out as a host's would.
 	bool loadInputScript(const std::string& filename);
 
-	/// Number of script lines that failed: unknown commands or windows, and
-	/// 'lua' lines whose chunk raised an error.
+	/// Number of script lines that failed: unknown commands, windows or
+	/// keys (a key code is 10 to 255), input gui::Automation refused (no
+	/// GUI units on the screen yet), and 'lua' lines whose chunk raised an
+	/// error.
 	unsigned scriptFailures() const { return m_scriptFailures; }
 
 	/// Draws a swatch of every texture format over the GUI and checks the
@@ -113,9 +119,7 @@ protected:
 
 	void stepScript();
 	bool runScriptLine(const std::string& line, std::string& error);
-	bool scriptTarget(std::istream& args, gui::point& out, std::string& error);
-	void sendMouseMove(const gui::point& pt);
-	void sendMouseButton(int button, bool down);
+	bool scriptTarget(std::istream& args, gui::Target& out, std::string& error);
 
 	const std::string& getActionName(efsw::Action action);
 	// efsw changed the last parameter of this callback from a string to a
@@ -133,6 +137,8 @@ protected:
 	gui::RenderDevicePtr m_render_device;
 	std::shared_ptr<gui::Renderer> m_render;
 	std::shared_ptr<gui::System> m_system;
+	// the system's one automation: the replay's input goes through it
+	std::unique_ptr<gui::Automation> m_automation;
 	std::shared_ptr<gui::platform::log> m_log;
 
 	unsigned int m_framecount;

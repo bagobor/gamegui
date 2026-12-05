@@ -145,6 +145,30 @@ void Renderer::immediateDraw(const Image& img, const Rect& dest_rect, float z, c
 	}
 }
 
+void Renderer::immediateFill(const Rect& dest, const Color& color)
+{
+	// immediateDraw divides by the size of what it draws
+	if (dest.empty())
+		return;
+	if (!m_fillImage)
+	{
+		const unsigned char white[4] = { 255, 255, 255, 255 };
+		TexturePtr texel = createTexture(white, sizeof(white), 1, 1, Texture::PF_RGBA8888);
+		if (!texel)
+			return;
+		m_fillImages.reset(new Imageset("immediatefill"));
+		SubImage sub;
+		sub.m_ordinal = m_fillImages->AppendTexture(texel);
+		sub.m_src = Rect(0.f, 0.f, 1.f, 1.f);
+		Image::SubImages subs(1, sub);
+		m_fillImages->DefineImage("white", Size(1.f, 1.f), subs);
+		m_fillImage = m_fillImages->GetImage("white");
+		if (!m_fillImage)
+			return;
+	}
+	immediateDraw(*m_fillImage, dest, 0.f, Rect(point(0.f, 0.f), getViewportSize()), ColorRect(color));
+}
+
 void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect,const ColorRect& colors, ImageOps horz, ImageOps vert)
 {
 	Size imgSz = img.size();
@@ -662,6 +686,8 @@ void Renderer::cleanup(bool complete)
 	if(complete)
 	{
 		m_texmanager.cleanup();
+		m_fillImage = nullptr;
+		m_fillImages.reset();
 	}	
 }
 

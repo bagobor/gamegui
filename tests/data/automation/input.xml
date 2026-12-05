@@ -1,0 +1,81 @@
+<?xml version="1.0" ?>
+<!-- automation_test, input: a panel Root with a button that counts its
+     clicks and double clicks in two labels, an edit box, a check box, a
+     scroll pane with a tall label in it (a button Far at its foot, out of
+     the pane's view), and a frame window Cover over the button, hidden at
+     first. -->
+<root>
+	<Children>
+		<Panel name="Root" file="base\panel.xml">
+			<Properties>
+				<Area>20 20 560 400</Area>
+			</Properties>
+			<Children>
+				<Button name="Btn" file="base\button.xml">
+					<Properties>
+						<Area>10 10 100 28</Area>
+						<Text>Click</Text>
+					</Properties>
+					<Events>
+						<On_Clicked>local c = gui:find("Root.Clicks"); c.text = tostring(tonumber(c.text) + 1)</On_Clicked>
+						<On_MouseDouble>local d = gui:find("Root.Doubles"); d.text = tostring(tonumber(d.text) + 1)</On_MouseDouble>
+					</Events>
+				</Button>
+				<Label name="Clicks" file="base\label.xml">
+					<Properties>
+						<Area>120 14 60 20</Area>
+						<Text>0</Text>
+					</Properties>
+				</Label>
+				<Label name="Doubles" file="base\label.xml">
+					<Properties>
+						<Area>190 14 60 20</Area>
+						<Text>0</Text>
+					</Properties>
+				</Label>
+				<Editbox name="Edit" file="base\editbox.xml">
+					<Properties>
+						<Area>10 60 200 24</Area>
+					</Properties>
+				</Editbox>
+				<Checkbox name="Check" file="base\checkbox.xml">
+					<Properties>
+						<Area>10 100 128 18</Area>
+						<Text>Check</Text>
+					</Properties>
+				</Checkbox>
+				<ScrollPane name="Pane" file="base\scrollpane.xml">
+					<Properties>
+						<Area>300 10 200 150</Area>
+					</Properties>
+					<Children>
+						<Label name="Page" file="base\label.xml">
+							<Properties>
+								<Area>0 0 180 600</Area>
+								<Text>A page taller than the pane.</Text>
+							</Properties>
+							<Children>
+								<Button name="Far" file="base\button.xml">
+									<Properties>
+										<Area>10 500 80 28</Area>
+										<Text>Far</Text>
+									</Properties>
+								</Button>
+							</Children>
+						</Label>
+					</Children>
+					<Events>
+						<On_Load>to_scrollpane(this):setTarget(this:find("Page"))</On_Load>
+					</Events>
+				</ScrollPane>
+				<FrameWindow name="Cover" file="base\framewindow.xml">
+					<Properties>
+						<Area>0 0 140 48</Area>
+						<Title>Cover</Title>
+						<Visible>false</Visible>
+					</Properties>
+				</FrameWindow>
+			</Children>
+		</Panel>
+	</Children>
+</root>

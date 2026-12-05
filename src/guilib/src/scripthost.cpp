@@ -3,10 +3,15 @@
 #include "scripthost.h"
 #include "scriptobject.h"
 #include "system.h"
+#include "window.h"
 
 #include <luacode.h>
 
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <memory>
 #include <new>
 
@@ -218,6 +223,7 @@ void ScriptSystem::reset(lua_State* externalState) {
 		if (m_state)
 		{
 			luaL_openlibs(m_state);
+			installPrint();
 		}
 	}
 	assert(m_state);
@@ -478,6 +484,230 @@ std::string ScriptSystem::GetLuaError()
 		lua_pop(m_state, 1);
 	}
 	return ret;
+}
+
+namespace
+{
+	// The evaluation running on this thread: when it must stop, what it
+	// says then, and the interrupt callback the state had before it.
+	struct Deadline
+	{
+		std::chrono::steady_clock::time_point at;
+		std::string message;
+		void (*hostInterrupt)(lua_State*, int) = nullptr;
+	};
+	thread_local const Deadline* t_deadline = nullptr;
+
+	// Luau calls this at its safepoints (loop back edges, calls and
+	// returns), and with gc 0 or above at the collector's steps, which are
+	// left alone. Past the deadline it raises an error where the script is.
+	void evaluationInterrupt(lua_State* L, int gc)
+	{
+		const Deadline* deadline = t_deadline;
+		if (!deadline)
+			return;
+		if (deadline->hostInterrupt)
+			deadline->hostInterrupt(L, gc);
+		if (gc >= 0 || std::chrono::steady_clock::now() < deadline->at)
+			return;
+		lua_rawcheckstack(L, 1);	// room for the message
+		luaL_error(L, "%s", deadline->message.c_str());
+	}
+
+	// Compiles source and loads it as a function of the script environment,
+	// on top of the stack. False, with nothing pushed and why in error, when
+	// it does not compile.
+	bool loadChunk(lua_State* L, const std::string& source, const std::string& chunkname, std::string& error)
+	{
+		size_t size = 0;
+		char* bytecode = luau_compile(source.c_str(), source.length(), nullptr, &size);
+		if (!bytecode)
+		{
+			error = "out of memory";
+			return false;
+		}
+		pushScriptEnvironment(L);
+		const int env = lua_gettop(L);
+		// a compile error is carried inside the bytecode and reported here
+		const int status = luau_load(L, chunkname.c_str(), bytecode, size, env);
+		free(bytecode);
+		lua_remove(L, env);
+		if (status == 0)
+			return true;
+		error = lua_isstring(L, -1) ? lua_tostring(L, -1) : "the chunk cannot be loaded";
+		lua_pop(L, 1);
+		return false;
+	}
+
+	// The error on top of the stack, as text, popped.
+	std::string popError(lua_State* L)
+	{
+		std::string error = lua_isstring(L, -1) ? lua_tostring(L, -1)
+			: std::string("an error that is a ") + luaL_typename(L, -1);
+		lua_pop(L, 1);
+		return error;
+	}
+
+	// EvalResult::text for argument 1, pushed. Run protected: a script's
+	// __tostring may fail.
+	int describeValue(lua_State* L)
+	{
+		std::string text;
+		if (lua_istable(L, 1))
+		{
+			int entries = 0;
+			lua_pushnil(L);
+			while (lua_next(L, 1))
+			{
+				++entries;
+				lua_pop(L, 1);
+			}
+			text = "table (" + std::to_string(entries) + (entries == 1 ? " entry)" : " entries)");
+		}
+		else if (lua_isuserdata(L, 1) && luabridge::Stack<WindowBase*>::isInstance(L, 1))
+		{
+			const luabridge::TypeResult<WindowBase*> wnd = luabridge::Stack<WindowBase*>::get(L, 1);
+			if (wnd && *wnd)
+				text = std::string((*wnd)->getType()) + " " + (*wnd)->getPath();
+		}
+		if (text.empty())
+		{
+			luaL_tolstring(L, 1, nullptr);
+			return 1;
+		}
+		lua_pushlstring(L, text.data(), text.size());
+		return 1;
+	}
+}
+
+EvalResult ScriptSystem::Evaluate(const std::string& source, const std::string& chunkName, double timeoutSeconds)
+{
+	EvalResult result;
+	if (!m_state || !hostStateOpen())
+	{
+		result.error = "no Lua state to run in: the script system has none, or its host closed it";
+		return result;
+	}
+	lua_State* L = m_state;
+	const int top = lua_gettop(L);
+
+	// As an expression first, so that "1 + 1" gives 2; what does not
+	// compile as one ("x = 5", a loop) runs as it is, and its own compile
+	// error is the one reported.
+	const std::string chunkname = "=" + chunkName;
+	std::string unused;
+	if (!loadChunk(L, "return " + source, chunkname, unused) && !loadChunk(L, source, chunkname, result.error))
+		return result;
+
+	char message[64];
+	snprintf(message, sizeof(message), "evaluation took longer than %g s", timeoutSeconds);
+	// one not above 0 stops at the first safepoint; a long one is a day
+	const double seconds = timeoutSeconds > 0.0 ? std::min(timeoutSeconds, 86400.0) : 0.0;
+	Deadline deadline;
+	deadline.at = std::chrono::steady_clock::now()
+		+ std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+	deadline.message = message;
+	// What this changes for the run, put back however the run ends.
+	struct Restore
+	{
+		lua_Callbacks* callbacks;
+		void (*interrupt)(lua_State*, int);
+		const Deadline* outer;
+		~Restore()
+		{
+			callbacks->interrupt = interrupt;
+			t_deadline = outer;
+		}
+	};
+	const Restore restore = { lua_callbacks(L), lua_callbacks(L)->interrupt, t_deadline };
+	// a host's own interrupt goes on being called; an evaluation's own is
+	// the one this replaces for its length
+	deadline.hostInterrupt = restore.interrupt == evaluationInterrupt
+		? (restore.outer ? restore.outer->hostInterrupt : nullptr)
+		: restore.interrupt;
+	// one run inside another (from a print handler, say) stops by the
+	// outer run's deadline when that comes first, with its message
+	if (restore.outer && restore.outer->at < deadline.at)
+	{
+		deadline.at = restore.outer->at;
+		deadline.message = restore.outer->message;
+	}
+	t_deadline = &deadline;
+	restore.callbacks->interrupt = evaluationInterrupt;
+
+	try
+	{
+		if (lua_pcall(L, 0, 1, 0) != 0)
+			result.error = popError(L);
+		else
+		{
+			result.type = luaL_typename(L, -1);
+			// tostring may run a script's __tostring: protected, and under
+			// the same deadline
+			lua_pushcfunction(L, describeValue, "describe");
+			lua_insert(L, -2);
+			if (lua_pcall(L, 1, 1, 0) != 0)
+				result.error = popError(L);
+			else
+			{
+				size_t length = 0;
+				const char* text = lua_tolstring(L, -1, &length);
+				result.text.assign(text ? text : "", text ? length : 0);
+				result.ok = true;
+			}
+		}
+	}
+	catch (std::exception& e)
+	{
+		result.error = std::string("LUA runtime error: ") + e.what();
+	}
+
+	lua_settop(L, top);
+	if (!result.ok)
+		result.type.clear();
+	return result;
+}
+
+void ScriptSystem::setPrintHandler(std::function<void(const std::string&)> handler)
+{
+	m_print = std::move(handler);
+}
+
+int ScriptSystem::print(lua_State* L)
+{
+	ScriptSystem* self = static_cast<ScriptSystem*>(lua_touserdata(L, lua_upvalueindex(1)));
+	std::string line;
+	const int n = lua_gettop(L);
+	for (int i = 1; i <= n; ++i)
+	{
+		size_t length = 0;
+		const char* text = luaL_tolstring(L, i, &length);
+		if (i > 1)
+			line += '\t';
+		line.append(text, length);
+		lua_pop(L, 1);
+	}
+	// as Luau's own print writes it
+	if (!self || self->m_printEcho)
+	{
+		fwrite(line.data(), 1, line.size(), stdout);
+		fputc('\n', stdout);
+	}
+	if (self && self->m_print)
+	{
+		// a copy: the handler may set another
+		const std::function<void(const std::string&)> handler = self->m_print;
+		handler(line);
+	}
+	return 0;
+}
+
+void ScriptSystem::installPrint()
+{
+	// before sandbox() locks the globals: the state is new
+	lua_pushlightuserdata(m_state, this);
+	lua_pushcclosure(m_state, &ScriptSystem::print, "print", 1);
+	lua_setglobal(m_state, "print");
 }
 
 }

@@ -5,6 +5,7 @@
 #include "utils.h"
 #include "system.h"
 #include "windowmanager.h"
+#include "automation.h"
 
 #include "eventtypes.h"
 
@@ -422,6 +423,18 @@ void WindowBase::onChildRemove(node_ptr& /*node*/)
 	invalidate();
 }
 
+void WindowBase::onChildAdded(WindowBase& child, size_t index)
+{
+	if (Automation* automation = m_system.automation())
+		automation->childAdded(*this, child, index);
+}
+
+void WindowBase::onChildRemoved(WindowBase& child)
+{
+	if (Automation* automation = m_system.automation())
+		automation->childRemoved(*this, child);
+}
+
 void WindowBase::setArea(const Rect& rc) 
 { 
 	if (rc != m_area)
@@ -553,6 +566,17 @@ WindowBase* WindowBase::findChildWindow(const std::string& name)
 {
 	window_ptr p = find(name);
 	return p.get();
+}
+
+std::string WindowBase::getPath() const
+{
+	const WindowBase* top = &m_system.getRootWindow();
+	std::string path = getName();
+	if (this == top)
+		return path;
+	for (const WindowBase* a = getParent(); a && a != top; a = a->getParent())
+		path = a->getName() + "." + path;
+	return path;
 }
 
 void WindowBase::addChildWindow(WindowBase* wnd)
