@@ -11,9 +11,9 @@ namespace gui
 		virtual ~Tooltip(void);
 
 		static const char* GetType() { return "Tooltip"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void rise();
+		void rise() override;
 
 		void reset(void);
 

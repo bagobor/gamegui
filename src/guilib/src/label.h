@@ -15,7 +15,7 @@ namespace gui
 		virtual ~Label();
 
 		static const char* GetType() { return "Label"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
 		void setFont(const std::string& font);
 		const std::string&	getFontName() const;
@@ -35,15 +35,27 @@ namespace gui
 		bool preferredHeightFollowsWidth() const override { return m_format >= WordWrapLeftAligned; }
 		TextFormatting getTextFormatting() const { return m_format; }
 
+		/// Text too wide for a line of the label, or with more wrapped lines
+		/// than the label is high, is clipped (the default) or ends in an
+		/// ellipsis. Plain labels only: buttons and boxes draw their own text.
+		void setOverflow(TextOverflow overflow) { m_overflow = overflow; invalidate(); }
+		TextOverflow getOverflow() const { return m_overflow; }
+		/// The same as text: "clip" or "ellipsis".
+		void setOverflowName(const std::string& name);
+		std::string getOverflowName() const { return m_overflow == OverflowEllipsis ? "ellipsis" : "clip"; }
+		/// Whether the label, at its size now, shows less than its text (a
+		/// tooltip can then show all of it). False for a label that clips.
+		bool isTextCut();
+
 		void setSpacing(float spacing);
 		float getSpacing() const { return m_spacing; }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
-		virtual void init(xml::node& node);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
+		void init(xml::node& node) override;
 
 		/// The text's extent: the widest line by the font, and the lines'
 		/// height. The current size when there is no font or no text.
-		virtual Size getPreferredSize();
+		Size getPreferredSize() override;
 
 	protected:
 		/// Measures m_text with m_font, rounded up to whole pixels. False
@@ -58,6 +70,20 @@ namespace gui
 		const std::wstring& wideText();
 		std::wstring m_wtext;
 		std::string m_wtextSource;
+		/// wideText() as it is drawn in an area of this size: cut and ended
+		/// with an ellipsis where the label asks for that and the text does
+		/// not fit. The caller holds the label's Font::SpacingScope.
+		const std::wstring& fittedText(const Size& area);
+		TextOverflow m_overflow = OverflowClip;
+		// the last answer of fittedText and what it was made from
+		std::wstring m_fitted;
+		std::string m_fitSource;
+		Size m_fitArea;
+		TextFormatting m_fitFormat = LeftAligned;
+		const Font* m_fitFont = nullptr;
+		float m_fitSpacing = 0.f;
+		bool m_fitValid = false;
+		bool m_fitCut = false;
 		TextFormatting m_format;
 		float m_spacing;
 

@@ -16,9 +16,9 @@ namespace gui
 		virtual ~Progress();
 
 		static const char* GetType() { return "Progress"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
 		float getProgress() const { return m_progress; }
 		void setProgress(float val)
@@ -27,10 +27,10 @@ namespace gui
 			invalidate();
 		}
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 		/// Keeps its size in a layout: its text does not decide it.
-		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
+		Size getPreferredSize() override { return WindowBase::getPreferredSize(); }
 
 	protected:
 		float m_progress;
@@ -44,11 +44,11 @@ namespace gui
 		virtual ~ProgressBar();
 
 		static const char* GetType() { return "ProgressBar"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 	protected:
 		ImagesetPtr m_imgset;
@@ -72,11 +72,11 @@ namespace gui
 		virtual ~ImageBar(void);
 
 		static const char* GetType() { return "ImageBar"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 	protected:
 		ImagesetPtr m_imgset;

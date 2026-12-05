@@ -44,7 +44,7 @@ window_ptr WindowFactory::Create(const std::string& type, const std::string& nam
 	}
 	catch (...)
 	{
-		m_system.logEvent(log::warning, std::string("Factory: exception occerud while creating window ") + type);
+		m_system.logEvent(log::warning, std::string("Factory: exception occurred while creating window ") + type);
 		return window_ptr();
 	}
 }
@@ -59,7 +59,7 @@ WindowFactory::TypesList WindowFactory::getTypesList()
 	return types_list;
 }
 
-window_ptr RootCreator::Create(const std::string& name)
+window_ptr RootCreator::Create(const std::string& /*name*/)
 {
 	return m_system.getRootPtr();
 }

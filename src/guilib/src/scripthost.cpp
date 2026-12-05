@@ -334,7 +334,7 @@ bool ScriptSystem::Load(const std::string& script, const std::string& filename)
 	if (it == m_bytecode.end())
 	{
 		size_t size = 0;
-		char* bytecode = luau_compile(script.c_str(), script.length(), NULL, &size);
+		char* bytecode = luau_compile(script.c_str(), script.length(), nullptr, &size);
 		if (!bytecode)
 		{
 			m_error = "Can't compile LUA string: out of memory";
@@ -415,7 +415,7 @@ bool ScriptSystem::Load(const std::string& script, const std::string& filename)
 	return true;
 }
 
-bool ScriptSystem::Execute(const std::string& script, const std::string& filename)
+bool ScriptSystem::Execute(const std::string& /*script*/, const std::string& /*filename*/)
 {
 	m_error.clear();
 	int result = lua_pcall(m_state, 0, 0, 0);

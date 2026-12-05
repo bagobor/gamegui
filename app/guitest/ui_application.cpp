@@ -16,6 +16,23 @@
 
 using namespace gui;
 
+namespace
+{
+	/// The system clipboard, through GLFW.
+	struct GlfwClipboard : gui::clipboard
+	{
+		explicit GlfwClipboard(GLFWwindow* w) : window(w) {}
+		std::string getText() override
+		{
+			// GLFW reports "no text on the clipboard" as an error: not one of the GUI's
+			const char* text = glfwGetClipboardString(window);
+			return text ? text : "";
+		}
+		void setText(const std::string& text) override { glfwSetClipboardString(window, text.c_str()); }
+		GLFWwindow* window;
+	};
+}
+
 ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api, bool vsync, const std::string& scheme)
 	: BaseApplicationGLFW(w, h, title, api, vsync)
 	, m_data_dir(data_dir)
@@ -80,6 +97,12 @@ void ApplicationGUI::createGUISystem()
 		m_system.reset();
 	
 	m_system = std::make_shared<System>(*m_render, m_scheme, nullptr, *m_log);
+	// GLFW reports presses only: the library pairs them into double clicks
+	m_system->setDoubleClickTime(0.4f);
+	// A replay keeps the library's own clipboard: a test must not replace
+	// what the user has copied.
+	if (!m_replaying)
+		m_system->setClipboard(std::make_shared<GlfwClipboard>(window));
 
 	if(m_system)
 	{
@@ -118,6 +141,8 @@ void ApplicationGUI::update()
 	{
 		if (m_replaying)
 			stepScript();
+		else
+			pollGamepad((float)frameDt());
 		moveSlider();
 
 		// A replayed script counts frames, so the GUI clock follows them.
@@ -175,6 +200,78 @@ void ApplicationGUI::applyStill()
 }
 
 // The change lvgl_bench and cegui_bench time in their slider mode: one step of a 0-100% sweep.
+// The first gamepad steers the focus: the D-pad and the left stick step
+// from control to control, A accepts and B cancels. A direction that is
+// held steps again after 0.4 s and then eight times a second.
+void ApplicationGUI::pollGamepad(float elapsed)
+{
+	GLFWgamepadstate pad;
+	bool found = false;
+	for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST && !found; ++jid)
+		found = glfwJoystickIsGamepad(jid) && glfwGetGamepadState(jid, &pad);
+	if (!found)
+	{
+		// a pad that went away lets go of the buttons it held
+		m_padHeld = -1;
+		if (m_padAccept)
+			m_system->handleAction(gui::nav_accept, false);
+		if (m_padCancel)
+			m_system->handleAction(gui::nav_cancel, false);
+		m_padAccept = m_padCancel = false;
+		return;
+	}
+
+	const float x = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X];
+	const float y = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
+	const bool sideways = fabsf(x) > fabsf(y);
+	int way = -1;
+	if (pad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] || (sideways && x < -0.6f)) way = gui::nav_left;
+	else if (pad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] || (sideways && x > 0.6f)) way = gui::nav_right;
+	else if (pad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_UP] || (!sideways && y < -0.6f)) way = gui::nav_up;
+	else if (pad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] || (!sideways && y > 0.6f)) way = gui::nav_down;
+
+	bool step = false;
+	if (way != m_padHeld)
+	{
+		m_padHeld = way;
+		m_padRepeat = 0.4f;
+		step = way >= 0;
+	}
+	else if (way >= 0)
+	{
+		m_padRepeat -= elapsed;
+		if (m_padRepeat <= 0.f)
+		{
+			m_padRepeat = 0.125f;
+			step = true;
+		}
+	}
+	if (step)
+	{
+		// the first step takes the focus: with none the library leaves the pad to the game
+		if (!m_system->getWindowWithFocus())
+		{
+			m_system->focusNext();
+			m_system->showFocusMark(true);
+		}
+		else
+			m_system->handleNavigation((gui::nav_code)way);
+	}
+
+	const bool accept = pad.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS;
+	if (accept != m_padAccept)
+	{
+		m_padAccept = accept;
+		m_system->handleAction(gui::nav_accept, accept);
+	}
+	const bool cancel = pad.buttons[GLFW_GAMEPAD_BUTTON_B] == GLFW_PRESS;
+	if (cancel != m_padCancel)
+	{
+		m_padCancel = cancel;
+		m_system->handleAction(gui::nav_cancel, cancel);
+	}
+}
+
 void ApplicationGUI::moveSlider()
 {
 	if (!m_movingSlider)
@@ -192,7 +289,7 @@ void ApplicationGUI::moveSlider()
 void ApplicationGUI::render()
 {
 	if (m_render) {
-		m_render->setOriginalSize(gui::Size(width(), height()));
+		m_render->setOriginalSize(gui::Size(static_cast<float>(width()), static_cast<float>(height())));
 	}
 
 	if (m_system)
@@ -242,6 +339,9 @@ bool ApplicationGUI::loadInputScript(const std::string& filename)
 	m_scriptLine = 0;
 	m_scriptWait = 0;
 	m_replaying = true;
+	// a replay must not replace what the user has copied
+	if (m_system)
+		m_system->setClipboard(nullptr);
 	return true;
 }
 
@@ -296,7 +396,7 @@ bool ApplicationGUI::scriptTarget(std::istream& args, gui::point& out, std::stri
 		return false;
 	}
 
-	char* end = 0;
+	char* end = nullptr;
 	const float x = strtof(first.c_str(), &end);
 	if (end && !*end)
 	{
@@ -402,7 +502,24 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 		m_system->handle_event(e);
 		return true;
 	}
-	if (cmd == "key")
+	if (cmd == "dblclick")
+	{
+		// what a host with double clicks of its own sends: press, release,
+		// double click, release
+		gui::point pt;
+		if (!scriptTarget(args, pt, error))
+			return false;
+		sendMouseMove(pt);
+		sendMouseButton(gui::button_left, true);
+		sendMouseButton(gui::button_left, false);
+		gui::event e = {0};
+		e.type = gui::event_mouse | gui::mouse_dbclick;
+		e.mouse.button = gui::button_left;
+		m_system->handle_event(e);
+		sendMouseButton(gui::button_left, false);
+		return true;
+	}
+	if (cmd == "key" || cmd == "keydown" || cmd == "keyup")
 	{
 		// a letter or digit, one of the names below, or a key code
 		static const struct { const char* name; int key; } names[] = {
@@ -412,12 +529,15 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 			{ "LEFT", gui::EventArgs::K_LEFT }, { "RIGHT", gui::EventArgs::K_RIGHT },
 			{ "UP", gui::EventArgs::K_UP }, { "DOWN", gui::EventArgs::K_DOWN },
 			{ "HOME", gui::EventArgs::K_HOME }, { "END", gui::EventArgs::K_END },
+			{ "PAGEUP", gui::EventArgs::K_PRIOR }, { "PAGEDOWN", gui::EventArgs::K_NEXT },
+			{ "SHIFT", gui::EventArgs::K_SHIFT }, { "CONTROL", gui::EventArgs::K_CONTROL },
+			{ "ALT", gui::EventArgs::K_MENU }, { "WIN", gui::EventArgs::K_LWIN },
 		};
 
 		std::string name;
 		if (!(args >> name))
 		{
-			error = "key needs a key";
+			error = cmd + " needs a key";
 			return false;
 		}
 
@@ -425,6 +545,13 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
 			if (name == names[i].name)
 				key = names[i].key;
+		// the shortcut and the word modifier of the platform the script runs on
+		if (name == "COMMAND" || name == "WORD")
+		{
+			const unsigned int mod = name == "COMMAND" ? m_system->getCommandKey() : m_system->getWordKey();
+			key = mod == gui::WIN ? gui::EventArgs::K_LWIN
+				: mod == gui::MENU ? gui::EventArgs::K_MENU : gui::EventArgs::K_CONTROL;
+		}
 		if (!key && name.size() == 1 && isalnum((unsigned char)name[0]))
 			key = toupper((unsigned char)name[0]);
 		if (!key)
@@ -436,11 +563,17 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 		}
 
 		gui::event e = {0};
-		e.type = gui::event_keyboard | gui::event_key_down;
 		e.keyboard.key = (gui::EventArgs::Keys)key;
-		m_system->handle_event(e);
-		e.type = gui::event_keyboard | gui::event_key_up;
-		m_system->handle_event(e);
+		if (cmd != "keyup")
+		{
+			e.type = gui::event_keyboard | gui::event_key_down;
+			m_system->handle_event(e);
+		}
+		if (cmd != "keydown")
+		{
+			e.type = gui::event_keyboard | gui::event_key_up;
+			m_system->handle_event(e);
+		}
 		return true;
 	}
 	if (cmd == "text")
@@ -454,6 +587,63 @@ bool ApplicationGUI::runScriptLine(const std::string& line, std::string& error)
 			e.text.code = (unsigned char)text[i];
 			m_system->handle_event(e);
 		}
+		return true;
+	}
+
+	if (cmd == "compose")
+	{
+		// text an input method is composing at the caret; no text ends the composing
+		std::string text;
+		std::getline(args, text);
+		const size_t from = text.find_first_not_of(' ');
+		m_system->handleComposition(from == std::string::npos ? std::string() : text.substr(from));
+		return true;
+	}
+
+	if (cmd == "nav")
+	{
+		// a step of a pad, or its accept or cancel button pressed and let go
+		static const char* const names[] = { "left", "right", "up", "down", "accept", "cancel" };
+		std::string what;
+		args >> what;
+		int code = -1;
+		for (int i = 0; i < 6; ++i)
+			if (what == names[i])
+				code = i;
+		if (code < 0)
+		{
+			error = "nav needs left, right, up, down, accept or cancel";
+			return false;
+		}
+		if (code <= gui::nav_down)
+			m_system->handleNavigation((gui::nav_code)code);
+		else
+		{
+			m_system->handleAction((gui::nav_code)code, true);
+			m_system->handleAction((gui::nav_code)code, false);
+		}
+		return true;
+	}
+
+	if (cmd == "touch")
+	{
+		// a finger: down, move, up or cancel, at a window or at x y
+		std::string what;
+		args >> what;
+		gui::touch_phase phase;
+		if (what == "down") phase = gui::touch_began;
+		else if (what == "move") phase = gui::touch_moved;
+		else if (what == "up") phase = gui::touch_ended;
+		else if (what == "cancel") phase = gui::touch_cancelled;
+		else
+		{
+			error = "touch needs down, move, up or cancel";
+			return false;
+		}
+		gui::point pt;
+		if (!scriptTarget(args, pt, error))
+			return false;
+		m_system->handleTouch(0, phase, pt.x, pt.y);
 		return true;
 	}
 

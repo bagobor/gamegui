@@ -57,46 +57,50 @@ namespace gui
 		}
 	}
 
-	size_t getNextTokenLength(const std::string& text, size_t start_idx, bool& isWhiteSpace)
+	// The length of the token at start_idx: a run of whitespace or a run of
+	// anything else, a word. Lines break between tokens.
+	static size_t getNextTokenLength(const std::string& text, size_t start_idx, bool& isWhiteSpace)
 	{
-		size_t pos = text.find_first_of(" \n\t\r", start_idx);
+		static const char* const whitespace = " \n\t\r";
+		if (start_idx >= text.length())
+			return 0;
+		isWhiteSpace = text.find_first_of(whitespace, start_idx) == start_idx;
+		const size_t end = isWhiteSpace
+			? text.find_first_not_of(whitespace, start_idx)
+			: text.find_first_of(whitespace, start_idx);
+		return (end == std::string::npos ? text.length() : end) - start_idx;
+	}
 
-		// handle case where no more whitespace exists (so this is last token)
-		if (pos == std::string::npos)
+	// How much of the word text[pos, pos + len) fits in 'room': bytes, cut
+	// between characters (never inside a surrogate pair or a letter and its
+	// marks), and one character at least. 'width' is how wide that is.
+	static size_t fitWord(Font& font, const std::string& text, size_t pos, size_t len, float room, float& width)
+	{
+		const std::wstring wide = UTF8ToUTF16(text.substr(pos, len));
+		const std::vector<bool> bounds = graphemeBounds(wide);
+		size_t fit = 0;
+		width = 0.f;
+		for (size_t end = 1; end <= wide.length(); ++end)
 		{
-			return (text.length() - start_idx);
+			if (!bounds[end])
+				continue;
+			const float w = font.getTextExtent(wide.substr(0, end));
+			if (fit && w > room)
+				break;
+			fit = end;
+			width = w;
+			if (w > room)
+				break;
 		}
-		// handle 'delimiter' token cases
-		else if ((pos - start_idx) == 0)
-		{
-			size_t wstart = start_idx + 1;
-			size_t wstop = start_idx + 1;
-			do
-			{
-				wstart = wstop;
-				wstop = text.find_first_of(" \n\t\r", wstart);
-				if(wstop == wstart)
-					break;
-			}
-			while(wstop - wstart <= 1);
-			
-			isWhiteSpace = true;
-
-			return wstart - start_idx;
-		}
-		else
-		{
-			return (pos - start_idx);
-		}
-
+		return UTF16ToUTF8(wide.substr(0, fit)).length();
 	}
 
 	MarkupBase::MarkupBase(System& sys, const std::string& name) :
 		Label(sys, name),
 		m_textSpacing(1.2f),
 		m_listSpacing(2.0f),
-		m_minWidth(40.f),
 		m_margin(4.f, 4.f, 4.f, 4.f),
+		m_minWidth(40.f),
 		m_parser(sys)
 	{
 	}
@@ -232,11 +236,23 @@ namespace gui
 					if(pos + nextTokenLen > last)
 						nextTokenLen = last - pos;
 
+					if(nextTokenLen == 0)
+						break;
+
 					float xlen = tv->font->getTextExtent(m_text.substr(pos, nextTokenLen));
 
-					// if text isn't fit anyway (and must be alone on a string)
-					if(xlen > maxwidth && wordcount == 0)
-						xlen = maxwidth - xpos;
+					// A word wider than a whole line is cut: what fits of it
+					// stays on this line and the rest goes on to the next,
+					// where it is looked at again.
+					if(!white && wordcount == 0 && xlen > maxwidth)
+					{
+						float part = 0.f;
+						pos += fitWord(*tv->font, m_text, pos, nextTokenLen, maxwidth - xpos, part);
+						xpos += part;
+						wordcount++;
+						textChunk->area.m_right = xpos;
+						continue;
+					}
 
 					if(xpos + xlen > maxwidth)
 					{
@@ -637,7 +653,7 @@ namespace gui
 		std::for_each(p->masked.begin(), p->masked.end(), hoversetter(status));
 	}
 
-	void MarkupText::setTooltipHover(TooltipArea* p)
+	void MarkupText::setTooltipHover(TooltipArea* /*p*/)
 	{
 	}
 

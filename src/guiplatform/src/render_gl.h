@@ -25,9 +25,9 @@ struct gpu_buffer {
 
 struct vertex_buffer : public gpu_buffer {
 private:
-	explicit vertex_buffer(size_t size, void* vb_data = 0, bool is_dynamic = false);
+	explicit vertex_buffer(size_t size, void* vb_data = nullptr, bool is_dynamic = false);
 public:
-	static vb_ptr create(size_t size, void* data = 0, bool is_dynamic = false);
+	static vb_ptr create(size_t size, void* data = nullptr, bool is_dynamic = false);
 	
 	void update(size_t size, void* vb_data, bool is_dynamic = false);
 	void bind();
@@ -36,16 +36,16 @@ public:
 
 struct index_buffer : public gpu_buffer {
 private:
-	explicit index_buffer(size_t size, void* ib_data = 0);
+	explicit index_buffer(size_t size, void* ib_data = nullptr);
 public:
-	static ib_ptr create(size_t size, void* data = 0);
+	static ib_ptr create(size_t size, void* data = nullptr);
 
 	void update(size_t size, void* ib_data);
 	void bind();
 	void unbind();
 };
 
-struct vertex_atrib {
+struct vertex_attrib {
 	const char* name;
 	int size;
 	GLenum type;
@@ -56,9 +56,9 @@ struct vertex_atrib {
 
 struct mesh {
 protected:
-	explicit mesh(const vertex_atrib* va, vb_ptr vb = vb_ptr(), ib_ptr ib = ib_ptr());
+	explicit mesh(const vertex_attrib* va, vb_ptr vb = vb_ptr(), ib_ptr ib = ib_ptr());
 public:
-	static mesh_ptr create(const vertex_atrib* va, vb_ptr vb = vb_ptr(), ib_ptr ib = ib_ptr());
+	static mesh_ptr create(const vertex_attrib* va, vb_ptr vb = vb_ptr(), ib_ptr ib = ib_ptr());
 
 	enum draw_mode_t {
 		Points = 1, Lines = 2, Triangles = 3
@@ -77,7 +77,7 @@ public:
 	gpu_program_ptr shader;
 
 	platform_handle vdecl; //vao
-	std::vector<vertex_atrib> m_atribs;
+	std::vector<vertex_attrib> m_attribs;
 };
 
 struct gpu_program {

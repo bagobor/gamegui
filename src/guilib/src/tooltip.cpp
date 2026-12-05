@@ -14,19 +14,6 @@ namespace gui
 	{
 	}
 
-	namespace
-	{
-		struct seeker
-		{
-			const WindowBase* m_ptr;
-			seeker(const WindowBase* ptr) : m_ptr(ptr){}
-			bool operator()(window_ptr obj) 
-			{
-				return obj ? (obj.get() == m_ptr) : false;
-			}
-		};
-	}
-
 	void Tooltip::rise()
 	{
 		if (getDisableRise() || !m_parent) return;

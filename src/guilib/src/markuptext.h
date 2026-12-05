@@ -23,7 +23,7 @@ namespace gui
 			TextLine*		parent;
 			mutable std::string		wideSource;
 			mutable std::wstring	wide;
-			Text() : area(0.f, 0.f, 0.f, 0.f), start(0), len(0), col(1.f, 1.f, 1.f), selected(false), selcol(1.f, 1.f, 1.f), parent(0) {}
+			Text() : area(0.f, 0.f, 0.f, 0.f), start(0), len(0), col(1.f, 1.f, 1.f), selected(false), selcol(1.f, 1.f, 1.f), parent(nullptr) {}
 
 			/// The chunk's characters, len bytes of the text from at, as the
 			/// font draws them. Converted when the bytes under the chunk
@@ -83,7 +83,7 @@ namespace gui
 			size_t				tooltip;
 			std::vector<TextPtr>	masked;
 			std::vector<ImagePtr>	maskedimg;
-			TooltipArea() : tooltip(0), parent(0) {}
+			TooltipArea() : parent(nullptr), tooltip(0) {}
 
 			bool isEmpty() const { return masked.empty() && maskedimg.empty(); }
 		};
@@ -97,7 +97,7 @@ namespace gui
 			size_t			id;
 			std::vector<TextPtr>	masked;
 			std::vector<ImagePtr>	maskedimg;
-			LinkArea() : id(0), parent(0) {}
+			LinkArea() : parent(nullptr), id(0) {}
 
 			bool isEmpty() { return masked.empty() && maskedimg.empty(); }
 		};
@@ -109,18 +109,18 @@ namespace gui
 		virtual ~MarkupBase();
 
 		static const char* GetType() { return "MarkupBase"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void setText(const std::string& text);
+		void setText(const std::string& text) override;
 
-		virtual bool onLoad();
-		virtual void init(xml::node& node);
-		virtual bool onSized(bool update = true);
+		bool onLoad() override;
+		void init(xml::node& node) override;
+		bool onSized(bool update = true) override;
 
 		/// Keeps its size in a layout: its text does not decide it.
-		virtual Size getPreferredSize() { return WindowBase::getPreferredSize(); }
+		Size getPreferredSize() override { return WindowBase::getPreferredSize(); }
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
 		virtual void clear();
 
@@ -151,17 +151,17 @@ namespace gui
 		virtual ~MarkupText(void);
 
 		static const char* GetType() { return "MarkupText"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual bool onMouseMove();
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
-		virtual bool onMouseEnter();
-		virtual bool onMouseLeave();
+		bool onMouseMove() override;
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onMouseEnter() override;
+		bool onMouseLeave() override;
 
-		virtual void clear();
+		void clear() override;
 
 	protected:
-		MarkupText& operator=(const MarkupText& rhs) {rhs;}
+		MarkupText& operator=(const MarkupText&) = delete;
 		template<typename T>
 		bool isHitChunk(T* p, point& pt);
 		void setHovered(LinkArea* p, bool status);

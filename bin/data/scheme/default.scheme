@@ -13,8 +13,13 @@
 	     the same on the menu row under the cursor (it is marked by a state
 	     layer, not by a colour), "inverse on surface" on the dark tooltip.
 	     Windows and scripts ask for them by name (gui:schemeColor). -->
+	<!-- The mark round the control that has the keyboard focus, shown while
+	     the keyboard is in use: an image of the skin, drawn this far outside
+	     the control. -->
+	<FocusMark Image="FocusMark" outset="3" />
 	<Colors>
 		<Color name="text" value="0.110 0.110 0.110 1" />
+		<Color name="placeholderText" value="0.110 0.110 0.110 0.5" />
 		<Color name="captionText" value="1 1 1 1" />
 		<Color name="menuText" value="0.110 0.110 0.110 1" />
 		<Color name="menuSelectedText" value="0.110 0.110 0.110 1" />

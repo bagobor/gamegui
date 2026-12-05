@@ -17,33 +17,33 @@ namespace gui
 {
 
 WindowBase::WindowBase(System& sys, const std::string& name) : 
-	m_system(sys),
+	TreeNode<WindowBase>(name),
+	ScriptObject<WindowBase>(sys.getScriptSystem()),
+	m_suspended(false),
+	m_area(0.f, 0.f, 1.f, 1.f),
+	m_alignmentRect(0.f, 0.f, 0.f, 0.f),
+	m_alignment(0),
+	m_stickRect(0.f, 0.f, 0.f, 0.f),
+	m_stick(0),
 	m_visible(true),
 	m_enabled(true),
-	m_area(0.f, 0.f, 1.f, 1.f),
 	m_userData(0),
-	m_focus(false),
-	m_tabstop(false),
-	m_ignoreInputEvents(false),
 	m_alwaysOnTop(false),
+	m_focus(false),
+	m_ignoreInputEvents(false),
+	m_tabstop(false),
 	m_draggable(false),
 	m_acceptDrop(false),
-	m_customDraw(false),
 	m_tooltip(false),
 	m_unsubscribePending(false),
-	m_alignmentRect(0.f, 0.f, 0.f, 0.f),
+	m_customDraw(false),
 	m_invalidated(true),
-	m_alignment(0),
-	m_stick(0),
-	m_stickRect(0.f, 0.f, 0.f, 0.f),
-	m_afterRenderCallback(nullptr),
-	m_suspended(false),
 	m_disableRise(false),
 	m_layoutSolvedSize(-1.f, -1.f),
 	m_layoutAppliedSize(-1.f, -1.f),
 	m_notifyingLayout(false),
-	ScriptObject<WindowBase>(sys.getScriptSystem()),
-	TreeNode<WindowBase>(name)
+	m_system(sys),
+	m_afterRenderCallback(nullptr)
 {
 	m_backColor = Color(1.f, 1.f, 1.f);
 	m_foreColor = sys.getSchemeColor("text", Color(0.f, 0.f, 0.f));
@@ -97,6 +97,65 @@ void WindowBase::moveToFront(WindowBase* child)
 	}
 }
 
+
+void WindowBase::setEnabled(bool enable)
+{
+	if (m_enabled == enable)
+		return;
+	m_enabled = enable;
+	setStateBits(State::Disabled, !enable);
+	invalidate();
+	if (enable)
+		return;
+	// what the window, or one inside it, was in the middle of ends here
+	WindowBase* focus = m_system.getWindowWithFocus();
+	if (focus && (focus == this || focus->isChildrenOf(this)))
+		m_system.queryInputFocus(nullptr);
+	WindowBase* capture = m_system.getCaptureWindow();
+	if (capture && (capture == this || capture->isChildrenOf(this)))
+		m_system.queryCaptureInput(nullptr);
+}
+
+const std::string& WindowBase::getFocusLink(int direction) const
+{
+	static const std::string none;
+	if (!m_focusLinks || direction < 0 || direction > 3)
+		return none;
+	return (*m_focusLinks)[direction];
+}
+
+void WindowBase::setFocusLink(int direction, const std::string& name)
+{
+	if (direction < 0 || direction > 3)
+		return;
+	if (!m_focusLinks)
+	{
+		if (name.empty())
+			return;
+		m_focusLinks = std::make_shared<std::array<std::string, 4> >();
+	}
+	(*m_focusLinks)[direction] = name;
+}
+
+bool WindowBase::isEnabled() const
+{
+	for (const WindowBase* w = this; w; w = w->getParent())
+		if (!w->m_enabled)
+			return false;
+	return true;
+}
+
+float WindowBase::shownOpacity() const
+{
+	if (drawsDisabledLook())
+		return 1.f;
+	// how far towards disabled the window has come
+	const float w = m_enabledFade.weight();
+	const float disabled = m_enabledFade.to() == 1 ? w : 1.f - w;
+	if (disabled <= 0.f)
+		return 1.f;
+	return 1.f + (m_system.getWindowManager().getDisabledOpacity() - 1.f) * disabled;
+}
 
 void WindowBase::rise()
 {
@@ -325,13 +384,13 @@ void WindowBase::checkLayoutSize()
 	}
 }
 
-void WindowBase::onChildAdd(node_ptr& node)
+void WindowBase::onChildAdd(node_ptr& /*node*/)
 {
 	invalidateLayout();
 	invalidate();
 }
 
-void WindowBase::onChildRemove(node_ptr& node)
+void WindowBase::onChildRemove(node_ptr& /*node*/)
 {
 	invalidateLayout();
 	invalidate();
@@ -575,6 +634,14 @@ bool WindowBase::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState st
 	callHandler(&k);
 	return k.handled; 
 }
+bool WindowBase::arrowKeyAsStep(EventArgs::Keys key, EventArgs::ButtonState state, bool& used)
+{
+	if (!m_system.getArrowKeyNavigation() || key < EventArgs::K_LEFT || key > EventArgs::K_DOWN)
+		return false;
+	// the step is taken as the key goes down, as a pad's is
+	used = state == EventArgs::Down && onNavigate(key);
+	return true;
+}
 bool WindowBase::onCaptureGained(void)
 {
 	EventArgs a;
@@ -612,7 +679,7 @@ bool WindowBase::onFocusGained(void)
 	callHandler(&a);
 	return a.handled; 
 }
-bool WindowBase::onFocusLost(WindowBase* newFocus)
+bool WindowBase::onFocusLost(WindowBase* /*newFocus*/)
 {
 	EventArgs a;
 	a.name = "On_FocusLost";
@@ -798,8 +865,10 @@ bool WindowBase::onTick(float delta)
 {
 	if (m_animationTick)
 	{
-		const bool was = m_transition.isRunning();
-		if (!m_transition.advance(delta))
+		const bool was = m_transition.isRunning() || m_enabledFade.isRunning();
+		const bool look = m_transition.advance(delta);
+		const bool fade = m_enabledFade.advance(delta);
+		if (!look && !fade)
 			stopAnimationTick();
 		if (was)
 			invalidate();
@@ -939,7 +1008,11 @@ void WindowBase::init(xml::node& node)
 	{
 		m_visible = StringToBool(setting.first_child().value());
 	}
-	
+
+	setting = node("Enabled");
+	if(!setting.empty())
+		m_enabled = StringToBool(setting.first_child().value());
+
 	setting = node("Align");
 	if(!setting.empty())
 	{
@@ -1014,6 +1087,18 @@ void WindowBase::init(xml::node& node)
 	if(!setting.empty())
 	{
 		m_acceptDrop = StringToBool(setting.first_child().value());
+	}
+	setting = node("TabIndex");
+	if(!setting.empty())
+	{
+		m_tabIndex = atoi(setting.first_child().value());
+	}
+	static const char* const links[] = { "FocusLeft", "FocusRight", "FocusUp", "FocusDown" };
+	for (int i = 0; i < 4; ++i)
+	{
+		setting = node(links[i]);
+		if (!setting.empty())
+			setFocusLink(i, setting.first_child().value());
 	}
 	setting = node("AlwaysOnTop");
 	if(!setting.empty())
@@ -1198,7 +1283,27 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	if (m_lastDrawn + 1 != drawCount)
 		m_visualKnown = false;
 	m_lastDrawn = drawCount;
+	const bool firstLook = !m_visualKnown;
 	syncVisualState();
+	// the same for being enabled or not: the window fades between the two
+	{
+		const int disabled = isEnabled() ? 0 : 1;
+		if (firstLook)
+		{
+			m_enabledFade.setDuration(m_transition.getDuration());
+			m_enabledFade.setEasing(m_transition.getEasing());
+			m_enabledFade.finish();
+			m_enabledFade.change(disabled, disabled);
+		}
+		else if (disabled != m_enabledFade.to())
+		{
+			if (m_enabledFade.change(m_enabledFade.to(), disabled))
+				startAnimationTick();
+			invalidate();
+		}
+	}
+	const float outerAlpha = renderer.getAlphaScale();
+	renderer.setAlphaScale(shownOpacity());
 
 	// Nothing of a window shows when its rectangle is clipped away, unless
 	// its text effects reach back into the clip from outside it. The
@@ -1209,6 +1314,7 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	else
 		m_drawCache.clear();
 	m_invalidated = false;
+	renderer.setAlphaScale(outerAlpha);
 
 	auto pos = destrect.getPosition();
 	for (auto& child : m_children)
@@ -1233,6 +1339,47 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 	m_system.getRenderer().setBleedClip(outerBleedClip);
 }
 
+// What the window draws, and round it the scheme's focus mark while it has
+// the keyboard focus and the keyboard is in use. The mark lies outside the
+// window, so it is let past the window's clip the way a skin's shadow is.
+void WindowBase::renderWithMark(const Rect& dest, const Rect& clip)
+{
+	render(dest, clip);
+
+	if (!m_focus || !m_system.isFocusMarkShown() || m_system.getWindowWithFocus() != this || drawsFocusLook())
+		return;
+	const WindowManager::FocusMark& mark = m_system.getWindowManager().getFocusMark();
+	if (!mark.image)
+		return;
+
+	Renderer& r = m_system.getRenderer();
+	const float out = mark.outset;
+	const Rect area = focusMarkArea(dest);
+	const Rect box(area.m_left - out, area.m_top - out, area.m_right + out, area.m_bottom + out);
+	const Rect markClip = out > 0.f ? r.applyBleed(Rect(out, out, out, out), dest, clip) : clip;
+	const Color white(1.f, 1.f, 1.f, 1.f);
+	if (mark.spacing <= 0.f)
+	{
+		r.draw(*mark.image, box, 1.f, markClip, white, ImageOps::Stretch, ImageOps::Stretch);
+		return;
+	}
+
+	// a dotted line: the image at its own size, along the four sides
+	const Size dot = mark.image->size();
+	const float right = box.m_right - dot.width;
+	const float bottom = box.m_bottom - dot.height;
+	for (float x = box.m_left; x <= right; x += mark.spacing)
+	{
+		r.draw(*mark.image, Rect(point(x, box.m_top), dot), 1.f, markClip, white, ImageOps::Stretch, ImageOps::Stretch);
+		r.draw(*mark.image, Rect(point(x, bottom), dot), 1.f, markClip, white, ImageOps::Stretch, ImageOps::Stretch);
+	}
+	for (float y = box.m_top + mark.spacing; y < bottom; y += mark.spacing)
+	{
+		r.draw(*mark.image, Rect(point(box.m_left, y), dot), 1.f, markClip, white, ImageOps::Stretch, ImageOps::Stretch);
+		r.draw(*mark.image, Rect(point(right, y), dot), 1.f, markClip, white, ImageOps::Stretch, ImageOps::Stretch);
+	}
+}
+
 void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 {
 	Renderer& renderer = m_system.getRenderer();
@@ -1240,7 +1387,7 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 	if (mode == System::DrawCacheOff || !renderer.isQueueingEnabled())
 	{
 		m_system.countDrawnWindow(false);
-		render(destrect, cliprect);
+		renderWithMark(destrect, cliprect);
 		return;
 	}
 
@@ -1256,6 +1403,7 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 	key.from = shownFrom();
 	key.to = shownTo();
 	key.weight = shownWeight();
+	key.opacity = renderer.getAlphaScale();
 	key.generation = renderer.drawCacheGeneration();
 
 	// a window with CacheDraw off renders every frame, still into its cache:
@@ -1272,7 +1420,7 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 		fresh.bounds = m_drawCache.bounds;
 		fresh.valid = true;
 		const Renderer::Capture outer = renderer.beginCapture(fresh);
-		render(destrect, cliprect);
+		renderWithMark(destrect, cliprect);
 		if (renderer.endCapture(outer))
 		{
 			m_system.reportDrawCacheMismatch(*this, m_drawCache.count, fresh.count);
@@ -1290,7 +1438,7 @@ void WindowBase::drawSelf(const Rect& destrect, const Rect& cliprect)
 	{
 		m_system.countDrawnWindow(false);
 		const Renderer::Capture outer = renderer.beginCapture(m_drawCache);
-		render(destrect, cliprect);
+		renderWithMark(destrect, cliprect);
 		renderer.endCapture(outer);
 		m_drawCache.key = key;
 	}
@@ -1321,7 +1469,7 @@ point WindowBase::transformToRootCoord(const point& local)
 	return out;
 }
 
-void WindowBase::subscribeNamedEvent(std::string name, WindowBase* sender, luabridge::LuaRef script_callback)
+void WindowBase::subscribeNamedEvent(std::string name, WindowBase* source, luabridge::LuaRef script_callback)
 {
 	//if (!script_callback) return;
 	//luabind::call_function<void>(std::ref(script_callback));
@@ -1330,18 +1478,18 @@ void WindowBase::subscribeNamedEvent(std::string name, WindowBase* sender, luabr
 	if (name.empty()) return;
 
 	// subscribing a name again replaces its handler
-	NamedEventEntry entry = std::make_pair(name, sender);
+	NamedEventEntry entry = std::make_pair(name, source);
 	m_scriptevents.insert_or_assign(entry, script_callback);
 
 	// support for a script events
-	subscribe<events::NamedEvent, WindowBase> (&WindowBase::onNamedEvent, sender);
+	subscribe<events::NamedEvent, WindowBase> (&WindowBase::onNamedEvent, source);
 }
 
-void WindowBase::unsubscribeNamedEvent(std::string name, WindowBase* sender)
+void WindowBase::unsubscribeNamedEvent(std::string name, WindowBase* source)
 {
 	if (name.empty()) return;
 
-	NamedEventEntry entry = std::make_pair(name, sender);
+	NamedEventEntry entry = std::make_pair(name, source);
 	NamedEventsMap::iterator it = m_scriptevents.find(entry);
 	if (it == m_scriptevents.end()) return;
 
@@ -1350,9 +1498,9 @@ void WindowBase::unsubscribeNamedEvent(std::string name, WindowBase* sender)
 	// One subscription carries every name from a sender (nullptr: from any
 	// sender): it goes with the last of them.
 	for (const auto& left : m_scriptevents)
-		if (left.first.second == sender)
+		if (left.first.second == source)
 			return;
-	unsubscribe<events::NamedEvent>(sender);
+	unsubscribe<events::NamedEvent>(source);
 }
 
 void WindowBase::sendNamedEvent(std::string name)

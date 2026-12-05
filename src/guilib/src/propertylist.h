@@ -29,7 +29,7 @@ namespace gui
 		virtual ~PropertyList();
 
 		static const char* GetType() { return "PropertyList"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
 		/// The window to show; null clears the list. The list keeps no
 		/// ownership: a target that is destroyed leaves it empty.
@@ -56,7 +56,7 @@ namespace gui
 		/// property does not take the text.
 		bool setValue(const std::string& property, const std::string& text);
 
-		virtual void init(xml::node& node);
+		void init(xml::node& node) override;
 
 	protected:
 		struct Row

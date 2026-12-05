@@ -10,9 +10,9 @@ namespace gui
 		DragContainer(System& sys, const std::string& name = std::string());
 
 		static const char* GetType() { return "DragContainer"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual void rise();
+		void rise() override;
 
 		void update(WindowBase* target, const point& pt);
 		

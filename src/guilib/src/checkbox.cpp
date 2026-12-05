@@ -13,11 +13,11 @@ namespace gui
 {
 	Checkbox::Checkbox(System& sys, const std::string& name):
 		Label(sys, name),
-		m_imgChecked(0),
-		m_imgUnchecked(0),
 		m_checked(false),
 		m_hovered(false),
-		m_pushed(false)
+		m_pushed(false),
+		m_imgUnchecked(nullptr),
+		m_imgChecked(nullptr)
 	{
 		m_imgUncheckedHovered = nullptr;
 		m_imgCheckedHovered = nullptr;
@@ -79,7 +79,7 @@ namespace gui
 		else if (m_pushed)
 		{
 			m_pushed = false;
-			m_system.queryCaptureInput(0);
+			m_system.queryCaptureInput(nullptr);
 
 			const bool toggled = isCursorInside();
 			if (toggled)
@@ -95,6 +95,19 @@ namespace gui
 		}
 		invalidate();
 		return true;
+	}
+
+	// The press was taken away (a finger went on to scroll, the box was
+	// disabled): a release that comes later toggles nothing.
+	bool Checkbox::onCaptureLost(void)
+	{
+		if (m_pushed)
+		{
+			m_pushed = false;
+			syncStateBits();
+			invalidate();
+		}
+		return Label::onCaptureLost();
 	}
 
 	bool Checkbox::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
@@ -120,8 +133,9 @@ namespace gui
 				invalidate();
 			}
 			return true;
+		default:
 			break;
-		};
+		}
 		return false;
 	}
 
@@ -169,7 +183,6 @@ namespace gui
 		
 		Rect desttext(finalRect);
 		desttext.m_left += offset + TextSpacing;
-		Color result = m_hovered || m_focus ? Color(1.f, 0.7f, 0.7f) : m_backColor;
 
 		Label::render(desttext, finalClip);	
 	}

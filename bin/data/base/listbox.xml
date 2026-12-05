@@ -3,6 +3,7 @@
 	<Properties>		
 		<Font>Default</Font>
 		<Visible>true</Visible>
+		<TabStop>true</TabStop>
 		<HasFrame>true</HasFrame>
 		<!-- rows sit inside the frame, clear of its rounded corners -->
 		<Borders>8 6 8 6</Borders>

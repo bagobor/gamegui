@@ -77,7 +77,7 @@ public:
 
 	bool isFinished() override;
 
-	bool isInitialized() const { return m_system != 0; }
+	bool isInitialized() const { return m_system != nullptr; }
 
 	bool handleMouseMove(int x, int y);
 	bool handleMouseWheel(int diff);
@@ -88,18 +88,18 @@ public:
 	void load(const std::string& xml);
 
 	// from BaseApplicationGLFW
-	void onMousebutton(int button, int action);
-	void onMousepos(int x, int y);
-	void onMousewheel(int delta);
-	void onKey(int key, int action);
-	void onChar(unsigned int codepoint);
-	void onFocus(bool focused);
+	void onMousebutton(int button, int action) override;
+	void onMousepos(int x, int y) override;
+	void onMousewheel(int delta) override;
+	void onKey(int key, int action) override;
+	void onChar(unsigned int codepoint) override;
+	void onFocus(bool focused) override;
 
 protected:
-	virtual void onWindowSize(int w, int h);
+	void onWindowSize(int w, int h) override;
 
-	void update();
-	void render();
+	void update() override;
+	void render() override;
 	bool updateBeforeFrame() const override { return m_skipUnchanged && !m_replaying && !m_checkFormats; }
 	bool frameUnchanged() const override;
 	void benchmarkStarted() override;
@@ -122,7 +122,7 @@ protected:
 	// const reference between releases; whichever the base class declares,
 	// one of these overrides it.
 	void handleFileAction(efsw::WatchID watchid, const std::string& dir, const std::string& filename, efsw::Action action, std::string oldFilename);
-	void handleFileAction(efsw::WatchID watchid, const std::string& dir, const std::string& filename, efsw::Action action, const std::string& oldFilename);
+	void handleFileAction(efsw::WatchID watchid, const std::string& dir, const std::string& filename, efsw::Action action, const std::string& oldFilename) override;
 	void onFileAction(const std::string& dir, const std::string& filename, const std::string& oldFilename, efsw::Action action);
 
 protected:
@@ -151,6 +151,13 @@ protected:
 	unsigned m_scriptWait;
 	unsigned m_scriptFailures;
 	bool m_replaying;
+
+	// the first gamepad steers the focus
+	void pollGamepad(float elapsed);
+	int m_padHeld = -1;			// the direction held, a gui::nav_code, or -1
+	float m_padRepeat = 0.f;	// seconds until a held direction steps again
+	bool m_padAccept = false;
+	bool m_padCancel = false;
 	std::string m_pendingShot;
 
 	struct FormatSwatch

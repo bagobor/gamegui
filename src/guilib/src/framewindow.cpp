@@ -14,13 +14,13 @@ namespace gui
 {
 	FrameWindow::FrameWindow(System& sys, const std::string& name) :
 		Panel(sys, name),
-		m_captionLeftImg(0),
-		m_captionRightImg(0),
-		m_captionBackImg(0),
+		m_captionColor(sys.getSchemeColor("captionText", Color(0.f, 0.f, 0.f))),
+		m_captionLeftImg(nullptr),
+		m_captionRightImg(nullptr),
+		m_captionBackImg(nullptr),
 		m_tracking(false),
 		m_movable(true),
-		m_clampToScreen(true),
-		m_captionColor(sys.getSchemeColor("captionText", Color(0.f, 0.f, 0.f)))
+		m_clampToScreen(true)
 	{
 	}
 
@@ -96,7 +96,7 @@ namespace gui
 		else
 		{
 			if(m_tracking)
-				m_system.queryCaptureInput(0);
+				m_system.queryCaptureInput(nullptr);
 
 			m_tracking = false;
 		}
@@ -234,10 +234,10 @@ namespace gui
 		if(!frame.empty())
 		{
 			std::string setname = frame["imageset"].value();
-			m_imgset = m_system.getWindowManager().loadImageset(setname);
-			if(m_imgset)
+			m_captionImgset = m_system.getWindowManager().loadImageset(setname);
+			if(m_captionImgset)
 			{
-				const Imageset& set = *m_imgset;
+				const Imageset& set = *m_captionImgset;
 				m_captionBackImg = set[frame("Background")["Image"].value()];
 				m_captionLeftImg = set[frame("Left")["Image"].value()];
 				m_captionRightImg = set[frame("Right")["Image"].value()];

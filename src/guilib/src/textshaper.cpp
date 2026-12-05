@@ -271,7 +271,7 @@ namespace gui
 			for (unsigned int size = ppem; !decoded && size > 1; --size)
 				decoded = read(size - 1);
 			// the box of the picture that was read: 'sized' still asks for it
-			hb_glyph_extents_t extents;
+			hb_glyph_extents_t extents = {};
 			const bool boxed = decoded && hb_font_get_glyph_extents(sized, glyph, &extents);
 			hb_font_destroy(sized);
 			if (boxed)
@@ -455,14 +455,15 @@ namespace gui
 		}
 
 		const bool wrap = wrap_width > 0.f;
-		skb_attribute_t attributes[3] = {
+		skb_attribute_t attributes[4] = {
 			skb_attribute_make_font_size(m_emSize),
 			skb_attribute_make_horizontal_align(SKB_ALIGN_LEFT),
 			skb_attribute_make_text_wrap(wrap ? SKB_WRAP_WORD_CHAR : SKB_WRAP_NONE),
+			skb_attribute_make_letter_spacing(m_letterSpacing),
 		};
 		skb_attribute_set_t layout_attributes = {};
 		layout_attributes.attributes = attributes;
-		layout_attributes.attributes_count = 3;
+		layout_attributes.attributes_count = m_letterSpacing != 0.f ? 4 : 3;
 
 		skb_layout_params_t params = {};
 		params.font_collection = m_collection;
