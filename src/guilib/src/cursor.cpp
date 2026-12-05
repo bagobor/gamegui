@@ -24,7 +24,7 @@ void Cursor::setPosition(point pt)
 
 point Cursor::getPosition() const
 {	
-	auto vp = m_render.renderDeivce().getViewport();
+	auto vp = m_render.renderDevice().getViewport();
 	//Size vp = m_render.getViewportSize();
 	//if(m_render.isAutoScale() && vp.width && vp.height)
 	//{

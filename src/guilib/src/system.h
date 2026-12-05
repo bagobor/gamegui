@@ -83,7 +83,7 @@ namespace gui
 		virtual data_ptr load_binary(const std::string& filename) = 0;
 
 		const std::string& get_root_dir(size_t root_index);
-		// depricated
+		// deprecated
 		const std::string& root() { return get_root_dir(0); }
 
 	protected:
@@ -180,7 +180,7 @@ namespace gui
 		bool handle_event(event e);
 
 		bool isSysKeyPressed(unsigned int key);
-		size_t GetSystemKeys() { return m_sytemkeys; }
+		size_t GetSystemKeys() { return m_systemkeys; }
 
 		/// The modifier that makes a shortcut (select all, copy, paste) and
 		/// the one that moves the caret by words, each one of sys_keys.
@@ -191,8 +191,8 @@ namespace gui
 		unsigned int getWordKey() const { return m_wordKey; }
 		/// Control held together with Alt is no shortcut: that is how
 		/// Windows and browsers report AltGr, which types characters.
-		bool isCommandKeyPressed() const { return (m_sytemkeys & m_commandKey) != 0 && !isAltGr(m_commandKey); }
-		bool isWordKeyPressed() const { return (m_sytemkeys & m_wordKey) != 0 && !isAltGr(m_wordKey); }
+		bool isCommandKeyPressed() const { return (m_systemkeys & m_commandKey) != 0 && !isAltGr(m_commandKey); }
+		bool isWordKeyPressed() const { return (m_systemkeys & m_wordKey) != 0 && !isAltGr(m_wordKey); }
 
 		/// Where copied text goes and pasted text comes from. Without one
 		/// (the default, or after setClipboard(nullptr)) the system keeps the
@@ -418,7 +418,7 @@ namespace gui
 		filesystem_ptr filesystem() { return m_filesystem; }
 
 	protected:
-		bool		isAltGr(unsigned int key) const { return (key & CONTROL) != 0 && (m_sytemkeys & (MENU | RMENU)) != 0; }
+		bool		isAltGr(unsigned int key) const { return (key & CONTROL) != 0 && (m_systemkeys & (MENU | RMENU)) != 0; }
 		bool		proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state);
 		bool		routeKey(EventArgs::Keys key, EventArgs::ButtonState state);
 		WindowBase*	touchScroller() const;
@@ -497,7 +497,7 @@ namespace gui
 		point			m_lastPressPos;
 		EventArgs::MouseButtons m_lastPressButton = EventArgs::Left;
 
-		size_t			m_sytemkeys;
+		size_t			m_systemkeys;
 #ifdef __APPLE__
 		unsigned int	m_commandKey = WIN;
 		unsigned int	m_wordKey = MENU;

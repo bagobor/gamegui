@@ -113,7 +113,7 @@ namespace gui
 		FocusMark m_focusMark;
 		Easing m_transitionEasing = Easing::standard();
 		typedef std::list<std::string> TypesList;
-		TypesList m_registredTypes;
+		TypesList m_registeredTypes;
 
 		typedef std::map<std::string, ImagesetPtr> ImagesetMap;
 		typedef ImagesetMap::iterator ImagesetIt;

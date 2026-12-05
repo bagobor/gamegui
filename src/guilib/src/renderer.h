@@ -376,8 +376,8 @@ public:
 	void cleanup(bool complete);
 
 	filesystem_ptr filesystem() {return m_filesystem;}
-	RenderDevice& renderDeivce() { return m_render_device; }
-	const RenderDevice& renderDeivce() const { return m_render_device; }
+	RenderDevice& renderDevice() { return m_render_device; }
+	const RenderDevice& renderDevice() const { return m_render_device; }
 
 protected:
 	inline void addQuad(const Rect& r, const Rect& tr, float z, const RenderImageInfo& img, const ColorRect& colours) {

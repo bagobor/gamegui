@@ -45,7 +45,7 @@ public:
 	void unbind();
 };
 
-struct vertex_atrib {
+struct vertex_attrib {
 	const char* name;
 	int size;
 	GLenum type;
@@ -56,9 +56,9 @@ struct vertex_atrib {
 
 struct mesh {
 protected:
-	explicit mesh(const vertex_atrib* va, vb_ptr vb = vb_ptr(), ib_ptr ib = ib_ptr());
+	explicit mesh(const vertex_attrib* va, vb_ptr vb = vb_ptr(), ib_ptr ib = ib_ptr());
 public:
-	static mesh_ptr create(const vertex_atrib* va, vb_ptr vb = vb_ptr(), ib_ptr ib = ib_ptr());
+	static mesh_ptr create(const vertex_attrib* va, vb_ptr vb = vb_ptr(), ib_ptr ib = ib_ptr());
 
 	enum draw_mode_t {
 		Points = 1, Lines = 2, Triangles = 3
@@ -77,7 +77,7 @@ public:
 	gpu_program_ptr shader;
 
 	platform_handle vdecl; //vao
-	std::vector<vertex_atrib> m_atribs;
+	std::vector<vertex_attrib> m_attribs;
 };
 
 struct gpu_program {
