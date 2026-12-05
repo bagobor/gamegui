@@ -49,8 +49,6 @@ namespace gui
 			return std::string(std::istreambuf_iterator<char>(is), std::istreambuf_iterator<char>());
 		}
 
-		/// Reads between `least` and `most` finite numbers separated by
-		/// spaces, and nothing else. Returns how many, or 0 on bad text.
 		// the C locale's decimal point, when it is not '.'
 		const char* localePoint()
 		{
@@ -58,6 +56,8 @@ namespace gui
 			return (point && std::strcmp(point, ".") != 0) ? point : nullptr;
 		}
 
+		/// Reads between `least` and `most` finite numbers separated by
+		/// spaces, and nothing else. Returns how many, or 0 on bad text.
 		size_t parseNumbers(const std::string& s, float* out, size_t least, size_t most)
 		{
 			size_t count = 0;

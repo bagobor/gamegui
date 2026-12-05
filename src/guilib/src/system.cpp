@@ -89,6 +89,7 @@ System::~System(void)
 	m_focusWindow = nullptr;
 	m_captureWindow = nullptr;
 	m_containsMouse = nullptr;
+	m_hoverSent = false;
 	m_exclusiveInputWindow = nullptr;
 	m_dragWindow = nullptr;
 
@@ -109,6 +110,17 @@ void System::setMouseHover(WindowBase* wnd, bool on)
 		wnd->onMouseLeave();
 }
 
+void System::refreshHover()
+{
+	WindowBase* wnd = m_containsMouse;
+	if (!wnd) return;
+	const bool hovered = wnd->isEnabled();
+	if (hovered == m_hoverSent) return;
+	// before the handler, which may call back in here
+	m_hoverSent = hovered;
+	setMouseHover(wnd, hovered);
+}
+
 void System::onWindowDestroyed(WindowBase* wnd)
 {
 	if (!wnd) return;
@@ -122,6 +134,7 @@ void System::onWindowDestroyed(WindowBase* wnd)
 		// its Hovered bit stays as it is: nothing reads the state of a
 		// window that is going, and nothing here may write it
 		m_containsMouse = nullptr;
+		m_hoverSent = false;
 		m_activateTooltip = false;
 	}
 	if (m_exclusiveInputWindow == wnd) m_exclusiveInputWindow = nullptr;
@@ -187,6 +200,7 @@ void System::reset(bool resources, bool scripts)
 	m_dragWindow = nullptr;
 	m_rootWindow = nullptr;
 	m_containsMouse = nullptr;
+	m_hoverSent = false;
 	m_focusWindow = nullptr;
 	m_exclusiveInputWindow = nullptr;
 	m_captureWindow = nullptr;
@@ -434,8 +448,13 @@ bool System::handleMouseMove(int x, int y)
 			{
 				hideTooltip(m_containsMouse);
 
-				// a control that draws a hovered look sets the bit itself
-				setMouseHover(m_containsMouse, false);
+				// a disabled window was told it left when it was disabled,
+				// or never told it came
+				if (m_hoverSent)
+				{
+					m_hoverSent = false;
+					setMouseHover(m_containsMouse, false);
+				}
 			}
 			
 			m_containsMouse = mouseWnd;
@@ -449,7 +468,10 @@ bool System::handleMouseMove(int x, int y)
 				}
 				// a disabled window shows its tooltip and no hover
 				if (m_containsMouse->isEnabled())
+				{
+					m_hoverSent = true;
 					setMouseHover(m_containsMouse, true);
+				}
 			}
 		}
 
