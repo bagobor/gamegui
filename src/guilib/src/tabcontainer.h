@@ -84,7 +84,8 @@ namespace gui
 		bool onMouseMove() override;
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
 		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
-		bool onUnusedKey(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		bool onCtrlTab(bool backward, EventArgs::ButtonState state) override;
+		bool onTick(float delta) override;
 		bool onNavigate(EventArgs::Keys arrow) override;
 		bool onCaptureLost() override;
 
@@ -106,11 +107,16 @@ namespace gui
 		/// The first tab that is not disabled, `step` at a time from
 		/// `from`; -1 when none is, going round with `wrap`.
 		int nextTab(int from, int step, bool wrap) const;
-		/// Ctrl+Tab and Ctrl+Shift+Tab; true for a key it used.
-		bool cycleKey(EventArgs::Keys key, EventArgs::ButtonState state);
-		/// The selected tab, the tab under the cursor and whether it is
-		/// held down, as one number, so a change animates.
+		/// The selected tab, so a change of selection animates. The tab
+		/// under the cursor has a transition of its own (m_hoverFade).
 		int visualState() override;
+		/// The tab under the cursor that lights, and whether it is held
+		/// down, as one number: (tab + 1) << 1 | pushed.
+		int hoverState() const;
+		/// Starts m_hoverFade toward hoverState() and sets State::Hovered.
+		/// Called wherever the tab under the cursor, the press or a tab's
+		/// disabled flag changes.
+		void syncHover();
 
 		FontPtr m_font;
 		ImagesetPtr m_tabImgset;
@@ -131,6 +137,10 @@ namespace gui
 		int m_wantSelected = 0;
 		int m_hoverTab = -1;
 		int m_pressedTab = -1;
+		/// the hover and press layer, eased apart from the selection so
+		/// that moving the cursor does not restart a change of tab
+		StateTransition m_hoverFade;
+		bool m_hoverKnown = false;
 		/// false once the layout has loaded: m_wantSelected applies only before
 		bool m_loading = true;
 		/// titles from <TabTitle page="">, by page name

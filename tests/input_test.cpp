@@ -2421,6 +2421,17 @@ namespace
 		fx.key(K::K_RIGHT);
 		CHECK(tabs->getSelected() == 1, "tabs2: an enabled tab takes keys again");
 
+		// a control that takes every key (a key binder) does not hide
+		// Ctrl+Tab from the container
+		gui::KeyBinder* binder = make<gui::KeyBinder>(fx, *tabs->getSelectedPage(), "base\\keybinder.xml", "Bind", 10.f, 40.f, 120.f, 24.f);
+		if (CHECK(binder != nullptr, "tabs2: makes a key binder on a page"))
+		{
+			const int at = tabs->getSelected();
+			binder->setInputFocus(true);
+			fx.chord(K::K_CONTROL, K::K_TAB);
+			CHECK(tabs->getSelected() != at, "tabs2: Ctrl+Tab from a key binder switches tabs");
+		}
+
 		// with no tab container around it, Ctrl+Tab still moves the focus
 		gui::Button* b1 = make<gui::Button>(fx, root, "base\\button.xml", "B1", 400.f, 10.f, 80.f, 24.f);
 		gui::Button* b2 = make<gui::Button>(fx, root, "base\\button.xml", "B2", 400.f, 40.f, 80.f, 24.f);
@@ -2428,6 +2439,43 @@ namespace
 		b1->setInputFocus(true);
 		fx.chord(K::K_CONTROL, K::K_TAB);
 		CHECK(fx.system.getWindowWithFocus() != b1, "tabs2: an unused Ctrl+Tab moves the focus as Tab does");
+	}
+
+	void test_tab_container_hover()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::TabContainer* tabs = make<gui::TabContainer>(fx, root, "base\\tabcontainer.xml", "Tabs", 10.f, 10.f, 300.f, 200.f);
+		if (!CHECK(tabs != nullptr, "hover: makes one")) return;
+		for (const char* name : { "A", "B", "C" })
+			make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", name, 0.f, 0.f, 10.f, 10.f);
+		if (!CHECK(tabs->getTabCount() == 3, "hover: makes the pages")) return;
+		auto frame = [&](float dt) { fx.system.tick(dt); fx.system.draw(); fx.system.render(); };
+		const float y = 10.f + tabs->getHeaderHeight() / 2.f;
+		auto tabX = [&](size_t i) { return 10.f + tabs->getTabRect(i).m_left + 4.f; };
+		const float duration = tabs->getTransition();
+		if (!CHECK(duration > 0.05f, "hover: the scheme gives a transition")) return;
+		frame(0.f);
+
+		// a hover over another tab right after a click leaves the change of
+		// tab running as it was: it ends one transition after the click
+		fx.click(tabX(1), y);
+		frame(0.f);
+		CHECK(tabs->getSelected() == 1 && tabs->isTransitioning(), "hover: a click starts the change of tab");
+		frame(duration * 0.2f);
+		fx.mouseMove(tabX(2), y);
+		frame(duration * 0.2f);
+		CHECK(tabs->isTransitioning(), "hover: still changing tab");
+		frame(duration * 0.7f);
+		CHECK(!tabs->isTransitioning(), "hover: moving the cursor did not restart the change of tab");
+
+		// disabling the tab under the cursor drops the Hovered state;
+		// enabling it brings it back
+		CHECK(tabs->hasState(gui::State::Hovered), "hover: the cursor on a tab sets Hovered");
+		tabs->setTabDisabled(2, true);
+		CHECK(!tabs->hasState(gui::State::Hovered), "hover: disabling the tab under the cursor clears Hovered");
+		tabs->setTabDisabled(2, false);
+		CHECK(tabs->hasState(gui::State::Hovered), "hover: enabling it sets Hovered again");
 	}
 
 }
@@ -2466,6 +2514,7 @@ int main(int argc, char** argv)
 	test_radio_buttons();
 	test_tab_container();
 	test_tab_container_disabled_and_ctrl_tab();
+	test_tab_container_hover();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
