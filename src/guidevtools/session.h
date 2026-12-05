@@ -2,6 +2,8 @@
 // Private to guidevtools: a connection's state, what a method's handler is
 // given, and the table of methods. The DevTools' insides are in core.h.
 
+#include "guilib/src/color.h"
+
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
@@ -60,8 +62,6 @@ namespace gui::devtools
 		const int conn;
 		/// the domains it enabled ("Log", "DOM"): their events reach it
 		std::set<std::string> domains;
-		/// the node ids it was given (Core::nodeId)
-		std::unordered_set<int> nodesSent;
 		/// the automation's ids of the waits it started (Core::wait)
 		std::set<int> waits;
 		/// it asked for lockstep, and nobody asked for real time since
@@ -80,8 +80,11 @@ namespace gui::devtools
 		/// the nodes whose children its copy holds; 1, the document, once
 		/// it holds the root window
 		std::unordered_set<int> domChildren;
-		/// DOM.performSearch's results, node ids by search id
-		std::map<std::string, std::vector<int>> searches;
+		/// DOM.performSearch's results, node ids by search id: the last
+		/// kMaxSearches only, so that a client that never discards them
+		/// cannot hold the GUI's memory without bound
+		static constexpr size_t kMaxSearches = 16;
+		std::map<int, std::vector<int>> searches;
 		int nextSearch = 1;
 
 		// Overlay (domain_overlay.cpp)
@@ -90,8 +93,10 @@ namespace gui::devtools
 		/// and no node was picked since
 		bool inspecting = false;
 		/// the node it highlighted last (Overlay.highlightNode), 0 for none
-		/// or once hidden
+		/// or once hidden, and the colours it asked for: put back when pick
+		/// mode, which clears the highlight, ends
 		int highlighted = 0;
+		Color highlightFill, highlightBorder;
 
 		/// messages not run yet, and their bytes
 		std::deque<std::string> queue;
@@ -171,8 +176,11 @@ namespace gui::devtools
 		/// the methods that take either read them; kServerError when
 		/// neither is given.
 		WindowBase& node() const;
-		/// wnd's node id, noted as sent to this connection. The one way an
-		/// id goes into a reply.
+		/// node(), but the document's id (Automation::kDocumentId) names the
+		/// root window, as the methods that take the document read it.
+		WindowBase& nodeOrDocument() const;
+		/// wnd's node id (Core::nodeId). The one way an id goes into a
+		/// reply.
 		int nodeId(WindowBase& wnd);
 
 		/// The reply will come later: answer it through what this returns.

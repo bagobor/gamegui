@@ -76,14 +76,10 @@ bool Core::attached() const
 	return m_system.automation() == m_automation;
 }
 
-int Core::nodeId(Session& session, WindowBase& wnd)
+int Core::nodeId(WindowBase& wnd)
 {
 	const int id = m_automation->nodeId(wnd);
-	if (id > 0)
-	{
-		session.nodesSent.insert(id);
-		noteNodeId(id);
-	}
+	noteNodeId(id);
 	return id;
 }
 
@@ -157,6 +153,9 @@ std::string Core::httpGet(const std::string& path) const
 
 void Core::update()
 {
+	// what the ticks since changed, before the replies those ticks free:
+	// a client that steps sees the step's changes before its reply
+	m_dom.compareAttributes();
 	// steps that ran in the ticks since free the connections they held
 	for (auto& entry : m_sessions)
 		pump(*entry.second);
@@ -180,7 +179,7 @@ void Core::update()
 		}
 	}
 
-	// what changed since the last frame, the commands' changes included
+	// what the commands changed
 	m_dom.compareAttributes();
 }
 
@@ -378,6 +377,9 @@ int Core::wait(Session& session, const WaitCondition& cond, unsigned timeoutFram
 			const auto found = m_sessions.find(conn);
 			if (found != m_sessions.end())
 				found->second->waits.erase(*id);
+			// the wait ends in a tick: what that tick changed goes out
+			// before the reply, as it does before a step's
+			m_dom.compareAttributes();
 			then(ok, detail);
 		});
 	if (made == 0)

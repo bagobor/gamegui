@@ -123,9 +123,9 @@ namespace gui::devtools
 		void setLockstep(Session& session, float step);
 		void setRealTime();
 
-		/// wnd's node id, noted as sent to session and as handed out
-		/// (highestNodeId). The one way an id goes into a reply or an event.
-		int nodeId(Session& session, WindowBase& wnd);
+		/// wnd's node id, noted as handed out (highestNodeId). The one way
+		/// an id goes into a reply or an event.
+		int nodeId(WindowBase& wnd);
 		/// The highest node id handed out (nodeId notes each).
 		int highestNodeId() const { return m_highestNodeId; }
 		void noteNodeId(int id);

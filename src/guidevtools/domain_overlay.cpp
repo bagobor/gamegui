@@ -3,13 +3,12 @@
 // DOM.highlightNode and DOM.hideHighlight are the same methods.
 
 #include "core.h"
+#include "domain_common.h"
 #include "session.h"
 
 #include "guilib/src/system.h"
 #include "guilib/src/window.h"
 
-#include <climits>
-#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -18,11 +17,6 @@ namespace gui::devtools
 
 namespace
 {
-	ProtocolError invalid(const std::string& what)
-	{
-		return ProtocolError{ kInvalidParams, what };
-	}
-
 	// The frontend's default content colour, the one pick mode uses too.
 	const Color kContent(111.f / 255.f, 168.f / 255.f, 220.f / 255.f, 0.66f);
 	const Color kBorder(111.f / 255.f, 168.f / 255.f, 220.f / 255.f, 1.f);
@@ -57,21 +51,6 @@ namespace
 		return Color(channels[0], channels[1], channels[2], alpha);
 	}
 
-	// The window nodeId, else backendNodeId, names; the document's (1) is
-	// the root window.
-	WindowBase& target(Command& cmd)
-	{
-		for (const char* key : { "nodeId", "backendNodeId" })
-		{
-			if (!cmd.has(key))
-				continue;
-			if (cmd.integer(key, INT_MIN, INT_MAX) == Automation::kDocumentId)
-				return cmd.core.system().getRootWindow();
-			return cmd.window(key);
-		}
-		return cmd.node();
-	}
-
 	void attachedOrThrow(Core& core)
 	{
 		if (!core.attached())
@@ -83,7 +62,7 @@ namespace
 	// outlined with borderColor.
 	json highlightNode(Command& cmd)
 	{
-		WindowBase& wnd = target(cmd);
+		WindowBase& wnd = cmd.nodeOrDocument();
 		const json& config = cmd.object("highlightConfig");
 		const Color fill = colorOf(config, "contentColor", kContent);
 		const Color border = colorOf(config, "borderColor", kBorder);
@@ -91,7 +70,9 @@ namespace
 		cmd.core.automation().setHighlight(&wnd, fill, border);
 		// one highlight: the connection that set it last owns it
 		cmd.core.forEachSession([](Session& s) { s.highlighted = 0; });
-		cmd.session.highlighted = cmd.core.nodeId(cmd.session, wnd);
+		cmd.session.highlighted = cmd.core.nodeId(wnd);
+		cmd.session.highlightFill = fill;
+		cmd.session.highlightBorder = border;
 		return json::object();
 	}
 
@@ -103,12 +84,33 @@ namespace
 		return json::object();
 	}
 
-	// Whether a connection other than none is in inspect mode.
+	// Whether a connection is in inspect mode.
 	bool anyInspecting(Core& core)
 	{
 		bool any = false;
 		core.forEachSession([&any](Session& s) { any = any || s.inspecting; });
 		return any;
+	}
+
+	// Pick mode ended, and with it the highlight it showed: the one a
+	// connection set with highlightNode, which its frontend still shows as
+	// set, comes back.
+	void restoreHighlight(Core& core)
+	{
+		Automation& a = core.automation();
+		core.forEachSession([&a](Session& s) {
+			if (!s.highlighted)
+				return;
+			if (WindowBase* wnd = a.window(s.highlighted))
+				a.setHighlight(wnd, s.highlightFill, s.highlightBorder);
+		});
+	}
+
+	// Pick mode off, the highlight of a connection put back.
+	void endPick(Core& core)
+	{
+		core.automation().setPickMode(false, nullptr, nullptr);
+		restoreHighlight(core);
 	}
 
 	// Overlay.setInspectMode {mode, highlightConfig}: searchForNode (and
@@ -126,7 +128,7 @@ namespace
 		{
 			cmd.session.inspecting = false;
 			if (!anyInspecting(*core) && a.pickMode())
-				a.setPickMode(false, nullptr, nullptr);
+				endPick(*core);
 			return json::object();
 		}
 		if (mode != "searchForNode" && mode != "searchForUAShadowDOM")
@@ -143,12 +145,14 @@ namespace
 			});
 		};
 		auto picked = [core](WindowBase* wnd) {
+			// pick mode has ended, the highlight with it
+			restoreHighlight(*core);
 			core->forEachSession([core, wnd](Session& s) {
 				if (!s.inspecting)
 					return;
 				s.inspecting = false;
 				if (wnd)
-					core->event(s, "Overlay.inspectNodeRequested", { { "backendNodeId", core->nodeId(s, *wnd) } });
+					core->event(s, "Overlay.inspectNodeRequested", { { "backendNodeId", core->nodeId(*wnd) } });
 			});
 		};
 		a.setPickMode(true, hovered, picked);
@@ -159,8 +163,10 @@ namespace
 void overlayClosed(Core& core, Session& session)
 {
 	Automation& a = core.automation();
+	// the session is out of the core's already: anyInspecting and
+	// restoreHighlight see the others alone
 	if (session.inspecting && !anyInspecting(core) && a.pickMode())
-		a.setPickMode(false, nullptr, nullptr);
+		endPick(core);
 	WindowBase* shown = a.highlighted();
 	if (session.highlighted && shown && a.nodeId(*shown) == session.highlighted)
 		a.clearHighlight();

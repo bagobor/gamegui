@@ -3,9 +3,11 @@
 #include "core.h"
 
 #include "guilib/src/selector.h"
+#include "guilib/src/system.h"
 
 #include <climits>
 #include <exception>
+#include <initializer_list>
 #include <utility>
 
 namespace gui::devtools
@@ -393,9 +395,22 @@ WindowBase& Command::node() const
 	throw ProtocolError{ kServerError, "Either nodeId or backendNodeId must be specified" };
 }
 
+WindowBase& Command::nodeOrDocument() const
+{
+	for (const char* key : { "nodeId", "backendNodeId" })
+	{
+		if (!has(key))
+			continue;
+		if (integer(key, INT_MIN, INT_MAX) == Automation::kDocumentId)
+			return core.system().getRootWindow();
+		return window(key);
+	}
+	return node();
+}
+
 int Command::nodeId(WindowBase& wnd)
 {
-	return core.nodeId(session, wnd);
+	return core.nodeId(wnd);
 }
 
 Later Command::defer()

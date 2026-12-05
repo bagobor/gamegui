@@ -5,6 +5,7 @@
 // Session, which the tree and attribute events keep in step (DomEvents).
 
 #include "core.h"
+#include "domain_common.h"
 #include "json_text.h"
 #include "session.h"
 
@@ -28,16 +29,6 @@ namespace gui::devtools
 
 namespace
 {
-	ProtocolError invalid(const std::string& what)
-	{
-		return ProtocolError{ kInvalidParams, what };
-	}
-
-	ProtocolError failed(const std::string& what)
-	{
-		return ProtocolError{ kServerError, what };
-	}
-
 	std::string lower(std::string text)
 	{
 		for (char& c : text)
@@ -79,7 +70,7 @@ namespace
 	// session's copy of the tree when it holds one.
 	json nodeJson(Core& core, Session& session, WindowBase& wnd, int depth)
 	{
-		const int id = core.nodeId(session, wnd);
+		const int id = core.nodeId(wnd);
 		std::vector<std::string> attributes = attributesOf(wnd);
 		const std::string type = jsonSafe(wnd.getType());
 		json node = {
@@ -155,7 +146,7 @@ namespace
 		json nodes = json::array();
 		for (const window_ptr& child : wnd.getChildren())
 			nodes.push_back(nodeJson(core, session, *child, below(depth)));
-		const int id = core.nodeId(session, wnd);
+		const int id = core.nodeId(wnd);
 		if (session.document)
 			session.domChildren.insert(id);
 		core.event(session, "DOM.setChildNodes", { { "parentId", id }, { "nodes", std::move(nodes) } });
@@ -179,25 +170,6 @@ namespace
 		bool any = false;
 		core.forEachSession([&any](Session& s) { any = any || s.document; });
 		return any;
-	}
-
-	// The window params[key] names, the document's (1) being the root
-	// window.
-	WindowBase& windowOrRoot(Command& cmd, const char* key = "nodeId")
-	{
-		if (cmd.integer(key, INT_MIN, INT_MAX) == Automation::kDocumentId)
-			return cmd.core.system().getRootWindow();
-		return cmd.window(key);
-	}
-
-	// nodeId, else backendNodeId, the document's being the root window.
-	WindowBase& nodeOrRoot(Command& cmd)
-	{
-		if (cmd.has("nodeId"))
-			return windowOrRoot(cmd, "nodeId");
-		if (cmd.has("backendNodeId"))
-			return windowOrRoot(cmd, "backendNodeId");
-		return cmd.node();
 	}
 
 	// A depth param: -1 or from 1 up, 1 by default.
@@ -255,7 +227,7 @@ namespace
 	// document's: the root window's).
 	std::vector<WindowBase*> query(Command& cmd, bool all)
 	{
-		WindowBase& root = windowOrRoot(cmd);
+		WindowBase& root = cmd.nodeOrDocument();
 		const std::string selector = cmd.string("selector");
 		std::string error;
 		std::vector<WindowBase*> found = cmd.core.automation().query(selector, &root, all, error);
@@ -322,17 +294,36 @@ namespace
 		walk(root, visit);
 
 		Session& s = cmd.session;
-		const std::string searchId = std::to_string(s.nextSearch++);
+		const int searchId = s.nextSearch++;
 		const size_t count = ids.size();
 		s.searches[searchId] = std::move(ids);
-		return { { "searchId", searchId }, { "resultCount", count } };
+		// the oldest go past the bound: they have the lowest ids
+		while (s.searches.size() > Session::kMaxSearches)
+			s.searches.erase(s.searches.begin());
+		return { { "searchId", std::to_string(searchId) }, { "resultCount", count } };
+	}
+
+	// The number a search id (performSearch's searchId) is written as; 0,
+	// which no search has, for text that is none.
+	int searchNumber(const std::string& id)
+	{
+		if (id.empty() || id.size() > 9 || id[0] == '0')
+			return 0;
+		int n = 0;
+		for (const char c : id)
+		{
+			if (c < '0' || c > '9')
+				return 0;
+			n = n * 10 + (c - '0');
+		}
+		return n;
 	}
 
 	// DOM.getSearchResults {searchId, fromIndex, toIndex}: the results in
 	// the range still alive, their paths pushed.
 	json getSearchResults(Command& cmd)
 	{
-		const auto found = cmd.session.searches.find(cmd.string("searchId"));
+		const auto found = cmd.session.searches.find(searchNumber(cmd.string("searchId")));
 		if (found == cmd.session.searches.end())
 			throw failed("No search session with given id found");
 		const long long from = cmd.integer("fromIndex", 0, INT_MAX);
@@ -355,7 +346,7 @@ namespace
 	// DOM.discardSearchResults {searchId}
 	json discardSearchResults(Command& cmd)
 	{
-		cmd.session.searches.erase(cmd.string("searchId"));
+		cmd.session.searches.erase(searchNumber(cmd.string("searchId")));
 		return json::object();
 	}
 
@@ -444,7 +435,7 @@ namespace
 	json getOuterHTML(Command& cmd)
 	{
 		std::string html;
-		appendHtml(nodeOrRoot(cmd), html);
+		appendHtml(cmd.nodeOrDocument(), html);
 		return { { "outerHTML", html } };
 	}
 
@@ -527,7 +518,9 @@ namespace
 
 	// DOM.setAttributesAsText {nodeId, text, name}: the properties the
 	// attributes in text name. name, when the text leaves it out, is
-	// removed: visible and enabled become true, any other empty.
+	// removed: visible and enabled become true, any other empty. name
+	// itself cannot go: a window without a name drops out of paths and #id
+	// selectors.
 	json setAttributesAsText(Command& cmd)
 	{
 		WindowBase& wnd = cmd.window("nodeId");
@@ -538,6 +531,8 @@ namespace
 			const std::string key = lower(removed);
 			const bool kept = std::any_of(values.begin(), values.end(),
 				[&key](const std::pair<std::string, std::string>& v) { return lower(v.first) == key; });
+			if (!kept && key == "name")
+				throw failed("name cannot be removed: a window without one drops out of paths and #id selectors");
 			if (!kept)
 				values.emplace_back(removed, key == "visible" || key == "enabled" ? "true" : "");
 		}
@@ -617,7 +612,7 @@ namespace
 	void acted(const ActionResult& result)
 	{
 		if (!result.ok)
-			throw failed(result.error);
+			throw failed(jsonSafe(result.error));
 	}
 
 	// DOM.dispatchMouseEvent {nodeId, event: {type, x, y, button,
@@ -742,7 +737,7 @@ void DomEvents::childAdded(WindowBase& parent, WindowBase& child, size_t index)
 		if (s.domChildren.count(parentId))
 		{
 			const int previous = index > 0 && index <= parent.getChildren().size()
-				? m_core.nodeId(s, *parent.getChildren()[index - 1])
+				? m_core.nodeId(*parent.getChildren()[index - 1])
 				: 0;
 			json node = nodeJson(m_core, s, child, 0);
 			m_core.event(s, "DOM.childNodeInserted",
@@ -788,7 +783,7 @@ void DomEvents::childMoved(WindowBase& parent, WindowBase& child, size_t index)
 		forget(m_core, s, child);
 		m_core.event(s, "DOM.childNodeRemoved", { { "parentNodeId", parentId }, { "nodeId", childId } });
 		const int previous = index > 0 && index <= parent.getChildren().size()
-			? m_core.nodeId(s, *parent.getChildren()[index - 1])
+			? m_core.nodeId(*parent.getChildren()[index - 1])
 			: 0;
 		json node = nodeJson(m_core, s, child, 0);
 		m_core.event(s, "DOM.childNodeInserted",
@@ -886,7 +881,7 @@ void DomEvents::compareAttributes(WindowBase& wnd)
 
 int pushNodePath(Core& core, Session& session, WindowBase& wnd)
 {
-	const int id = core.nodeId(session, wnd);
+	const int id = core.nodeId(wnd);
 	if (!session.document || id <= 0 || session.domNodes.count(id))
 		return id;
 

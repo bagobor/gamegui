@@ -4,6 +4,7 @@
 // changed, through the props registry, as a PropertyList edit does.
 
 #include "core.h"
+#include "domain_common.h"
 #include "json_text.h"
 #include "session.h"
 
@@ -22,11 +23,6 @@ namespace gui::devtools
 
 namespace
 {
-	ProtocolError failed(const std::string& what)
-	{
-		return ProtocolError{ kServerError, what };
-	}
-
 	bool sameLetters(const std::string& a, const std::string& b)
 	{
 		return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
@@ -114,7 +110,7 @@ namespace
 
 	// The inline style of wnd: CSSStyle, each declaration's range in
 	// UTF-16 units into cssText.
-	json inlineStyle(Core& core, Session& session, WindowBase& wnd)
+	json inlineStyle(Core& core, WindowBase& wnd)
 	{
 		const props::object_ref obj = windowProperties(wnd);
 		std::string cssText;
@@ -143,7 +139,7 @@ namespace
 			});
 		}
 		return {
-			{ "styleSheetId", sheetOf(core.nodeId(session, wnd)) },
+			{ "styleSheetId", sheetOf(core.nodeId(wnd)) },
 			{ "cssProperties", std::move(properties) },
 			{ "shorthandEntries", json::array() },
 			{ "cssText", cssText },
@@ -336,7 +332,7 @@ namespace
 		core.dom().compareAttributes(wnd);
 		core.forEachSession([&core, &wnd](Session& s) {
 			if (s.domains.count("CSS"))
-				core.event(s, "CSS.styleSheetChanged", { { "styleSheetId", sheetOf(core.nodeId(s, wnd)) } });
+				core.event(s, "CSS.styleSheetChanged", { { "styleSheetId", sheetOf(core.nodeId(wnd)) } });
 		});
 	}
 
@@ -355,7 +351,7 @@ namespace
 	json getMatchedStylesForNode(Command& cmd)
 	{
 		return {
-			{ "inlineStyle", inlineStyle(cmd.core, cmd.session, cmd.window("nodeId")) },
+			{ "inlineStyle", inlineStyle(cmd.core, cmd.window("nodeId")) },
 			{ "matchedCSSRules", json::array() },
 			{ "pseudoElements", json::array() },
 			{ "inherited", json::array() },
@@ -379,7 +375,7 @@ namespace
 	json getStyleSheetText(Command& cmd)
 	{
 		WindowBase& wnd = sheetWindow(cmd, cmd.string("styleSheetId"));
-		return { { "text", inlineStyle(cmd.core, cmd.session, wnd)["cssText"] } };
+		return { { "text", inlineStyle(cmd.core, wnd)["cssText"] } };
 	}
 
 	// CSS.setStyleTexts {edits: [{styleSheetId, range, text}]}: each
@@ -418,7 +414,7 @@ namespace
 
 		json styles = json::array();
 		for (const auto& edit : edits)
-			styles.push_back(inlineStyle(cmd.core, cmd.session, *edit.first));
+			styles.push_back(inlineStyle(cmd.core, *edit.first));
 		return { { "styles", std::move(styles) } };
 	}
 

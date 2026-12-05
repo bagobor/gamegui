@@ -1010,8 +1010,8 @@ namespace
 		gui::devtools::Command cmd(core, session, "Test.node", id, params);
 		const int buttonId = cmd.nodeId(*button);
 		const int labelId = cmd.nodeId(*label);
-		CHECK(buttonId > 1 && labelId > buttonId && session.nodesSent.count(buttonId) && session.nodesSent.count(labelId),
-			"node: ids handed out are noted as sent");
+		CHECK(buttonId > 1 && labelId > buttonId && core.highestNodeId() >= labelId,
+			"node: ids handed out are noted as handed out");
 
 		auto error = [&](const json& value, int& code) {
 			json p = { { "nodeId", value } };
@@ -1319,9 +1319,11 @@ namespace
 		const int labelId = f.id("Frame.Label");
 		const int c = f.devtools.openLoopback();
 		const int off = f.devtools.openLoopback();
+		const int shallow = f.devtools.openLoopback();
 		f.call(c, "DOM.getDocument", { { "depth", -1 } });
 		f.call(off, "DOM.getDocument", { { "depth", -1 } });
 		f.call(off, "DOM.disable");
+		f.call(shallow, "DOM.getDocument");
 
 		CHECK(f.system.getScriptSystem().ExecuteString("gui:find(\"Frame.Label\").text = \"Changed\""), "attributes: the script runs");
 		CHECK(f.take(c).empty(), "attributes: nothing before the update");
@@ -1331,6 +1333,7 @@ namespace
 			{ "params", { { "nodeId", labelId }, { "name", "text" }, { "value", "Changed" } } } };
 		if (!CHECK(got.size() == 1 && got[0] == expected, "attributes: the text change, within one update()"))
 			dump(got);
+		CHECK(f.take(shallow).empty(), "attributes: nothing for a node a connection's copy does not hold");
 		f.devtools.update();
 		CHECK(f.take(c).empty(), "attributes: and once only");
 
@@ -1359,6 +1362,50 @@ namespace
 		CHECK(f.take(off).empty(), "attributes: a connection that disabled DOM hears nothing");
 	}
 
+	// What a step or a wait's ticks change reaches the frontend before the
+	// reply those ticks free: a client that steps, then reads its copy of
+	// the tree, sees the step's changes.
+	void test_attribute_change_during_step()
+	{
+		Fixture f;
+		if (!f.load("automation/tree.xml"))
+			return;
+		gui::WindowBase* label = f.system.find("Frame.Label");
+		gui::WindowBase* button = f.system.find("Frame.Button");
+		const int c = f.devtools.openLoopback();
+		f.call(c, "DOM.getDocument", { { "depth", -1 } });
+		f.call(c, "GameGUI.setTimePolicy", { { "mode", "lockstep" } });
+
+		f.devtools.sendLoopback(c, R"({"id":1,"method":"GameGUI.step","params":{"frames":1}})");
+		f.devtools.update();
+		CHECK(f.take(c).empty(), "step changes: the step is held");
+		label->addScriptEventHandler("On_Tick", "this.text = 'Ticked'; this:stopTick()");
+		label->startTick();
+		f.frame();
+		std::vector<json> got = f.take(c);
+		const json modified = { { "method", "DOM.attributeModified" },
+			{ "params", { { "nodeId", f.id("Frame.Label") }, { "name", "text" }, { "value", "Ticked" } } } };
+		if (!CHECK(got.size() == 2 && got[0] == modified && isEmptyResult(got[1]) && got[1]["id"] == 1,
+				"step changes: the text the step's tick set, then the step's reply"))
+			dump(got);
+
+		button->setVisible(false);
+		f.devtools.update();
+		f.take(c);
+		f.devtools.sendLoopback(c, R"({"id":2,"method":"GameGUI.waitFor","params":{"selector":"#Button","state":"visible"}})");
+		f.devtools.update();
+		CHECK(f.take(c).empty(), "wait changes: the wait is pending");
+		button->addScriptEventHandler("On_Tick", "this.visible = true; this:stopTick()");
+		button->startTick();
+		f.frame();
+		got = f.take(c);
+		const json removed = { { "method", "DOM.attributeRemoved" },
+			{ "params", { { "nodeId", f.id("Frame.Button") }, { "name", "visible" } } } };
+		if (!CHECK(got.size() == 2 && got[0] == removed && isEmptyResult(got[1]) && got[1]["id"] == 2,
+				"wait changes: the button shown in the wait's tick, then the wait's reply"))
+			dump(got);
+	}
+
 	// querySelector and querySelectorAll take the selector grammar, from
 	// the document or a node.
 	void test_query_selector()
@@ -1366,7 +1413,6 @@ namespace
 		Fixture f;
 		if (!f.load("automation/selectors.xml"))
 			return;
-		gui::Automation& a = f.devtools.automation();
 		const int c = f.devtools.openLoopback();
 		Mirror m;
 		m.add(at(f.call(c, "DOM.getDocument"), "/result/root"));
@@ -1390,7 +1436,6 @@ namespace
 		reply = f.call(c, "DOM.querySelector", { { "nodeId", 1 }, { "selector", "#(" } });
 		CHECK(isError(reply, -32602) && errorText(reply).compare(0, 11, "#(: column ") == 0,
 			"query: a selector that does not parse is -32602 with the parser's message");
-		(void)a;
 	}
 
 	// performSearch finds the query as a selector and as text in names,
@@ -1421,6 +1466,18 @@ namespace
 		CHECK(isEmptyResult(f.call(c, "DOM.discardSearchResults", { { "searchId", searchId } })), "search: discarded");
 		reply = f.call(c, "DOM.getSearchResults", { { "searchId", searchId }, { "fromIndex", 0 }, { "toIndex", 1 } });
 		CHECK(isError(reply, -32000), "search: a discarded search is gone");
+
+		// a client that never discards its searches keeps the last 16
+		const json oldest = at(f.call(c, "DOM.performSearch", { { "query", "Cancel" } }), "/result/searchId");
+		json newest;
+		for (int i = 0; i < 16; ++i)
+			newest = at(f.call(c, "DOM.performSearch", { { "query", "Cancel" } }), "/result/searchId");
+		reply = f.call(c, "DOM.getSearchResults", { { "searchId", oldest }, { "fromIndex", 0 }, { "toIndex", 1 } });
+		CHECK(isError(reply, -32000), "search: the 17th search drops the oldest");
+		reply = f.call(c, "DOM.getSearchResults", { { "searchId", newest }, { "fromIndex", 0 }, { "toIndex", 2 } });
+		CHECK(at(reply, "/result/nodeIds") == cancels, "search: the newest stays");
+		reply = f.call(c, "DOM.getSearchResults", { { "searchId", "x" }, { "fromIndex", 0 }, { "toIndex", 1 } });
+		CHECK(isError(reply, -32000), "search: an id that is no number is no search");
 	}
 
 	// The box model's quads are the window's screenBox.
@@ -1573,6 +1630,19 @@ namespace
 		reply = f.call(c, "CSS.setStyleTexts", styleEdit(sheet, "/* Text: Gone; */ Pos: 12 30;"));
 		CHECK(!reply.contains("error") && button->getText() == "a; \"b\"" && button->getPosition() == gui::point(12.f, 30.f),
 			"set style: a declaration commented out is left alone");
+
+		// a control character is written \xHH, and read back as it was
+		button->setText("a\x01" "b");
+		block = textAt(f.call(c, "CSS.getMatchedStylesForNode", { { "nodeId", id } }), "/result/inlineStyle/cssText");
+		CHECK(block.find("Text: \"a\\x01b\";") != std::string::npos, "set style: a control character written as \\x01");
+		f.devtools.update();
+		f.take(c);
+		events.clear();
+		reply = f.call(c, "CSS.setStyleTexts", styleEdit(sheet, block), &events);
+		CHECK(!reply.contains("error") && button->getText() == "a\x01" "b" && named(events, "CSS.styleSheetChanged").empty(),
+			"set style: and sent back, it is the same text");
+		reply = f.call(c, "CSS.setStyleTexts", styleEdit(sheet, "Text: \"c\\x7Fd\";"));
+		CHECK(!reply.contains("error") && button->getText() == "c\x7F" "d", "set style: \\x7F read as the byte");
 	}
 
 	// A value the property refuses fails the whole edit: nothing changes,
@@ -1693,6 +1763,45 @@ namespace
 		CHECK(!a.pickMode(), "inspect: the close of the connection that asked ends it");
 	}
 
+	// Pick mode clears the highlight when it ends, by none, by a pick or by
+	// the close of the connection that asked: the highlight another
+	// connection set comes back, as its frontend still shows it set.
+	void test_pick_mode_restores_highlight()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		gui::Automation& a = f.devtools.automation();
+		gui::WindowBase* clicks = f.system.find("Root.Clicks");
+		gui::WindowBase* btn = f.system.find("Root.Btn");
+		const int c = f.devtools.openLoopback();
+		const int other = f.devtools.openLoopback();
+		const json config = { { "contentColor", { { "r", 255 }, { "g", 0 }, { "b", 0 } } } };
+		f.call(c, "Overlay.highlightNode", { { "highlightConfig", config }, { "nodeId", f.id("Root.Clicks") } });
+		CHECK(a.highlighted() == clicks, "restore: c highlights the label");
+
+		f.call(other, "Overlay.setInspectMode", { { "mode", "searchForNode" } });
+		f.call(other, "Overlay.setInspectMode", { { "mode", "none" } });
+		CHECK(!a.pickMode() && a.highlighted() == clicks, "restore: another connection's none gives the label back its highlight");
+
+		f.call(other, "Overlay.setInspectMode", { { "mode", "searchForNode" } });
+		gui::Target target;
+		target.window = btn;
+		a.click(target);
+		CHECK(!a.pickMode() && a.highlighted() == clicks, "restore: and so does a pick");
+
+		f.call(other, "Overlay.setInspectMode", { { "mode", "searchForNode" } });
+		f.devtools.closeLoopback(other);
+		f.devtools.update();
+		CHECK(!a.pickMode() && a.highlighted() == clicks, "restore: and the close of the connection that asked");
+
+		const int third = f.devtools.openLoopback();
+		f.call(c, "Overlay.hideHighlight");
+		f.call(third, "Overlay.setInspectMode", { { "mode", "searchForNode" } });
+		f.call(third, "Overlay.setInspectMode", { { "mode", "none" } });
+		CHECK(a.highlighted() == nullptr, "restore: a highlight hidden since stays hidden");
+	}
+
 	// getOuterHTML: the subtree as tags with the same attributes.
 	void test_outer_html()
 	{
@@ -1747,6 +1856,16 @@ namespace
 		CHECK(isEmptyResult(reply) && label->getText().empty(), "attribute: text removed is empty text");
 		reply = f.call(c, "DOM.setAttributesAsText", { { "nodeId", id }, { "text", "text=\"open" } });
 		CHECK(isError(reply, -32000) && label->getText().empty(), "attribute: text that does not parse changes nothing");
+
+		label->setVisible(false);
+		reply = f.call(c, "DOM.setAttributesAsText", { { "nodeId", id }, { "text", "" }, { "name", "visible" } });
+		CHECK(isEmptyResult(reply) && label->getVisible(), "attribute: visible removed shows the window");
+		reply = f.call(c, "DOM.setAttributesAsText", { { "nodeId", id }, { "text", "text=kept" }, { "name", "name" } });
+		if (!CHECK(isError(reply, -32000) && label->getName() == "Label" && label->getText().empty(),
+				"attribute: name cannot be removed, and nothing else changes"))
+			dump({ reply });
+		reply = f.call(c, "DOM.setAttributesAsText", { { "nodeId", id }, { "text", "name=Label text=x" }, { "name", "name" } });
+		CHECK(isEmptyResult(reply) && label->getName() == "Label" && label->getText() == "x", "attribute: name kept in the text is no removal");
 	}
 
 	// getComputedStyleForNode lists the matched style's properties, flat.
@@ -2116,6 +2235,7 @@ int main(int argc, char** argv)
 	test_inserted_and_removed_events();
 	test_child_moved_events();
 	test_attribute_modified_on_text_change();
+	test_attribute_change_during_step();
 	test_query_selector();
 	test_perform_search_plain_text();
 	test_box_model();
@@ -2124,6 +2244,7 @@ int main(int argc, char** argv)
 	test_set_style_texts_refused();
 	test_highlight_node();
 	test_inspect_mode_pick();
+	test_pick_mode_restores_highlight();
 	test_outer_html();
 	test_set_attribute_value_text();
 	test_computed_style();
