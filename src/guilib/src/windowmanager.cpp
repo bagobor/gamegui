@@ -17,6 +17,8 @@
 #include "editbox.h"
 #include "button.h"
 #include "checkbox.h"
+#include "radiobutton.h"
+#include "tabcontainer.h"
 #include "framewindow.h"
 #include "progress.h"
 #include "slider.h"
@@ -52,6 +54,8 @@ WindowManager::WindowManager(System& sys, const std::string& scheme) :
 	m_factory->registerCreator<Slider>();
 	m_factory->registerCreator<ScrollBar>();
 	m_factory->registerCreator<Checkbox>();
+	m_factory->registerCreator<RadioButton>();
+	m_factory->registerCreator<TabContainer>();
 	m_factory->registerCreator<Editbox>();
 	m_factory->registerCreator<KeyBinder>();
 	m_factory->registerCreator<FrameWindow>();

@@ -24,10 +24,12 @@ together.
 | [`Slider`](#slider) | `WindowBase` | `base\slider.xml` | `Slider` |
 | [`ScrollBar`](#scrollbar) | `Slider` | `base\scrollbar.xml` | `ScrollBar` |
 | [`Checkbox`](#checkbox) | `Label` | `base\checkbox.xml` | `Checkbox` |
+| [`RadioButton`](#radiobutton) | `Checkbox` | `base\radiobutton.xml` | `RadioButton` |
 | [`Editbox`](#editbox) | `Label` | `base\editbox.xml` | `Editbox` |
 | [`KeyBinder`](#keybinder) | `Label` | `base\keybinder.xml` | `KeyBinder` |
 | [`FrameWindow`](#framewindow) | `Panel` | `base\framewindow.xml` | `FrameWindow` |
 | [`Panel`](#panel) | `WindowBase` | `base\panel.xml` | `Panel` |
+| [`TabContainer`](#tabcontainer) | `Panel` | `base\tabcontainer.xml` | `TabContainer` |
 | [`Progress`](#progress) | `Label` | none | `Progress` |
 | [`ProgressBar`](#progressbar) | `Progress` | `base\progressbar.xml` | `BaseWindow`, cast to `Progress` |
 | [`ImageBar`](#imagebar) | `Progress` | `base\imagebar.xml` | `BaseWindow`, cast to `Progress` |
@@ -49,9 +51,9 @@ handler sees in `this` or gets back from `gui:find`; see
 
 Every type also reads the [layout properties](xml-reference.md#layouts) (`Layout`, `Padding`,
 `Gap`, `ChildAlign`, `Width`, `Height`, `LayoutIgnore`). Where a type behaves differently in a
-layout, its section says so: a `Label`, `Button` or `Checkbox` measures its text for `fit`, a
-`FrameWindow` starts its layout below the title bar, and the lists place their own items, so
-`Layout` on them is ignored.
+layout, its section says so: a `Label`, `Button`, `Checkbox` or `RadioButton` measures its text for
+`fit`, a `FrameWindow` starts its layout below the title bar, and the lists and the tab container
+place their own children, so `Layout` on them is ignored.
 
 ## How values are written
 
@@ -622,6 +624,54 @@ A check box handles mouse buttons, mouse enter and mouse leave itself, so its `O
 </root>
 ```
 
+## RadioButton
+
+A `Checkbox` that belongs to a group, of which one button is checked. Template:
+`base\radiobutton.xml`. The group is the radio buttons under the same parent with the same `Group`
+name; buttons with no `Group` form one group of their own in that parent. Buttons of the same name
+under different parents are separate groups.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Checked` | bool | The state at start. A layout that checks two buttons of a group keeps the one loaded last |
+| `Group` | text | The group's name |
+
+A click, Space or Enter checks the button and unchecks the others of its group. A click on the
+checked button changes nothing. With the focus on a button, Right and Down check the next button
+of the group and move the focus to it, and Left and Up the one before; they go round from the last
+to the first. A step of a D-pad does the same but stops at either end, so the next step takes the
+focus out of the group. A hidden or disabled button is stepped over.
+
+The imagery is that of a check box, with the `Radio…` images of the skin.
+
+| Event | Raised when |
+| --- | --- |
+| `On_StateChanged` | The user checked the button. The button that was unchecked raises nothing |
+
+`setChecked(true)` from code unchecks the other buttons too and raises no event.
+
+```xml
+<root>
+	<Children>
+		<RadioButton name="Easy" file="base\radiobutton.xml">
+			<Properties>
+				<Area>16 16 140 18</Area>
+				<Group>difficulty</Group>
+				<Text>Easy</Text>
+			</Properties>
+		</RadioButton>
+		<RadioButton name="Hard" file="base\radiobutton.xml">
+			<Properties>
+				<Area>16 40 140 18</Area>
+				<Group>difficulty</Group>
+				<Checked>true</Checked>
+				<Text>Hard</Text>
+			</Properties>
+		</RadioButton>
+	</Children>
+</root>
+```
+
 ## Editbox
 
 Editable text with a caret and a selection: one line from `base\editbox.xml`, or several with a
@@ -878,6 +928,64 @@ child never sees the release.
 				</Label>
 			</Children>
 		</FrameWindow>
+	</Children>
+</root>
+```
+
+## TabContainer
+
+Pages under a row of tabs. Template: `base\tabcontainer.xml`. Every child window is a page: one
+shows at a time, below the row, and the container hides the others and sizes them to the area
+under the tabs. Tabs run from left to right in the order of the children, each as wide as its text
+and `TabPadding` on both sides. A tab shows its page's name, or the title a `<TabTitle>` gives it.
+`base\tabpage.xml` is a page with no look of its own.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Selected` | whole number | The tab shown at start, from 0. The template shows the first |
+| `TabTitle` | text, with a `page` attribute | The text on the tab of the page of that name, in place of the name. One per page |
+| `Font` | font name | The font of the tabs |
+| `HeaderHeight` | number | Height of the row of tabs. The template sets `28` |
+| `TabPadding` | number | Space on each side of a tab's text. The template sets `12` |
+| `PagePadding` | number | Space between the edges of the page area and a page. The template sets `1`, so the material skin's outline shows round a page |
+| `SelectedTextColor` | colour | The text of the selected tab; the scheme's `selectedTabText` by default, and `Forecolor` for the others |
+
+The page area is drawn with a `Panel`'s `<FrameImagery>`. The tabs are drawn from
+`<TabImagery imageset="...">`, each child with an `Image` attribute: `<Normal>` under every tab,
+`<Selected>` in its place under the selected one, `<Hovered>` and `<Pushed>` over the tab under the
+cursor and the one held down, and `<Indicator>` along the bottom of the selected tab, at the
+image's own height. Any of them may be left out. The material skin has a state layer under the
+cursor and a primary line under the selected tab; the classic skin draws tabs as buttons, the
+selected one pushed.
+
+A click on a tab selects it; a press that ends on another tab selects nothing. With the keyboard
+focus on the container (a press on a tab gives it), Left and Right select the tab before or after,
+and Home and End the first and the last. When the page that had the focus is hidden, the container
+takes the focus.
+
+| Event | Raised when |
+| --- | --- |
+| `On_TabChanged` | The user selected another tab. `selected` from a script or `setSelected` from code raises nothing |
+
+The container places its pages itself, so `Layout` on it is ignored; a page can have a layout of its
+own.
+
+```xml
+<root>
+	<Children>
+		<TabContainer name="Options" file="base\tabcontainer.xml">
+			<Properties>
+				<Area>16 16 320 200</Area>
+				<TabTitle page="Audio">Sound</TabTitle>
+			</Properties>
+			<Events>
+				<On_TabChanged>print(to_tabcontainer(this).selectedPage.name)</On_TabChanged>
+			</Events>
+			<Children>
+				<Panel name="General" file="base\tabpage.xml" />
+				<Panel name="Audio" file="base\tabpage.xml" />
+			</Children>
+		</TabContainer>
 	</Children>
 </root>
 ```

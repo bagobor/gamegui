@@ -18,6 +18,8 @@
 #include "src/editbox.h"
 #include "src/button.h"
 #include "src/checkbox.h"
+#include "src/radiobutton.h"
+#include "src/tabcontainer.h"
 #include "src/framewindow.h"
 #include "src/progress.h"
 #include "src/slider.h"

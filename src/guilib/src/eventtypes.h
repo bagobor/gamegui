@@ -10,8 +10,11 @@ namespace gui
 		struct TrackEvent {};
 		struct SizedEvent {};
 		struct MovedEvent {};
-		/// A Checkbox the user toggled (not setChecked).
+		/// A Checkbox the user toggled, or a RadioButton the user checked
+		/// (not setChecked).
 		struct StateChangedEvent {};
+		/// A TabContainer whose tab the user changed (not setSelected).
+		struct TabChangedEvent {};
 		/// An Editbox whose text the user is done with: Return was pressed
 		/// or it lost the focus.
 		struct TextAcceptedEvent {};

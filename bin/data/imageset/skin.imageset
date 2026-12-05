@@ -4,6 +4,8 @@
     <Texture id="0" file="skin.png" />
     <!-- distance fields of the shapes in tools/skin_field, made by tools/make_distance_field.py -->
     <Texture id="field" file="skin_field.png" />
+    <!-- the material skin's atlas, for the radio button's circle -->
+    <Texture id="mfield" file="material_field.png" />
   </Textures>
   <Images>
     <Image id="Background" width="30" height="20" >
@@ -34,6 +36,38 @@
 
     <Image id="CheckboxUncheckedHovered" width="13" height="13">
       <Rect texture="field" left="0" top="0" right="48" bottom="48" field="8" x="1" y="1" width="11" height="11" color="0.95 0.97 1 1" outline="0.2 0.6 1 1" outlineWidth="1" />
+    </Image>
+
+    <!-- The radio button as distance field layers: the circle of the material
+         skin's field atlas, ringed and dotted in the check box's colours. -->
+    <Image id="RadioUnchecked" width="13" height="13">
+      <Rect texture="mfield" left="72" top="0" right="144" bottom="72" field="12" x="1" y="1" width="11" height="11" color="1 1 1 1" outline="0.45 0.45 0.45 1" outlineWidth="1" />
+    </Image>
+    <Image id="RadioChecked" width="13" height="13">
+      <Rect texture="mfield" left="72" top="0" right="144" bottom="72" field="12" x="1" y="1" width="11" height="11" color="1 1 1 1" outline="0.45 0.45 0.45 1" outlineWidth="1" />
+      <Rect texture="mfield" left="72" top="0" right="144" bottom="72" field="12" x="4" y="4" width="5" height="5" color="0.05 0.05 0.05 1" />
+    </Image>
+    <Image id="RadioUncheckedHovered" width="13" height="13">
+      <Rect texture="mfield" left="72" top="0" right="144" bottom="72" field="12" x="1" y="1" width="11" height="11" color="0.95 0.97 1 1" outline="0.2 0.6 1 1" outlineWidth="1" />
+    </Image>
+    <Image id="RadioCheckedHovered" width="13" height="13">
+      <Rect texture="mfield" left="72" top="0" right="144" bottom="72" field="12" x="1" y="1" width="11" height="11" color="0.95 0.97 1 1" outline="0.2 0.6 1 1" outlineWidth="1" />
+      <Rect texture="mfield" left="72" top="0" right="144" bottom="72" field="12" x="4" y="4" width="5" height="5" color="0.05 0.05 0.05 1" />
+    </Image>
+
+    <!-- Tabs: the button bitmaps; the selected tab stays down. The page area is
+         the panel's fill. -->
+    <Image id="TabNormal" width="14.0" height="21.0" >
+      <Rect left="27" top="51" right="41" bottom="72" />
+    </Image>
+    <Image id="TabHovered" width="14.0" height="21.0" >
+      <Rect left="27" top="5" right="41" bottom="26" />
+    </Image>
+    <Image id="TabSelected" width="14.0" height="21.0" >
+      <Rect left="27" top="28" right="41" bottom="49" />
+    </Image>
+    <Image id="TabBody" width="8" height="8" >
+      <Rect left="2" top="256" right="10" bottom="264" />
     </Image>
 
     <!-- The same two shapes in other colours, with room left for a glow or a shadow. -->
