@@ -137,16 +137,19 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 	}
 
 	// A scrolled menu marks where its window onto the items is: a thin bar
-	// on the right, in the selection's imagery, as long as the share shown.
+	// on the right, as long as the share shown, in the items' text colour
+	// faded (the back colour would vanish into the menu's own background).
 	const size_t count = m_items.size();
 	if (m_selImg && last - m_first < count)
 	{
-		const float height = finalRect.getHeight();
-		const float top = height * (float)m_first / (float)count;
-		const float bottom = height * (float)last / (float)count;
-		Rect bar(finalRect.getWidth() - 3.f, top, finalRect.getWidth() - 1.f, bottom);
+		const float height = finalRect.getHeight() - 4.f;
+		const float top = 2.f + height * (float)m_first / (float)count;
+		const float bottom = 2.f + height * (float)last / (float)count;
+		Rect bar(finalRect.getWidth() - 5.f, top, finalRect.getWidth() - 2.f, bottom);
 		bar.offset(finalRect.getPosition());
-		r.draw(*m_selImg, bar, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+		Color tint = m_items.front().col;
+		tint.setAlpha(tint.getAlpha() * 0.45f);
+		r.draw(*m_selImg, bar, 1.f, finalClip, tint, ImageOps::Stretch, ImageOps::Stretch);
 	}
 }
 
