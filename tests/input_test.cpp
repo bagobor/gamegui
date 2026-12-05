@@ -10,6 +10,7 @@
 #include "src/dragcontainer.h"
 #include "src/list.h"
 #include "src/menu.h"
+#include "src/scriptbridge.h"
 #include "src/scrollpane.h"
 #include "src/slider.h"
 #include "src/editbox.h"
@@ -1068,21 +1069,63 @@ namespace
 		CHECK(menu->getScroll() == 0, "menu scroll: an area for every item shows them from the top");
 		CHECK(!menu->onMouseWheel(-1), "menu scroll: a menu that shows every item leaves the wheel to others");
 
-		// Return chooses the item the keys selected, wherever the cursor
-		// rests: on a scroll arrow too
-		area.setHeight(row * 5.f + row * 0.5f);
-		menu->setArea(area);
-		menu->setScroll(0);
-		fx.system.getScriptSystem().ExecuteString("chosen = -1 function onMenu() local a = to_menuargs(eventArgs) "
-			"if a.mstate == EventArgs.Up then chosen = a.id gui.menu:hide() end a.handled = true end", "menu_scroll");
+		// Return, Space and a pad's accept choose the item the keys selected,
+		// wherever the cursor rests: on a scroll arrow too. The script records
+		// the item chosen and closes the menu unless `keep` is set.
+		lua_State* L = fx.system.getScriptSystem().getLuaState();
+		auto chosen = [&]() {
+			// a script's globals live in the scripts' environment
+			gui::pushScriptEnvironment(L);
+			lua_getfield(L, -1, "chosen");
+			const int id = lua_isnumber(L, -1) ? (int)lua_tointeger(L, -1) : -100;
+			lua_pop(L, 2);
+			return id;
+		};
+		fx.system.getScriptSystem().ExecuteString("chosen = -1 keep = false function onMenu() local a = to_menuargs(eventArgs) "
+			"if a.mstate == EventArgs.Up then chosen = a.id if not keep then gui.menu:hide() end end a.handled = true end",
+			"menu_scroll");
 		menu->addScriptEventHandler("On_MenuClicked", "onMenu()");
-		fx.mouseMove(right, corner.y + row * 4.5f);
+		// the menu at five and a half rows, scrolled to the top, the cursor on its down arrow
+		auto reopen = [&]() {
+			fx.system.getScriptSystem().ExecuteString("chosen = -1", "menu_scroll");
+			menu->show(at);
+			menu->setArea(area);
+			menu->setScroll(0);
+			fx.mouseMove(right, corner.y + row * 4.5f);
+		};
+		area.setHeight(row * 5.f + row * 0.5f);
+		reopen();
 		fx.key(K::K_DOWN);
 		fx.key(K::K_DOWN);
 		CHECK(menu->getSelected() == 1, "menu scroll: Down selects with the cursor on the down arrow");
 		fx.key(K::K_RETURN);
 		CHECK(menu->getScroll() == 0, "menu scroll: Return on an arrow scrolls nothing");
-		CHECK(!menu->getVisible(), "menu scroll: Return on an arrow chooses the selected item");
+		CHECK(!menu->getVisible() && chosen() == 1, "menu scroll: Return on an arrow chooses the selected item");
+		reopen();
+		fx.key(K::K_DOWN, 3);
+		fx.key(K::K_SPACE);
+		CHECK(menu->getScroll() == 0 && chosen() == 2, "menu scroll: Space on an arrow chooses the selected item");
+		reopen();
+		fx.key(K::K_DOWN);
+		fx.system.handleAction(gui::nav_accept, true);
+		fx.system.handleAction(gui::nav_accept, false);
+		CHECK(menu->getScroll() == 0 && chosen() == 0, "menu scroll: a pad's accept on an arrow chooses the selected item");
+
+		// A key that chooses ends an earlier press on an arrow: a host's
+		// double click on an item after it chooses the item, where it would
+		// be taken for a second press on the arrow.
+		fx.system.getScriptSystem().ExecuteString("keep = true", "menu_scroll");
+		reopen();
+		fx.click(right, corner.y + row * 4.5f);
+		CHECK(menu->getScroll() == 3, "menu scroll: the down arrow scrolled");
+		fx.key(K::K_DOWN);	// from no item to the first, scrolled back to the top
+		fx.key(K::K_RETURN);
+		CHECK(menu->getVisible() && chosen() == 0, "menu scroll: Return chooses and the script keeps the menu");
+		fx.mouseMove(corner.x + 4.f, corner.y + row * 1.5f);
+		fx.mouseDouble();
+		fx.mouseButton(false);
+		CHECK(chosen() == 1, "menu scroll: a double click after Return chooses the item under it");
+		fx.system.getScriptSystem().ExecuteString("keep = false", "menu_scroll");
 		menu->clear();
 		CHECK(menu->getScroll() == 0, "menu scroll: clear starts over at the top");
 		menu->reset();
