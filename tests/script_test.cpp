@@ -1631,6 +1631,89 @@ static int checkAnimation(gui::System& system, CollectingLog& log)
 	return failures;
 }
 
+// Styles from Lua: classes, local styles, sheets, variables, explain and
+// reset, each once, with its effect read from C++.
+static int checkStyles(gui::System& system, CollectingLog& log)
+{
+	int failures = 0;
+	auto fail = [&](const std::string& what) { printf("FAIL: styles: %s\n", what.c_str()); ++failures; };
+	gui::ScriptSystem& scripts = system.getScriptSystem();
+	gui::WindowBase* w = system.createWindow(&system.getRootWindow(), "StyleProbe", "Button");
+	if (!w)
+	{
+		fail("no probe window");
+		return failures;
+	}
+	auto run = [&](const std::string& chunk, const char* what) {
+		if (!scripts.ExecuteString(chunk, w, "style_test"))
+		{
+			fail(std::string(what) + ": " + scripts.GetLastError());
+			return false;
+		}
+		return true;
+	};
+	gui::PropertyTable& table = gui::PropertyTable::instance();
+	auto shows = [&](const char* prop, const char* text) {
+		const gui::PropId id = table.find(*w, prop);
+		gui::StyleValue want, got;
+		return id != gui::InvalidProp && table.parse(id, text, want) && table.get(table.bind(id, *w), got) && got == want;
+	};
+
+	run("this:addClass('scripted')\nassert(this:hasClass('scripted'))", "addClass");
+	if (!w->hasClass("scripted"))
+		fail("addClass does not reach the window");
+	run("assert(gui:loadStyles('guitest/styles/script.styles') == true)\n"
+		"assert(gui:loadStyles('guitest/styles/missing.styles') == false)", "loadStyles");
+	// the missing file's error is the one this check asked for
+	const std::size_t missing = (std::size_t)std::count_if(log.errors.begin(), log.errors.end(),
+		[](const std::string& e) { return e.find("missing.styles") != std::string::npos; });
+	if (missing != 1)
+		fail("gui:loadStyles of a missing file logs one error");
+	log.errors.erase(std::remove_if(log.errors.begin(), log.errors.end(),
+		[](const std::string& e) { return e.find("missing.styles") != std::string::npos; }), log.errors.end());
+	run("gui:setVar('scriptColor', '0 0 1 1')", "setVar");
+	system.updateStyles();
+	if (!shows("Backcolor", "1 0 0 1") || !shows("Forecolor", "0 0 1 1"))
+		fail("the sheet gui:loadStyles loaded and the variable gui:setVar set do not apply");
+
+	run("this:setStyle{ Backcolor = Color(0, 1, 0, 1), TextGlowSize = '6', state = 'hovered pressed' }", "setStyle with a state");
+	run("this:setStyle{ TextOutlineWidth = 2 }", "setStyle with none");
+	system.updateStyles();
+	if (!shows("TextOutlineWidth", "2") || shows("Backcolor", "0 1 0 1"))
+		fail("setStyle: a stateless value applies, a stated one waits for its states");
+	w->setStateBits(gui::State::Hovered | gui::State::Pressed, true);
+	system.updateStyles();
+	if (!shows("Backcolor", "0 1 0 1") || !shows("TextGlowSize", "6"))
+		fail("setStyle: the stated values apply with both states");
+	run("local e = gui:explainStyle(this, 'Backcolor')\n"
+		"assert(e.origin == 'styled', 'origin ' .. tostring(e.origin))\n"
+		"assert(#e.entries == 2, #e.entries .. ' entries')\n"
+		"assert(e.entries[1].won == true and e.entries[1].source == 'local')\n"
+		"assert(e.entries[2].selector == '.scripted' and e.entries[2].value == '1 0 0 1' and e.entries[2].won == false)\n"
+		"assert(type(e.value) == 'string')", "explainStyle");
+
+	run("this:animate{ Backcolor = Color(1, 1, 1, 1), duration = 5 }", "a track starts");
+	system.animator().step(1.f);
+	run("this:resetStyles()", "resetStyles");
+	if (system.animator().find(*w, table.find(*w, "Backcolor")) || !shows("Backcolor", "0 1 0 1"))
+		fail("wnd:resetStyles leaves a track or another value");
+	run("this:animate{ Backcolor = Color(1, 1, 1, 1), duration = 5 }", "a second track starts");
+	run("gui:resetStyles()", "gui:resetStyles");
+	if (system.animator().find(*w, table.find(*w, "Backcolor")))
+		fail("gui:resetStyles leaves a track");
+
+	run("this:removeClass('scripted')\nassert(not this:hasClass('scripted'))", "removeClass");
+	w->setStateBits(gui::State::Hovered | gui::State::Pressed, false);
+	system.updateStyles();
+	if (w->hasClass("scripted") || shows("Forecolor", "0 0 1 1"))
+		fail("removeClass: the class and its rule are gone");
+	{
+		gui::window_ptr keep = w->ptr();
+		w->getParentConst()->remove(keep);
+	}
+	return failures;
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2)
@@ -1780,6 +1863,7 @@ int main(int argc, char** argv)
 		failures += checkFieldSkin(system, device);
 		failures += checkControls(system, device);
 		failures += checkAnimation(system, log);
+		failures += checkStyles(system, log);
 		failures += checkSandbox(system);
 		failures += checkManyBatches(system, renderer, device, window);
 		failures += checkTiledClip(renderer, device);

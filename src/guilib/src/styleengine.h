@@ -26,6 +26,23 @@ namespace gui
 	struct Resolved;
 	struct MatchedRules;
 
+	/// Why a window's property shows what it shows: StyleEngine::explain.
+	struct StyleExplanation
+	{
+		/// Base: no style touches it. Own: the window set it, and no stated
+		/// rule is over it. Styled: a rule's value. Animated: a track runs on it.
+		enum Origin { Base, Own, Styled, Animated } origin = Base;
+		std::string value;		// the value shown, as text
+		struct Entry
+		{
+			std::string source;		// the sheet's file, or "local" for a <Style> node or setStyle
+			std::string selector;	// as written; a local declaration's states, as ":hovered"
+			std::string value;		// as written, "$name" with what it reads in brackets
+			bool won = false;
+		};
+		std::vector<Entry> entries;	// every declaration that applies in the window's state, strongest first
+	};
+
 	class StyleEngine
 	{
 	public:
@@ -81,6 +98,27 @@ namespace gui
 		/// values stay.
 		void clearLocalStyles(WindowBase& wnd);
 
+		/// Cancels the window's tracks, explicit ones too, without making
+		/// their values its own, and applies its styles at once from base,
+		/// own values, rules and state, with no transition.
+		void resetStyles(WindowBase& wnd);
+		/// resetStyles for every window with style data.
+		void resetAll();
+		/// Reads the file again and swaps the sheet in its place: every
+		/// sheet whose source is `file`, or whose source `file` ends with
+		/// after a '/' (a watcher's full path). False, with the old sheet
+		/// kept, when the new text does not load or no sheet came from the
+		/// file.
+		bool reload(const std::string& file);
+		/// The rules that apply to the window's property now. Matches the
+		/// window afresh: a tool's call, not a frame's.
+		StyleExplanation explain(WindowBase& wnd, const std::string& property);
+		/// Own, Styled or Base from what the window shows now, for an
+		/// inspector. No matching, no tracks looked at.
+		StyleExplanation::Origin origin(const WindowBase& wnd, PropId id) const;
+		/// setLocalStyle with a value already read, for scripts.
+		bool setLocalStyle(WindowBase& wnd, unsigned short states, PropId id, const StyleValue& value);
+
 		/// From the animator: an explicit track on a styled window's property
 		/// has gone. keep: it held its value, which is now the window's own;
 		/// otherwise the styles apply again.
@@ -108,8 +146,21 @@ namespace gui
 		void queueTree(WindowBase& wnd);
 		/// The window's class chain by registered name, its own first.
 		const std::vector<std::string>& typeChain(WindowBase& wnd);
+		struct Found
+		{
+			const StyleRule* rule;
+			const StyleSheet* sheet;
+			unsigned layer, sheetIndex;
+		};
+		/// The rules of every sheet the window can match, in layer and sheet
+		/// order. True when one of them names a window.
+		bool gather(WindowBase& wnd, const std::vector<std::string>& classes, std::vector<Found>& found);
+		/// A declaration's text with its variable read: null, after one
+		/// warning for the sheet, when the variable is not set.
+		const std::string* declText(const StyleSheet& sheet, const StyleDeclaration& d);
 		std::shared_ptr<MatchedRules> match(WindowBase& wnd, const std::vector<std::string>& classes);
-		void resolveAndApply(WindowBase& wnd);
+		/// animate: transitions may run (false for a reset).
+		void resolveAndApply(WindowBase& wnd, bool animate = true);
 		/// The held entry of a property, made with the field's value as
 		/// base and as last written when it is new.
 		HeldProp& hold(StyleData& d, WindowBase& wnd, PropId id);
@@ -136,6 +187,7 @@ namespace gui
 		std::vector<Queued> m_queue;
 		std::unordered_map<WindowBase*, std::size_t> m_queued;	// index in m_queue
 		bool m_flushing = false;
+		bool m_resetting = false;	// tracks a reset cancels hand their values back
 		std::size_t m_matchCount = 0;
 		std::size_t m_resolveCount = 0;
 		std::size_t m_generation = 0;

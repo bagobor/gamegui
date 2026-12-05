@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,8 +33,8 @@ namespace
 		gui::Renderer renderer;
 		gui::System system;
 
-		explicit Fixture(const char* scheme = "default")
-			: fs(std::make_shared<DiskFilesystem>(g_root))
+		explicit Fixture(const char* scheme = "default", gui::filesystem_ptr files = gui::filesystem_ptr())
+			: fs(files ? files : std::make_shared<DiskFilesystem>(g_root))
 			, renderer(device, fs)
 			, system(renderer, scheme, nullptr, log)
 		{
@@ -533,6 +535,145 @@ namespace
 		}
 	}
 
+	/// A disk filesystem whose names under "tmp/" are files in a scratch
+	/// directory, so a test can rewrite a sheet as an editor would.
+	struct ScratchFilesystem : DiskFilesystem
+	{
+		std::string scratch;	// ends in '/'; tmp/x is scratch + "tmp/x"
+
+		ScratchFilesystem(const std::string& root, const std::string& dir) : DiskFilesystem(root), scratch(dir) {}
+
+		std::string load_text(const std::string& filename) override
+		{
+			if (filename.compare(0, 4, "tmp/") != 0)
+				return DiskFilesystem::load_text(filename);
+			std::ifstream in(scratch + filename, std::ios::binary);
+			return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+		}
+
+		void write(const std::string& name, const std::string& text)
+		{
+			std::ofstream out(scratch + name, std::ios::binary | std::ios::trunc);
+			out << text;
+		}
+	};
+
+	void test_reset_reload_explain()
+	{
+		namespace State = gui::State;
+		{
+			Fixture f;
+			f.add(rule("Button:hovered", "<Backcolor>1 0 0 1</Backcolor>"));
+			gui::WindowBase* b = f.make("Button", "b");
+			gui::WindowBase* other = f.make("Button", "other");
+			const gui::Color before = b->getBackColor();
+			const gui::PropId back = gui::PropertyTable::instance().find(*b, "Backcolor");
+			b->setStateBits(State::Hovered, true);
+			other->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			f.system.animator().animateTo(*b, back, gui::StyleValue::of(gui::Color(0.f, 0.f, 1.f, 1.f)), 5.f);
+			f.system.animator().animateTo(*other, back, gui::StyleValue::of(gui::Color(0.f, 0.f, 1.f, 1.f)), 5.f);
+			f.system.tick(1.f);
+			CHECK(!f.shows(*b, "Backcolor", red), "an explicit track moves the hovered colour");
+			f.system.styles().resetStyles(*b);
+			CHECK(!f.system.animator().find(*b, back) && f.shows(*b, "Backcolor", red), "resetStyles: no track, the hover value on screen");
+			CHECK(f.system.animator().isRunning(f.system.animator().find(*other, back)), "another window's track runs on");
+			b->setStateBits(State::Hovered, false);
+			f.system.updateStyles();
+			CHECK(b->getBackColor() == before, "the cancelled track left no own value: the leave gives the base back");
+			f.system.styles().resetAll();
+			CHECK(!f.system.animator().find(*other, back) && f.shows(*other, "Backcolor", red), "resetAll resets every styled window");
+		}
+		{
+			const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("gamegui_style_test_" + std::to_string((unsigned long)std::hash<std::string>()(g_root) % 100000));
+			std::filesystem::create_directories(dir / "tmp");
+			std::shared_ptr<ScratchFilesystem> files = std::make_shared<ScratchFilesystem>(g_root, dir.generic_string() + "/");
+			files->write("tmp/reload.styles", "<Styles>" + rule("Button", "<Backcolor>1 0 0 1</Backcolor>") + "</Styles>");
+			Fixture f("default", files);
+			std::shared_ptr<gui::StyleSheet> sheet = gui::StyleSheet::load(f.system, "tmp/reload.styles");
+			CHECK(sheet != nullptr, "the scratch sheet loads");
+			f.system.styles().addSheet(sheet);
+			gui::WindowBase* b = f.make("Button", "b");
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", red), "the first text");
+
+			files->write("tmp/reload.styles", "<Styles>" + rule("Button", "<Backcolor>0 0 1 1</Backcolor>") + "</Styles>");
+			CHECK(f.system.styles().reload((dir / "tmp" / "reload.styles").string()), "reload by the path a watcher gives");
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", blue), "styled windows show the new text");
+
+			files->write("tmp/reload.styles", "this is not < xml");
+			f.log.quiet = true;
+			CHECK(!f.system.styles().reload("tmp/reload.styles"), "a rewrite that is not XML is refused");
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", blue), "and the old look stays");
+			CHECK(!f.system.styles().reload("guitest/styles/none.styles"), "a file no sheet came from: false");
+			f.log.errors.clear();
+
+			files->write("tmp/reload.styles", "<Styles>" + rule("Button", "<Backcolor>0 1 0 1</Backcolor>") + "</Styles>");
+			CHECK(f.system.styles().reload("tmp/reload.styles"), "the sheet reloads by its own name");
+			f.system.styles().removeSheet(sheet);
+			f.system.updateStyles();
+			CHECK(!f.shows(*b, "Backcolor", green), "the sheet object that was reloaded is the one the engine holds");
+			std::error_code ignored;
+			std::filesystem::remove_all(dir, ignored);
+		}
+		{
+			Fixture f;
+			f.add(rule("Button", "<Backcolor>1 0 0 1</Backcolor>") + rule(".dialog", "<Backcolor>0 0 1 1</Backcolor>"));
+			CHECK(f.system.loadXml("guitest/styles/own.xml") != nullptr, "the layout loads");
+			f.system.updateStyles();
+			gui::WindowBase* own = find(f.system.getRootWindow(), "Own");
+			gui::WindowBase* local = find(f.system.getRootWindow(), "Local");
+			gui::WindowBase* frame = find(f.system.getRootWindow(), "Frame");
+			const bool first = own && local && frame && f.shows(*own, "Backcolor", red) && f.shows(*local, "Backcolor", green)
+				&& f.shows(*frame, "Backcolor", blue);
+			CHECK(first, "the first load is styled");
+			f.system.reset(false, true);
+			CHECK(f.system.loadXml("guitest/styles/own.xml") != nullptr, "the layout loads again");
+			f.system.updateStyles();
+			own = find(f.system.getRootWindow(), "Own");
+			local = find(f.system.getRootWindow(), "Local");
+			frame = find(f.system.getRootWindow(), "Frame");
+			CHECK(own && local && frame && f.shows(*own, "Backcolor", red) && f.shows(*local, "Backcolor", green)
+				&& f.shows(*frame, "Backcolor", blue), "after reset(false, true) the layout is styled as the first load was");
+			CHECK(f.system.styles().pending() == 0, "after one flush");
+		}
+		{
+			Fixture f;
+			f.add(rule("Button:hovered", "<Backcolor>1 0 0 1</Backcolor>"), "scheme", "scheme.styles");
+			f.add(rule("Button", "<Backcolor>0 1 0 1</Backcolor>"), "app", "app.styles");
+			gui::WindowBase* b = f.make("Button", "b");
+			b->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			gui::StyleExplanation e = f.system.styles().explain(*b, "Backcolor");
+			CHECK(e.origin == gui::StyleExplanation::Styled && e.entries.size() == 2, "explain: styled, two declarations");
+			CHECK(e.entries.size() == 2 && e.entries[0].source == "scheme.styles" && e.entries[0].selector == "Button:hovered"
+				&& e.entries[0].won && e.entries[0].value == "1 0 0 1", "the :hovered rule comes first and won");
+			CHECK(e.entries.size() == 2 && e.entries[1].source == "app.styles" && e.entries[1].selector == "Button" && !e.entries[1].won,
+				"then the app rule");
+			CHECK(f.shows(*b, "Backcolor", e.value.c_str()), "the value is the one on screen");
+
+			b->setStateBits(State::Hovered, false);
+			f.system.updateStyles();
+			b->setBackColor(gui::Color(1.f, 1.f, 0.f, 1.f));
+			f.system.updateStyles();
+			e = f.system.styles().explain(*b, "Backcolor");
+			CHECK(e.origin == gui::StyleExplanation::Own && e.entries.size() == 1 && !e.entries[0].won, "an own value: Own, the rule lost");
+
+			f.system.animator().animateTo(*b, gui::PropertyTable::instance().find(*b, "Backcolor"),
+				gui::StyleValue::of(gui::Color(0.f, 0.f, 1.f, 1.f)), 5.f);
+			e = f.system.styles().explain(*b, "Backcolor");
+			CHECK(e.origin == gui::StyleExplanation::Animated, "during an explicit track: Animated");
+
+			e = f.system.styles().explain(*b, "NoSuchProperty");
+			CHECK(e.origin == gui::StyleExplanation::Base && e.entries.empty() && e.value.empty(), "a property the window lacks");
+			gui::WindowBase* label = f.make("Label", "l");
+			e = f.system.styles().explain(*label, "Backcolor");
+			CHECK(e.origin == gui::StyleExplanation::Base && e.entries.empty() && !e.value.empty(), "an unstyled window: Base, its value");
+		}
+	}
+
 	void test_reset_bits()
 	{
 		namespace State = gui::State;
@@ -688,6 +829,7 @@ int main(int argc, char** argv)
 	test_transitions();
 	test_reset_bits();
 	test_variables();
+	test_reset_reload_explain();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

@@ -6,6 +6,7 @@
 
 #include "animator.h"
 #include "properties.h"
+#include "states.h"
 #include "system.h"
 #include "window.h"
 
@@ -352,18 +353,10 @@ namespace gui
 		return chain;
 	}
 
-	std::shared_ptr<MatchedRules> StyleEngine::match(WindowBase& wnd, const std::vector<std::string>& classes)
+	bool StyleEngine::gather(WindowBase& wnd, const std::vector<std::string>& classes, std::vector<Found>& found)
 	{
 		const std::vector<std::string>& chain = typeChain(wnd);
 		const std::string& name = wnd.getName();
-
-		struct Found
-		{
-			const StyleRule* rule;
-			const StyleSheet* sheet;
-			unsigned layer, sheetIndex;
-		};
-		std::vector<Found> found;
 		std::vector<const StyleRule*> rules;
 		bool namesMatter = false;
 		unsigned sheetIndex = 0;
@@ -381,6 +374,29 @@ namespace gui
 				++sheetIndex;
 			}
 		}
+		return namesMatter;
+	}
+
+	const std::string* StyleEngine::declText(const StyleSheet& sheet, const StyleDeclaration& d)
+	{
+		if (d.text.size() < 2 || d.text[0] != '$')
+			return &d.text;
+		const std::unordered_map<std::string, std::string>::const_iterator v = m_vars.find(d.text.substr(1));
+		if (v != m_vars.end())
+			return &v->second;
+		// once per sheet and name
+		if (m_warned.insert(sheet.source() + '\x1f' + d.text).second)
+			m_system.logEvent(log::warning, sheet.source() + ": no variable " + d.text
+				+ "; the declarations that use it are left out until it is set");
+		return nullptr;
+	}
+
+	std::shared_ptr<MatchedRules> StyleEngine::match(WindowBase& wnd, const std::vector<std::string>& classes)
+	{
+		const std::vector<std::string>& chain = typeChain(wnd);
+		const std::string& name = wnd.getName();
+		std::vector<Found> found;
+		const bool namesMatter = gather(wnd, classes, found);
 		// a window with local declarations has rules of its own: not shared
 		const std::vector<LocalDecl>* locals = wnd.m_style && !wnd.m_style->locals.empty() ? &wnd.m_style->locals : nullptr;
 		if (found.empty() && !locals)
@@ -417,20 +433,9 @@ namespace gui
 			for (unsigned i = 0; i < f.rule->declarations.size(); ++i)
 			{
 				const StyleDeclaration& d = f.rule->declarations[i];
-				const std::string* text = &d.text;
-				if (d.text.size() > 1 && d.text[0] == '$')
-				{
-					const std::unordered_map<std::string, std::string>::const_iterator v = m_vars.find(d.text.substr(1));
-					if (v == m_vars.end())
-					{
-						// once per sheet and name
-						if (m_warned.insert(f.sheet->source() + '\x1f' + d.text).second)
-							m_system.logEvent(log::warning, f.sheet->source() + ": no variable " + d.text
-								+ "; the declarations that use it are left out until it is set");
-						continue;
-					}
-					text = &v->second;
-				}
+				const std::string* text = declText(*f.sheet, d);
+				if (!text)
+					continue;
 				StyleDecl out;
 				out.id = table.find(type, d.property);
 				out.states = sel.states;
@@ -478,7 +483,7 @@ namespace gui
 		return m;
 	}
 
-	void StyleEngine::resolveAndApply(WindowBase& wnd)
+	void StyleEngine::resolveAndApply(WindowBase& wnd, bool animate)
 	{
 		StyleData& d = *wnd.m_style;
 		const Resolved* next = nullptr;
@@ -529,7 +534,7 @@ namespace gui
 		Animator& animator = m_system.animator();
 		const bool tracks = wnd.hasTracks();
 		// a change on a window seen in the last frame may animate
-		const bool onScreen = wnd.m_lastDrawn != 0 && wnd.m_lastDrawn + 1 >= m_system.getDrawCount();
+		const bool onScreen = animate && wnd.m_lastDrawn != 0 && wnd.m_lastDrawn + 1 >= m_system.getDrawCount();
 		for (PropId id : ids)
 		{
 			const ResolvedValue* o = findValue(old, id);
@@ -597,7 +602,7 @@ namespace gui
 	{
 		if (!wnd.m_style) return;
 		StyleData& d = *wnd.m_style;
-		if (keep)
+		if (keep && !m_resetting)
 		{
 			HeldProp& h = hold(d, wnd, prop);
 			StyleValue field;
@@ -666,6 +671,14 @@ namespace gui
 				+ (id == InvalidProp ? std::string(wnd.getType()) + " has no property " + property : property + " cannot read \"" + text + "\""));
 			return false;
 		}
+		return setLocalStyle(wnd, states, id, v);
+	}
+
+	bool StyleEngine::setLocalStyle(WindowBase& wnd, unsigned short states, PropId id, const StyleValue& v)
+	{
+		PropertyTable& table = PropertyTable::instance();
+		if (!table.bind(id, wnd).object)
+			return false;
 		StyleData& d = data(wnd);
 		if (states == 0)
 		{
@@ -698,6 +711,204 @@ namespace gui
 		if (!wnd.m_style || wnd.m_style->locals.empty()) return;
 		wnd.m_style->locals.clear();
 		queue(wnd, true);
+	}
+
+	void StyleEngine::resetStyles(WindowBase& wnd)
+	{
+		// a track's handler may take the window out of the tree
+		std::shared_ptr<TreeNode<WindowBase> > keep = wnd.weak_from_this().lock();
+		if (wnd.hasTracks())
+		{
+			m_resetting = true;
+			m_system.animator().cancelAll(wnd);
+			m_resetting = false;
+		}
+		// what the queue owes the window is done here
+		bool rematch = false;
+		std::unordered_map<WindowBase*, std::size_t>::iterator q = m_queued.find(&wnd);
+		if (q != m_queued.end())
+		{
+			rematch = m_queue[q->second].rematch;
+			m_queue[q->second].wnd = nullptr;
+			m_queued.erase(q);
+		}
+		if (rematch)
+		{
+			std::shared_ptr<MatchedRules> m = match(wnd, classes(wnd));
+			if (m || wnd.m_style)
+				data(wnd).matched = m;
+		}
+		if (!wnd.m_style)
+			return;
+		wnd.m_style->reapply = true;
+		resolveAndApply(wnd, false);
+		release(wnd);
+	}
+
+	void StyleEngine::resetAll()
+	{
+		// a reset's handlers may destroy windows: each is looked up again
+		const std::vector<WindowBase*> all(m_styled.begin(), m_styled.end());
+		for (WindowBase* w : all)
+			if (m_styled.count(w))
+				resetStyles(*w);
+	}
+
+	namespace
+	{
+		std::string slashes(std::string path)
+		{
+			std::replace(path.begin(), path.end(), '\\', '/');
+			return path;
+		}
+
+		/// file names the sheet's source, or ends with it after a '/'.
+		bool sameFile(const std::string& file, const std::string& source)
+		{
+			if (source.empty() || file.size() < source.size())
+				return false;
+			if (file.size() == source.size())
+				return file == source;
+			const std::size_t at = file.size() - source.size();
+			return file[at - 1] == '/' && file.compare(at, source.size(), source) == 0;
+		}
+	}
+
+	bool StyleEngine::reload(const std::string& file)
+	{
+		const std::string path = slashes(file);
+		std::vector<std::shared_ptr<StyleSheet> > hits;
+		for (const Layer& l : m_layers)
+			for (const std::shared_ptr<StyleSheet>& sheet : l.sheets)
+				if (sameFile(path, slashes(sheet->source())) && std::find(hits.begin(), hits.end(), sheet) == hits.end())
+					hits.push_back(sheet);
+		if (hits.empty())
+			return false;
+		// every sheet reads its file first: one that fails leaves them all
+		std::vector<std::shared_ptr<StyleSheet> > fresh;
+		for (const std::shared_ptr<StyleSheet>& sheet : hits)
+		{
+			std::shared_ptr<StyleSheet> f = StyleSheet::load(m_system, sheet->source());
+			if (!f)
+				return false;
+			fresh.push_back(f);
+		}
+		for (std::size_t i = 0; i < hits.size(); ++i)
+		{
+			// the new text warns again
+			const std::string prefix = hits[i]->source() + '\x1f';
+			for (std::unordered_set<std::string>::iterator it = m_warned.begin(); it != m_warned.end();)
+				it = it->compare(0, prefix.size(), prefix) == 0 ? m_warned.erase(it) : std::next(it);
+			// in place: whoever holds the sheet holds the new text
+			*hits[i] = std::move(*fresh[i]);
+		}
+		changed();
+		return true;
+	}
+
+	namespace
+	{
+		std::string statesText(unsigned short states)
+		{
+			std::string out;
+			for (unsigned short bit = 1; bit != 0 && bit <= states; bit = (unsigned short)(bit << 1))
+				if (states & bit)
+					out += std::string(":") + stateName(bit);
+			return out;
+		}
+	}
+
+	StyleExplanation StyleEngine::explain(WindowBase& wnd, const std::string& property)
+	{
+		StyleExplanation out;
+		PropertyTable& table = PropertyTable::instance();
+		const PropId id = table.find(wnd, property);
+		if (id == InvalidProp)
+			return out;
+		StyleValue field;
+		const bool read = table.get(table.bind(id, wnd), field);
+		if (read)
+			out.value = formatStyleValue(field);
+
+		const unsigned short mask = wnd.getStateMask();
+		const props::class_info type = windowProperties(wnd).type();
+		std::vector<Found> found;
+		gather(wnd, classes(wnd), found);
+		std::vector<std::pair<Key, StyleExplanation::Entry> > entries;
+		for (const Found& f : found)
+		{
+			const Selector& sel = f.rule->selector;
+			if ((sel.states & ~mask) != 0)
+				continue;
+			for (unsigned i = 0; i < f.rule->declarations.size(); ++i)
+			{
+				const StyleDeclaration& d = f.rule->declarations[i];
+				if (table.find(type, d.property) != id)
+					continue;
+				const std::string* text = declText(*f.sheet, d);
+				StyleValue v;
+				if (!text || !table.parse(id, *text, v))
+					continue;	// left out of the cascade too
+				StyleExplanation::Entry e;
+				e.source = f.sheet->source();
+				e.selector = f.rule->text;
+				e.value = text == &d.text ? d.text : d.text + " (" + *text + ")";
+				entries.push_back(std::make_pair(Key{ sel.states, f.layer, f.sheetIndex, sel.weight(), f.rule->order, i }, e));
+			}
+		}
+		StyleData* d = wnd.m_style;
+		if (d)
+		{
+			for (unsigned i = 0; i < d->locals.size(); ++i)
+			{
+				const LocalDecl& l = d->locals[i];
+				if (l.id != id || (l.states & ~mask) != 0)
+					continue;
+				StyleExplanation::Entry e;
+				e.source = "local";
+				e.selector = statesText(l.states);
+				e.value = formatStyleValue(l.value);
+				entries.push_back(std::make_pair(Key{ l.states, (unsigned)m_layers.size(), 0, 0, i, 0 }, e));
+			}
+		}
+		// strongest first
+		std::stable_sort(entries.begin(), entries.end(),
+			[](const std::pair<Key, StyleExplanation::Entry>& a, const std::pair<Key, StyleExplanation::Entry>& b) { return b.first < a.first; });
+
+		bool own = false;
+		if (d)
+		{
+			std::vector<HeldProp>::iterator h = findHeld(d->held, id);
+			// a direct write the next flush has not seen yet counts
+			own = h != d->held.end() && (h->own || (read && field != h->written));
+		}
+		const bool wins = !entries.empty() && (entries[0].first.states != 0 || !own);
+		if (m_system.animator().hasTracks() && m_system.animator().find(wnd, id))
+			out.origin = StyleExplanation::Animated;
+		else if (wins)
+			out.origin = StyleExplanation::Styled;
+		else if (own)
+			out.origin = StyleExplanation::Own;
+		out.entries.reserve(entries.size());
+		for (std::pair<Key, StyleExplanation::Entry>& e : entries)
+			out.entries.push_back(std::move(e.second));
+		if (wins)
+			out.entries[0].won = true;
+		return out;
+	}
+
+	StyleExplanation::Origin StyleEngine::origin(const WindowBase& wnd, PropId id) const
+	{
+		const StyleData* d = wnd.m_style;
+		if (!d)
+			return StyleExplanation::Base;
+		const ResolvedValue* n = findValue(d->shown, id);
+		std::vector<HeldProp>::const_iterator h = std::lower_bound(d->held.begin(), d->held.end(), id,
+			[](const HeldProp& p, PropId i) { return p.id < i; });
+		const bool own = h != d->held.end() && h->id == id && h->own;
+		if (n && (n->stateful || !own))
+			return StyleExplanation::Styled;
+		return own ? StyleExplanation::Own : StyleExplanation::Base;
 	}
 
 	bool StyleEngine::hasClass(const WindowBase& wnd, const std::string& name)

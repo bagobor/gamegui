@@ -79,6 +79,10 @@ type: System
     - loadWindow (parent, filename)
     - queryCaptureInput
     - animationStats() - { tracks, paused, writes, layoutWrites, list = { { window, property, forever }, ... } }
+    - loadStyles(file [, layer]) : bool - layer: "app" when none is given
+    - setVar(name, value) - value: text, as in the XML
+    - explainStyle(window, property) - { origin = "base" | "own" | "styled" | "animated", value, entries = { { source, selector, value, won }, ... } }
+    - resetStyles() - every window with styles
 
 
 type: Cursor
@@ -204,6 +208,11 @@ type: BaseWindow derived from ScriptObjectBase
     -stopAnimations
     -setState(name, on) - name: "User1" to "User4"
     -hasState(name) : bool
+    -addClass(name)
+    -removeClass(name)
+    -hasClass(name) : bool
+    -setStyle{ Property = value, ..., state = "hovered pressed" }
+    -resetStyles
 
 
 type: Animation - returned by BaseWindow:animate
