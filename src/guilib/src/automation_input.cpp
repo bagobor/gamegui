@@ -116,8 +116,9 @@ ActionResult Automation::actionable(const Target& target, const point& pt) const
 		return refused(pathOf(wnd) + " is disabled");
 
 	// System::getTargetWindow passes by a window that ignores input, and
-	// everything in it
-	for (const WindowBase* w = &wnd; w != root; w = w->getParent())
+	// everything in it. The root window is never tested, and it may be
+	// the target: no window is above it.
+	for (const WindowBase* w = &wnd; w && w != root; w = w->getParent())
 	{
 		if (w->getIgnoreInputEvents())
 			return refused(pathOf(wnd) + " ignores input");
@@ -129,7 +130,7 @@ ActionResult Automation::actionable(const Target& target, const point& pt) const
 	// is cut off there.
 	if (!wnd.hitTest(pt))
 		return refused(pathOf(wnd) + " is not under the point " + units(pt.x) + " " + units(pt.y));
-	for (WindowBase* a = wnd.getParentConst(); a != root; a = a->getParentConst())
+	for (WindowBase* a = wnd.getParentConst(); a && a != root; a = a->getParentConst())
 	{
 		if (!a->hitTest(pt))
 			return refused(pathOf(wnd) + " is out of view");

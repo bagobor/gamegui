@@ -557,6 +557,22 @@ namespace
 		}
 	}
 
+	void test_root_window_target()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		// the root window has a node id like any window, so a client may aim at it
+		gui::WindowBase& top = fx.system.getRootWindow();
+		CHECK(fx.automation.move(on(&top)).ok, "root target: the pointer moves to its middle");
+		CHECK(fx.automation.click(on(&top)).ok, "root target: a click there goes through");
+		CHECK(fx.automation.touch(0, gui::touch_began, on(&top)).ok
+				&& fx.automation.touch(0, gui::touch_ended, on(&top)).ok,
+			"root target: so does a tap");
+		// where no window is, a press goes to the root window itself
+		CHECK(fx.automation.click(on(&top, 900.f, 700.f)).ok, "root target: a click on its empty part goes through");
+	}
+
 	void test_no_screen_size()
 	{
 		// a host that gave the renderer no size, minimised for one
@@ -730,6 +746,7 @@ int main(int argc, char** argv)
 	test_click_out_of_view_fails();
 	test_scaled_host();
 	test_no_screen_size();
+	test_root_window_target();
 	test_keys_and_text();
 	test_double_click_count_2();
 	test_touch_scrolls();
