@@ -1,4 +1,5 @@
 import socket
+import threading
 import unittest
 from unittest import mock
 
@@ -86,8 +87,17 @@ class SocketTest(unittest.TestCase):
 
     def test_frames_split_across_reads(self):
         data = encode_frame(TEXT, "x".encode() * 1000) + encode_frame(TEXT, b"second")
-        for i in range(0, len(data), 7):
-            self.server.sendall(data[i:i + 7])
+
+        # A thread writes the pieces while the client reads them. Linux
+        # counts each small write of a socket pair at far more than its
+        # bytes, so 145 writes with nobody reading fill the buffer and block.
+        def feed():
+            for i in range(0, len(data), 7):
+                self.server.sendall(data[i:i + 7])
+
+        feeder = threading.Thread(target=feed, daemon=True)
+        feeder.start()
+        self.addCleanup(feeder.join, 5)
         self.assertEqual(self.ws.recv(5), "x" * 1000)
         self.assertEqual(self.ws.recv(5), "second")
 
