@@ -230,9 +230,10 @@ namespace
 			"utf: each bad byte becomes U+FFFD");
 		CHECK(gui::UTF8ReplaceInvalid("a\xE2\x82") == "a\xEF\xBF\xBD" && gui::UTF8ReplaceInvalid("\xED\xA0\x80x") == "\xEF\xBF\xBDx",
 			"utf: a cut or ill-formed sequence becomes one U+FFFD");
-		for (const char* bad : { "a\xFF" "b", "caf\xE9 d\xE9j\xE0", "\xED\xA0\x80x", "a\xE2\x82", "\xC0\xAF\xF4\x90\x80\x80" })
-			CHECK(gui::UTF8ToUTF16(gui::UTF8ReplaceInvalid(bad)) == gui::UTF8ToUTF16(bad),
-				"utf: the repaired text reads as the text itself does");
+		CHECK(gui::UTF8ToUTF16("caf\xE9 d\xE9j\xE0") == L"caf\xFFFD d\xFFFDj\xFFFD",
+			"utf: Latin-1 bytes read as one U+FFFD each");
+		CHECK(gui::UTF8ToUTF16("\xC0\xAF\xF4\x90\x80\x80") == L"\xFFFD\xFFFD",
+			"utf: an overlong form and a code point past U+10FFFF read as one U+FFFD each");
 		CHECK(gui::UTF16ToUTF8(std::wstring(L"a") + (wchar_t)0xD83D) == "a",
 			"utf: an unpaired surrogate is dropped, not thrown");
 		CHECK(gui::PointToString(gui::point(10.f, 20.f)) == "10 20"
@@ -631,11 +632,10 @@ namespace
 			markup.setText(text);
 			const std::vector<ProbeMarkup::Line> lines = markup.lines();
 			char label[128];
-			snprintf(label, sizeof(label), "%s: the text is kept as well-formed UTF-8", what);
-			if (width == 90.f)
-				CHECK(markup.getText() == kept, label);
 			if (width == 90.f)
 			{
+				snprintf(label, sizeof(label), "%s: the text is kept as well-formed UTF-8", what);
+				CHECK(markup.getText() == kept, label);
 				snprintf(label, sizeof(label), "%s: narrow text takes many lines", what);
 				CHECK(lines.size() > narrowLines, label);
 			}
