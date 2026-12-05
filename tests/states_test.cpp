@@ -10,6 +10,7 @@
 #include "test_support.h"
 
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -347,6 +348,95 @@ namespace
 		p->setEnabled(true);
 	}
 
+	// a panel that counts what the system tells it about the cursor
+	class CountingPanel : public gui::Panel
+	{
+	public:
+		explicit CountingPanel(gui::System& sys, const std::string& name) : gui::Panel(sys, name) {}
+		int enters = 0, leaves = 0;
+		std::function<void()> lostFocus;
+		bool* destroyed = nullptr;
+		~CountingPanel() override { if (destroyed) *destroyed = true; }
+		bool onMouseEnter() override { ++enters; return gui::Panel::onMouseEnter(); }
+		bool onMouseLeave() override { ++leaves; return gui::Panel::onMouseLeave(); }
+		bool onFocusLost(gui::WindowBase* next) override
+		{
+			if (lostFocus) lostFocus();
+			return gui::Panel::onFocusLost(next);
+		}
+	};
+
+	std::shared_ptr<CountingPanel> addCounting(gui::System& sys, gui::WindowBase& parent, const char* name, const gui::Rect& area)
+	{
+		std::shared_ptr<CountingPanel> w = std::make_shared<CountingPanel>(sys, name);
+		parent.addChildWindow(w.get());
+		w->setArea(area);
+		return w;
+	}
+
+	// enter and leave come in pairs, whatever enabling and moving windows do
+	void test_hover_events()
+	{
+		Fixture f;
+		gui::WindowBase& root = f.system.getRootWindow();
+		std::shared_ptr<CountingPanel> c = addCounting(f.system, root, "c", gui::Rect(100.f, 100.f, 200.f, 200.f));
+		f.frame();
+
+		f.system.handle_event(mouseMove(150.f, 150.f));
+		CHECK(c->enters == 1 && c->leaves == 0, "move in: one enter");
+		c->setEnabled(false);
+		CHECK(c->enters == 1 && c->leaves == 1, "disabled under the cursor: one leave");
+		f.system.handle_event(mouseMove(400.f, 400.f));
+		CHECK(c->leaves == 1, "moving off a disabled window sends no second leave");
+		f.system.handle_event(mouseMove(150.f, 150.f));
+		CHECK(c->enters == 1, "moving onto a disabled window sends no enter");
+		c->setEnabled(true);
+		CHECK(c->enters == 2 && c->leaves == 1, "enabled under the cursor: an enter");
+		f.system.handle_event(mouseMove(400.f, 400.f));
+		CHECK(c->enters == 2 && c->leaves == 2, "and its leave when the cursor goes");
+
+		// a hovered window put into a disabled panel leaves hover, and taken
+		// out again gets it back
+		gui::Panel* off = f.make<gui::Panel>("Panel", "off", gui::Rect(500.f, 100.f, 700.f, 300.f));
+		if (!off) return;
+		off->setEnabled(false);
+		f.system.handle_event(mouseMove(150.f, 150.f));
+		CHECK(c->enters == 3 && c->hasState(State::Hovered), "hovered again");
+		off->addChildWindow(c.get());
+		CHECK(c->leaves == 3 && !c->hasState(State::Hovered) && c->hasState(State::Disabled), "moved into a disabled panel: it leaves hover");
+		root.addChildWindow(c.get());
+		CHECK(c->enters == 4 && c->hasState(State::Hovered) && !c->hasState(State::Disabled), "moved out again: hovered");
+		CHECK(c->enters == c->leaves + 1, "enters and leaves pair up");
+	}
+
+	// a focus handler that destroys the window under the cursor while its
+	// panel is disabled: the hover update reads no window that is gone
+	void test_disable_destroys_hovered()
+	{
+		Fixture f;
+		gui::WindowBase& root = f.system.getRootWindow();
+		gui::Panel* p = f.make<gui::Panel>("Panel", "p", gui::Rect(100.f, 100.f, 400.f, 400.f));
+		if (!p) return;
+		std::shared_ptr<CountingPanel> focused = addCounting(f.system, *p, "focused", gui::Rect(0.f, 0.f, 50.f, 50.f));
+		std::shared_ptr<CountingPanel> under = addCounting(f.system, *p, "under", gui::Rect(100.f, 100.f, 200.f, 200.f));
+		f.frame();
+		f.system.handle_event(mouseMove(250.f, 250.f));
+		if (!CHECK(f.system.getMouseWindow() == under.get(), "the cursor is on the inner window"))
+			return;
+		focused->setInputFocus(true);
+		CHECK(f.system.getWindowWithFocus() == focused.get(), "the other inner window has the focus");
+		gui::WindowBase* parent = p;
+		bool gone = false;
+		under->destroyed = &gone;
+		focused->lostFocus = [parent, &under]() {
+			parent->remove(under->ptr());
+			under.reset();
+		};
+		p->setEnabled(false);
+		CHECK(gone && f.system.getMouseWindow() == nullptr, "the handler destroyed it, and the system knows");
+		(void)root;
+	}
+
 	void test_open()
 	{
 		Fixture f;
@@ -411,6 +501,8 @@ int main(int argc, char** argv)
 	test_checkbox();
 	test_window_bits();
 	test_enable();
+	test_hover_events();
+	test_disable_destroys_hovered();
 	test_open();
 	test_unchanged_frame();
 

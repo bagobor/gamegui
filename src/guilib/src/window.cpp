@@ -102,12 +102,6 @@ void WindowBase::setEnabled(bool enable)
 {
 	if (m_enabled == enable)
 		return;
-	// the window under the cursor, if it is this one or one inside it
-	WindowBase* hovered = m_system.getMouseWindow();
-	if (hovered && hovered != this && !hovered->isChildrenOf(this))
-		hovered = nullptr;
-	const bool hoveredWasEnabled = hovered && hovered->isEnabled();
-
 	m_enabled = enable;
 	syncDisabledBits(m_parent && !m_parent->isEnabled());
 	invalidate();
@@ -122,9 +116,9 @@ void WindowBase::setEnabled(bool enable)
 			m_system.queryCaptureInput(nullptr);
 	}
 	// a disabled window takes no hover: the one under the cursor leaves it,
-	// or gets it back
-	if (hovered && hovered->isEnabled() != hoveredWasEnabled)
-		m_system.setMouseHover(hovered, !hoveredWasEnabled);
+	// or gets it back. The system looks the window up again: a handler
+	// above may have destroyed the one that was there.
+	m_system.refreshHover();
 }
 
 void WindowBase::syncDisabledBits(bool parentDisabled)
@@ -142,6 +136,10 @@ void WindowBase::onParentChange(WindowBase* /*old_parent*/)
 {
 	// put into a disabled window, or taken out of one
 	syncDisabledBits(m_parent && !m_parent->isEnabled());
+	// and the hover with it, once the window is in its new place: a window
+	// taken out runs no handler, as its parent may be going
+	if (m_parent)
+		m_system.refreshHover();
 }
 
 const std::string& WindowBase::getFocusLink(int direction) const
