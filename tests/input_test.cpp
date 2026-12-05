@@ -1111,20 +1111,25 @@ namespace
 		fx.system.handleAction(gui::nav_accept, false);
 		CHECK(menu->getScroll() == 0 && chosen() == 0, "menu scroll: a pad's accept on an arrow chooses the selected item");
 
-		// A key that chooses ends an earlier press on an arrow: a host's
-		// double click on an item after it chooses the item, where it would
-		// be taken for a second press on the arrow.
+		// The arrow-press flags stay the mouse's. A button held on an arrow
+		// across a choosing key still lets go choosing nothing...
 		fx.system.getScriptSystem().ExecuteString("keep = true", "menu_scroll");
 		reopen();
-		fx.click(right, corner.y + row * 4.5f);
-		CHECK(menu->getScroll() == 3, "menu scroll: the down arrow scrolled");
+		fx.mouseButton(true);	// held on the down arrow
+		CHECK(menu->getScroll() == 3, "menu scroll: a press on the down arrow scrolls");
 		fx.key(K::K_DOWN);	// from no item to the first, scrolled back to the top
 		fx.key(K::K_RETURN);
-		CHECK(menu->getVisible() && chosen() == 0, "menu scroll: Return chooses and the script keeps the menu");
-		fx.mouseMove(corner.x + 4.f, corner.y + row * 1.5f);
+		CHECK(menu->getVisible() && chosen() == 0, "menu scroll: Return with the button held chooses the selected item");
+		fx.system.getScriptSystem().ExecuteString("chosen = -1", "menu_scroll");
+		fx.mouseButton(false);
+		CHECK(chosen() == -1, "menu scroll: the held button's release after Return chooses nothing");
+		// ...and a host's double click on an item after a choosing key
+		// (press, release, double click, release) chooses that item.
+		fx.click(corner.x + 4.f, corner.y + row * 1.5f);
+		fx.system.getScriptSystem().ExecuteString("chosen = -1", "menu_scroll");
 		fx.mouseDouble();
 		fx.mouseButton(false);
-		CHECK(chosen() == 1, "menu scroll: a double click after Return chooses the item under it");
+		CHECK(chosen() == menu->getScroll() + 1, "menu scroll: a double click after Return chooses the item under it");
 		fx.system.getScriptSystem().ExecuteString("keep = false", "menu_scroll");
 		menu->clear();
 		CHECK(menu->getScroll() == 0, "menu scroll: clear starts over at the top");

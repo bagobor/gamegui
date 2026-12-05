@@ -486,10 +486,8 @@ bool Menu::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 			return false;
 		// the press and the release, as a click on the item sends them, but
 		// past the scroll arrows: the key means the item it selected, not
-		// whatever the cursor rests on. A key press ends what an earlier
-		// press on an arrow began, as a mouse press does.
-		if (down)
-			m_arrowPressed = m_arrowLastPress = false;
+		// whatever the cursor rests on. The arrow-press flags stay the
+		// mouse's: a button held on an arrow still lets go choosing nothing.
 		choose(EventArgs::Left, state);
 		return true;
 	default:
