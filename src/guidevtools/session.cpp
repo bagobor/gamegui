@@ -1,0 +1,352 @@
+#include "session.h"
+
+#include "guilib/src/selector.h"
+
+#include <climits>
+#include <exception>
+#include <utility>
+
+namespace gui::devtools
+{
+
+std::string toText(const json& value)
+{
+	return value.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+json errorReply(const json& id, int code, const std::string& message)
+{
+	json reply = { { "error", { { "code", code }, { "message", message } } } };
+	if (!id.is_null())
+		reply["id"] = id;
+	return reply;
+}
+
+namespace
+{
+	ProtocolError invalid(const char* key, const std::string& what)
+	{
+		return ProtocolError{ kInvalidParams, std::string(key) + " " + what };
+	}
+
+	long long checkedInteger(const char* key, const json& value, long long min, long long max)
+	{
+		long long n = 0;
+		bool inRange = false;
+		if (value.is_number_unsigned())
+		{
+			// above LLONG_MAX it would wrap to a negative long long
+			const uint64_t u = value.get<uint64_t>();
+			inRange = max >= 0 && u <= static_cast<uint64_t>(max);
+			if (inRange)
+			{
+				n = static_cast<long long>(u);
+				inRange = n >= min;
+			}
+		}
+		else if (value.is_number_integer())
+		{
+			n = value.get<long long>();
+			inRange = n >= min && n <= max;
+		}
+		else
+			throw invalid(key, "must be an integer");
+		if (!inRange)
+			throw invalid(key, "must be from " + std::to_string(min) + " to " + std::to_string(max));
+		return n;
+	}
+
+	// Methods with nothing to do and nothing to say: {}.
+	json answerEmpty(Command&)
+	{
+		return json::object();
+	}
+
+	// <Domain>.enable and .disable: the domain's events reach the
+	// connection from now on, or no more.
+	json enableDomain(Command& cmd)
+	{
+		cmd.session.domains.insert(cmd.domain());
+		return json::object();
+	}
+
+	json disableDomain(Command& cmd)
+	{
+		cmd.session.domains.erase(cmd.domain());
+		return json::object();
+	}
+
+	// GameGUI.setTimePolicy {mode: "real" | "lockstep", step = 1/60 s}
+	json setTimePolicy(Command& cmd)
+	{
+		const std::string mode = cmd.string("mode");
+		if (mode == "real")
+			cmd.core.setRealTime();
+		else if (mode == "lockstep")
+			cmd.core.setLockstep(cmd.session, static_cast<float>(cmd.number("step", 1.0 / 60.0, 0.0001, 60.0)));
+		else
+			throw invalid("mode", "must be \"real\" or \"lockstep\"");
+		return json::object();
+	}
+
+	// GameGUI.step {frames}: {} once the frames ran (Core::pump holds it)
+	json step(Command& cmd)
+	{
+		cmd.core.automation().step(static_cast<unsigned>(cmd.integer("frames", 0, UINT_MAX)));
+		return json::object();
+	}
+
+	// GameGUI.waitFor {selector, state = "attached", timeoutFrames = 600}:
+	// {} once the selector's first match is in that state; when the frames
+	// run out, -32000 "timed out after N frames: <what the wait saw last>".
+	json waitFor(Command& cmd)
+	{
+		static const std::pair<const char*, WaitCondition::Kind> kStates[] = {
+			{ "attached", WaitCondition::Attached },
+			{ "detached", WaitCondition::Detached },
+			{ "visible", WaitCondition::Visible },
+			{ "hidden", WaitCondition::Hidden },
+			{ "enabled", WaitCondition::Enabled },
+			{ "disabled", WaitCondition::Disabled },
+			{ "focused", WaitCondition::Focused },
+		};
+		WaitCondition cond;
+		cond.selector = cmd.string("selector");
+		const std::string state = cmd.string("state", "attached");
+		bool known = false;
+		for (const auto& s : kStates)
+		{
+			if (state == s.first)
+			{
+				cond.kind = s.second;
+				known = true;
+			}
+		}
+		if (!known)
+			throw invalid("state", "must be attached, detached, visible, hidden, enabled, disabled or focused");
+		Selector parsed;
+		std::string why;
+		if (!parseSelector(cond.selector, parsed, why))
+			throw ProtocolError{ kInvalidParams, cond.selector + ": " + why };
+		const unsigned frames = static_cast<unsigned>(cmd.integer("timeoutFrames", 600, 1, UINT_MAX));
+
+		Core* core = &cmd.core;
+		const Later later = cmd.defer();
+		const int started = cmd.core.wait(cmd.session, cond, frames, [core, later, frames](bool ok, const std::string& detail) {
+			if (ok)
+				core->answer(later, json::object());
+			else
+				core->answerError(later, kServerError, "timed out after " + std::to_string(frames) + " frames: " + detail);
+		}, why);
+		if (!started)
+			core->answerError(later, kServerError, why);
+		return json();
+	}
+
+	Methods makeMethods()
+	{
+		Methods m;
+
+		// What Chrome's frontend calls on connect, whose results have no
+		// required field. Those whose results have one (Page.getResourceTree,
+		// Debugger.enable, Runtime.getIsolateId,
+		// DOM.pushNodesByBackendIdsToFrontend, CSS.takeComputedStyleUpdates,
+		// Page.addScriptToEvaluateOnNewDocument and others) are not here:
+		// -32601 is an answer the frontend takes, {} is not.
+		static const char* const kEmpty[] = {
+			"Network.configureDurableMessages", "Network.setAttachDebugStack",
+			"Network.setBlockedURLs", "Network.overrideNetworkState",
+			"Debugger.setPauseOnExceptions", "Debugger.setAsyncCallStackDepth", "Debugger.setBlackboxPatterns",
+			"DOMDebugger.setBreakOnCSPViolation",
+			"Log.startViolationsReport",
+			"Overlay.setShowViewportSizeOnResize", "Overlay.setShowGridOverlays", "Overlay.setShowFlexOverlays",
+			"Overlay.setShowScrollSnapOverlays", "Overlay.setShowContainerQueryOverlays",
+			"Overlay.setShowIsolatedElements",
+			"Emulation.setEmulatedMedia", "Emulation.setEmulatedVisionDeficiency",
+			"Emulation.setFocusEmulationEnabled",
+			"Autofill.setAddresses",
+			"Target.setAutoAttach", "Target.setDiscoverTargets", "Target.setRemoteLocations",
+			"Runtime.addBinding", "Runtime.runIfWaitingForDebugger",
+			"CSS.trackComputedStyleUpdates",
+			"Page.setAdBlockingEnabled",
+		};
+		for (const char* name : kEmpty)
+			m[name] = &answerEmpty;
+
+		// the domains whose enable the frontend calls (Debugger's has a
+		// required result field), with their disable
+		static const char* const kDomains[] = {
+			"Accessibility", "Animation", "Audits", "Autofill", "CSS", "DOM", "Inspector", "Log",
+			"Network", "Overlay", "Page", "Profiler", "Runtime", "ServiceWorker",
+		};
+		for (const char* domain : kDomains)
+		{
+			m[std::string(domain) + ".enable"] = &enableDomain;
+			m[std::string(domain) + ".disable"] = &disableDomain;
+		}
+
+		m["GameGUI.setTimePolicy"] = &setTimePolicy;
+		m["GameGUI.step"] = &step;
+		m["GameGUI.waitFor"] = &waitFor;
+		return m;
+	}
+}
+
+const Methods& methods()
+{
+	static const Methods table = makeMethods();
+	return table;
+}
+
+json execute(Core& core, Session& session, const std::string& text)
+{
+	const json message = json::parse(text, nullptr, false);
+	if (message.is_discarded())
+		return errorReply(json(), kParseError, "Message must be a valid JSON");
+	if (!message.is_object())
+		return errorReply(json(), kInvalidRequest, "Message must be an object");
+	const auto id = message.find("id");
+	if (id == message.end() || !id->is_number_integer())
+		return errorReply(json(), kInvalidRequest, "Message must have integer 'id' property");
+	const auto name = message.find("method");
+	if (name == message.end() || !name->is_string())
+		return errorReply(*id, kInvalidRequest, "Message must have string 'method' property");
+	const auto params = message.find("params");
+	const bool noParams = params == message.end() || params->is_null();
+	if (!noParams && !params->is_object())
+		return errorReply(*id, kInvalidParams, "'params' must be an object");
+
+	const std::string& method = name->get_ref<const std::string&>();
+	const Methods& table = methods();
+	const auto handler = table.find(method);
+	if (handler == table.end())
+		return errorReply(*id, kMethodNotFound, "'" + method + "' wasn't found");
+
+	const json none = json::object();
+	Command cmd(core, session, method, *id, noParams ? none : *params);
+	try
+	{
+		json result = handler->second(cmd);
+		if (cmd.deferred())
+			return json();
+		if (result.is_null())
+			result = json::object();
+		return json{ { "id", *id }, { "result", std::move(result) } };
+	}
+	catch (const ProtocolError& e)
+	{
+		return errorReply(*id, e.code, e.message);
+	}
+	catch (const json::exception& e)
+	{
+		return errorReply(*id, kInvalidParams, e.what());
+	}
+	catch (const std::exception& e)
+	{
+		return errorReply(*id, kInternalError, e.what());
+	}
+}
+
+Command::Command(Core& c, Session& s, const std::string& name, const json& id, const json& p)
+	: core(c)
+	, session(s)
+	, method(name)
+	, params(p)
+	, m_id(id)
+{
+}
+
+std::string Command::domain() const
+{
+	return method.substr(0, method.find('.'));
+}
+
+const json* Command::find(const char* key) const
+{
+	const auto it = params.find(key);
+	if (it == params.end() || it->is_null())
+		return nullptr;
+	return &*it;
+}
+
+bool Command::has(const char* key) const
+{
+	return find(key) != nullptr;
+}
+
+std::string Command::string(const char* key) const
+{
+	const json* value = find(key);
+	if (!value)
+		throw invalid(key, "is missing");
+	if (!value->is_string())
+		throw invalid(key, "must be a string");
+	return value->get<std::string>();
+}
+
+std::string Command::string(const char* key, const std::string& fallback) const
+{
+	return has(key) ? string(key) : fallback;
+}
+
+long long Command::integer(const char* key, long long min, long long max) const
+{
+	const json* value = find(key);
+	if (!value)
+		throw invalid(key, "is missing");
+	return checkedInteger(key, *value, min, max);
+}
+
+long long Command::integer(const char* key, long long fallback, long long min, long long max) const
+{
+	const json* value = find(key);
+	return value ? checkedInteger(key, *value, min, max) : fallback;
+}
+
+double Command::number(const char* key, double fallback, double min, double max) const
+{
+	const json* value = find(key);
+	if (!value)
+		return fallback;
+	if (!value->is_number())
+		throw invalid(key, "must be a number");
+	const double n = value->get<double>();
+	if (!(n >= min && n <= max))
+		throw invalid(key, "must be from " + json(min).dump() + " to " + json(max).dump());
+	return n;
+}
+
+WindowBase& Command::window(const char* key) const
+{
+	const long long id = integer(key, INT_MIN, INT_MAX);
+	if (id == Automation::kDocumentId)
+		throw ProtocolError{ kServerError, "node 1 is the document, not a window" };
+	if (WindowBase* wnd = core.automation().window(static_cast<int>(id)))
+		return *wnd;
+	if (id > Automation::kDocumentId && id <= core.highestNodeId)
+		throw ProtocolError{ kServerError, "node " + std::to_string(id) + " no longer exists" };
+	throw ProtocolError{ kServerError, "no node with id " + std::to_string(id) };
+}
+
+int Command::nodeId(WindowBase& wnd)
+{
+	const int id = core.automation().nodeId(wnd);
+	if (id > 0)
+	{
+		session.nodesSent.insert(id);
+		if (id > core.highestNodeId)
+			core.highestNodeId = id;
+	}
+	return id;
+}
+
+Later Command::defer()
+{
+	m_deferred = true;
+	Later later;
+	later.conn = session.conn;
+	later.id = m_id;
+	return later;
+}
+
+}

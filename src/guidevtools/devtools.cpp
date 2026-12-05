@@ -1,0 +1,445 @@
+#include "devtools.h"
+
+#include "session.h"
+
+#include "guilib/src/system.h"
+
+#include <chrono>
+#include <iterator>
+#include <utility>
+
+namespace gui
+{
+
+namespace devtools
+{
+
+namespace
+{
+	// gamegui sets no version number; /json/version names this one.
+	const char* const kVersion = "dev";
+
+	// Log.entryAdded's level for a log level.
+	const char* entryLevel(log::level level)
+	{
+		switch (level)
+		{
+		case log::system:
+			return "verbose";
+		case log::warning:
+			return "warning";
+		case log::error:
+		case log::critical:
+			return "error";
+		case log::message:
+		case log::log_levels_num:
+			break;
+		}
+		return "info";
+	}
+
+	// Milliseconds since the epoch, as CDP's timestamps count them.
+	double nowMs()
+	{
+		return std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count();
+	}
+}
+
+Core::Core(System& sys, const DevToolsOptions& opts)
+	: m_system(sys)
+	, m_options(opts)
+	, m_automation(sys.automation())
+{
+	// one automation per system: the host's when it has one
+	if (!m_automation)
+	{
+		m_ownAutomation = std::make_unique<Automation>(m_system);
+		m_automation = m_ownAutomation.get();
+	}
+	m_logListener = m_automation->addLogListener([this](log::level level, const std::string& text) { logged(level, text); });
+}
+
+Core::~Core()
+{
+	// no more GETs on the server's thread, no more connections
+	m_server.stop();
+	// each session's waits dropped and its lockstep given back
+	while (!m_sessions.empty())
+		close(m_sessions.begin()->first);
+	m_automation->removeLogListener(m_logListener);
+}
+
+bool Core::start(std::string& error)
+{
+	WebSocketServer::Options serverOptions;
+	serverOptions.port = m_options.port;
+	serverOptions.token = m_options.token;
+	serverOptions.httpGet = [this](const std::string& path) { return httpGet(path); };
+	return m_server.start(serverOptions, error);
+}
+
+int Core::port() const
+{
+	return m_server.port();
+}
+
+std::string Core::socketAddress() const
+{
+	std::string address = "127.0.0.1:" + std::to_string(port());
+	if (!m_options.token.empty())
+		address += "/" + m_options.token;
+	return address + "/0";
+}
+
+std::string Core::frontendUrl() const
+{
+	return DevTools::kFrontendUrlPrefix + socketAddress();
+}
+
+std::string Core::httpGet(const std::string& path) const
+{
+	// on the server's thread: it reads only what start() fixed
+	const std::string base = m_options.token.empty() ? std::string() : "/" + m_options.token;
+	if (path == base + "/json/version")
+		return toText(json{ { "Browser", std::string("gamegui/") + kVersion }, { "Protocol-Version", "1.3" } });
+	if (path == base + "/json/list" || path == base + "/json")
+	{
+		const json target = {
+			{ "id", "0" },
+			{ "type", "page" },
+			{ "title", m_options.title },
+			{ "url", "gamegui://" + m_options.title },
+			{ "webSocketDebuggerUrl", "ws://" + socketAddress() },
+			{ "devtoolsFrontendUrl", frontendUrl() },
+		};
+		return toText(json::array({ target }));
+	}
+	return std::string();
+}
+
+void Core::update()
+{
+	// steps that ran in the ticks since free the connections they held
+	for (auto& entry : m_sessions)
+		pump(*entry.second);
+
+	std::vector<WebSocketServer::Incoming> incoming = m_server.poll();
+	incoming.insert(incoming.end(), std::make_move_iterator(m_loopbackIn.begin()), std::make_move_iterator(m_loopbackIn.end()));
+	m_loopbackIn.clear();
+	for (WebSocketServer::Incoming& in : incoming)
+	{
+		switch (in.kind)
+		{
+		case WebSocketServer::Incoming::Opened:
+			open(in.conn);
+			break;
+		case WebSocketServer::Incoming::Message:
+			receive(in.conn, std::move(in.text));
+			break;
+		case WebSocketServer::Incoming::Closed:
+			close(in.conn);
+			break;
+		}
+	}
+}
+
+void Core::open(int conn)
+{
+	if (!m_sessions.count(conn))
+		m_sessions.emplace(conn, std::make_unique<Session>(conn));
+}
+
+void Core::receive(int conn, std::string text)
+{
+	const auto found = m_sessions.find(conn);
+	if (found == m_sessions.end())
+		return;
+	Session& session = *found->second;
+	if (session.blocked && session.queuedBytes + text.size() > kMaxQueuedBytes)
+	{
+		// refused at once, rather than held in memory without bound
+		const json message = json::parse(text, nullptr, false);
+		json id;
+		if (message.is_object())
+		{
+			const auto named = message.find("id");
+			if (named != message.end() && named->is_number_integer())
+				id = *named;
+		}
+		send(conn, errorReply(id, kServerError, "too many commands wait on this connection behind one that waits for its steps"));
+		return;
+	}
+	session.queuedBytes += text.size();
+	session.queue.push_back(std::move(text));
+	pump(session);
+}
+
+void Core::pump(Session& session)
+{
+	if (session.blocked)
+	{
+		// the steps a detached automation was asked for never run
+		const bool attached = m_system.automation() == m_automation;
+		if (attached && m_automation->stepsRun() < session.stepsTarget)
+			return;
+		session.blocked = false;
+		json held = std::move(session.held);
+		session.held = json();
+		if (!held.is_null())
+			send(session.conn, held);
+	}
+	while (!session.blocked && !session.queue.empty())
+	{
+		std::string text = std::move(session.queue.front());
+		session.queue.pop_front();
+		session.queuedBytes -= text.size();
+		const uint64_t asked = m_automation->stepsAsked();
+		json reply = execute(*this, session, text);
+		if (m_automation->stepsAsked() != asked)
+		{
+			// the reply, and the next command, wait for the steps
+			session.blocked = true;
+			session.stepsTarget = m_automation->stepsAsked();
+			session.held = std::move(reply);
+		}
+		else if (!reply.is_null())
+			send(session.conn, reply);
+	}
+}
+
+void Core::close(int conn)
+{
+	const auto found = m_sessions.find(conn);
+	if (found == m_sessions.end())
+		return;
+	const std::unique_ptr<Session> session = std::move(found->second);
+	m_sessions.erase(found);
+	m_loopbackOut.erase(conn);
+
+	for (int id : session->waits)
+		m_automation->cancelWait(id);
+
+	// Review Focus 2: a client that froze time and went leaves the GUI
+	// running, unless another connection still holds lockstep
+	if (session->lockstep && m_lockstepBySessions)
+	{
+		bool held = false;
+		for (const auto& other : m_sessions)
+			held = held || other.second->lockstep;
+		if (!held)
+		{
+			m_lockstepBySessions = false;
+			m_automation->setTimeMode(TimeMode::Real);
+		}
+	}
+}
+
+int Core::openLoopback()
+{
+	const int conn = m_nextLoopback--;
+	WebSocketServer::Incoming opened;
+	opened.kind = WebSocketServer::Incoming::Opened;
+	opened.conn = conn;
+	m_loopbackIn.push_back(opened);
+	return conn;
+}
+
+void Core::sendLoopback(int conn, const std::string& message)
+{
+	WebSocketServer::Incoming in;
+	in.kind = WebSocketServer::Incoming::Message;
+	in.conn = conn;
+	in.text = message;
+	m_loopbackIn.push_back(std::move(in));
+}
+
+std::vector<std::string> Core::takeLoopback(int conn)
+{
+	std::vector<std::string> taken;
+	const auto found = m_loopbackOut.find(conn);
+	if (found != m_loopbackOut.end())
+	{
+		taken.swap(found->second);
+		m_loopbackOut.erase(found);
+	}
+	return taken;
+}
+
+void Core::closeLoopback(int conn)
+{
+	WebSocketServer::Incoming closed;
+	closed.kind = WebSocketServer::Incoming::Closed;
+	closed.conn = conn;
+	m_loopbackIn.push_back(closed);
+}
+
+void Core::send(int conn, const json& message)
+{
+	sendText(conn, toText(message));
+}
+
+void Core::sendText(int conn, const std::string& text)
+{
+	if (conn > 0)
+		m_server.send(conn, text);
+	else if (m_sessions.count(conn))
+		m_loopbackOut[conn].push_back(text);
+}
+
+void Core::emit(const std::string& domain, const std::string& method, const json& params)
+{
+	std::string text;
+	for (const auto& entry : m_sessions)
+	{
+		if (!entry.second->domains.count(domain))
+			continue;
+		if (text.empty())
+			text = toText(json{ { "method", method }, { "params", params } });
+		sendText(entry.first, text);
+	}
+}
+
+void Core::answer(const Later& later, const json& result)
+{
+	send(later.conn, json{ { "id", later.id }, { "result", result } });
+}
+
+void Core::answerError(const Later& later, int code, const std::string& message)
+{
+	send(later.conn, errorReply(later.id, code, message));
+}
+
+int Core::wait(Session& session, const WaitCondition& cond, unsigned timeoutFrames, WaitDone done, std::string& why)
+{
+	const int conn = session.conn;
+	// the wait's id, 0 until wait() returned: done called before then is
+	// a refusal
+	auto id = std::make_shared<int>(0);
+	auto refusal = std::make_shared<std::string>();
+	const int made = m_automation->wait(cond, timeoutFrames,
+		[this, conn, id, refusal, then = std::move(done)](bool ok, const std::string& detail) {
+			if (*id == 0)
+			{
+				*refusal = detail;
+				return;
+			}
+			const auto found = m_sessions.find(conn);
+			if (found != m_sessions.end())
+				found->second->waits.erase(*id);
+			then(ok, detail);
+		});
+	if (made == 0)
+	{
+		why = *refusal;
+		return 0;
+	}
+	*id = made;
+	session.waits.insert(made);
+	return made;
+}
+
+void Core::setLockstep(Session& session, float step)
+{
+	if (m_automation->timeMode() == TimeMode::Real)
+		m_lockstepBySessions = true;
+	m_automation->setTimeMode(TimeMode::Lockstep, step);
+	session.lockstep = true;
+}
+
+void Core::setRealTime()
+{
+	m_automation->setTimeMode(TimeMode::Real);
+	m_lockstepBySessions = false;
+	for (auto& entry : m_sessions)
+		entry.second->lockstep = false;
+}
+
+void Core::logged(log::level level, const std::string& message)
+{
+	const json entry = {
+		{ "source", "other" },
+		{ "level", entryLevel(level) },
+		{ "text", message },
+		{ "timestamp", nowMs() },
+	};
+	emit("Log", "Log.entryAdded", json{ { "entry", entry } });
+}
+
+}
+
+DevTools::DevTools(System& system, DevToolsOptions options)
+	: m_core(std::make_unique<devtools::Core>(system, options))
+{
+}
+
+DevTools::~DevTools() = default;
+
+bool DevTools::start(std::string& error)
+{
+	return m_core->start(error);
+}
+
+int DevTools::port() const
+{
+	return m_core->port();
+}
+
+std::string DevTools::listeningLine() const
+{
+	return "DevTools listening on ws://" + m_core->socketAddress();
+}
+
+std::string DevTools::frontendUrl() const
+{
+	return m_core->frontendUrl();
+}
+
+std::string DevTools::httpGet(const std::string& path) const
+{
+	return m_core->httpGet(path);
+}
+
+void DevTools::setFrameCapture(std::function<void(Automation::FramePixels)> host)
+{
+	m_core->automation().setFrameCapture(std::move(host));
+}
+
+void DevTools::update()
+{
+	m_core->update();
+}
+
+bool DevTools::exitRequested(int& code) const
+{
+	if (!m_core->exitRequested)
+		return false;
+	code = m_core->exitCode;
+	return true;
+}
+
+Automation& DevTools::automation()
+{
+	return m_core->automation();
+}
+
+int DevTools::openLoopback()
+{
+	return m_core->openLoopback();
+}
+
+void DevTools::sendLoopback(int conn, const std::string& message)
+{
+	m_core->sendLoopback(conn, message);
+}
+
+std::vector<std::string> DevTools::takeLoopback(int conn)
+{
+	return m_core->takeLoopback(conn);
+}
+
+void DevTools::closeLoopback(int conn)
+{
+	m_core->closeLoopback(conn);
+}
+
+}

@@ -123,7 +123,9 @@ void Automation::step(unsigned frames)
 	if (!attached())
 		return;
 	const unsigned room = std::numeric_limits<unsigned>::max() - m_steps;
-	m_steps += frames < room ? frames : room;
+	const unsigned added = frames < room ? frames : room;
+	m_steps += added;
+	m_stepsAsked += added;
 }
 
 unsigned Automation::pendingSteps() const
@@ -137,7 +139,10 @@ float Automation::tickDelta(float hostDelta)
 {
 	const bool stepping = pendingSteps() > 0;
 	if (m_steps > 0)
+	{
 		--m_steps;
+		++m_stepsRun;
+	}
 	if (m_timeMode == TimeMode::Real)
 		return hostDelta;
 	return stepping ? m_timeStep : 0.f;

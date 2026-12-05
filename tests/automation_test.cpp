@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -1182,6 +1183,44 @@ namespace
 		fx.btn->setVisible(false);
 		CHECK(!a.click(on(fx.btn)).ok && !a.buttonDown(7).ok && a.pendingSteps() == before,
 			"input steps: a refused call runs none");
+	}
+
+	// The steps asked for and the steps run, counted: a client that asked
+	// for steps knows they ran once stepsRun() reaches what stepsAsked()
+	// said after it asked. A wait's own steps count in neither.
+	void test_steps_counted()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		gui::Automation& a = fx.automation;
+		CHECK(a.stepsAsked() == 0 && a.stepsRun() == 0, "steps counted: none at first");
+
+		a.setTimeMode(gui::TimeMode::Lockstep);
+		a.step(3);
+		CHECK(a.click(on(fx.btn)).ok, "steps counted: a click in lockstep");
+		const uint64_t asked = a.stepsAsked();
+		CHECK(asked == 4 && a.stepsRun() == 0, "steps counted: step(3) and a click ask for 4");
+		fx.frame(0.016f);
+		CHECK(a.stepsRun() == 1, "steps counted: a frame runs one");
+		for (int i = 0; i < 10; ++i)
+			fx.frame(0.016f);
+		CHECK(a.stepsRun() == asked && a.stepsAsked() == asked, "steps counted: all ran, and no more");
+
+		// a wait steps by itself in lockstep, and counts in neither
+		WaitRecord rec;
+		CHECK(a.wait(condition(gui::WaitCondition::Attached, "#Nope"), 5, rec.callback()) > 0, "steps counted: a wait starts");
+		const double clock = fx.system.getClock();
+		while (!rec.done && fx.system.getClock() - clock < 1.0)
+			fx.frame(0.016f);
+		CHECK(rec.done && fx.system.getClock() > clock && a.stepsAsked() == asked && a.stepsRun() == asked,
+			"steps counted: the wait's steps are not counted");
+
+		// in real time step() counts host frames: they count too
+		a.setTimeMode(gui::TimeMode::Real);
+		a.step(2);
+		fx.frame(0.016f);
+		fx.frame(0.016f);
+		CHECK(a.stepsAsked() == asked + 2 && a.stepsRun() == asked + 2, "steps counted: real-time steps count");
 	}
 
 	// Every kind of condition, met.
@@ -2397,6 +2436,7 @@ int main(int argc, char** argv)
 	test_transition_same_state_every_run();
 	test_no_double_click_in_lockstep();
 	test_lockstep_input_steps();
+	test_steps_counted();
 	test_wait_kinds();
 	test_wait_visible_completes();
 	test_wait_times_out_with_state();

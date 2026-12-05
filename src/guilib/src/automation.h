@@ -6,6 +6,7 @@
 #include "system.h"	// EventArgs, touch_phase, nav_code, button_left, event
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -243,6 +244,14 @@ namespace gui
 		/// Steps still to run: at least 1 in lockstep while a wait is
 		/// pending.
 		unsigned pendingSteps() const;
+		/// Steps asked for so far, by step() and by input calls in
+		/// lockstep, and steps run so far, one in each tick that took one
+		/// of them. The steps asked for by the time stepsAsked() gave n
+		/// have all run once stepsRun() reaches n: a DevTools connection
+		/// holds its next command until then. A wait's own steps count in
+		/// neither, nor do steps a detached automation was asked for.
+		uint64_t stepsAsked() const { return m_stepsAsked; }
+		uint64_t stepsRun() const { return m_stepsRun; }
 		/// The delta System::tick ticks with, for the host's: called first
 		/// thing in each tick.
 		float tickDelta(float hostDelta);
@@ -445,6 +454,8 @@ namespace gui
 		TimeMode m_timeMode = TimeMode::Real;
 		float m_timeStep = 1.f / 60.f;
 		unsigned m_steps = 0;
+		uint64_t m_stepsAsked = 0;
+		uint64_t m_stepsRun = 0;
 		// the system's double-click time before lockstep turned it off
 		float m_savedDoubleClickTime = 0.f;
 

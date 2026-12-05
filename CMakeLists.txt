@@ -639,6 +639,17 @@ if(GAMEGUI_BUILD_TESTS)
 			target_link_libraries(devtools_transport_test PRIVATE ws2_32)
 		endif()
 		add_test(NAME devtools_transport_test COMMAND devtools_transport_test)
+
+		# the protocol through the in-process loopback (one test over sockets)
+		add_executable(devtools_protocol_test tests/devtools_protocol_test.cpp)
+		gamegui_warnings(devtools_protocol_test)
+		target_include_directories(devtools_protocol_test PRIVATE src/guilib)
+		target_link_libraries(devtools_protocol_test PRIVATE guidevtools nlohmann_json::nlohmann_json Threads::Threads)
+		if(WIN32)
+			target_link_libraries(devtools_protocol_test PRIVATE ws2_32)
+		endif()
+		add_test(NAME devtools_protocol_test COMMAND devtools_protocol_test
+			${CMAKE_CURRENT_SOURCE_DIR}/bin/data ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
 	endif()
 
 	if(GAMEGUI_RENDERER_SOFTWARE)
