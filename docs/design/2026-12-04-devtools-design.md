@@ -81,19 +81,18 @@ The design fails, even if it works, if:
 
 ## Prior art
 
-- **Chromium UI DevTools** (`components/ui_devtools`): Chrome exposes its own
-  native Views/Aura tree to the DevTools frontend through five domains: DOM,
-  CSS, Overlay, Page and Tracing (protocol.json version 1.3). The frontend
-  opens at
-  `devtools://devtools/bundled/devtools_app.html?uiDevTools=true&ws=127.0.0.1:<port>/<index>`
-  (from `chrome://inspect#native-ui`, "Inspect Native UI"). The server accepts
-  a WebSocket only when the Host header is localhost and the Origin header,
-  when present, has the `devtools` or `chrome-devtools` scheme or is
-  localhost. It serves no `/json` endpoints. Its DOM domain adds
-  `dispatchMouseEvent`, `dispatchKeyEvent`, `getNodeBoundsInScreen` and
-  `getDeviceScaleFactor`. gamegui copies this subset and the security checks.
-  It opens the standard frontend (`devtools_app.html?ws=`), not UI DevTools
-  mode: see [Spike results](#spike-results).
+- **Chromium UI DevTools** (`components/ui_devtools`): Chrome exposes its
+  own native Views/Aura tree to the DevTools frontend through five domains:
+  DOM, CSS, Overlay, Page and Tracing (protocol.json version 1.3). Chrome
+  opens its frontend in UI DevTools mode (from `chrome://inspect#native-ui`,
+  "Inspect Native UI"). The server accepts a WebSocket only when the Host
+  header is localhost and the Origin header, when present, has the
+  `devtools` or `chrome-devtools` scheme or is localhost. It serves no
+  `/json` endpoints. Its DOM domain adds `dispatchMouseEvent`,
+  `dispatchKeyEvent`, `getNodeBoundsInScreen` and `getDeviceScaleFactor`.
+  gamegui copies this subset and the security checks, and uses the standard
+  frontend (`devtools_app.html?ws=`), as [Spike results](#spike-results)
+  explains.
 - **Lynx DevTool** and the **Avalonia/Uno Chrome.DevTools** packages: other
   native UI trees mapped onto the CDP DOM domain.
 - **AltTester** and **Poco**: game UI automation through an instrumented game,
@@ -433,13 +432,12 @@ Each step is one PR.
 
 1. **Spike (thrown away).** A bare server answering `DOM.getDocument`,
    `CSS.getMatchedStylesForNode`, `Overlay.highlightNode` and
-   `Runtime.evaluate` for guitest. Open both frontends, the UI DevTools one
-   (`devtools_app.html?uiDevTools=true&ws=...`) and the standard one
-   (`devtools_app.html?ws=...`). Record which panels each shows, whether the
-   Console works in UI DevTools mode, and whether `chrome://inspect` lists a
-   target from `/json/list`. The results pick the frontend URL (the
-   standard one, see [Spike results](#spike-results)) and are written into
-   this document.
+   `Runtime.evaluate` for guitest. Open both frontends, the UI DevTools
+   mode one and the standard one (`devtools_app.html?ws=...`). Record which
+   panels each shows, whether the Console works in UI DevTools mode, and
+   whether `chrome://inspect` lists a target from `/json/list`. The results
+   pick the frontend URL (the standard one, see
+   [Spike results](#spike-results)) and are written into this document.
 2. **Automation core** in guilib: node ids, tree observer, selectors, input,
    waits, virtual time, highlight, log tee. The replay script moves onto it;
    `controls.script` passes on every renderer.
@@ -610,9 +608,8 @@ an empty success.
 
 ## What changed while building
 
-The build kept to this design except for the points below, grouped by part.
-[docs/devtools.md](../devtools.md) and the
-[protocol reference](../devtools-protocol.md) describe what was built.
+[docs/devtools.md](../devtools.md) and the [protocol reference](../devtools-protocol.md) describe
+what was built.
 
 **Automation core**
 
@@ -668,8 +665,7 @@ The build kept to this design except for the points below, grouped by part.
 
 **Transport and discovery**
 
-- The frontend URL is the standard one, with no `uiDevTools=true` (Spike
-  results).
+- The frontend URL is the standard one (Spike results).
 - An empty `Origin` counts as none. Methods the frontend calls on connect
   whose results have required fields get results of the right shape or
   -32601, never `{}`.

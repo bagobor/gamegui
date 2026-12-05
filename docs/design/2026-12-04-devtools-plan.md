@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work on branch `feat/devtools` in `/Users/ps/dev/gamegui-devtools-wt`, cut from master `ac396275`. Five PRs, in order: Task 0 (no PR), Tasks 1–7 (PR A), 8–12 (PR B), 13–15 (PR C), 16–17 (PR D). Each PR starts from the previous one's merged master or stacks on its branch.
+- Work on branch `feat/devtools` in a worktree of this repository, cut from master `ac396275`. Five PRs, in order: Task 0 (no PR), Tasks 1–7 (PR A), 8–12 (PR B), 13–15 (PR C), 16–17 (PR D). Each PR starts from the previous one's merged master or stacks on its branch.
 - Commits carry only the user's identity. No `Co-Authored-By` lines, no Claude attribution, in commits or PR bodies.
 - New code builds clean under master's warnings-as-errors set: `override` without `virtual`, `nullptr`, unnamed unused parameters, `static` file-local functions, no comma operators, no parameter that shadows a member (GCC flags it, Clang does not). Call `gamegui_warnings(<target>)` for every new target.
 - One new dependency only: nlohmann/json `v3.12.0` via FetchContent, linked into `guidevtools` alone. No WebSocket or HTTP library.
@@ -31,10 +31,10 @@
 
 ## Build and test commands
 
-Configure once (Debug, Ninja). To skip downloads, reuse the main checkout's sources:
+Configure once (Debug, Ninja). The loop hands CMake the sources an existing build already downloaded, so the configure skips those downloads:
 
 ```bash
-cmake -S . -B build/dbg -G Ninja -DCMAKE_BUILD_TYPE=Debug $(for d in /Users/ps/dev/gamegui/build/rel/_deps/*-src; do n=$(basename "$d" -src | tr a-z A-Z); echo "-DFETCHCONTENT_SOURCE_DIR_$n=$d"; done)
+cmake -S . -B build/dbg -G Ninja -DCMAKE_BUILD_TYPE=Debug $(for d in <an existing build>/_deps/*-src; do n=$(basename "$d" -src | tr a-z A-Z); echo "-DFETCHCONTENT_SOURCE_DIR_$n=$d"; done)
 ```
 
 One test: `cmake --build build/dbg --target <test> && ctest --test-dir build/dbg -R '^<test>$' --output-on-failure`.
@@ -67,7 +67,7 @@ Settles the spec's open risk: does Chrome's UI DevTools mode show the Console, a
 
 - [ ] **Step 1:** On the spike branch, add a single-file server to guitest (blocking accept on a thread, hand-rolled handshake, no tests) that answers `GET /json/list` and, over WebSocket, `DOM.enable`, `DOM.getDocument` (root and its children, `nodeName` = type, `attributes` = `["name", name]`), `CSS.enable`, `CSS.getMatchedStylesForNode` (inline style with the `Text` property), `Overlay.highlightNode` (log the node id), `Runtime.enable` (one `executionContextCreated`), `Runtime.evaluate` (`ExecuteString`, reply `{"result":{"type":"undefined"}}`), and `-32601` for the rest. Log every method name the frontend sends.
 - [ ] **Step 2:** Run `build/dbg/guitest --devtools-spike 9223`. Try opening each URL with the Chrome tools first; Chrome usually refuses `devtools://` pages to extensions, so then ask the user to paste them into Chrome's address bar and send screenshots:
-  - `devtools://devtools/bundled/devtools_app.html?uiDevTools=true&ws=127.0.0.1:9223/0`
+  - the URL below in UI DevTools mode (the design's Spike results names its parameter)
   - `devtools://devtools/bundled/devtools_app.html?ws=127.0.0.1:9223/0`
   - `chrome://inspect/#devices`, "Discover network targets", Configure… `localhost:9223`.
 - [ ] **Step 3:** Record in "Spike results": which panels each URL shows; whether Elements shows the tree and Styles the property; whether the Console panel exists and runs a line in each mode; whether `chrome://inspect` lists the target and what its "inspect" link opens; the full list of methods the frontend called on connect (these become the methods Task 9 answers with empty successes). State the chosen frontend URL; Task 9 puts it in `kFrontendUrlPrefix`.

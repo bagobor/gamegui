@@ -63,7 +63,7 @@ before you draw, and an edit a client makes shows in the same frame.
 
 The `gui::DevTools` must not outlive the system. It drives the system's `gui::Automation` when the
 host made one, and makes its own otherwise. A host that makes its own automation makes it before
-the `gui::DevTools`.
+the `gui::DevTools` and keeps it until the `gui::DevTools` is gone.
 
 `guitest` is the worked example: `app/guitest/ui_application.cpp` makes the automation, the frame
 capture and the server, and `app/guitest/main.cpp` reads its flags:
@@ -193,9 +193,10 @@ dropped. A host sets lockstep itself with `gui::Automation::setTimeMode(gui::Tim
 ## Writing tests with the client
 
 `tools/devtools/gamegui_devtools` needs Python 3.9 or later and nothing outside the standard
-library. `launch()` starts a host with `--devtools 0`, reads the port from its listening line and
-connects. Leaving the `with` block sends `GameGUI.exit`, gives the host 5 s to quit, then
-terminates it. `connect(url)` attaches to a host that runs.
+library. `launch(argv)` starts the host command `argv`, which must turn DevTools on (for guitest,
+`--devtools 0` on a free port), reads the port from its listening line and connects. Leaving the
+`with` block sends `GameGUI.exit`, gives the host 5 s to quit, then terminates it. `connect(url)`
+attaches to a host that runs.
 
 ```python
 import os
@@ -233,12 +234,13 @@ if __name__ == "__main__":
 - `expect(target)` makes assertions: `to_have_text`, `to_have_property`, `to_be_visible`,
   `to_be_hidden`, `to_be_enabled` and `to_be_disabled`. Each sends one `GameGUI.waitFor`, passes
   as soon as the condition holds, and raises `AssertionError` with the last state the server saw
-  once `timeout_frames` (600) frames went by. The client never sleeps.
+  once `timeout_frames` (600) frames went by.
 - `wait_for()` waits for a selector's state, a property's text or a Luau expression, and
   `wait_for_idle()` until nothing on the screen moves by itself.
 - A refused request raises `GameGUIError` with the server's `code` and `message`.
-- `ui.messages` keeps what the GUI said, as `Message(source, level, text)`: source `console` for a
-  script's `print`, `log` for the GUI's log, with levels `verbose`, `info`, `warning` and `error`.
+- `ui.messages` keeps what the GUI said, as `Message(source, level, text)`: source `console` and
+  level `log` for a script's `print`, source `log` for the GUI's log, with level `verbose`, `info`,
+  `warning` or `error`.
   A script error in an event handler arrives through the log alone, so check `ui.errors()`, the
   messages of level `error`, at the end of a test. `ui.messages` and `ui.events` keep the last
   10000 entries; clear `ui.messages` when a test starts, so that each test sees its own.

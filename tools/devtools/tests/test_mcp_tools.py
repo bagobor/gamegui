@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import importlib.metadata
 import importlib.util
 import inspect
 import json
@@ -254,13 +255,27 @@ PARAMETERS = {
 }
 
 
+class StandInServer:
+    """The mcp package's server class as load_server() gives it: run()
+    returns at once, as when stdin closes."""
+
+    def __init__(self, name, instructions=None):
+        self.tools = {}
+
+    def add_tool(self, fn, name, description):
+        self.tools[name] = fn
+
+    def run(self, transport):
+        pass
+
+
 def load_server():
     """mcp_server.py as a module, over a stand-in for the mcp package: its
     shutdown functions use none of it."""
     stand_in = {name: types.ModuleType(name) for name in
                 ("mcp", "mcp.server", "mcp.server.mcpserver", "mcp.server.mcpserver.exceptions")}
     stand_in["mcp.server.mcpserver"].Image = object
-    stand_in["mcp.server.mcpserver"].MCPServer = object
+    stand_in["mcp.server.mcpserver"].MCPServer = StandInServer
     stand_in["mcp.server.mcpserver.exceptions"].ToolError = Exception
     with mock.patch.dict(sys.modules, stand_in):
         spec = importlib.util.spec_from_file_location("mcp_server_under_test", SERVER_SCRIPT)
@@ -269,47 +284,114 @@ def load_server():
     return module
 
 
+# a SIGTERM while mcp_server.py closes once stdin closed: main() with
+# --launch, a host process that sleeps and an App whose close() hangs
+CLOSING_CHILD = """
+import subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+import test_mcp_tools
+server = test_mcp_tools.load_server()
+host = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+
+class App:
+    ui, url, process = None, "ws://127.0.0.1:1/0", host
+
+    def close(self):
+        print(host.pid, flush=True)
+        time.sleep(30)
+
+server.launch = lambda command: App()
+server.main(["--launch", "--", "host"])
+"""
+
+
 class ShutdownTest(unittest.TestCase):
     """How mcp_server.py closes when SIGTERM comes during a call: no wait
-    without bound for the call, which holds the lock (no mcp package)."""
+    without bound for the call, which holds the gate (no mcp package)."""
 
     @classmethod
     def setUpClass(cls):
         cls.server = load_server()
 
-    def test_close_once_the_lock_is_free(self):
-        lock = threading.Lock()
+    def test_close_once_the_gate_is_free(self):
+        gate = self.server.Gate()
         done = []
-        self.server.shut(lock, lambda: done.append(("close", lock.locked())), lambda: done.append("force"))
+        self.server.shut(gate, lambda: done.append(("close", gate.locked())), lambda: done.append("force"))
         self.assertEqual(done, [("close", True)])
-        self.assertFalse(lock.locked())
+        self.assertFalse(gate.locked())
 
     def test_close_after_the_call_returns(self):
-        lock = threading.Lock()
-        lock.acquire()
-        threading.Timer(0.1, lock.release).start()
+        gate = self.server.Gate()
+        calling, release = threading.Event(), threading.Event()
+
+        def call():
+            with gate:
+                calling.set()
+                release.wait(10)
+        caller = threading.Thread(target=call)
+        caller.start()
+        self.addCleanup(caller.join)
+        calling.wait(5)
+        threading.Timer(0.1, release.set).start()
         done = []
-        self.server.shut(lock, lambda: done.append("close"), lambda: done.append("force"), wait=5)
+        self.server.shut(gate, lambda: done.append("close"), lambda: done.append("force"), wait=5)
         self.assertEqual(done, ["close"])
 
     def test_force_when_a_call_holds_on(self):
-        lock = threading.Lock()
-        held, release = threading.Event(), threading.Event()
+        gate = self.server.Gate()
+        calling, release = threading.Event(), threading.Event()
 
         def call():
-            with lock:
-                held.set()
+            with gate:
+                calling.set()
                 release.wait(10)
         caller = threading.Thread(target=call)
         caller.start()
         self.addCleanup(caller.join)
         self.addCleanup(release.set)
-        held.wait(5)
+        calling.wait(5)
+        self.assertFalse(gate.held_here())
         done = []
         started = time.monotonic()
-        self.server.shut(lock, lambda: done.append("close"), lambda: done.append("force"), wait=0.2)
+        self.server.halt(gate, lambda: done.append("close"), lambda: done.append("force"), wait=0.2)
         self.assertEqual(done, ["force"])
         self.assertLess(time.monotonic() - started, 2)
+
+    def test_force_at_once_on_the_calls_thread(self):
+        # mcp 1 runs a call on the main thread, and the SIGTERM handler
+        # interrupts it there: waiting for the gate would wait it out
+        gate = self.server.Gate()
+        done = []
+        started = time.monotonic()
+        with gate:
+            self.server.halt(gate, lambda: done.append("close"), lambda: done.append("force"), wait=5)
+        self.assertEqual(done, ["force"])
+        self.assertLess(time.monotonic() - started, 1)
+
+    def test_a_call_holds_the_gate_on_its_thread(self):
+        gate = self.server.Gate()
+
+        def held(ui):
+            return gate.held_here()
+        self.assertIs(self.server.bind(held, None, gate)(), True)
+        self.assertFalse(gate.locked())
+        self.assertFalse(gate.held_here())
+
+    @unittest.skipIf(sys.platform == "win32", "SIGTERM is TerminateProcess on Windows")
+    def test_sigterm_while_closing(self):
+        # main() holds the gate in close(): the handler it installed for the
+        # close terminates the host and exits, with no wait for the gate
+        child = subprocess.Popen([sys.executable, "-c", CLOSING_CHILD, os.path.dirname(support.HERE)], stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(lambda: child.poll() is None and child.kill())
+        host = int(child.stdout.readline())
+        started = time.monotonic()
+        child.send_signal(signal.SIGTERM)
+        self.assertEqual(child.wait(15), 0)
+        self.assertLess(time.monotonic() - started, 3)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(host, 0)
 
     def test_terminate(self):
         host = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
@@ -324,6 +406,10 @@ class ShutdownTest(unittest.TestCase):
         host.stdout.readline()   # its SIGTERM handler is set
         self.server.terminate(host, grace=0.2)
         self.assertEqual(host.returncode, -signal.SIGKILL)
+
+
+# the mcp package's major version is 1 (mcp 1 runs a sync tool on the main thread)
+MCP_1 = bool(importlib.util.find_spec("mcp")) and importlib.metadata.version("mcp").startswith("1.")
 
 
 def field(obj, snake, camel):
@@ -396,9 +482,11 @@ class McpServerTest(unittest.TestCase):
         self.assertIn(("GameGUI.key", {"name": "RETURN"}), server.calls)
         started = time.monotonic()
         process.send_signal(signal.SIGTERM)
-        # CLOSE_WAIT (5 s), then close() waits up to 1 s for the server's close frame
+        # mcp 2 runs the call on a worker thread: CLOSE_WAIT (5 s) passes,
+        # then close() waits up to 1 s for the server's close frame. mcp 1
+        # runs it on the main thread, where the handler closes at once.
         self.assertEqual(process.wait(15), 0)
-        self.assertLess(time.monotonic() - started, 8)
+        self.assertLess(time.monotonic() - started, 3 if MCP_1 else 8)
 
     async def session(self, url, errlog):
         from mcp import ClientSession, StdioServerParameters

@@ -9,9 +9,10 @@ inspects and drives a running GUI with the calls a test makes.
 address). --launch starts the command after -- with launch(), in the
 current directory, and asks it to exit when the server exits (stdin closed,
 or SIGTERM). On SIGTERM the server waits CLOSE_WAIT seconds at most for a
-call in flight; past that it closes the connection anyway, or with
---launch terminates the host, and then exits. The tools are
-gamegui_devtools/mcp_tools.py's: snapshot,
+call in flight, then closes the connection anyway, or with --launch
+terminates the host, and exits. It does not wait for a call that runs on
+the main thread, as mcp 1 runs them, or once it is closing already. The
+tools are gamegui_devtools/mcp_tools.py's: snapshot,
 click, type_text, press_key, wait_for, get_property, set_property,
 evaluate, screenshot (a PNG image), set_time and step. A call that fails
 comes back as a tool error with the server's message. The server does not
@@ -62,9 +63,7 @@ CLOSE_WAIT = 5.0
 
 def main(args: list) -> None:
     options, command = parse(args)
-    # mcp 2 runs each call on a worker thread: one at a time on the
-    # connection, and close() too, since SIGTERM can come during a call
-    lock = threading.Lock()
+    gate = Gate()
     # a SIGTERM while launch() waits for the host: launch() stops it
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(0))
     try:
@@ -78,35 +77,91 @@ def main(args: list) -> None:
             close = force = ui.close
     except (OSError, RuntimeError, ValueError, GameGUIError) as e:
         sys.exit("mcp_server.py: %s%s" % ("" if options.launch else options.url + ": ", e))
-    signal.signal(signal.SIGTERM, lambda signum, frame: stop(lock, close, force))
+    signal.signal(signal.SIGTERM, lambda signum, frame: stop(gate, close, force))
     try:
         server = MCPServer("gamegui", instructions=mcp_tools.INSTRUCTIONS)
         for tool in mcp_tools.TOOLS:
-            server.add_tool(bind(tool, ui, lock), name=tool.__name__, description=inspect.getdoc(tool))
+            server.add_tool(bind(tool, ui, gate), name=tool.__name__, description=inspect.getdoc(tool))
         server.run("stdio")
     finally:
-        shut(lock, close, force)
+        # a SIGTERM while this thread closes, holding the gate, forces at once
+        signal.signal(signal.SIGTERM, lambda signum, frame: end(force))
+        shut(gate, close, force)
 
 
-def shut(lock, close, force, wait: float = CLOSE_WAIT) -> None:
-    """close() under lock once no call holds it; force() instead when a
-    call still holds it after wait seconds. A call waits for its reply up
+class Gate:
+    """The connection's lock: one call at a time, and close() too, since
+    SIGTERM can come during a call. It knows the thread that holds it: mcp 2
+    runs each call on a worker thread, mcp 1 on the main thread, where the
+    SIGTERM handler runs too."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._holder = None
+
+    def acquire(self, timeout: float = -1) -> bool:
+        if not self._lock.acquire(timeout=timeout):
+            return False
+        self._holder = threading.get_ident()
+        return True
+
+    def release(self) -> None:
+        self._holder = None
+        self._lock.release()
+
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+    def held_here(self) -> bool:
+        """Whether the calling thread holds it."""
+        return self._holder == threading.get_ident()
+
+    def __enter__(self) -> "Gate":
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.release()
+
+
+def shut(gate, close, force, wait: float = CLOSE_WAIT) -> None:
+    """close() under the gate once no call holds it; force() instead when
+    a call still holds it after wait seconds. A call waits for its reply up
     to the client's timeout (30 s), and a wait for its frames on top."""
-    if lock.acquire(timeout=wait):
+    if gate.acquire(timeout=wait):
         try:
             close()
         finally:
-            lock.release()
+            gate.release()
     else:
         force()
 
 
-def stop(lock, close, force) -> None:
-    """SIGTERM once connected: shut(), then exit at once. A SystemExit
+def halt(gate, close, force, wait: float = CLOSE_WAIT) -> None:
+    """What SIGTERM does before the exit: force() at once when the
+    handler's thread holds the gate, since the call it interrupted cannot
+    return while it waits; shut() otherwise."""
+    if gate.held_here():
+        force()
+    else:
+        shut(gate, close, force, wait)
+
+
+def stop(gate, close, force) -> None:
+    """SIGTERM once connected: halt(), then exit at once. A SystemExit
     would not end the server: the mcp package's shutdown waits for stdin
     to close and for the call in flight to return."""
     try:
-        shut(lock, close, force)
+        halt(gate, close, force)
+    finally:
+        sys.stderr.flush()
+        os._exit(0)
+
+
+def end(force) -> None:
+    """SIGTERM while the server closes: force(), then exit at once."""
+    try:
+        force()
     finally:
         sys.stderr.flush()
         os._exit(0)
@@ -144,12 +199,12 @@ def parse(args: list):
     return options, command
 
 
-def bind(tool, ui, lock):
+def bind(tool, ui, gate):
     """tool as the mcp package takes it: without its ui parameter or a
     return annotation (the result is text or an image, not structured),
     raising mcp's ToolError, and PNG bytes made an Image."""
     def call(**kwargs):
-        with lock:
+        with gate:
             try:
                 result = tool(ui, **kwargs)
             except mcp_tools.ToolError as e:
