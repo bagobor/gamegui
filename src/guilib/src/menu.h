@@ -73,6 +73,7 @@ namespace gui
 		const Image* m_selImg;
 		size_t m_selected;
 		size_t m_first;	///< the first item shown
+		bool m_arrowPressed;	///< the left button went down on a scroll arrow
 
 		typedef std::vector<MenuItem> MenuItemVector;
 		MenuItemVector	m_items;
@@ -94,5 +95,8 @@ namespace gui
 		size_t lastScroll() const;
 		/// m_first, kept within the area as it is now.
 		size_t firstShown() const;
+		/// -1 or 1 when the point, in the area's coordinates, is on the up
+		/// or the down scroll arrow; 0 elsewhere.
+		int arrowAt(const point& pt) const;
 	};
 }

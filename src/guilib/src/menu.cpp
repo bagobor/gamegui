@@ -31,6 +31,7 @@ Menu::Menu(System& sys, const std::string& name) :
 	m_selImg(nullptr),
 	m_selected((size_t)-1),
 	m_first(0),
+	m_arrowPressed(false),
 	m_fadein(0.f),
 	m_fadeout(0.f),
 	m_itemHeight(16.f),
@@ -149,16 +150,17 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 	// in the items' text colour.
 	if (arrowUp || arrowDown)
 	{
-		const ColorRect colour(m_items.front().col);
 		const float width = finalRect.getWidth();
 		if (arrowUp)
 		{
+			const ColorRect colour(m_items[first].col);
 			Rect up(arrowLeft, m_margin, width - m_margin, m_margin + m_itemHeight);
 			up.offset(left);
 			m_font->drawText("\xE2\x96\xB2", up, 1.0f, finalClip, Centred, colour, 1.f, 1.f);	// U+25B2
 		}
 		if (arrowDown)
 		{
+			const ColorRect colour(m_items[last - 1].col);
 			const float y = (float)(last - first - 1) * step + m_margin;
 			Rect down(arrowLeft, y, width - m_margin, y + m_itemHeight);
 			down.offset(left);
@@ -209,6 +211,21 @@ void Menu::showSelected()
 		setScroll(m_selected);
 	else if (m_selected >= first + rows)
 		setScroll(m_selected + 1 - rows);
+}
+
+int Menu::arrowAt(const point& pt) const
+{
+	// the arrow's cell: the right end of the first or last row shown
+	if (pt.x < m_area.getWidth() - m_itemHeight - 2 * m_margin || pt.y < 0.f)
+		return 0;
+	const size_t row = (size_t)(pt.y / getRowHeight());
+	const size_t rows = getVisibleRows();
+	const size_t first = firstShown();
+	if (row == 0 && first > 0)
+		return -1;
+	if (row + 1 == rows && first + rows < m_items.size())
+		return 1;
+	return 0;
 }
 
 bool Menu::onMouseWheel(int delta)
@@ -331,6 +348,7 @@ bool Menu::onMouseEnter(void)
 bool Menu::onMouseLeave(void)
 {
 	invalidate();
+	m_arrowPressed = false;
 	m_selected = (size_t)-1;
 	return true;
 }
@@ -341,7 +359,9 @@ bool Menu::onMouseMove(void)
 	pt -= m_area.getPosition();
 	
 	const float row = pt.y / getRowHeight();
-	m_selected = pt.y < 0.f || row >= (float)getVisibleRows() ? (size_t)-1 : firstShown() + (size_t)row;
+	// a scroll arrow is not its row's item
+	m_selected = pt.y < 0.f || row >= (float)getVisibleRows() || arrowAt(pt) != 0
+		? (size_t)-1 : firstShown() + (size_t)row;
 	if(m_selected >= m_items.size())
 		m_selected = (size_t)-1;
 
@@ -351,6 +371,29 @@ bool Menu::onMouseMove(void)
 
 bool Menu::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
 {
+	// a press on a scroll arrow scrolls three items that way, as the wheel does
+	if (btn == EventArgs::Left && state == EventArgs::Down)
+	{
+		// a release missed outside the menu must not eat this press's
+		m_arrowPressed = false;
+		point pt = transformToWndCoord(m_system.getCursor().getPosition());
+		pt -= m_area.getPosition();
+		if (const int side = arrowAt(pt))
+		{
+			m_arrowPressed = true;
+			const size_t first = firstShown();
+			setScroll(side > 0 ? first + 3 : (first > 3 ? first - 3 : 0));
+			onMouseMove();
+			return true;
+		}
+	}
+	// The release that ends a press on an arrow chooses nothing, though
+	// the scroll has put an item under the cursor.
+	if (btn == EventArgs::Left && state == EventArgs::Up && m_arrowPressed)
+	{
+		m_arrowPressed = false;
+		return true;
+	}
 	if(m_selected < m_items.size())
 	{
 		MenuEventArgs m;
@@ -405,7 +448,9 @@ bool Menu::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 	default:
 		return false;
 	}
-	showSelected();
+	// the release changes nothing: a script's scroll since the press stays
+	if (down)
+		showSelected();
 	invalidate();
 	return true;
 }

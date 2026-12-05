@@ -1031,6 +1031,16 @@ namespace
 		CHECK(menu->getScroll() == 12, "menu scroll: a notch up moves back");
 		fx.mouseMove(corner.x + 4.f, corner.y + row * 5.2f);
 		CHECK(menu->getSelected() == -1, "menu scroll: the gap under the last whole item selects nothing");
+		// the arrows: the down one on the last row shown, the up one on the first
+		const float right = corner.x + area.getWidth() - 2.f;
+		fx.mouseMove(right, corner.y + row * 4.5f);
+		CHECK(menu->getSelected() == -1, "menu scroll: the down arrow is not its row's item");
+		fx.click(right, corner.y + row * 4.5f);
+		CHECK(menu->getScroll() == 15 && menu->getVisible(), "menu scroll: a click on the down arrow scrolls and keeps the menu");
+		fx.click(right, corner.y + row * 0.5f);
+		CHECK(menu->getScroll() == 12, "menu scroll: a click on the up arrow scrolls back");
+		fx.system.getScriptSystem().ExecuteString("gui.menu.scroll = -5", "menu_scroll");
+		CHECK(menu->getScroll() == 0, "menu scroll: a script's scroll below 0 is the top");
 		menu->setScroll(100);
 		CHECK(menu->getScroll() == 15, "menu scroll: setScroll stops at the end");
 		area.setHeight(row * 10.f);

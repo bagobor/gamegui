@@ -1487,7 +1487,8 @@ index of the item the cursor or the arrows are on, -1 for none, and `itemCount` 
 **Scrolling.** A menu grows to fit its items. A script that gives it a shorter `area` gets a
 menu that shows as many whole items as fit and scrolls through the rest: the wheel moves three
 items a turn (only the sign of the delta counts), and the arrows, Home and End scroll to the item
-they select. A small arrow at the top or bottom right marks a side with more items. `rowHeight`
+they select. A small arrow at the top or bottom right marks a side with more items;
+a click on it scrolls three items that way. `rowHeight`
 is one item's height, to size the area in whole items; `scroll` is the first item shown, and
 `visibleRows` counts the items shown. Set the area after adding the items: each item added
 makes the menu one row taller again.
