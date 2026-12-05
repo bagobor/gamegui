@@ -77,8 +77,13 @@ namespace gui
 		/// in the chain has the name.
 		PropId find(WindowBase& wnd, const std::string& name);
 		PropId find(const props::class_info& cls, const std::string& name);
-		/// id must be one find() returned.
-		const PropertyEntry& entry(PropId id) const { return m_entries[id]; }
+		/// An empty entry (no property, no name) for InvalidProp and any
+		/// id past the table.
+		const PropertyEntry& entry(PropId id) const
+		{
+			static const PropertyEntry none;
+			return id < m_entries.size() ? m_entries[id] : none;
+		}
 
 		/// An empty object for InvalidProp and for a window whose class
 		/// does not have the property.
