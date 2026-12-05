@@ -53,6 +53,9 @@ namespace gui
 	protected:
 		States getStateByString(const std::string& type);
 		/// Moves to st; the window animates the change (see visualState).
+		/// Sets the State bits the look stands for: Hovered, and Pressed
+		/// for Pushed. Disabled changes the look only; the Disabled bit
+		/// follows setEnabled().
 		void setState(States st);
 		/// A disabled button shows its Disabled images when the skin has
 		/// them, and otherwise its normal ones, fainter: never a hover.

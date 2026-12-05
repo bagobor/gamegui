@@ -14,6 +14,7 @@
 #include "renderer.h"
 #include "layout.h"
 #include "transition.h"
+#include "states.h"
 
 #include "scriptbridge.h"
 
@@ -74,6 +75,9 @@ namespace gui
 		Rect getLayoutPadding() const { return m_layout.padding; }
 		void setChildAlign(unsigned int flags);
 		unsigned int getChildAlign() const { return m_layout.childAlign; }
+		// the same, for the property registry (see ChildAlignFlags)
+		void setChildAlignFlags(ChildAlignFlags flags) { setChildAlign(flags.bits); }
+		ChildAlignFlags getChildAlignFlags() const { ChildAlignFlags f; f.bits = m_layout.childAlign; return f; }
 		void setLayoutWidth(const SizeRule& r);
 		const SizeRule& getLayoutWidth() const { return m_layout.width; }
 		void setLayoutHeight(const SizeRule& r);
@@ -137,6 +141,23 @@ namespace gui
 		/// Whether the window takes input: enabled itself, and every window
 		/// it is in.
 		bool isEnabled() const;
+
+		/// The State bits set on this window. The library keeps its own:
+		/// Focused and Disabled here (Disabled while isEnabled() is false,
+		/// so a window inside a disabled one has it too), Hovered by the
+		/// system or by a control that draws a hovered look, and Pressed,
+		/// Checked and Open by the controls that have them.
+		unsigned short getStateMask() const { return m_stateMask; }
+		/// True when every one of `bits` is set.
+		bool hasState(unsigned short bits) const { return (m_stateMask & bits) == bits; }
+		/// Sets or clears `bits`. An application sets State::User1 to
+		/// User4; each of the other bits has one owner in the library, which
+		/// sets it again at its next change. (Not named setState:
+		/// Button::setState(States) would hide it.)
+		void setStateBits(unsigned short bits, bool on);
+		/// True for a control that sets State::Hovered itself, from the look
+		/// it draws; the system leaves the bit of such a window alone.
+		bool ownsHover() const { return m_ownsHover; }
 
 		void setBackColor(Color cl)
 		{
@@ -202,9 +223,10 @@ namespace gui
 		void addChildWindow(WindowBase* wnd);
 
 		void setInputFocus(bool query);
-		void resetInputFocus() { if (m_focus) invalidate(); m_focus = false; }
+		void resetInputFocus() { if (m_focus) invalidate(); m_focus = false; setStateBits(State::Focused, false); }
 		bool hasInputFocus() const { return m_focus; }
 		bool isTabStop() const { return m_tabstop; }
+		/// Whether Tab moves the input focus to this window.
 		void setTabStop(bool stop) { m_tabstop = stop; }
 		/// Where Tab reaches the window: those with an index above 0 come
 		/// first, lowest first, and the rest follow in the order of the
@@ -435,8 +457,13 @@ namespace gui
 		// tell the system's automation, when one is attached
 		void onChildAdded(WindowBase& child, size_t index) final;
 		void onChildRemoved(WindowBase& child) final;
+		// put into a disabled window, or taken out of one: a control that
+		// overrides it calls this one too
+		void onParentChange(WindowBase* old_parent) override;
 
 	private:
+		// Sets State::Disabled here and inside to match isEnabled().
+		void syncDisabledBits(bool parentDisabled);
 		// render(), or the cached quads: see draw()
 		void drawSelf(const Rect& dest, const Rect& clip);
 
@@ -501,6 +528,8 @@ namespace gui
 		// the window's look moving from one visualState() to the next
 		StateTransition	m_transition;
 		bool			m_visualKnown = false;	// a visualState() was seen
+		bool			m_ownsHover = false;	// the control sets State::Hovered itself
+		unsigned short	m_stateMask = 0;	// State bits
 		// 0 enabled, 1 disabled: the window fades between the two
 		StateTransition	m_enabledFade;
 		float			shownOpacity() const;

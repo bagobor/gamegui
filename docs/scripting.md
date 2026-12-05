@@ -510,7 +510,7 @@ bar:updateLayout()
 | `Thumb` | `progress` | read/write | Position along the track, 0–1 |
 | | `trackarea` | read/write | The track, a `Rect` |
 | | `getProgress()`, `setProgress(number)`, `getTrackarea()`, `setTrackarea(rect)` | methods | The same |
-| `KeyBinder`, `MarkupBase`, `MarkupText`, `ScrollThumb` | | | No members of their own. Markup text is set through `text` |
+| `KeyBinder`, `MarkupBase`, `MarkupText`, `ScrollThumb` | | | No members of their own. Markup text is set through `text`; a markup window keeps its text as UTF-8, so bytes that are not UTF-8 read back as U+FFFD (�) |
 
 Assigning `checked` changes the box without raising `On_StateChanged`.
 
@@ -616,6 +616,9 @@ end
 | | `getItemById(text)` | method | Despite its name, the item with this text |
 | | `selected` | read-only | The index of the item the cursor or the arrows are on, -1 for none |
 | | `itemCount` | read-only | How many items there are |
+| | `rowHeight` | read-only | One item's height, margins included |
+| | `scroll` | read/write | The first item shown, in a menu whose area is shorter than its items; kept between 0 and the last row |
+| | `visibleRows` | read-only | How many items the area shows |
 | | `show(point)` | method | Shows the menu at the cursor, moved up and left by the point |
 | | `hide()` | method | Hides the menu |
 | | `fadein`, `fadeout` | read/write | Fade times |

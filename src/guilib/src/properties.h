@@ -40,6 +40,9 @@ namespace gui
 	/// "fit", "grow 10 200", "120", "50%", "auto"
 	std::ostream& operator<<(std::ostream& os, const SizeRule& v);
 	std::istream& operator>>(std::istream& is, SizeRule& v);
+	/// "left | top", "hcenter | vcenter": the words ChildAlign takes in XML
+	std::ostream& operator<<(std::ostream& os, const ChildAlignFlags& v);
+	std::istream& operator>>(std::istream& is, ChildAlignFlags& v);
 	/// "none", "row", "column"
 	std::ostream& operator<<(std::ostream& os, LayoutDirection v);
 	std::istream& operator>>(std::istream& is, LayoutDirection& v);
@@ -50,6 +53,15 @@ namespace gui
 	/// Registers the properties of every built-in window class. Runs once;
 	/// later calls do nothing. The WindowManager calls it.
 	void registerWindowProperties();
+
+	/// A number as short text: "0.5", "12", "-3.25", with as many digits as
+	/// reading it back to the same float takes. The point is '.' whatever
+	/// the C locale's is.
+	std::string numberText(float v);
+
+	/// strtod as it reads in the "C" locale: the point is '.', and the
+	/// locale's own one (a comma in many) ends the number.
+	double readNumber(const char* text, char** end);
 
 	/// The properties of `wnd`'s own class, or those of WindowBase when its
 	/// class has none registered.

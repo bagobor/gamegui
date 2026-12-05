@@ -74,6 +74,8 @@ namespace gui
 	// How much of the word text[pos, pos + len) fits in 'room': bytes, cut
 	// between characters (never inside a surrogate pair or a letter and its
 	// marks), and one character at least. 'width' is how wide that is.
+	// 'text' is well-formed UTF-8 (setText sees to it), so the part that
+	// fits is as many bytes written out as it was in the text.
 	static size_t fitWord(Font& font, const std::string& text, size_t pos, size_t len, float room, float& width)
 	{
 		const std::wstring wide = UTF8ToUTF16(text.substr(pos, len));
@@ -92,7 +94,7 @@ namespace gui
 			if (w > room)
 				break;
 		}
-		return UTF16ToUTF8(wide.substr(0, fit)).length();
+		return (std::min)(UTF16ToUTF8(wide.substr(0, fit)).length(), len);
 	}
 
 	MarkupBase::MarkupBase(System& sys, const std::string& name) :
@@ -110,8 +112,12 @@ namespace gui
 		clear();
 	}
 
-	void MarkupBase::setText(const std::string& text)
+	void MarkupBase::setText(const std::string& given)
 	{
+		// The layout keeps byte offsets into the text and measures it as
+		// UTF-16. The two agree on well-formed UTF-8 only, so bytes that are
+		// not UTF-8 become U+FFFD here, once.
+		const std::string text = UTF8ReplaceInvalid(given);
 		Label::setText(text);
 		if(text.empty())
 			return;
