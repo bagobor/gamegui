@@ -65,6 +65,7 @@ namespace gui
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
 		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
 		bool onMouseWheel(int delta) override;
+		bool onMouseDouble(EventArgs::MouseButtons btn) override;
 		bool onMouseEnter(void) override;
 		bool onMouseLeave(void) override;
 
@@ -74,6 +75,7 @@ namespace gui
 		size_t m_selected;
 		size_t m_first;	///< the first item shown
 		bool m_arrowPressed;	///< the left button went down on a scroll arrow
+		bool m_arrowLastPress;	///< the last left press was on a scroll arrow
 
 		typedef std::vector<MenuItem> MenuItemVector;
 		MenuItemVector	m_items;
@@ -98,5 +100,7 @@ namespace gui
 		/// -1 or 1 when the point, in the area's coordinates, is on the up
 		/// or the down scroll arrow; 0 elsewhere.
 		int arrowAt(const point& pt) const;
+		/// Scrolls when the cursor is on an arrow; false when it is not.
+		bool pressArrow();
 	};
 }

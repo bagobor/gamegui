@@ -1039,6 +1039,23 @@ namespace
 		CHECK(menu->getScroll() == 15 && menu->getVisible(), "menu scroll: a click on the down arrow scrolls and keeps the menu");
 		fx.click(right, corner.y + row * 0.5f);
 		CHECK(menu->getScroll() == 12, "menu scroll: a click on the up arrow scrolls back");
+		// a host's own double click: press, release, double click, release
+		fx.click(right, corner.y + row * 4.5f);
+		fx.mouseDouble();
+		fx.mouseButton(false);
+		CHECK(menu->getScroll() == 15 && menu->getVisible(),
+			"menu scroll: a double click on the down arrow chooses no item it scrolled under the cursor");
+		// one row: both arrows side by side, the up one on the left
+		area.setHeight(row);
+		menu->setArea(area);
+		menu->setScroll(5);
+		fx.click(right, corner.y + row * 0.5f);
+		CHECK(menu->getScroll() == 8 && menu->getVisible(), "menu scroll: one row's down arrow is on the right");
+		fx.click(right - row, corner.y + row * 0.5f);	// a row is wider than an arrow
+		CHECK(menu->getScroll() == 5 && menu->getVisible(), "menu scroll: one row's up arrow is left of it");
+		area.setHeight(row * 5.f + row * 0.5f);
+		menu->setArea(area);
+		menu->setScroll(12);
 		fx.system.getScriptSystem().ExecuteString("gui.menu.scroll = -5", "menu_scroll");
 		CHECK(menu->getScroll() == 0, "menu scroll: a script's scroll below 0 is the top");
 		menu->setScroll(100);

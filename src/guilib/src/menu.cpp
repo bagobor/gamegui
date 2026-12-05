@@ -32,6 +32,7 @@ Menu::Menu(System& sys, const std::string& name) :
 	m_selected((size_t)-1),
 	m_first(0),
 	m_arrowPressed(false),
+	m_arrowLastPress(false),
 	m_fadein(0.f),
 	m_fadeout(0.f),
 	m_itemHeight(16.f),
@@ -75,6 +76,7 @@ void Menu::reset(void)
 {
 	m_system.setContextMenuState(false);
 	setVisible(false);
+	m_arrowPressed = m_arrowLastPress = false;
 }
 
 void Menu::show(point& pt)
@@ -101,8 +103,11 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 	// A row with a scroll arrow ends its text before the arrow.
 	const bool arrowUp = first > 0, arrowDown = last < m_items.size();
 	const float arrowLeft = finalRect.getWidth() - m_itemHeight - m_margin;
+	// one row with both arrows: the up arrow goes left of the down one
+	const bool sideBySide = arrowUp && arrowDown && last - first == 1;
+	const float upLeft = sideBySide ? arrowLeft - m_itemHeight : arrowLeft;
 	const Rect textClip = finalClip.getIntersection(
-		Rect(left.x, finalRect.m_top, left.x + arrowLeft, finalRect.m_bottom));
+		Rect(left.x, finalRect.m_top, left.x + upLeft, finalRect.m_bottom));
 
 	// The selection and icons first, then every item's text effects, then
 	// the text: drawn item by item, an item's glow could cover its
@@ -154,7 +159,7 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 		if (arrowUp)
 		{
 			const ColorRect colour(m_items[first].col);
-			Rect up(arrowLeft, m_margin, width - m_margin, m_margin + m_itemHeight);
+			Rect up(upLeft, m_margin, upLeft + m_itemHeight, m_margin + m_itemHeight);
 			up.offset(left);
 			m_font->drawText("\xE2\x96\xB2", up, 1.0f, finalClip, Centred, colour, 1.f, 1.f);	// U+25B2
 		}
@@ -216,16 +221,50 @@ void Menu::showSelected()
 int Menu::arrowAt(const point& pt) const
 {
 	// the arrow's cell: the right end of the first or last row shown
-	if (pt.x < m_area.getWidth() - m_itemHeight - 2 * m_margin || pt.y < 0.f)
+	const float downLeft = m_area.getWidth() - m_itemHeight - 2 * m_margin;
+	if (pt.x < downLeft - m_itemHeight || pt.y < 0.f)
 		return 0;
 	const size_t row = (size_t)(pt.y / getRowHeight());
 	const size_t rows = getVisibleRows();
 	const size_t first = firstShown();
-	if (row == 0 && first > 0)
-		return -1;
-	if (row + 1 == rows && first + rows < m_items.size())
-		return 1;
-	return 0;
+	const bool up = row == 0 && first > 0;
+	const bool down = row + 1 == rows && first + rows < m_items.size();
+	// one row with both arrows has them side by side, the up one on the left
+	if (up && down)
+		return pt.x < downLeft ? -1 : 1;
+	if (pt.x < downLeft)
+		return 0;
+	return up ? -1 : (down ? 1 : 0);
+}
+
+bool Menu::pressArrow()
+{
+	point pt = transformToWndCoord(m_system.getCursor().getPosition());
+	pt -= m_area.getPosition();
+	const int side = arrowAt(pt);
+	if (!side)
+		return false;
+	m_arrowPressed = m_arrowLastPress = true;
+	const size_t first = firstShown();
+	setScroll(side > 0 ? first + 3 : (first > 3 ? first - 3 : 0));
+	onMouseMove();
+	return true;
+}
+
+bool Menu::onMouseDouble(EventArgs::MouseButtons btn)
+{
+	// A host with double clicks of its own sends the second press as a
+	// double click alone. After a press on an arrow it is another press
+	// there: it scrolls again if the arrow is still there, and its release
+	// chooses nothing. System's own double click follows a press already
+	// routed here, which has done all that.
+	if (btn == EventArgs::Left && m_arrowLastPress)
+	{
+		if (!m_arrowPressed && !pressArrow())
+			m_arrowPressed = true;
+		return true;
+	}
+	return Panel::onMouseDouble(btn);
 }
 
 bool Menu::onMouseWheel(int delta)
@@ -285,6 +324,7 @@ void Menu::clear()
 	invalidate();
 	m_selected = (size_t)-1;
 	m_first = 0;
+	m_arrowPressed = m_arrowLastPress = false;
 	m_items.clear();
 	m_area.setHeight(0.f);
 	// the next items set the width again
@@ -348,7 +388,7 @@ bool Menu::onMouseEnter(void)
 bool Menu::onMouseLeave(void)
 {
 	invalidate();
-	m_arrowPressed = false;
+	m_arrowPressed = m_arrowLastPress = false;
 	m_selected = (size_t)-1;
 	return true;
 }
@@ -375,17 +415,9 @@ bool Menu::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState sta
 	if (btn == EventArgs::Left && state == EventArgs::Down)
 	{
 		// a release missed outside the menu must not eat this press's
-		m_arrowPressed = false;
-		point pt = transformToWndCoord(m_system.getCursor().getPosition());
-		pt -= m_area.getPosition();
-		if (const int side = arrowAt(pt))
-		{
-			m_arrowPressed = true;
-			const size_t first = firstShown();
-			setScroll(side > 0 ? first + 3 : (first > 3 ? first - 3 : 0));
-			onMouseMove();
+		m_arrowPressed = m_arrowLastPress = false;
+		if (pressArrow())
 			return true;
-		}
 	}
 	// The release that ends a press on an arrow chooses nothing, though
 	// the scroll has put an item under the cursor.
