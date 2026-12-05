@@ -64,7 +64,12 @@ namespace
 					"<Checkbox name=\"Ticked\">\n"
 					"<Properties><Checked>true</Checked></Properties>\n"
 					"</Checkbox>\n";
-			if (filename == "probe/ticked.lua")
+			if (filename == "probe/disabled.xml")
+				return "<?xml version=\"1.0\" ?>\n"
+					"<Panel name=\"Off\">\n"
+					"<Properties><Enabled>false</Enabled></Properties>\n"
+					"</Panel>\n";
+			if (filename == "probe/ticked.lua" || filename == "probe/disabled.lua")
 				return std::string();
 			return DiskFilesystem::load_text(filename);
 		}
@@ -176,6 +181,14 @@ namespace
 		CHECK(b->getState() == gui::Button::Pushed && buttonBitsMatch(*b), "space down: pressed");
 		f.system.handle_event(key(gui::EventArgs::K_SPACE, false));
 		CHECK(b->getState() == gui::Button::Normal && buttonBitsMatch(*b), "space up: no state");
+
+		// a disabled button takes no hover: the system does not tell it the cursor came
+		gui::Button* off = f.make<gui::Button>("Button", "off", gui::Rect(100.f, 300.f, 200.f, 340.f));
+		if (!off) return;
+		off->setEnabled(false);
+		f.system.handle_event(mouseMove(150.f, 320.f));
+		CHECK(off->getState() == gui::Button::Normal && !off->hasState(State::Hovered) && off->hasState(State::Disabled),
+			"a disabled button under the cursor is not hovered");
 	}
 
 	bool checkboxBitsMatch(gui::Checkbox& c)
@@ -244,6 +257,9 @@ namespace
 		CHECK(p->getStateMask() == State::Disabled, "setEnabled(false) sets Disabled");
 		p->setEnabled(true);
 		CHECK(p->getStateMask() == 0, "setEnabled(true) clears it");
+		gui::WindowBase* off = f.system.loadXml(f.system.getRootWindow(), "probe/disabled.xml");
+		if (CHECK(off != nullptr && !off->getEnabled(), "a layout loads a disabled window"))
+			CHECK(off->getStateMask() == State::Disabled, "which has the Disabled bit from the start");
 
 		e1->setInputFocus(true);
 		CHECK(e1->hasState(State::Focused) && !e2->hasState(State::Focused), "the focused window has Focused");

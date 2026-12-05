@@ -1011,7 +1011,10 @@ void WindowBase::init(xml::node& node)
 
 	setting = node("Enabled");
 	if(!setting.empty())
+	{
 		m_enabled = StringToBool(setting.first_child().value());
+		setStateBits(State::Disabled, !m_enabled);
+	}
 
 	setting = node("Align");
 	if(!setting.empty())
