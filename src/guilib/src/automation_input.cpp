@@ -403,6 +403,24 @@ ActionResult Automation::touch(int id, touch_phase phase, const Target& target)
 	return acted(checked);
 }
 
+ActionResult Automation::focus(WindowBase& wnd)
+{
+	const WindowBase* top = &wnd;
+	while (top->getParent())
+		top = top->getParent();
+	if (top != &m_system.getRootWindow() || !isShown(wnd))
+		return refused(pathOf(wnd) + " is hidden");
+	if (!wnd.isEnabled())
+		return refused(pathOf(wnd) + " is disabled");
+	// the window that loses the focus may run handlers that destroy wnd
+	const window_ptr held = wnd.ptr();
+	m_system.queryInputFocus(&wnd);
+	// or that hand the focus on
+	if (m_system.getWindowWithFocus() != &wnd)
+		return refused(pathOf(wnd) + " did not take the focus");
+	return acted(ActionResult());
+}
+
 ActionResult Automation::navigate(nav_code code)
 {
 	const int n = static_cast<int>(code);

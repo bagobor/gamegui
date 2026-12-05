@@ -1,0 +1,27 @@
+<?xml version="1.0" ?>
+<!-- automation_test, focus: a panel Root with an edit box Taker, and an edit
+     box Passer that hands the focus to Taker as soon as it gains it. -->
+<root>
+	<Children>
+		<Panel name="Root" file="base\panel.xml">
+			<Properties>
+				<Area>20 20 300 200</Area>
+			</Properties>
+			<Children>
+				<Editbox name="Taker" file="base\editbox.xml">
+					<Properties>
+						<Area>10 10 200 24</Area>
+					</Properties>
+				</Editbox>
+				<Editbox name="Passer" file="base\editbox.xml">
+					<Properties>
+						<Area>10 50 200 24</Area>
+					</Properties>
+					<Events>
+						<On_FocusGained>gui:find("Root.Taker"):setInputFocus(true)</On_FocusGained>
+					</Events>
+				</Editbox>
+			</Children>
+		</Panel>
+	</Children>
+</root>

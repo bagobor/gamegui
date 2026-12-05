@@ -984,6 +984,38 @@ namespace
 		CHECK(fx.automation.navigate(gui::nav_accept).ok && fx.check->isChecked(), "navigate: accept ticks the check box");
 	}
 
+	// focus: the focus to a window, as a click gives it; refused for one
+	// that hands it on, a hidden or disabled one, and one out of the root
+	// window's tree.
+	void test_focus()
+	{
+		HostFixture fx;
+		if (!CHECK(fx.system.loadXml("automation/focus.xml") != nullptr, "loads automation/focus.xml"))
+			return;
+		gui::WindowBase* root = fx.system.find("Root");
+		gui::WindowBase* taker = fx.system.find("Root.Taker");
+		gui::WindowBase* passer = fx.system.find("Root.Passer");
+		if (!CHECK(root && taker && passer, "focus: the layout has its edit boxes"))
+			return;
+		gui::Automation& a = fx.automation;
+		CHECK(a.focus(*taker).ok && fx.system.getWindowWithFocus() == taker, "focus: the edit box takes it");
+		CHECK(a.focus(*taker).ok && fx.system.getWindowWithFocus() == taker, "focus: again, and it keeps it");
+		expectError(a.focus(*passer), "Root.Passer did not take the focus", "focus: a window that hands it on");
+		CHECK(fx.system.getWindowWithFocus() == taker, "focus: Passer handed it to Taker");
+
+		passer->setVisible(false);
+		expectError(a.focus(*passer), "Root.Passer is hidden", "focus: a hidden window");
+		passer->setVisible(true);
+		root->setEnabled(false);
+		expectError(a.focus(*taker), "Root.Taker is disabled", "focus: a window in a disabled panel");
+		root->setEnabled(true);
+
+		// out of the tree, kept alive here
+		const gui::window_ptr kept = root->ptr();
+		fx.system.getRootWindow().remove(kept);
+		expectError(a.focus(*taker), "Root.Taker is hidden", "focus: a window out of the root window's tree");
+	}
+
 	void test_key_names()
 	{
 		gui::EventArgs::Keys key = gui::EventArgs::K_CANCEL;
@@ -1280,6 +1312,7 @@ namespace
 			{ "touch began", [&] { return a.touch(1, gui::touch_began, on(btn)); } },
 			{ "touch ended", [&] { return a.touch(1, gui::touch_ended, on(btn)); } },
 			{ "navigate", [&] { return a.navigate(gui::nav_down); } },
+			{ "focus", [&] { return a.focus(*btn); } },
 		};
 		for (const Call& call : calls)
 		{
@@ -1505,6 +1538,15 @@ namespace
 		framesUntil(fx, other, 20);
 		CHECK(other.done && !other.ok && other.detail == "Root.Clicks: visible, enabled, Text = \"0\"",
 			"timeout: a property's text other than the one waited for");
+
+		// the name in any letter case, as the props registry spells it in the state
+		text.property = "tEXT";
+		WaitRecord anyCase;
+		fx.automation.wait(text, 2, anyCase.callback());
+		framesUntil(fx, anyCase, 20);
+		if (!CHECK(anyCase.done && !anyCase.ok && anyCase.detail == "Root.Clicks: visible, enabled, Text = \"0\"",
+				"timeout: a property named in another letter case"))
+			printf("  detail: %s\n", anyCase.detail.c_str());
 
 		text.property = "Nope";
 		WaitRecord missing;
@@ -2611,6 +2653,7 @@ int main(int argc, char** argv)
 	test_double_click_count_2();
 	test_touch_scrolls();
 	test_buttons_wheel_navigate();
+	test_focus();
 	test_key_names();
 	test_lockstep_freezes();
 	test_lockstep_tooltip();

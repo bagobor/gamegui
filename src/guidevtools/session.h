@@ -106,7 +106,7 @@ namespace gui::devtools
 		/// counts its own, from 1
 		int nextException = 1;
 
-		// Input (domain_input.cpp)
+		// Input (domain_input.cpp, and GameGUI.touch in domain_gamegui.cpp)
 
 		/// its fingers down, by their id, where each touched last (GUI
 		/// units): taken away when it closes
@@ -237,6 +237,7 @@ namespace gui::devtools
 	void addRuntimeMethods(Methods& m);
 	void addLogMethods(Methods& m);
 	void addInputMethods(Methods& m);
+	void addGameGuiMethods(Methods& m);
 
 	/// Runs one message a connection sent: the reply to send, or null when
 	/// the handler answers later. Never throws for anything the client

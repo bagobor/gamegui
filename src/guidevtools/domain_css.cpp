@@ -30,34 +30,6 @@ namespace
 		});
 	}
 
-	// The properties of a window's class, the base classes' too, in the
-	// order a PropertyList shows them: by name, letter case aside.
-	std::vector<const props::property*> propertiesOf(const props::object_ref& obj)
-	{
-		std::vector<const props::property*> list;
-		obj.type().for_each([&list](const props::property& p) { list.push_back(&p); });
-		std::stable_sort(list.begin(), list.end(), [](const props::property* a, const props::property* b) {
-			return std::lexicographical_compare(a->name.begin(), a->name.end(), b->name.begin(), b->name.end(),
-				[](unsigned char x, unsigned char y) { return std::tolower(x) < std::tolower(y); });
-		});
-		return list;
-	}
-
-	// The property of that name, in that letter case first, else in any;
-	// null when the class has none.
-	const props::property* findProperty(const props::object_ref& obj, const std::string& name)
-	{
-		const props::property& exact = obj.type().get(name);
-		if (exact)
-			return &exact;
-		const props::property* found = nullptr;
-		obj.type().for_each([&found, &name](const props::property& p) {
-			if (!found && sameLetters(p.name, name))
-				found = &p;
-		});
-		return found;
-	}
-
 	// A value as a declaration writes it: in double quotes, with \ escapes,
 	// when it is empty, begins or ends with a space, or holds what would
 	// end the declaration or start a comment.
@@ -423,6 +395,30 @@ namespace
 	{
 		return { { "nodeIds", json::array() } };
 	}
+}
+
+std::vector<const props::property*> propertiesOf(const props::object_ref& obj)
+{
+	std::vector<const props::property*> list;
+	obj.type().for_each([&list](const props::property& p) { list.push_back(&p); });
+	std::stable_sort(list.begin(), list.end(), [](const props::property* a, const props::property* b) {
+		return std::lexicographical_compare(a->name.begin(), a->name.end(), b->name.begin(), b->name.end(),
+			[](unsigned char x, unsigned char y) { return std::tolower(x) < std::tolower(y); });
+	});
+	return list;
+}
+
+const props::property* findProperty(const props::object_ref& obj, const std::string& name)
+{
+	const props::property& exact = obj.type().get(name);
+	if (exact)
+		return &exact;
+	const props::property* found = nullptr;
+	obj.type().for_each([&found, &name](const props::property& p) {
+		if (!found && sameLetters(p.name, name))
+			found = &p;
+	});
+	return found;
 }
 
 void setProperties(Core& core, WindowBase& wnd, const std::vector<std::pair<std::string, std::string>>& values)

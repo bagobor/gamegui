@@ -71,7 +71,7 @@ namespace gui
 			Enabled,		///< it matches a window that is enabled
 			Disabled,		///< it matches one that is disabled
 			Focused,		///< it matches the window with the focus
-			PropertyEquals,	///< it matches one whose property's text is value
+			PropertyEquals,	///< it matches one whose property's text is value (the name in any letter case)
 			LuaTruthy,		///< the Luau expression lua is truthy (see wait)
 			Idle			///< Automation::isIdle(), once a frame is drawn (see wait)
 		};
@@ -232,6 +232,18 @@ namespace gui
 		/// A pad's step one way, or its accept or cancel button pressed and
 		/// released.
 		ActionResult navigate(nav_code code);
+		/// Gives wnd the focus (System::queryInputFocus), whether or not it
+		/// is a tab stop. Refused with "<path> is hidden" when
+		/// it, or a window it is in, is hidden, or it is out of the root
+		/// window's tree; "<path> is disabled" when it, or a window it is
+		/// in, is disabled; "<path> did not take the focus" when the focus
+		/// went elsewhere.
+		ActionResult focus(WindowBase& wnd);
+
+		/// Where a target points in GUI units: its point, or its window's
+		/// middle or offset, before the pointer is put on whole units.
+		/// Unchecked.
+		point targetPoint(const Target& target) const;
 
 		// Time. In lockstep the system's clock moves only by steps of
 		// timeStep() seconds, one in each host frame (System::tick) while
@@ -448,8 +460,6 @@ namespace gui
 
 		template <class Call> void notify(Call call);
 
-		// Where a target points, before the pointer is put on whole units.
-		point targetPoint(const Target& target) const;
 		// The checks a window target must pass for input at pt, in GUI
 		// units; a point target passes, and a forced one needs only to be
 		// in the root window's tree.

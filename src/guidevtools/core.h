@@ -7,6 +7,8 @@
 #include "session.h"
 #include "websocket_server.h"
 
+#include "guilib/src/properties.h"
+
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -64,6 +66,37 @@ namespace gui::devtools
 	/// set. Once any changed, the connections hear of it: attributeModified
 	/// (DOM) and styleSheetChanged (CSS). (domain_css.cpp)
 	void setProperties(Core& core, WindowBase& wnd, const std::vector<std::pair<std::string, std::string>>& values);
+
+	/// The properties of a window's class, the base classes' too, in the
+	/// order a PropertyList shows them: by name, letter case aside.
+	/// (domain_css.cpp)
+	std::vector<const props::property*> propertiesOf(const props::object_ref& obj);
+	/// The property of that name, in that letter case first, else in any;
+	/// null when the class has none. (domain_css.cpp)
+	const props::property* findProperty(const props::object_ref& obj, const std::string& name);
+
+	/// A part of the frame in GUI units, as the DOM's boxes are: a
+	/// screenshot's clip. Unset, the whole frame.
+	struct Clip
+	{
+		bool set = false;
+		double x = 0;
+		double y = 0;
+		double width = 0;
+		double height = 0;
+	};
+
+	/// Defers cmd's reply and asks the host for the next frame it draws in
+	/// full (Automation::captureFrame). The reply is a base64 PNG of the
+	/// frame, or of the clip's part of it at the renderer's pixel scale
+	/// read when the frame comes: {data}, and {data, width, height} (the
+	/// PNG's pixels) when sized. It goes out once, else as -32000: "the
+	/// host could not read the frame back", "the clip holds no pixel of
+	/// the <w>x<h> frame", "the host dropped the frame" (it let go of the
+	/// callback uncalled), "this host cannot capture frames"; a capture
+	/// hook that throws has execute() send what it threw. Screenshots of
+	/// the Page domain and the GameGUI domain alike. (domain_page.cpp)
+	void replyWithFrame(Command& cmd, const Clip& clip, bool sized);
 
 	/// A connection closed: the inspect mode it asked for ends unless
 	/// another asked too, and the highlight it set goes. (domain_overlay.cpp)

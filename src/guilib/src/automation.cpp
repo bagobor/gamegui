@@ -7,6 +7,8 @@
 #include "system.h"
 #include "window.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <limits>
 
@@ -256,6 +258,24 @@ namespace
 {
 	// how long a Lua wait's expression may run at each check
 	const double kLuaWaitSeconds = 0.1;
+
+	// The property of that name, in that letter case first, else in any
+	// (as the DevTools' getProperty finds it); null when there is none.
+	const props::property* propertyNamed(const props::object_ref& obj, const std::string& name)
+	{
+		const props::property& exact = obj.type().get(name);
+		if (exact)
+			return &exact;
+		const auto sameLetter = [](char a, char b) {
+			return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+		};
+		const props::property* found = nullptr;
+		obj.type().for_each([&found, &name, &sameLetter](const props::property& p) {
+			if (!found && p.name.size() == name.size() && std::equal(p.name.begin(), p.name.end(), name.begin(), sameLetter))
+				found = &p;
+		});
+		return found;
+	}
 }
 
 bool Automation::holds(Wait& w, std::string& detail, bool& failed)
@@ -321,14 +341,14 @@ bool Automation::holds(Wait& w, std::string& detail, bool& failed)
 	case WaitCondition::PropertyEquals:
 	{
 		const props::object_ref obj = windowProperties(wnd);
-		const props::property& p = obj.type().get(cond.property);
+		const props::property* p = propertyNamed(obj, cond.property);
 		if (!p)
 		{
 			detail += ", no property " + cond.property;
 			return false;
 		}
-		const std::string text = propertyText(p, obj);
-		detail += ", " + cond.property + " = \"" + text + "\"";
+		const std::string text = propertyText(*p, obj);
+		detail += ", " + p->name + " = \"" + text + "\"";
 		return text == cond.value;
 	}
 	case WaitCondition::Detached:
