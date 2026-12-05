@@ -1072,9 +1072,14 @@ namespace
 	{
 		TimeFixture fx;
 		if (!fx.load()) return;
-		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
 		fx.tip->setEnabled(false);
 		fx.edit->setInputFocus(true);
+		// Late stays hidden here
+		fx.late->stopTick();
+		// in real time: the frame drawn starts their changes of look, a second ends them
+		fx.frame(0.f);
+		fx.frame(1.f);
+		fx.automation.setTimeMode(gui::TimeMode::Lockstep);
 
 		struct Case
 		{
@@ -1097,9 +1102,12 @@ namespace
 			{ text, "Root.Clicks: visible, enabled, Text = \"0\"", {} },
 			{ condition(gui::WaitCondition::Idle, ""), "idle", {} },
 		};
+		// two frames for Idle: it waits for a frame drawn after it began
 		for (Case& c : cases)
-			CHECK(fx.automation.wait(c.cond, 1, c.rec.callback()) > 0, "wait kinds: a wait starts");
+			CHECK(fx.automation.wait(c.cond, c.cond.kind == gui::WaitCondition::Idle ? 2 : 1, c.rec.callback()) > 0,
+				"wait kinds: a wait starts");
 		CHECK(fx.automation.pendingSteps() == 1, "wait kinds: the waits keep one step pending");
+		fx.frame(0.016f);
 		fx.frame(0.016f);
 		for (const Case& c : cases)
 		{
@@ -1107,7 +1115,8 @@ namespace
 					("wait kinds: " + c.detail).c_str()))
 				printf("  done %d, ok %d, detail: %s\n", c.rec.done, c.rec.ok, c.rec.detail.c_str());
 		}
-		CHECK(fx.automation.pendingSteps() == 0 && fx.system.getClock() == kStep, "wait kinds: they took one step");
+		CHECK(fx.automation.pendingSteps() == 0 && fx.system.getClock() == 1.0 + 2 * kStep,
+			"wait kinds: they took a step, and Idle another");
 	}
 
 	void test_wait_visible_completes()
@@ -1272,7 +1281,7 @@ namespace
 		CHECK(!fx.automation.isIdle(), "idle: not while their looks change");
 
 		WaitRecord busy;
-		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 1, busy.callback());
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 2, busy.callback());
 		bool moving = true;
 		WaitRecord rec;
 		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](bool ok, const std::string& detail) {
@@ -1295,8 +1304,9 @@ namespace
 		CHECK(fx.tips->getText() == "0", "idle: nor did the tooltip still to show");
 	}
 
-	// A window turned disabled fades to its disabled look, from the next
-	// frame drawn: that is a change of look too, and idle waits for it.
+	// A window turned disabled fades to its disabled look from the next
+	// frame drawn: an Idle wait waits for that frame, then for the fade.
+	// isIdle() is a snapshot and does not wait.
 	void test_idle_waits_for_disabled_fade()
 	{
 		TimeFixture fx;
@@ -1306,25 +1316,50 @@ namespace
 		CHECK(fx.automation.isIdle() && !label.isEnabledFading(), "disabled fade: at rest");
 
 		label.setEnabled(false);
-		fx.frame(0.016f);
-		CHECK(label.isEnabledFading() && !label.isTransitioning(), "disabled fade: the label fades, with no state transition");
-		CHECK(!fx.automation.isIdle(), "disabled fade: not idle while it fades");
-
-		WaitRecord busy;
-		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 1, busy.callback());
+		CHECK(fx.automation.isIdle() && !label.isEnabledFading(), "disabled fade: the snapshot sees no fade before a frame is drawn");
+		WaitRecord undrawn;
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 1, undrawn.callback());
 		bool fading = true;
 		WaitRecord rec;
 		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](bool ok, const std::string& detail) {
 			rec.callback()(ok, detail);
 			fading = label.isEnabledFading();
 		});
+
+		// the host ticks first: no frame drawn since the waits began
+		fx.system.tick(0.016f);
+		CHECK(!rec.done, "disabled fade: the wait is not done on a tick with no frame drawn");
+		if (!CHECK(undrawn.done && !undrawn.ok && undrawn.detail == "no frame drawn since the wait began",
+				"disabled fade: a wait that ran out then says so"))
+			printf("  detail: %s\n", undrawn.detail.c_str());
+
+		// the frame drawn starts the fade
+		fx.system.draw();
+		CHECK(label.isEnabledFading() && !label.isTransitioning() && !fx.automation.isIdle(),
+			"disabled fade: drawn, the label fades, with no state transition");
+		WaitRecord busy;
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 2, busy.callback());
+
 		const int frames = framesUntil(fx, rec, 60);
 		if (!CHECK(busy.done && !busy.ok && busy.detail == "Root.Clicks is fading between enabled and disabled",
-				"disabled fade: a wait that ran out names the fading label"))
+				"disabled fade: a wait that ran out meanwhile names the fading label"))
 			printf("  detail: %s\n", busy.detail.c_str());
 		if (!CHECK(rec.done && rec.ok && !fading && frames >= 8 && frames <= 10,
-				"disabled fade: idle once the 0.15 s fade has run out in steps"))
-			printf("  done %d, ok %d after %d frames: %s\n", rec.done, rec.ok, frames, rec.detail.c_str());
+				"disabled fade: done once the 0.15 s fade has run out in steps"))
+			printf("  done %d, ok %d after %d more frames: %s\n", rec.done, rec.ok, frames, rec.detail.c_str());
+	}
+
+	// A host that has drawn nothing yet, as a test that only ticks: an
+	// Idle wait does not wait for a frame drawn.
+	void test_idle_wait_never_drawn()
+	{
+		HostFixture fx;
+		if (!CHECK(fx.system.getDrawCount() == 0, "never drawn: no frame yet")) return;
+		WaitRecord rec;
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 1, rec.callback());
+		fx.system.tick(0.016f);
+		if (!CHECK(rec.done && rec.ok && rec.detail == "idle", "never drawn: idle after one tick"))
+			printf("  done %d, ok %d: %s\n", rec.done, rec.ok, rec.detail.c_str());
 	}
 }
 
@@ -1382,6 +1417,7 @@ int main(int argc, char** argv)
 	test_wait_refused_and_cancelled();
 	test_idle_after_transition();
 	test_idle_waits_for_disabled_fade();
+	test_idle_wait_never_drawn();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

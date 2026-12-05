@@ -59,7 +59,7 @@ namespace gui
 			Focused,		///< it matches the window with the focus
 			PropertyEquals,	///< it matches one whose property's text is value
 			LuaTruthy,		///< the Lua expression lua is truthy (not yet: see wait)
-			Idle			///< Automation::isIdle()
+			Idle			///< Automation::isIdle(), once a frame is drawn (see wait)
 		};
 
 		Kind kind = Attached;
@@ -238,7 +238,11 @@ namespace gui
 		/// "Root.Btn: visible, disabled" (with ", focused" and a property's
 		/// text when they count), "<selector>: matches nothing",
 		/// "<selector>: no longer exists" once a window it matched is gone,
-		/// "idle", or what still moves, as in "<path> is transitioning". A wait holds
+		/// "idle", or what still moves, as in "<path> is transitioning".
+		/// An Idle wait holds only once the system has drawn a frame since
+		/// the wait began (System::getDrawCount), as some looks start to
+		/// change in the first frame drawn after the change; for a host
+		/// that had drawn none when it began, a tick is enough. A wait holds
 		/// no window: each check runs the selector again, so a window
 		/// destroyed meanwhile is simply not matched, and a new one is.
 		/// Returns the wait's id. A wait that cannot run (a selector that
@@ -254,7 +258,9 @@ namespace gui
 		/// look is showing (isTransitioning), no window fades between
 		/// enabled and disabled (isEnabledFading), no touch scroll coasts
 		/// and no layout waits for System::updateLayouts. A tooltip still
-		/// to show and a caret's blink do not count.
+		/// to show and a caret's blink do not count. A snapshot: a look
+		/// changed since the last frame drawn, which starts to move in the
+		/// next one, is not seen yet. An Idle wait waits for that frame.
 		bool isIdle() const;
 
 		/// listener hears every hook until removed. Adding one twice adds
@@ -309,6 +315,7 @@ namespace gui
 			WaitCondition cond;
 			Selector selector;		// cond.selector, parsed
 			unsigned timeoutFrames = 0;
+			size_t drawCount = 0;	// System::getDrawCount() when it began
 			unsigned frames = 0;	// checks so far
 			bool matched = false;	// the selector matched a window at some check
 			WaitDone done;

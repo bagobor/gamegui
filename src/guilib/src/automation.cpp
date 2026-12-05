@@ -161,6 +161,7 @@ int Automation::wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone
 	}
 
 	w.cond = cond;
+	w.drawCount = m_system.getDrawCount();
 	w.timeoutFrames = timeoutFrames;
 	w.done = std::move(done);
 	const int id = m_nextWaitId++;
@@ -206,6 +207,15 @@ bool Automation::holds(Wait& w, std::string& detail)
 	const WaitCondition& cond = w.cond;
 	if (cond.kind == WaitCondition::Idle)
 	{
+		// Some looks start to change in the first frame drawn after the
+		// change: a window's fade to disabled, an edit box's focus. A host
+		// that had drawn nothing when the wait began may never draw, and
+		// is not waited for.
+		if (w.drawCount != 0 && m_system.getDrawCount() == w.drawCount)
+		{
+			detail = "no frame drawn since the wait began";
+			return false;
+		}
 		detail = busy();
 		if (!detail.empty())
 			return false;
