@@ -12,7 +12,7 @@ namespace gui
 		virtual ~Slider();
 
 		static const char* GetType() { return "Slider"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
 		float getScrollPosition() const;
 		void setScrollPosition(float p);
@@ -23,12 +23,25 @@ namespace gui
 		float getDocumentSize() const;
 		void setDocumentSize(float p);
 
-		virtual bool onLoad();
-		virtual bool onSized(bool update = true);
-		virtual void init(xml::node& node);
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		bool onLoad() override;
+		bool onSized(bool update = true) override;
+		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		void init(xml::node& node) override;
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
 		void onTrack(const events::TrackEvent& e);
+
+		/// Moves the thumb for an arrow, Page Up, Page Down, Home or End.
+		/// Returns whether the key is one of those the control uses.
+		virtual bool keyScroll(EventArgs::Keys key, EventArgs::ButtonState state);
+		// the thumb and a scroll bar's buttons are the control's own
+		bool tabsInside() const override { return false; }
+		bool dragsWithPointer() const override { return true; }
+		bool onNavigate(EventArgs::Keys arrow) override;
+		/// What one arrow key moves the thumb by, 0 to 1.
+		virtual float keyStep() const { return m_step > 0.f ? m_step : 0.05f; }
+		/// What Page Up and Page Down move it by.
+		virtual float pageStep() const { return keyStep() * 5.f; }
 
 	protected:
 		virtual void updateThumb();
@@ -53,20 +66,27 @@ namespace gui
 		virtual ~ScrollBar();
 
 		static const char* GetType() { return "ScrollBar"; }
-		virtual const char* getType() const { return self_t::GetType(); }
+		const char* getType() const override { return self_t::GetType(); }
 
-		virtual bool onLoad();
-		virtual bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
-		virtual bool onMouseWheel(int delta);
-		virtual void init(xml::node& node);
+		bool onLoad() override;
+		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onMouseWheel(int delta) override;
+		void init(xml::node& node) override;
 
-		virtual void render(const Rect& finalRect, const Rect& finalClip);
+		bool keyScroll(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		float keyStep() const override { return m_step > 0.f ? m_step : 0.1f; }
+		float pageStep() const override;
+		bool isHorizontal() const { return m_horiz; }
+		/// Whether the document is longer than the bar: there is somewhere to scroll.
+		bool canScroll() const;
+
+		void render(const Rect& finalRect, const Rect& finalClip) override;
 
 		void onIncClick(const events::ClickEvent& e);
 		void onDecClick(const events::ClickEvent& e);
 
 	protected:
-		virtual void updateThumb();
+		void updateThumb() override;
 
 	protected:
 		Button* m_incBtn;

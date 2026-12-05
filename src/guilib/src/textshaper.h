@@ -86,6 +86,10 @@ namespace gui
 		/// lives) at 'size' GUI units per em. Returns false if Skribidi cannot
 		/// read it; shape() then uses the fallback, or lays out nothing.
 		bool setFont(const void* data, size_t size, float em_size);
+		/// Room added after every character, in GUI units: a font made
+		/// bolder than its file takes that much more. Set before any text
+		/// is laid out.
+		void setLetterSpacing(float units) { m_letterSpacing = units; }
 		void clear();
 
 		/// Draws emoji with a second font, a colour one (COLR layers and
@@ -134,6 +138,7 @@ namespace gui
 		uint32_t m_emojiBase = 0;
 		uint32_t m_emojiGlyphs = 0;
 		float m_emSize = 0.f;
+		float m_letterSpacing = 0.f;
 		GlyphLookup m_fallback;
 
 		// The cache, most recently used first. Entries are found by the hash

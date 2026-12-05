@@ -311,6 +311,8 @@ To get a Visual Studio solution, pick the generator:
 | `GAMEGUI_RENDERER_METAL` | `ON` on Apple platforms | Build the Metal render device (`guiplatform_metal`) |
 | `GAMEGUI_RENDERER_VULKAN` | `AUTO` | Build the Vulkan render device (`guiplatform_vulkan`): `ON`, `OFF`, or `AUTO` to build it when CMake finds the Vulkan headers and loader |
 | `GAMEGUI_RENDERER_SOFTWARE` | `ON` | Build the software render device (`guiplatform_software`) |
+| `GAMEGUI_WARNINGS_AS_ERRORS` | `ON` when gamegui is the top project, else `OFF` | Fail the build on a compiler warning in gamegui's own code |
+| `GAMEGUI_SANITIZERS` | empty | Sanitizers to build every target with (Clang or GCC), such as `address,undefined` |
 
 For Vulkan, install the [Vulkan SDK](https://vulkan.lunarg.com), or on Debian or Ubuntu
 `libvulkan-dev` (and `mesa-vulkan-drivers` for a driver), or on macOS
@@ -447,9 +449,14 @@ With `GAMEGUI_VULKAN_VALIDATION=1` the sample loads the Khronos validation layer
 reports anything. With Homebrew's layer on macOS, also set
 `DYLD_LIBRARY_PATH=$(brew --prefix)/lib` so the loader finds it.
 
-A script line is one of `frames <n>`, `move|click|rclick <x y | Window.Path [dx dy]>`,
-`down|up [left|right|middle]`, `wheel <n>`, `key <name>`, `text <characters>`, `lua <chunk>`
-(a failed chunk fails the line), `shot <file.png>`, or a `#` comment.
+A script line is one of `frames <n>`, `move|click|rclick|dblclick <x y | Window.Path [dx dy]>`,
+`down|up [left|right|middle]`, `wheel <n>`, `key|keydown|keyup <name>`, `text <characters>`,
+`compose [text]` (text an input method is composing; none ends it),
+`touch down|move|up|cancel <x y | Window.Path [dx dy]>` (a finger),
+`nav left|right|up|down|accept|cancel` (a gamepad), `lua <chunk>` (a failed chunk
+fails the line), `shot <file.png>`, or a `#` comment. `keydown` and
+`keyup` hold a modifier around other lines; the names `COMMAND` and `WORD` stand for the shortcut
+and word modifiers of the platform the script runs on.
 
 The unit tests run without a window or a GPU: `tests/script_test.cpp` loads the sample layout and
 its scripts, `tests/resource_manager_test.cpp` checks the texture cache, and
@@ -463,7 +470,14 @@ ctest --test-dir build -C Release --output-on-failure
 CI builds and runs them on Linux (GCC), macOS (Clang) and Windows (MSVC). It replays the script
 with OpenGL, Vulkan (Mesa's software drivers, under validation) and the software renderer on Linux,
 and with Metal on macOS (its runners have no accelerated OpenGL to show the software renderer's
-frames, so there it is checked by the tests alone).
+frames, so there it is checked by the tests alone). A second Linux job builds the tests with Clang's
+AddressSanitizer and UndefinedBehaviorSanitizer and runs them; build the same way with
+`-DGAMEGUI_SANITIZERS=address,undefined`.
+
+gamegui's own code builds with a strict warning set (`gamegui_warnings()` in `CMakeLists.txt`;
+`/W4` with MSVC), and the headers of the fetched libraries count as system headers. A warning
+fails the build. To build past one, configure with
+`-DGAMEGUI_WARNINGS_AS_ERRORS=OFF` or `--compile-no-warning-as-error`.
 
 ## Scripting notes
 

@@ -7,13 +7,15 @@
 #include "utils.h"
 #include "font.h"
 
+#include <cwctype>
+
 namespace gui
 {
 	Label::Label(System& sys, const std::string& name) :
 		WindowBase(sys, name),
-		m_centred(true),
 		m_format(LeftAligned),
-		m_spacing(1.f)
+		m_spacing(1.f),
+		m_centred(true)
 	{
 		m_shadow_offset = point(1, 1);
 		m_shadow_scale = Size(1.0f, 1.0f);
@@ -119,13 +121,132 @@ namespace gui
 		return m_wtext;
 	}
 
+	namespace
+	{
+		bool isSpace(wchar_t c)
+		{
+			return c == L' ' || c == L'\t' || c == L'\n' || c == L'\r' || c == 0xA0 || c == 0x3000;
+		}
+
+		/// The start of line that fits width with the ellipsis after it.
+		std::wstring cutLine(Font& font, const std::wstring& line, float width, const std::wstring& dots)
+		{
+			const std::vector<bool> bounds = graphemeBounds(line);
+			// where the pixel falls is a first guess: kerning against the
+			// ellipsis, or right-to-left text, can ask for less
+			size_t n = (std::min)(font.getCharAtPixel(line, width - font.getTextExtent(dots)), line.length());
+			for (;;)
+			{
+				while (!bounds[n]) --n;
+				// no space before the ellipsis
+				while (n > 0 && isSpace(line[n - 1])) --n;
+				while (!bounds[n]) --n;
+				const std::wstring cut = line.substr(0, n) + dots;
+				if (n == 0 || font.getTextExtent(cut) <= width)
+					return cut;
+				--n;
+			}
+		}
+	}
+
+	void Label::setOverflowName(const std::string& name)
+	{
+		setOverflow(name == "ellipsis" ? OverflowEllipsis : OverflowClip);
+	}
+
+	bool Label::isTextCut()
+	{
+		if (m_overflow != OverflowEllipsis || !m_font)
+			return false;
+		Font::SpacingScope spacing(m_font.get(), m_spacing);
+		fittedText(m_area.getSize());
+		return m_fitCut;
+	}
+
+	const std::wstring& Label::fittedText(const Size& area)
+	{
+		const std::wstring& text = wideText();
+		if (m_overflow != OverflowEllipsis || !m_font || text.empty())
+			return text;
+
+		if (m_fitValid && m_fitSource == m_text && m_fitArea == area && m_fitFormat == m_format
+			&& m_fitFont == m_font.get() && m_fitSpacing == m_spacing)
+			return m_fitCut ? m_fitted : text;
+		m_fitValid = true;
+		m_fitSource = m_text;
+		m_fitArea = area;
+		m_fitFormat = m_format;
+		m_fitFont = m_font.get();
+		m_fitSpacing = m_spacing;
+		m_fitCut = false;
+		m_fitted.clear();
+
+		Font& font = *m_font;
+		// three full stops for a font without the ellipsis
+		const std::wstring dots = font.isCodepointAvailable(0x2026) ? std::wstring(1, (wchar_t)0x2026) : std::wstring(L"...");
+
+		if (m_format < WordWrapLeftAligned)
+		{
+			// each line of the text on its own
+			size_t start = 0;
+			for (;;)
+			{
+				const size_t end = text.find(L'\n', start);
+				const size_t stop = end == std::wstring::npos ? text.size() : end;
+				const std::wstring line = text.substr(start, stop - start);
+				if (font.getTextExtent(line) <= area.width)
+					m_fitted += line;
+				else
+				{
+					m_fitted += cutLine(font, line, area.width, dots);
+					m_fitCut = true;
+				}
+				if (end == std::wstring::npos)
+					break;
+				m_fitted += L'\n';
+				start = end + 1;
+			}
+			return m_fitCut ? m_fitted : text;
+		}
+
+		// wrapped text: the lines the height has room for, at least one
+		const float lineHeight = font.getLineSpacing();
+		const size_t room = lineHeight > 0.f ? (std::max)((size_t)1, (size_t)((area.height + 0.5f) / lineHeight)) : 1;
+		const Rect format(0.f, 0.f, area.width, 0.f);
+		if (font.getFormattedLineCount(text, format, m_format) <= room)
+			return text;
+
+		// the longest start of the text that, with the ellipsis, wraps into
+		// no more lines than that
+		const std::vector<bool> bounds = graphemeBounds(text);
+		std::vector<size_t> cuts;
+		for (size_t i = 0; i < bounds.size(); ++i)
+			if (bounds[i])
+				cuts.push_back(i);
+		size_t lo = 0;
+		size_t hi = cuts.size() - 1;
+		while (lo < hi)
+		{
+			const size_t mid = (lo + hi + 1) / 2;
+			if (font.getFormattedLineCount(text.substr(0, cuts[mid]) + dots, format, m_format) <= room)
+				lo = mid;
+			else
+				hi = mid - 1;
+		}
+		size_t n = cuts[lo];
+		while (n > 0 && isSpace(text[n - 1])) --n;
+		m_fitted = text.substr(0, n) + dots;
+		m_fitCut = true;
+		return m_fitted;
+	}
+
 	void Label::render(const Rect& finalRect, const Rect& finalClip)
 	{
 		if(!m_font) return;
 		Font::SpacingScope spacing(m_font.get(), m_spacing);
 
 		// the font takes wide text: convert once, not in each call below
-		const std::wstring& text = wideText();
+		const std::wstring& text = fittedText(finalRect.getSize());
 		Rect rc(finalRect);
 		if(m_centred)
 		{
@@ -193,6 +314,12 @@ namespace gui
 		if(!setting.empty())
 		{
 			m_spacing = (float)atof(setting.first_child().value());
+		}
+
+		setting = node("Overflow");
+		if(!setting.empty())
+		{
+			setOverflowName(setting.first_child().value());
 		}
 
 		setting = node("Centred");

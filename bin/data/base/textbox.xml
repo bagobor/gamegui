@@ -1,0 +1,29 @@
+<?xml version="1.0" ?>
+<Editbox name ="" file="" >
+	<Properties>
+		<Font>Default</Font>
+		<MaxLength>65535</MaxLength>
+		<Visible>true</Visible>
+		<TabStop>true</TabStop>
+		<MultiLine>true</MultiLine>
+		<Size>160 80</Size>
+		<Text />
+		<FrameImagery>
+			<Left Image="EditFrameLeft" />
+			<Right Image="EditFrameRight" />
+			<Background Image="EditFrameMiddle" />
+			<Caret Image="EditBoxCarat" />
+			<Selection Image="TextSelectionBrush" />
+			<Focused Image="EditFrameFocused" />
+		</FrameImagery>
+	</Properties>
+	<Children>
+		<ScrollBar name ="scrollbar" file="base\scrollbar.xml" >
+			<Properties>
+				<Area>143 0 17 80</Area>
+			</Properties>
+			<Children />
+			<Events />
+		</ScrollBar>
+	</Children>
+</Editbox>

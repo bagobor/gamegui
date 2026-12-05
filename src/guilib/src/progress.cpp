@@ -40,11 +40,11 @@ void Progress::init(xml::node& node)
 
 ProgressBar::ProgressBar(System& sys, const std::string& name) :
 	Progress(sys, name),
-	m_leftImg(0),
-	m_rightImg(0),
-	m_backImg(0),
-	m_trackImg(0),
-	m_stopImg(0),
+	m_leftImg(nullptr),
+	m_rightImg(nullptr),
+	m_backImg(nullptr),
+	m_trackImg(nullptr),
+	m_stopImg(nullptr),
 	m_trackGap(0.f),
 	m_signed(false)
 {
@@ -201,8 +201,8 @@ void ProgressBar::init(xml::node& node)
 
 ImageBar::ImageBar(System& sys, const std::string& name) :
 	Progress(sys, name),
-	m_backImg(0),
-	m_foreImg(0)
+	m_backImg(nullptr),
+	m_foreImg(nullptr)
 {
 }
 

@@ -10,6 +10,8 @@
 
 #include "base.h"
 
+#include "graphemebreak.h"
+
 
 namespace gui
 {
@@ -475,5 +477,24 @@ namespace gui
 			v[1] = v[2] = v[3] = v[0];
 		out = Rect(v[0], v[1], v[2], v[3]);
 		return true;
+	}
+}
+
+namespace gui
+{
+	std::vector<bool> graphemeBounds(const std::wstring& text)
+	{
+		const size_t len = text.length();
+		std::vector<bool> bounds(len + 1, false);
+		bounds[0] = bounds[len] = true;
+		if (len < 2)
+			return bounds;
+		std::vector<utf16_t> units(text.begin(), text.end());
+		std::vector<char> brks(len);
+		set_graphemebreaks_utf16(units.data(), len, nullptr, brks.data());
+		// brks[i] is the break after unit i
+		for (size_t i = 0; i + 1 < len; ++i)
+			bounds[i + 1] = brks[i] == GRAPHEMEBREAK_BREAK;
+		return bounds;
 	}
 }

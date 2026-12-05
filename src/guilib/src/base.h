@@ -45,11 +45,11 @@ public:
 	typedef typename children_t::reverse_iterator child_riter;
 	typedef typename children_t::const_iterator child_citer;
 
-	TreeNode() : m_parent(NULL) {}
-	explicit TreeNode(const std::string& name) : m_parent(NULL), m_name(name) {}
+	TreeNode() : m_parent(nullptr) {}
+	explicit TreeNode(const std::string& name) : m_name(name), m_parent(nullptr) {}
 	virtual ~TreeNode() {
 		for (typename children_t::iterator it = m_children.begin(); it != m_children.end(); ++it)
-			(*it)->setParent(NULL);
+			(*it)->setParent(nullptr);
 	}
 
 	virtual bool canHaveChildren() const { return true; }
@@ -81,7 +81,7 @@ public:
 		{
 			m_children.erase(std::remove(m_children.begin(), m_children.end(), node), m_children.end());
 			onChildRemove(node);
-			node->setParent(0);
+			node->setParent(nullptr);
 		}
 	}
 
@@ -192,9 +192,9 @@ protected:
 		}
 	}
 
-	virtual void onParentChange(T* old_parent)	{old_parent;}
-	virtual void onChildAdd(node_ptr& node)	{node;}
-	virtual void onChildRemove(node_ptr& node) {node;}
+	virtual void onParentChange(T* /*old_parent*/)	{}
+	virtual void onChildAdd(node_ptr& /*node*/)	{}
+	virtual void onChildRemove(node_ptr& /*node*/) {}
 
 protected:
 	std::string m_name;

@@ -10,7 +10,7 @@ namespace gui
 	*/
 	struct vec2
 	{
-		vec2(float x = 0.0f, float y = 0.0f) : x(x), y(y) {}
+		vec2(float vx = 0.0f, float vy = 0.0f) : x(vx), y(vy) {}
 
 		inline vec2& operator*=(float f)
 		{
@@ -99,7 +99,7 @@ namespace gui
 
 	struct  vec3
 	{
-		vec3(float x = 0, float y = 0, float z = 0) : x(x), y(y), z(z) {}
+		vec3(float vx = 0, float vy = 0, float vz = 0) : x(vx), y(vy), z(vz) {}
 		float	x, y, z;
 	};
 }

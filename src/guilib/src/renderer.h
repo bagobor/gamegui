@@ -161,6 +161,7 @@ struct DrawCache
 		Rect dest, clip, bleed;
 		int from = 0, to = 0;
 		float weight = 0.f;
+		float opacity = 1.f;
 		unsigned generation = 0;
 		// RenderTransform::id of the transform the quads were drawn under
 		unsigned xform = 0;
@@ -168,7 +169,7 @@ struct DrawCache
 		{
 			return dest == k.dest && clip == k.clip && bleed == k.bleed
 				&& from == k.from && to == k.to && weight == k.weight
-				&& generation == k.generation && xform == k.xform;
+				&& opacity == k.opacity && generation == k.generation && xform == k.xform;
 		}
 	} key;
 
@@ -301,6 +302,10 @@ public:
 	// draw past the rect it is given: WindowBase::draw sets this to the clip
 	// of the window's parent before the window renders.
 	void	setBleedClip(const Rect& clip) { m_bleedClip = clip; }
+	/// Every quad drawn from now on has its alpha multiplied by this: how
+	/// a disabled window is drawn fainter. 1 draws as usual.
+	void	setAlphaScale(float scale) { m_alphaScale = scale < 0.f ? 0.f : scale > 1.f ? 1.f : scale; }
+	float	getAlphaScale() const { return m_alphaScale; }
 	// widens clipper, the clip of an image drawn at dest_rect, by the
 	// image's bleed where the clip does not cut into the image itself
 	Rect	applyBleed(const Rect& bleed, const Rect& dest_rect, Rect clipper) const;
@@ -387,7 +392,8 @@ public:
 
 	/// emoji: the colour font for emoji: a file, "system" for the system's
 	/// emoji font, or nothing.
-	FontPtr	createFont(const std::string& name, const std::string& fontname, unsigned int size, const std::string& emoji = std::string());	
+	/// style: FontStyle flags, the bold and slant the font makes itself
+	FontPtr	createFont(const std::string& name, const std::string& fontname, unsigned int size, const std::string& emoji = std::string(), unsigned int style = 0);
 
 	const Size&	getOriginalSize(void) const	{ return m_originalsize; }
 	const Size	getSize(void);
@@ -421,8 +427,8 @@ public:
 	void cleanup(bool complete);
 
 	filesystem_ptr filesystem() {return m_filesystem;}
-	RenderDevice& renderDeivce() { return m_render_device; }
-	const RenderDevice& renderDeivce() const { return m_render_device; }
+	RenderDevice& renderDevice() { return m_render_device; }
+	const RenderDevice& renderDevice() const { return m_render_device; }
 
 protected:
 	inline void addQuad(const Rect& r, const Rect& tr, float z, const RenderImageInfo& img, const ColorRect& colours) {
@@ -471,6 +477,7 @@ protected:
 	unsigned int m_maxTextureSize;
 	float m_pixelScale;
 	// what the next quads are: see drawDistanceField
+	float m_alphaScale = 1.f;
 	float m_sdfEdge = 0.f;
 	float m_sdfSoftness = 0.f;
 	Rect m_bleedClip = Rect(-1.0e9f, -1.0e9f, 1.0e9f, 1.0e9f);

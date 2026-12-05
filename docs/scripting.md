@@ -270,10 +270,15 @@ The global `gui` is the system (class `System`).
 | `getWindowManager()` | The [window manager](#fonts-and-images), for fonts and imagesets |
 | `getRenderer()` | The renderer. None of its members are bound |
 | `getWindowWithFocus()` | The window that has the keyboard focus, or `nil` |
+| `focusNext()`, `focusPrevious()` | Move the focus as Tab and Shift+Tab do, and return whether it moved. With no focus they start in the frame window in front |
+| `focusLeft()`, `focusRight()`, `focusUp()`, `focusDown()` | Move the focus to the nearest tab stop that way, as a step of a gamepad does, and return whether it moved |
+| `arrowKeyNavigation` | Read/write: whether an arrow key the focused window has no use for moves the focus that way. Off to begin with |
+| `focusMarkShown` | Read/write: whether the focused window is drawn with the scheme's focus mark. A key press sets it and a mouse press clears it |
+| `wantsTextInput` | Read-only: whether the focus is on a box the user can type in |
 | `getTargetWindow(point)` | The window under a point given in root coordinates |
 | `queryCaptureInput(window)` | Sends all mouse input to one window until the capture ends |
 | `setShowCursor(bool)` | Shows or hides the cursor |
-| `isSysKeyPressed(flag)` | Whether a modifier key is down. The flags are numbers and have no named constants in script: 1 Shift, 2 right Shift, 4 Ctrl, 8 right Ctrl, 16 Alt, 32 right Alt |
+| `isSysKeyPressed(flag)` | Whether a modifier key is down. The flags are numbers and have no named constants in script: 1 Shift, 2 right Shift, 4 Ctrl, 8 right Ctrl, 16 Alt, 32 right Alt, 64 Command or the Windows key |
 | `startDrag(window, offset)` | Starts dragging a window that is `Draggable`; see [Drag and drop](#drag-and-drop) |
 | `stopDrag()` | Asks for the drag to end; returns whether it did |
 | `freezeDrag()`, `unfreezeDrag()` | While frozen, `stopDrag` does nothing |
@@ -396,7 +401,10 @@ Older scripts in `bin/data` call `to_statictext` and `to_staticimage`. Neither i
 | `parent` | read-only | The parent window, or `nil` |
 | `area` | read/write | Position and size inside the parent, a `Rect` |
 | `visible` | read/write | Whether the window and its children are drawn |
-| `enabled` | read/write | Whether the window is enabled |
+| `tabStop` | read/write | Whether the window takes the focus from a press and from Tab |
+| `tabIndex` | read/write | Its place in the Tab order: above 0 comes first, lowest first |
+| `focusLeft`, `focusRight`, `focusUp`, `focusDown` | read/write | The name of the window a gamepad's step that way goes to from this one; empty for the nearest tab stop |
+| `enabled` | read/write | The window's own setting: `false` disables it and the windows inside it. `isEnabled()` tells whether it takes input now, which also needs every window around it enabled |
 | `backcolor`, `forecolor` | read/write | The two colours of the window, each a `Color` |
 | `opacity`, `modulate` | read/write | The [render-only](animation.md#render-only-properties) fade and tint of the window and what is in it: a number from 0 to 1, and a `Color`. `opacity` is the alpha of `modulate` |
 | `translate`, `scale`, `pivot` | read/write | The render-only move and scale of the drawing, each a `Point`; `pivot` is the point `scale` leaves in place, as a share of the size |
@@ -476,6 +484,8 @@ bar:updateLayout()
 | Class | Member | Access | Meaning |
 | --- | --- | --- | --- |
 | `StaticText` | `text` | read/write | The text |
+| | `overflow` | read/write | `"clip"` or `"ellipsis"`: the `Overflow` property |
+| | `textCut` | read | Whether a label with `overflow` `"ellipsis"` shows less than its text at its size now |
 | | `font` | read/write | Name of the font |
 | | `formatting` | read/write | One of the `Font.*` [constants](#constants) |
 | | `spacing` | read/write | The font spacing; the font is shared between windows |
@@ -490,10 +500,19 @@ bar:updateLayout()
 | | `password`, `numeric` | read/write | The `Password` and `Numeric` properties of the layout |
 | | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted, in UTF-16 units (an emoji counts 2 or more); `setText` cuts longer text, never inside a character |
 | | `setSelection(start, end)`, `clearSelection()` | methods | Selects by position in UTF-16 units; a selection takes every character it touches whole (an emoji sequence, a flag, a letter with its accents) and stops at the end of the text; clears the selection |
+| | `selectAll()` | method | Selects the whole text and puts the caret at its end |
 | | `setCaretPos(position)` | method | Moves the caret, kept inside the text; a position inside a character moves to its start |
+| | `readOnly` | read/write | The `ReadOnly` property: the user can select and scroll the text and not change it |
+| | `undo()`, `redo()` | methods | Take the user's last change back, and make it again |
+| | `canUndo`, `canRedo` | read-only | Whether there is a change to take back or to make again |
+| | `multiLine` | read/write | The `MultiLine` property: the text wraps, Return starts a line |
+| | `lineCount`, `firstLine` | read-only | The lines a multi-line box lays its text out in, and the first one it shows, from 0. A one-line box reads 1 and 0 |
+| | `placeholder` | read/write | The `Placeholder` property: text an empty box shows |
 | | `caretBlink` | read/write | Seconds the caret shows and hides for while focused; 0 keeps it shown |
 | | `getText()`, `setText(text)`, `getPassword()`, `setPassword(bool)`, `isNumeric()`, `setNumeric(bool)` | methods | The properties as methods |
 | `Combobox` | `AddItem(text)` | method | Adds a row to the drop-down list |
+| | `showList()`, `hideList()` | methods | Open and close the list |
+| | `listShown` | read-only | Whether the list is open |
 | `Progress` | `progress` | read/write | The value |
 | | `getProgress()`, `setProgress(number)` | methods | The same |
 | `Thumb` | `progress` | read/write | Position along the track, 0–1 |
@@ -537,6 +556,7 @@ fw.movable = not fw.movable
 | | `getScroll()`, `setScroll(number)`, `getStepSize()`, `setStepSize(number)`, `getDocumentSize()`, `setDocumentSize(number)` | methods | The properties as methods |
 | `ScrollBar` | | | No members of its own |
 | `ScrollPane` | `setTarget(window)` | method | The child window the pane scrolls |
+| | `showRect(rect)` | method | Scrolls as little as it takes to show a part of the target, a `Rect` in the target's coordinates |
 | `PropertyList` | `target` | read/write | The window whose properties the list shows, or `nil` |
 | | `labelwidth` | read/write | Width of the name column |
 | | `setTarget(window)`, `getTarget()` | methods | The target as methods |
@@ -567,10 +587,13 @@ raises `On_Tracked`, just as dragging does.
 | | `clear()` | method | Removes every item |
 | | `getColumns()`, `setColumns(number)`, `getColumnWidth()`, `setColumnWidth(number)` | methods | The properties as methods |
 | `ListBox` | `addItem(text)` | method | Adds a row |
-| | `getSelectedItem()` | method | The row under the cursor, a `StaticText`, or `nil` |
+| | `getSelectedItem()` | method | The highlighted row (under the cursor, or moved to with the keys), a `StaticText`, or `nil` |
+| | `selectedIndex` | read/write | Its place in the list from 0, -1 for none. Setting it scrolls the row into sight in a scroll pane |
+| | `itemCount` | read-only | How many rows there are |
 | `CategorizedList` | `addCategory(name)` | method | Adds a category and returns its index |
 | | `getCategoryByIndex(index)` | method | A `Category` |
 | | `getCategoryCount()`, `removeCategory(index)` | methods | Counts and removes categories |
+| | `currentCategory` | read/write | The category the keys act on, from 0, -1 for none |
 | `Category` | `add(window)` | method | Adds a window as an item and returns its index |
 | | `remove(index)`, `getWndByIndex(index)`, `getChildrenCount()` | methods | Removes, reads and counts items |
 | | `rename(name)` | method | Changes the heading |
@@ -599,6 +622,8 @@ end
 | | `clear()` | method | Removes every item |
 | | `getItem(index)` | method | The item at an index (the `id` of a `MenuEventArgs`), or `nil` |
 | | `getItemById(text)` | method | Despite its name, the item with this text |
+| | `selected` | read-only | The index of the item the cursor or the arrows are on, -1 for none |
+| | `itemCount` | read-only | How many items there are |
 | | `show(point)` | method | Shows the menu at the cursor, moved up and left by the point |
 | | `hide()` | method | Hides the menu |
 | | `fadein`, `fadeout` | read/write | Fade times |

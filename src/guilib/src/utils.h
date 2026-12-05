@@ -1,6 +1,7 @@
 #pragma once
 
 
+#include <vector>
 #include "align.h"
 #include "layout.h"
 
@@ -10,6 +11,12 @@ namespace gui
 	/// The same into a string of the caller's, whose memory is used again.
 	void UTF8ToUTF16(const std::string& text, std::wstring& out);
 	std::string UTF16ToUTF8(const std::wstring& wtext);
+
+	/// One flag per offset 0..length of UTF-16 text: true where a character
+	/// starts or the text ends. A character is one of Unicode's extended
+	/// grapheme clusters: a surrogate pair, a letter with its combining
+	/// marks, a flag, an emoji with its skin tone or a ZWJ sequence is one.
+	std::vector<bool> graphemeBounds(const std::wstring& text);
 
 	class Size;
 	Size StringToSize(const std::string& str);

@@ -18,6 +18,18 @@
 #include <string>
 #include <vector>
 
+// AddressSanitizer, when the test is built with it (see PoisonedMemory)
+#if defined(__SANITIZE_ADDRESS__)
+#	define TEST_HAS_ASAN 1
+#elif defined(__has_feature)
+#	if __has_feature(address_sanitizer)
+#		define TEST_HAS_ASAN 1
+#	endif
+#endif
+#ifdef TEST_HAS_ASAN
+#	include <sanitizer/asan_interface.h>
+#endif
+
 using namespace test_support;
 
 namespace
@@ -837,9 +849,18 @@ struct PoisonedMemory
 		void* fresh = nsize ? malloc(nsize) : nullptr;
 		if (ptr)
 		{
+#ifdef TEST_HAS_ASAN
+			// Luau marks the free blocks of a page it gives back as not to be
+			// touched; the page is this allocator's to overwrite
+			__asan_unpoison_memory_region(ptr, osize);
+#endif
 			if (fresh)
 				memcpy(fresh, ptr, osize < nsize ? osize : nsize);
 			memset(ptr, 0xDD, osize);
+#ifdef TEST_HAS_ASAN
+			// and from here any use of it is a report
+			__asan_poison_memory_region(ptr, osize);
+#endif
 			self.freed.push_back(ptr);
 		}
 		return fresh;

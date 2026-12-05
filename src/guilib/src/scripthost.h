@@ -32,7 +32,7 @@ namespace gui
 		/// @param externalState - to provide external luaState, 0 - to use own one.
 		/// A state handed in stays the host's. The host may close it before this
 		/// object is destroyed or reset, but must not use the object in between.
-		ScriptSystem(filesystem_ptr fs, lua_State* externalState = NULL);
+		ScriptSystem(filesystem_ptr fs, lua_State* externalState = nullptr);
 		~ScriptSystem();
 
 		void reset(lua_State* externalState = nullptr);

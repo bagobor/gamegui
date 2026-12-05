@@ -49,7 +49,7 @@ local function debug_hook(event, lineNumber)
 			local str = ""
 			
 			if info.name then
-				-- filter out unneccessary stuff
+				-- filter out unnecessary stuff
 				for i, v in ipairs(debugFilters) do
 					if string.find(info.name, v) then
 						filtering = filtering + 1 -- entering unwanted function
@@ -70,7 +70,7 @@ local function debug_hook(event, lineNumber)
 		if filtering > 0 then
 			if info.what and (info.what == "Lua") then
 				if info.name then
-					-- filter out unneccessary stuff
+					-- filter out unnecessary stuff
 					for i, v in ipairs(debugFilters) do
 						if string.find(info.name, v) then
 							filtering = filtering - 1 -- leaving unwanted function
@@ -807,7 +807,7 @@ function SlotID2SlotName(id)
 	elseif id == ItemPrototype.RING_2 then
 		return "Ring Slot"
 	elseif id == ItemPrototype.BANGLES_1 then
-		return "Braclet Slot"
+		return "Bracelet Slot"
 	elseif id == ItemPrototype.BANGLES_2 then
 		return invalid_slot
 	elseif id == ItemPrototype.BREECHES then

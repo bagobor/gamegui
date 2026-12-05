@@ -92,7 +92,7 @@ void ColorRect::setRightAlpha(float alpha)
 }
 
 /*************************************************************************
-	Determinate whehter the ColorRect is monochromatic or variegated
+	Determines whether the ColorRect is monochromatic or variegated
 *************************************************************************/
 bool ColorRect::isMonochromatic() const
 {

@@ -29,19 +29,18 @@ namespace gui
 #endif
 
 Renderer::Renderer(RenderDevice& render_device, filesystem_ptr fs) :
-	GuiZInitialValue(1.0f),
-	GuiZElementStep(0.001f),
-	GuiZLayerStep(0.0001f),
-	m_isQueueing(true),
+	m_texmanager(*this),
+	m_num_quads(0),
+	m_num_batches(0),
+	m_originalsize(1.f, 1.f),
 	m_hdpi(96),
 	m_vdpi(96),
 	m_maxTextureSize(4096),
 	m_pixelScale(1.f),
-	m_originalsize(1.f, 1.f),
-	m_texmanager(*this),
-	//m_autoScale(false),
-	m_num_quads(0),
-	m_num_batches(0),
+	m_isQueueing(true),
+	GuiZInitialValue(1.0f),
+	GuiZElementStep(0.001f),
+	GuiZLayerStep(0.0001f),
 	m_filesystem(fs),
 	m_render_device(render_device)
 {
@@ -84,8 +83,8 @@ void Renderer::addCallback(AfterRenderCallbackFunc callback, WindowBase* window,
 
 
 
-FontPtr	Renderer::createFont(const std::string& name, const std::string& fontname, unsigned int size, const std::string& emoji) {
-	return FontPtr(new FreeTypeFont(name, fontname, size, *this, emoji));
+FontPtr	Renderer::createFont(const std::string& name, const std::string& fontname, unsigned int size, const std::string& emoji, unsigned int style) {
+	return FontPtr(new FreeTypeFont(name, fontname, size, *this, emoji, style));
 }
 
 void Renderer::doRender() {
@@ -191,8 +190,8 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 	// perform final rendering (actually is now a caching of the images which will be drawn)
     Rect finalRect;
     Rect finalClipper(clip_rect.getIntersection(dest_rect));
-    // nothing drawn lies inside an empty clip
-    if (finalClipper.empty())
+	// nothing drawn lies inside an empty clip
+	if (finalClipper.empty())
         return;
 
 	if (img.hasBleed())
@@ -298,7 +297,7 @@ Rect Renderer::applyBleed(const Rect& bleed, const Rect& dest_rect, Rect clipper
 	return clipper;
 }
 
-void Renderer::drawLine(const Image& img, const vec2* p, size_t size, float z, const Rect& clip_rect, const Color& color, float width)
+void Renderer::drawLine(const Image& img, const vec2* p, size_t size, float z, const Rect& /*clip_rect*/, const Color& color, float width)
 {
 	ColorRect color_rect(color);
 
@@ -640,7 +639,7 @@ TexturePtr	Renderer::createTexture(const void* data, size_t size, unsigned int w
 }
 
 TexturePtr	Renderer::createTexture(unsigned int width, unsigned int height, Texture::PixelFormat format) {
-	return createTexture(NULL, 0, width, height, format);
+	return createTexture(nullptr, 0, width, height, format);
 }
 
 TexturePtr	Renderer::updateTexture(TexturePtr p, const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) {
@@ -712,6 +711,16 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 	quad.topRightCol = colors.m_top_right.getARGB();
 	quad.bottomLeftCol = colors.m_bottom_left.getARGB();
 	quad.bottomRightCol = colors.m_bottom_right.getARGB();
+	if (m_alphaScale < 1.f)
+	{
+		// ARGB: the alpha is the top byte
+		unsigned long* corners[] = { &quad.topLeftCol, &quad.topRightCol, &quad.bottomLeftCol, &quad.bottomRightCol };
+		for (unsigned long* c : corners)
+		{
+			const unsigned long alpha = (unsigned long)((float)((*c >> 24) & 0xFF) * m_alphaScale + 0.5f);
+			*c = (*c & 0x00FFFFFFul) | (alpha << 24);
+		}
+	}
 	quad.isAdditiveBlend = img.isAdditiveBlend;
 	quad.sdfEdge = m_sdfEdge;
 	quad.sdfSoftness = m_sdfSoftness;

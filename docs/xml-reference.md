@@ -54,12 +54,15 @@ their own (`Text`, `Font`, `Formatting`, `Title`, imagery and so on — see the 
 | `Pos` | `x y` | Position only |
 | `Size` | `width height` | Size only |
 | `Visible` | bool | Shows or hides the window and its children |
+| `Enabled` | bool | `false` disables the window and the windows inside it: no input, no focus, drawn fainter. See [Disabled windows](window-types.md#disabled-windows) |
 | `Align` | flags | Edges that follow the parent when it resizes |
 | `Stick` | flags | Edges pinned to the parent when the layout loads |
 | `StickRect` | `x y width height` | Region the window sticks to |
 | `Backcolor` | `r g b a` | Background colour, components 0–1 |
 | `Forecolor` | `r g b a` | Foreground (content) colour, components 0–1 |
-| `TabStop` | bool | Takes part in focus cycling |
+| `TabStop` | bool | Takes the keyboard focus from a press and from Tab |
+| `TabIndex` | integer | Where Tab reaches the window. Windows with an index above 0 come first, lowest first; the rest (0, the initial value) follow in the order of the layout |
+| `FocusLeft`, `FocusRight`, `FocusUp`, `FocusDown` | window name | Where a step of a gamepad or an arrow-key step takes the focus from the window, in place of the nearest tab stop that way (see [Gamepad](host-input.md#gamepad)). The name of a window beside this one, or a path such as `Panel.Ok` from a window around both; the window's own name keeps the focus on it |
 | `Draggable` | bool | Can be dragged |
 | `AcceptDrop` | bool | Accepts dropped windows |
 | `AlwaysOnTop` | bool | Stays above its siblings |
@@ -467,7 +470,8 @@ names.
 `<Colors>` names the text colours that go with the skin, since text is not in the imageset. `text`
 is the colour a window starts with (black without it) and `captionText` the colour of a frame
 window's title (black without it, or the window's own `CaptionColor`); the context menu asks for `menuText` and
-`menuSelectedText`. A script reads any of them with `gui:schemeColor("tooltipText", Color(0, 0, 0,
+`menuSelectedText`, and an empty edit box draws its `Placeholder` in `placeholderText` (its own
+colour at half strength without it). A script reads any of them with `gui:schemeColor("tooltipText", Color(0, 0, 0,
 1))`, the second argument being what it gets from a scheme that has no such colour, and C++ with
 `System::getSchemeColor`.
 
@@ -503,6 +507,40 @@ retraces its way from what is on screen. The controls that animate are `Button`,
 `ScrollThumb` (and the buttons and thumbs inside scroll bars, combo boxes and frame windows),
 `Checkbox`, and the focus frame of `Editbox` and `KeyBinder`; see
 [Window types](window-types.md#windowbase) for adding it to a control of your own.
+
+### Focus mark
+
+The window with the keyboard focus gets a mark round it while the keyboard is in use (see
+[Keyboard focus](window-types.md#keyboard-focus)). The scheme names the image:
+
+```xml
+<!-- default.scheme: one image stretched round the control, 3 units outside it -->
+<FocusMark Image="FocusMark" outset="3" />
+<!-- classic.scheme: a dot repeated every 2 units, 2 outside: a dotted line -->
+<FocusMark Image="FocusDot" outset="2" spacing="2" />
+```
+
+| Attribute | Meaning |
+| --- | --- |
+| `Image` | The image, from the scheme's default imageset |
+| `imageset` | Another imageset to take it from |
+| `outset` | How far outside the control the mark is drawn, in GUI units. 0 when left out |
+| `spacing` | Left out or 0, the image is stretched once over the control's rectangle grown by `outset`: give it a [sliced](#sliced-layers) hollow layer. Above 0, the image is drawn at its own size every `spacing` units along the four sides |
+
+The material skin's `FocusMark` is the `frame` shape sliced by 12: a line 2 thick with corners of
+8, which shrink round a control lower than 16. A scheme without `<FocusMark>` draws none, and an
+image the imageset lacks is logged as a warning.
+
+### Disabled windows
+
+A disabled window is drawn at 38 percent of its opacity, Material's value. The scheme changes it:
+
+```xml
+<Disabled opacity="0.5" />
+```
+
+`opacity` is from 0 to 1. A value the scheme cannot read is logged and 0.38 is kept. The change to
+and from the faint look takes the time and curve of `<Transitions>`.
 
 | Scheme | Imageset | |
 | --- | --- | --- |

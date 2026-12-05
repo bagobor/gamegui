@@ -1048,11 +1048,11 @@ namespace gui
 						const float top = mulAdd(f10 - f00, fx, f00);
 						const float bottom = mulAdd(f11 - f01, fx, f01);
 						const float value = mulAdd(bottom - top, fy, top);
-						float s = (value - fieldLo) * fieldInvRange;
-						if (!(s > 0.f))
+						float edge = (value - fieldLo) * fieldInvRange;
+						if (!(edge > 0.f))
 							continue;	// outside: leaves the pixel as it is
-						if (s > 1.f) s = 1.f;
-						ta = s * s * mulAdd(s, -2.f, 3.f);
+						if (edge > 1.f) edge = 1.f;
+						ta = edge * edge * mulAdd(edge, -2.f, 3.f);
 						tp = kWhite;
 						if constexpr (Record)
 							record[i] = ta;
@@ -1242,8 +1242,8 @@ namespace gui
 				// its pixels get the same bytes. Saturated tiles of a field
 				// triangle with one colour get it too.
 				const bool solid = t.solid != Triangle::NotSolid;
-				const bool tiles = t.fieldTiles;
-				const bool fills = solid || (tiles && flat);
+				const bool byTiles = t.fieldTiles;
+				const bool fills = solid || (byTiles && flat);
 				const uint8_t* solidTexel = t.solid == Triangle::SolidTexels ? t.texel : kWhite;
 				const float solidA = A.a * (t.solid == Triangle::SolidTexels ? unorm[solidTexel[3]] : 1.f);
 				const float solidR = A.r * unorm[solidTexel[0]];
@@ -1272,10 +1272,10 @@ namespace gui
 					for (uint32_t d = 0; d < 256; d += 4) {
 						const uint32_t bytes[4] = { d, d + 1, d + 2, d + 3 };
 						const uint32x4_t dv = vld1q_u32(bytes);
-						for (int c = 0; c < 4; ++c) {
-							const uint16x4_t narrow = vmovn_u32(blendChannel(colours[c], sa, dv, k));
+						for (int channel = 0; channel < 4; ++channel) {
+							const uint16x4_t narrow = vmovn_u32(blendChannel(colours[channel], sa, dv, k));
 							const uint32_t four = vget_lane_u32(vreinterpret_u32_u8(vmovn_u16(vcombine_u16(narrow, narrow))), 0);
-							std::memcpy(&table[c][d], &four, 4);
+							std::memcpy(&table[channel][d], &four, 4);
 						}
 					}
 #else
@@ -1405,7 +1405,7 @@ namespace gui
 						return TileFill;
 					return TilePixels;
 				};
-				if (tiles)
+				if (byTiles)
 					tileKinds.resize((size_t)((t.x1 - t.x0) / kTileColumns + 1));
 
 				// Draws the pixels [lo, hi] (from t.x0) of row y, whose edge
@@ -1431,7 +1431,7 @@ namespace gui
 						return;
 					}
 
-					if (!tiles) {
+					if (!byTiles) {
 						run(pixels, dst, row0 + lo * dx0, row1 + lo * dx1, dx0, dx1, hi - lo + 1, nullptr);
 						return;
 					}
@@ -1479,14 +1479,14 @@ namespace gui
 						const PixelBox& h = hidden[r];
 						if (y < h.y0 || y > h.y1)
 							continue;
-						const int64_t a = h.x0 - t.x0, b = h.x1 - t.x0;
+						const int64_t runFrom = h.x0 - t.x0, runTo = h.x1 - t.x0;
 						size_t at = n++;
-						for (; at > 0 && runs[at - 1][0] > a; --at) {
+						for (; at > 0 && runs[at - 1][0] > runFrom; --at) {
 							runs[at][0] = runs[at - 1][0];
 							runs[at][1] = runs[at - 1][1];
 						}
-						runs[at][0] = a;
-						runs[at][1] = b;
+						runs[at][0] = runFrom;
+						runs[at][1] = runTo;
 					}
 					int64_t from = lo;
 					for (size_t r = 0; r < n && from <= hi; ++r) {

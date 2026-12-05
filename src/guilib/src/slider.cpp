@@ -13,13 +13,13 @@ namespace gui
 
 	Slider::Slider(System& sys, const std::string& name) : 
 		WindowBase(sys, name),
-		m_thumb(0),
-		m_activeImg(0),
-		m_inactiveImg(0),
-		m_stopImg(0),
+		m_thumb(nullptr),
+		m_activeImg(nullptr),
+		m_inactiveImg(nullptr),
+		m_stopImg(nullptr),
 		m_pos(0.f),
-		m_step(0.f),
-		m_doc(1.f)
+		m_doc(1.f),
+		m_step(0.f)
 	{
 	}
 
@@ -70,7 +70,7 @@ namespace gui
 		return WindowBase::onLoad();
 	}
 
-	bool Slider::onSized(bool update)
+	bool Slider::onSized(bool /*update*/)
 	{
 		updateThumb();
 
@@ -85,7 +85,7 @@ namespace gui
 		m_pos = m_thumb->getProgress();
 	}
 
-	void Slider::onTrack(const events::TrackEvent& e)
+	void Slider::onTrack(const events::TrackEvent& /*e*/)
 	{
 		if(m_thumb)
 		{
@@ -100,9 +100,71 @@ namespace gui
 		}
 	}
 
+	bool Slider::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
+	{
+		if (WindowBase::onKeyboardButton(key, state))
+			return true;
+		// where the arrows move the focus, the ones across the slider do
+		bool used = false;
+		if (arrowKeyAsStep(key, state, used))
+			return used;
+		return keyScroll(key, state);
+	}
+
+	// A slider along the x axis grows to the right, and Up and Page Up
+	// grow it as Right does. One down the y axis counts from its top, so
+	// each arrow moves the thumb the way it points.
+	bool Slider::keyScroll(EventArgs::Keys key, EventArgs::ButtonState state)
+	{
+		if (!m_thumb)
+			return false;
+		const bool horiz = m_thumb->isHorizontal();
+		float pos = m_pos;
+		switch (key)
+		{
+		case EventArgs::K_LEFT:		pos -= keyStep(); break;
+		case EventArgs::K_RIGHT:	pos += keyStep(); break;
+		case EventArgs::K_UP:		pos += horiz ? keyStep() : -keyStep(); break;
+		case EventArgs::K_DOWN:		pos += horiz ? -keyStep() : keyStep(); break;
+		case EventArgs::K_PRIOR:	pos += horiz ? pageStep() : -pageStep(); break;
+		case EventArgs::K_NEXT:		pos += horiz ? -pageStep() : pageStep(); break;
+		case EventArgs::K_HOME:		pos = 0.f; break;
+		case EventArgs::K_END:		pos = 1.f; break;
+		default:
+			return false;
+		}
+		if (state == EventArgs::Down)
+		{
+			pos = (std::min)((std::max)(pos, 0.f), 1.f);
+			if (pos != m_pos)
+				setScrollPosition(pos);
+		}
+		return true;
+	}
+
+	// A pad's steps along the slider move the thumb, also at either end;
+	// the steps across it move the focus on.
+	bool Slider::onNavigate(EventArgs::Keys arrow)
+	{
+		if (!m_thumb)
+			return false;
+		const bool along = m_thumb->isHorizontal()
+			? (arrow == EventArgs::K_LEFT || arrow == EventArgs::K_RIGHT)
+			: (arrow == EventArgs::K_UP || arrow == EventArgs::K_DOWN);
+		if (!along)
+			return false;
+		keyScroll(arrow, EventArgs::Down);
+		keyScroll(arrow, EventArgs::Up);
+		return true;
+	}
+
 	void Slider::init(xml::node& node)
 	{
 		WindowBase::init(node);
+
+		xml::node step = node("Step");
+		if(!step.empty())
+			m_step = (float)atof(step.first_child().value());
 
 		xml::node track = node("Track");
 		if(!track.empty())
@@ -162,11 +224,11 @@ namespace gui
 
 	ScrollBar::ScrollBar(System& sys, const std::string& name) : 
 		Slider(sys, name),
-		m_incBtn(0),
-		m_decBtn(0),
-		m_backImg(0),
-		m_leftImg(0),
-		m_rightImg(0),
+		m_incBtn(nullptr),
+		m_decBtn(nullptr),
+		m_backImg(nullptr),
+		m_leftImg(nullptr),
+		m_rightImg(nullptr),
 		m_horiz(false)	// vertical, as the base template
 	{
 	}
@@ -265,7 +327,52 @@ namespace gui
 		return true;
 	}
 
-	void ScrollBar::onIncClick(const events::ClickEvent& e) 
+	bool ScrollBar::canScroll() const
+	{
+		const float view = m_horiz ? m_area.getWidth() : m_area.getHeight();
+		return m_thumb && m_doc > view;
+	}
+
+	// A page is what the bar's own length shows of the document, less a
+	// little so that a line of the page before stays in sight.
+	float ScrollBar::pageStep() const
+	{
+		const float view = m_horiz ? m_area.getWidth() : m_area.getHeight();
+		if (m_doc <= view || view <= 0.f)
+			return 1.f;
+		return 0.9f * view / (m_doc - view);
+	}
+
+	// A scroll bar takes the arrows along its own axis only: the other
+	// two are left for whatever else wants them.
+	bool ScrollBar::keyScroll(EventArgs::Keys key, EventArgs::ButtonState state)
+	{
+		if (!m_thumb)
+			return false;
+		float pos = m_pos;
+		switch (key)
+		{
+		case EventArgs::K_LEFT:		if (!m_horiz) return false; pos -= keyStep(); break;
+		case EventArgs::K_RIGHT:	if (!m_horiz) return false; pos += keyStep(); break;
+		case EventArgs::K_UP:		if (m_horiz) return false; pos -= keyStep(); break;
+		case EventArgs::K_DOWN:		if (m_horiz) return false; pos += keyStep(); break;
+		case EventArgs::K_PRIOR:	pos -= pageStep(); break;
+		case EventArgs::K_NEXT:		pos += pageStep(); break;
+		case EventArgs::K_HOME:		pos = 0.f; break;
+		case EventArgs::K_END:		pos = 1.f; break;
+		default:
+			return false;
+		}
+		if (state == EventArgs::Down)
+		{
+			pos = (std::min)((std::max)(pos, 0.f), 1.f);
+			if (pos != m_pos)
+				setScrollPosition(pos);
+		}
+		return true;
+	}
+
+	void ScrollBar::onIncClick(const events::ClickEvent& /*e*/) 
 	{
 		m_pos += m_step;
 		if(m_pos > 1.f)
@@ -273,7 +380,7 @@ namespace gui
 		m_thumb->setProgress(m_pos);
 	}
 
-	void ScrollBar::onDecClick(const events::ClickEvent& e) 
+	void ScrollBar::onDecClick(const events::ClickEvent& /*e*/) 
 	{
 		m_pos -= m_step;
 		if(m_pos < 0.f)
@@ -378,14 +485,8 @@ namespace gui
 	void ScrollBar::init(xml::node& node)
 	{
 		Slider::init(node);
-		
-		xml::node setting = node("Step");
-		if(!setting.empty())
-		{
-			m_step = (float)atof(setting.first_child().value());
-		}
-		
-		setting = node("Horizontal");
+
+		xml::node setting = node("Horizontal");
 		if(!setting.empty())
 		{
 			m_horiz = StringToBool(setting.first_child().value());

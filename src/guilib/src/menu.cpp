@@ -28,15 +28,15 @@ namespace gui
 
 Menu::Menu(System& sys, const std::string& name) :
 	Panel(sys, name),
+	m_selImg(nullptr),
+	m_selected((size_t)-1),
 	m_fadein(0.f),
 	m_fadeout(0.f),
 	m_itemHeight(16.f),
 	m_maxWidth(512.f),
 	m_minWidth(48.f),
 	m_margin(1.f),
-	m_rightPadding(0.f),
-	m_selected((size_t)-1),
-	m_selImg(0)
+	m_rightPadding(0.f)
 {
 	m_items.reserve(32);
 	m_actualWidth = m_minWidth;
@@ -157,7 +157,7 @@ MenuItem* Menu::getItem(std::string text)
 	invalidate();
 	if(i != m_items.end())
 		return &(*i);
-	return 0;
+	return nullptr;
 }
 
 MenuItem* Menu::getItem(size_t id)
@@ -166,7 +166,7 @@ MenuItem* Menu::getItem(size_t id)
 	invalidate();
 	if(id < m_items.size())
 		return &m_items[id];
-	return 0;
+	return nullptr;
 }
 
 void Menu::clear()
@@ -270,5 +270,49 @@ bool Menu::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState sta
 	return true;
 }
 
+// The keys of an open menu: Up and Down go round its items, Home and End
+// to the first and last, Return and Space choose as a click does, Escape
+// closes it. The system offers them to the menu before the focused window.
+bool Menu::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
+{
+	const size_t count = m_items.size();
+	const bool down = state == EventArgs::Down;
+	const bool none = m_selected >= count;
+	switch (key)
+	{
+	case EventArgs::K_ESCAPE:
+		if (down)
+			reset();
+		return true;
+	case EventArgs::K_UP:
+		if (down && count)
+			m_selected = none || m_selected == 0 ? count - 1 : m_selected - 1;
+		break;
+	case EventArgs::K_DOWN:
+		if (down && count)
+			m_selected = none || m_selected + 1 >= count ? 0 : m_selected + 1;
+		break;
+	case EventArgs::K_HOME:
+		if (down && count)
+			m_selected = 0;
+		break;
+	case EventArgs::K_END:
+		if (down && count)
+			m_selected = count - 1;
+		break;
+	case EventArgs::K_RETURN:
+	case EventArgs::K_EXECUTE:
+	case EventArgs::K_SPACE:
+		if (none)
+			return false;
+		// the press and the release, as a click on the item sends them
+		onMouseButton(EventArgs::Left, state);
+		return true;
+	default:
+		return false;
+	}
+	invalidate();
+	return true;
+}
 
 }

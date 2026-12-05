@@ -284,7 +284,7 @@ type: ImageBox
     - vformat
     - hformat
 
-###funtions:
+###functions:
     - setImageset
     - getImageset
     - setImage

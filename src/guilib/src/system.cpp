@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include <climits>
+#include <cmath>
 #include <stdexcept>
 #include <cstdlib>
 #include "system.h"
@@ -6,6 +8,7 @@
 
 #include "renderer.h"
 #include "renderhelper.h"
+#include "utils.h"
 #include "dragcontainer.h"
 #include "tooltip.h"
 #include "menu.h"
@@ -25,32 +28,32 @@ const std::string& filesystem::get_root_dir(size_t root_index) {
 
 System::System(Renderer& render, const std::string& scheme,
 			   lua_State* externalLua, log& l)
-: 	m_logger(l),
-	m_render(render),
-	m_focusWindow(0),
-	m_exclusiveInputWindow(0),
-	m_captureWindow(0),
-	m_rootWindow(0),
-	m_containsMouse(0),
+: 	m_render(render),
+	m_renderHelper(new RenderHelper(render)),
+	m_filesystem(render.filesystem()),
+	m_scriptSys(render.filesystem(), externalLua),
 	m_cursor(render),
-	m_sytemkeys(0),
-	m_dragging(false),
-	m_dragfired(false),
-	m_dragfreeze(false),
-	m_dragWindow(0),
-	m_dragThreshold(8.f),
-	m_inTick(false),
-	m_tickClear(false),
-	m_flushingLayouts(false),
-	m_layoutSolves(0),
+	m_exclusiveInputWindow(nullptr),
+	m_rootWindow(nullptr),
+	m_focusWindow(nullptr),
+	m_captureWindow(nullptr),
+	m_containsMouse(nullptr),
+	m_isContextMenu(false),
 	m_ttdelay(2.f),
 	m_ttlifetime(0.f),
 	m_tttime(0.f),
 	m_activateTooltip(false),
-	m_isContextMenu(false),
-	m_renderHelper(new RenderHelper(render)),
-	m_scriptSys(render.filesystem(), externalLua),
-	m_filesystem(render.filesystem())
+	m_dragging(false),
+	m_dragfreeze(false),
+	m_dragfired(false),
+	m_dragThreshold(8.f),
+	m_dragWindow(nullptr),
+	m_systemkeys(0),
+	m_logger(l),
+	m_inTick(false),
+	m_tickClear(false),
+	m_flushingLayouts(false),
+	m_layoutSolves(0)
 {
 	if (const char* mode = std::getenv("GAMEGUI_DRAW_CACHE"))
 	{
@@ -83,11 +86,11 @@ System::~System(void)
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
 	m_dirtyLayoutSet.clear();
-	m_focusWindow = 0;
-	m_captureWindow = 0;
-	m_containsMouse = 0;
-	m_exclusiveInputWindow = 0;
-	m_dragWindow = 0;
+	m_focusWindow = nullptr;
+	m_captureWindow = nullptr;
+	m_containsMouse = nullptr;
+	m_exclusiveInputWindow = nullptr;
+	m_dragWindow = nullptr;
 
 	m_rootWindow.reset();
 	m_dragContainer.reset();
@@ -101,19 +104,25 @@ void System::onWindowDestroyed(WindowBase* wnd)
 
 	// No handlers are called here: the window is already half destroyed.
 	if (wnd->getTransformInput()) countInputTransform(false);
-	if (m_focusWindow == wnd) m_focusWindow = 0;
-	if (m_captureWindow == wnd) m_captureWindow = 0;
+	if (m_focusWindow == wnd) m_focusWindow = nullptr;
+	if (m_captureWindow == wnd) m_captureWindow = nullptr;
 	if (m_containsMouse == wnd)
 	{
 		// its Hovered bit stays as it is: nothing reads the state of a
 		// window that is going, and nothing here may write it
-		m_containsMouse = 0;
+		m_containsMouse = nullptr;
 		m_activateTooltip = false;
 	}
-	if (m_exclusiveInputWindow == wnd) m_exclusiveInputWindow = 0;
+	if (m_exclusiveInputWindow == wnd) m_exclusiveInputWindow = nullptr;
+	if (m_touchScroller == wnd)
+	{
+		m_touchScroller = nullptr;
+		m_touchDragging = false;
+	}
+	if (m_touchCandidate == wnd) m_touchCandidate = nullptr;
 	if (m_dragWindow == wnd)
 	{
-		m_dragWindow = 0;
+		m_dragWindow = nullptr;
 		m_dragging = false;
 	}
 
@@ -127,7 +136,7 @@ void System::onWindowDestroyed(WindowBase* wnd)
 	{
 		// tick() is iterating m_tickedWnd: blank the slot instead of
 		// erasing it; tick() skips and removes empty slots.
-		std::replace(m_tickedWnd.begin(), m_tickedWnd.end(), wnd, (WindowBase*)0);
+		std::replace(m_tickedWnd.begin(), m_tickedWnd.end(), wnd, (WindowBase*)nullptr);
 	}
 	else
 	{
@@ -162,14 +171,18 @@ void System::reset(bool resources, bool scripts)
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
 	m_dirtyLayoutSet.clear();
-	m_dragContainer = 0;
-	m_tooltipWindow = 0;
-	m_dragWindow = 0;
-	m_rootWindow = 0;
-	m_containsMouse = 0;
-	m_focusWindow = 0;
-	m_exclusiveInputWindow = 0;
-	m_captureWindow = 0;
+	m_dragContainer = nullptr;
+	m_tooltipWindow = nullptr;
+	m_dragWindow = nullptr;
+	m_rootWindow = nullptr;
+	m_containsMouse = nullptr;
+	m_focusWindow = nullptr;
+	m_exclusiveInputWindow = nullptr;
+	m_captureWindow = nullptr;
+	m_touchScroller = nullptr;
+	m_touchCandidate = nullptr;
+	m_touchDragging = false;
+	m_touchId = -1;
 	m_dragging = false;
 	m_dragfired = false;
 	m_dragfreeze = false;
@@ -252,10 +265,10 @@ Menu* System::getMenu() const
 
 WindowBase* System::createWindow(WindowBase* parent, const std::string& name, const std::string& type)
 {
-	if(!parent) return NULL;
+	if(!parent) return nullptr;
 
 	window_ptr p = m_windowMgr->createWindow(type, name);
-	if(!p) return NULL;
+	if(!p) return nullptr;
 
 	parent->add(p);
 	return p.get();
@@ -264,7 +277,7 @@ WindowBase* System::createWindow(WindowBase* parent, const std::string& name, co
 WindowBase* System::loadXml(WindowBase& parent, const std::string& filename)
 {
 	window_ptr p = loadXml_(filename);
-	if(!p) return NULL;
+	if(!p) return nullptr;
 
 	assert(!p->getParent() && "This window must be parentless!");
 	parent.add(p);
@@ -274,7 +287,7 @@ WindowBase* System::loadXml(WindowBase& parent, const std::string& filename)
 WindowBase*	System::loadXml(const std::string& filename)
 {
 	window_ptr p = loadXml_(filename);
-	if(!p) return NULL;
+	if(!p) return nullptr;
 
 	// only a <root> file loads into the root window; any other window would
 	// have no parent and be freed when p goes out of scope
@@ -282,7 +295,7 @@ WindowBase*	System::loadXml(const std::string& filename)
 	{
 		logEvent(log::error, filename + " has a " + p->getType() + " at the top, not <root>: "
 			"load it with loadXml(parent, filename) (loadWindow in scripts)");
-		return NULL;
+		return nullptr;
 	}
 	updateLayouts();
 	return p.get();
@@ -293,7 +306,7 @@ window_ptr System::loadXml_(const std::string& filename)
 	logEvent(log::system, std::string("Loading ") + filename);
 	window_ptr p = m_windowMgr->loadXml(filename);
 	if(p)
-		logEvent(log::system, filename + " successfuly loaded.");
+		logEvent(log::system, filename + " successfully loaded.");
 	else
 		logEvent(log::warning, filename + " failed to load.");
 	
@@ -343,6 +356,15 @@ bool System::handle_event(event e)
 	case event_char:
 		return handleChar(e.text.code);
 		break;
+	case event_touch:
+		return handleTouch(e.touch.id, (touch_phase)e.touch.phase, e.touch.x, e.touch.y);
+		break;
+	case event_navigate:
+		if (e.navigate.code >= nav_left && e.navigate.code <= nav_down)
+			return (e.type & event_key_up) ? false : handleNavigation((nav_code)e.navigate.code);
+		if (e.navigate.code == nav_accept || e.navigate.code == nav_cancel)
+			return handleAction((nav_code)e.navigate.code, !(e.type & event_key_up));
+		return false;
 	case event_focus:
 		handleFocusLost();
 		break;
@@ -363,10 +385,10 @@ bool System::handleMouseMove(int x, int y)
 
 	if(m_rootWindow)
 	{
-		if(m_dragging && m_dragWindow != 0)
+		if(m_dragging && m_dragWindow != nullptr)
 		{
 			// Quietly drop the capture: it is not needed while dragging
-			if(m_captureWindow) m_captureWindow = 0; 
+			if(m_captureWindow) m_captureWindow = nullptr; 
 
 			if(!m_dragfired)
 			{
@@ -378,7 +400,7 @@ bool System::handleMouseMove(int x, int y)
 					if(!startDrag(m_dragWindow, off))
 					{
 						m_dragging = false;
-						m_dragWindow = 0;
+						m_dragWindow = nullptr;
 					}
 				}
 			}
@@ -404,8 +426,7 @@ bool System::handleMouseMove(int x, int y)
 				// a control that draws a hovered look sets the bit itself
 				if(!m_containsMouse->ownsHover())
 					m_containsMouse->setStateBits(State::Hovered, false);
-				//if(!isChild)
-					m_containsMouse->onMouseLeave();
+				m_containsMouse->onMouseLeave();
 			}
 			
 			m_containsMouse = mouseWnd;
@@ -417,9 +438,13 @@ bool System::handleMouseMove(int x, int y)
 					m_activateTooltip = true;
 					m_tttime = 0.f;
 				}
-				if(!m_containsMouse->ownsHover())
-					m_containsMouse->setStateBits(State::Hovered, true);
-				//if(!isParent)
+				// a disabled window shows its tooltip and no hover
+				if (m_containsMouse->isEnabled())
+				{
+					if(!m_containsMouse->ownsHover())
+						m_containsMouse->setStateBits(State::Hovered, true);
+					m_containsMouse->onMouseEnter();
+				}
 					m_containsMouse->onMouseEnter();
 			}
 		}
@@ -435,7 +460,7 @@ bool System::handleMouseMove(int x, int y)
 		
 		while(target)
 		{
-			if(target->onMouseMove())
+			if(target->isEnabled() && target->onMouseMove())
 				return true;
 			target = const_cast<WindowBase*>(target->getParent());
 		}
@@ -463,9 +488,11 @@ bool System::handleMouseWheel(int diff)
 		if(!target)
 			target = m_rootWindow.get();
 		
+		// the wheel over a disabled window still scrolls an enabled one
+		// that holds it
 		while(target)
 		{
-			if(target->onMouseWheel(diff))
+			if(target->isEnabled() && target->onMouseWheel(diff))
 				return true;
 			target = const_cast<WindowBase*>(target->getParent());
 		}
@@ -475,6 +502,29 @@ bool System::handleMouseWheel(int diff)
 }
 
 bool System::handleMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
+{
+	// the second press of a pair is a double click as well
+	bool second = false;
+	if (state == EventArgs::Down && m_doubleClickTime > 0.f)
+	{
+		const point pos = m_cursor.getPosition();
+		const float reach = 4.f;
+		second = m_lastPressTime >= 0. && btn == m_lastPressButton
+			&& m_clock - m_lastPressTime <= m_doubleClickTime
+			&& fabsf(pos.x - m_lastPressPos.x) <= reach && fabsf(pos.y - m_lastPressPos.y) <= reach;
+		// a third press starts over: it is not a second double click
+		m_lastPressTime = second ? -1. : m_clock;
+		m_lastPressPos = pos;
+		m_lastPressButton = btn;
+	}
+
+	bool handled = routeMouseButton(btn, state);
+	if (second)
+		handled = handleMouseDouble(btn) || handled;
+	return handled;
+}
+
+bool System::routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
 {
 	if(m_exclusiveInputWindow)
 		return m_exclusiveInputWindow->onMouseButton(btn, state);
@@ -488,11 +538,50 @@ bool System::handleMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonSta
 		
 	if(!target)
 		target = m_rootWindow.get();
+
+	// the mouse is in use: the focus mark is the keyboard's
+	if (state == EventArgs::Down)
+		showFocusMark(false);
+
+	// a press on a disabled window goes nowhere: not to the window, not to
+	// the one behind it, and the focus stays where it is
+	if (!target->isEnabled())
+	{
+		getMenu()->reset();
+		if (btn == EventArgs::Left && state == EventArgs::Up)
+		{
+			if (!m_dragfired)
+			{
+				// a press that could still have become a drag ends here too
+				m_dragging = false;
+			}
+			else
+			{
+				// The release that ends a drag is not lost on it: the
+				// windows around the disabled one are told, whose handlers
+				// end the drag.
+				while (target && !target->isEnabled())
+					target = target->getParentConst();
+				for (; target; target = target->getParentConst())
+				{
+					if (target->onMouseButton(btn, state))
+						break;
+				}
+			}
+		}
+		return true;
+	}
 		
+	// The focus goes to the window pressed or, when that takes none, to
+	// the nearest one around it that does: a slider's thumb gives it to
+	// the slider.
 	if(m_focusWindow != target)
 	{
-		auto focusWnd = target->isTabStop() ? target : NULL;
-		queryInputFocus(focusWnd);
+		WindowBase* focusWnd = target;
+		while (focusWnd && !focusWnd->isTabStop())
+			focusWnd = focusWnd->getParentConst();
+		if(m_focusWindow != focusWnd)
+			queryInputFocus(focusWnd);
 	}
 
 	// Drag'n'Drop support
@@ -549,6 +638,9 @@ bool System::handleMouseDouble(EventArgs::MouseButtons btn)
 		if(!target)
 			target = m_rootWindow.get();
 
+		if (!target->isEnabled())
+			return true;
+
 		target->rise();
 
 		while(target)
@@ -561,46 +653,67 @@ bool System::handleMouseDouble(EventArgs::MouseButtons btn)
 	return false;
 }
 
-WindowBase* getTabstopWindow(WindowBase::children_t& children)
-{
-	WindowBase* ret = NULL;
-	WindowBase::child_riter i = children.rbegin();
-	WindowBase::child_riter end = children.rend();
-	while(i != end)
-	{
-		if(!(*i)->isTabStop())
-		{
-			ret = getTabstopWindow((*i)->getChildren());
-			if(ret) break;
-		}
-		else
-		{
-			ret = (*i).get();
-			break;
-		}
-		++i;
-	}
-	return ret;	
-}
-
 bool System::handleKeyboard(EventArgs::Keys key, EventArgs::ButtonState state)
 {
+	// a Tab that moved the focus is a key the interface used, whatever
+	// the window it arrived at makes of it
+	const WindowBase* before = m_focusWindow;
 	proceedSystemKey(key, state);
+	const bool moved = key == EventArgs::K_TAB && m_focusWindow != before;
+	return routeKey(key, state) || moved;
+}
+
+bool System::routeKey(EventArgs::Keys key, EventArgs::ButtonState state)
+{
+
+	// whoever presses a key is shown where the keys go; a modifier alone
+	// (Shift held for a click) is no such sign
+	if (state == EventArgs::Down)
+	{
+		switch (key)
+		{
+		case EventArgs::K_SHIFT: case EventArgs::K_LSHIFT: case EventArgs::K_RSHIFT:
+		case EventArgs::K_CONTROL: case EventArgs::K_LCONTROL: case EventArgs::K_RCONTROL:
+		case EventArgs::K_MENU: case EventArgs::K_LMENU: case EventArgs::K_RMENU:
+		case EventArgs::K_LWIN: case EventArgs::K_RWIN:
+			break;
+		default:
+			showFocusMark(true);
+			break;
+		}
+	}
 
 	if(m_exclusiveInputWindow)
 		return m_exclusiveInputWindow->onKeyboardButton(key, state);	
 
-	//if(!m_focusWindow)
-	//	queryInputFocus(getTabstopWindow(m_rootWindow->getChildren()));
+	// an open context menu takes the keys that move in it and close it
+	if (m_isContextMenu && m_menuWindow && m_menuWindow->getVisible()
+		&& m_menuWindow->onKeyboardButton(key, state))
+		return true;
 
-	if(m_focusWindow && m_focusWindow->getEnabled())
+	if(m_focusWindow && m_focusWindow->isEnabled())
 	{
-		return m_focusWindow->onKeyboardButton(key, state);
+		if (m_focusWindow->onKeyboardButton(key, state))
+			return true;
+		// an arrow nobody used moves the focus, where the host asked for it
+		if (m_arrowNavigation && key >= EventArgs::K_LEFT && key <= EventArgs::K_DOWN)
+		{
+			static const nav_code ways[] = { nav_left, nav_up, nav_right, nav_down };
+			const nav_code way = ways[key - EventArgs::K_LEFT];
+			if (state == EventArgs::Down ? focusToward(way) : focusTarget(m_focusWindow, way) != nullptr)
+				return true;
+		}
+		// what the focused window has no use for is offered to the
+		// windows around it
+		for (WindowBase* outer = m_focusWindow->getParentConst(); outer; outer = outer->getParentConst())
+		{
+			if (outer->isEnabled() && outer->onUnusedKey(key, state))
+				return true;
+		}
+		return false;
 	}
 	else
 		return m_rootWindow->onKeyboardButton(key, state);
-
-	return false;
 }
 
 bool System::handleChar(unsigned int code)
@@ -621,13 +734,206 @@ bool System::handleChar(unsigned int code)
 	if(m_exclusiveInputWindow)
 		return m_exclusiveInputWindow->onChar(text);
 
-	if(!m_focusWindow)
+	if(!m_focusWindow || !m_focusWindow->isEnabled())
 		return false;
 
 	if(code <= 31) // skip ctrl codes
 		return true;
 
 	return m_focusWindow->onChar(text);
+}
+
+namespace
+{
+	// Where the pointer goes when no finger is down: over no window.
+	const int NoPointer = -100000;
+}
+
+// The window a finger on the one under it scrolls, if any: the nearest
+// around it that scrolls, unless a control on the way keeps the drag.
+// A window further out that took the press, as a frame window does to be
+// moved, comes after the scroller inside it.
+WindowBase* System::touchScroller() const
+{
+	// a window picked up to be dropped elsewhere goes with the finger
+	if (m_dragging || m_dragfired)
+		return nullptr;
+	for (WindowBase* wnd = m_containsMouse; wnd; wnd = wnd->getParentConst())
+	{
+		if (wnd->dragsWithPointer())
+			return nullptr;
+		if (wnd->scrollsByTouch())
+		{
+			// behind a window that takes all the input nothing scrolls
+			if (m_exclusiveInputWindow)
+			{
+				const WindowBase* in = wnd;
+				while (in && in != m_exclusiveInputWindow)
+					in = in->getParentConst();
+				if (!in)
+					return nullptr;
+			}
+			return wnd;
+		}
+	}
+	return nullptr;
+}
+
+bool System::handleTouch(int id, touch_phase phase, float x, float y)
+{
+	const point at(x, y);
+	if (phase == touch_began)
+	{
+		// one finger works the pointer: a second one does nothing
+		if (m_touchId != -1)
+			return false;
+		m_touchId = id;
+		// a finger down stops what was coasting
+		m_touchScroller = nullptr;
+		m_touchDragging = false;
+		m_touchVelocity = m_touchMoved = point(0.f, 0.f);
+		m_touchStart = m_touchLast = at;
+		handleMouseMove((int)x, (int)y);
+		const bool used = handleMouseButton(EventArgs::Left, EventArgs::Down);
+		m_touchCandidate = touchScroller();
+		return used || m_touchCandidate;
+	}
+	if (id != m_touchId)
+		return false;
+
+	if (phase == touch_moved)
+	{
+		if (m_touchCandidate)
+		{
+			// Until the finger has gone far enough to tell a scroll from a
+			// drag, the pointer stays where it went down: a window that
+			// moves with the pointer does not creep under a scrolling finger.
+			const point moved = at - m_touchStart;
+			if (fabsf(moved.x) <= m_touchSlop && fabsf(moved.y) <= m_touchSlop)
+				return true;
+			WindowBase* scroller = m_touchCandidate;
+			m_touchCandidate = nullptr;
+			if (fabsf(moved.y) > fabsf(moved.x))
+			{
+				// The press is taken back: whoever held it lets go, and the
+				// button comes up over no window, where it clicks nothing.
+				queryCaptureInput(nullptr);
+				handleMouseMove(NoPointer, NoPointer);
+				handleMouseButton(EventArgs::Left, EventArgs::Up);
+				m_touchScroller = scroller;
+				m_touchDragging = true;
+				// from here on: what the finger moved before is not scrolled
+				m_touchLast = at;
+				return true;
+			}
+			// sideways it is a drag of the pointer from here on
+		}
+		if (m_touchDragging)
+		{
+			const point moved = at - m_touchLast;
+			m_touchLast = at;
+			if (m_touchScroller)
+				m_touchScroller->onTouchScroll(moved.x, moved.y);
+			m_touchMoved += moved;
+			return true;
+		}
+		m_touchLast = at;
+		return handleMouseMove((int)x, (int)y);
+	}
+
+	// lifted, or taken away
+	m_touchId = -1;
+	m_touchCandidate = nullptr;
+	if (m_touchDragging)
+	{
+		m_touchDragging = false;
+		// a finger that was taken away, or rested before it lifted, leaves the window where it is
+		const float speed = fabsf(m_touchVelocity.y);
+		if (phase == touch_cancelled || speed < 30.f)
+		{
+			m_touchScroller = nullptr;
+			m_touchVelocity = point(0.f, 0.f);
+		}
+		return true;
+	}
+
+	bool used = false;
+	if (phase == touch_ended)
+	{
+		handleMouseMove((int)x, (int)y);
+		used = handleMouseButton(EventArgs::Left, EventArgs::Up);
+		// the finger is gone: nothing is under it
+		handleMouseMove(NoPointer, NoPointer);
+	}
+	else
+	{
+		// The pointer leaves before the button comes up, so that the
+		// release clicks nothing. A press that had not yet become a drag is
+		// dropped first: the way out is no drag across the screen.
+		if (m_dragging && !m_dragfired)
+		{
+			m_dragging = false;
+			m_dragWindow = nullptr;
+		}
+		handleMouseMove(NoPointer, NoPointer);
+		used = handleMouseButton(EventArgs::Left, EventArgs::Up);
+	}
+	return used;
+}
+
+// The speed of a scrolling finger, measured once a frame, and the
+// coasting after it lifted: the speed falls to a fifth in half a second.
+void System::tickTouch(float delta)
+{
+	if (delta <= 0.f)
+		return;
+	if (m_touchDragging)
+	{
+		const point speed(m_touchMoved.x / delta, m_touchMoved.y / delta);
+		m_touchVelocity = point(m_touchVelocity.x * 0.4f + speed.x * 0.6f, m_touchVelocity.y * 0.4f + speed.y * 0.6f);
+		m_touchMoved = point(0.f, 0.f);
+		return;
+	}
+	if (!m_touchScroller)
+		return;
+	const bool scrolled = m_touchScroller->onTouchScroll(m_touchVelocity.x * delta, m_touchVelocity.y * delta);
+	const float keep = expf(-3.2f * delta);
+	m_touchVelocity = point(m_touchVelocity.x * keep, m_touchVelocity.y * keep);
+	if (!scrolled || fabsf(m_touchVelocity.y) < 12.f)
+	{
+		m_touchScroller = nullptr;
+		m_touchVelocity = point(0.f, 0.f);
+	}
+}
+
+bool System::handleComposition(const std::string& text, int caret)
+{
+	if (!m_focusWindow || !m_focusWindow->isEnabled())
+		return false;
+
+	// the caret counts characters; the windows count wchar_t units
+	const std::wstring units = UTF8ToUTF16(text);
+	size_t at = units.length();
+	if (caret >= 0)
+	{
+		at = 0;
+		for (int i = 0; i < caret && at < units.length(); ++i)
+		{
+			const unsigned c = (unsigned)units[at];
+			at += (c >= 0xD800 && c <= 0xDBFF && at + 1 < units.length()) ? 2 : 1;
+		}
+	}
+	return m_focusWindow->onComposition(units, at);
+}
+
+bool System::getTextInputRect(Rect& out)
+{
+	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->getTextInputRect(out);
+}
+
+bool System::wantsTextInput() const
+{
+	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->wantsTextInput();
 }
 
 void System::handleViewportChange()
@@ -638,37 +944,297 @@ void System::handleViewportChange()
 
 void System::handleFocusLost()
 {
-	queryCaptureInput(0);
-	queryInputFocus(0);
+	// the releases of keys held now go to another window
+	m_systemkeys = 0;
+	queryCaptureInput(nullptr);
+	queryInputFocus(nullptr);
 }
 
 namespace
 {
-	// Returns the next (or previous) sibling of 'from' that is a tab stop,
-	// wrapping around the parent's child list. Returns 0 if there is none.
-	WindowBase* findTabStopSibling(WindowBase* from, bool backward)
+	// The tab stops under a window, in the order of the layout. A hidden or
+	// disabled window is passed by with all that is in it, a control built
+	// of parts keeps its parts to itself, and another tab scope (a frame
+	// window) is not entered.
+	void collectTabStops(WindowBase* from, std::vector<WindowBase*>& stops)
 	{
-		WindowBase* parent = from ? from->getParentConst() : 0;
-		if (!parent) return 0;
-
-		WindowBase::children_t& children = parent->getChildren();
-		const size_t count = children.size();
-		size_t index = 0;
-		while (index < count && children[index].get() != from)
-			++index;
-		if (index == count) return 0;
-
-		for (size_t step = 1; step < count; ++step)
+		WindowBase::children_t& children = from->getChildren();
+		for (size_t i = 0; i < children.size(); ++i)
 		{
-			const size_t i = backward
-				? (index + count - step) % count
-				: (index + step) % count;
-			WindowBase* candidate = children[i].get();
-			if (candidate && candidate->isTabStop())
-				return candidate;
+			WindowBase* child = children[i].get();
+			if (!child || !child->getVisible() || !child->getEnabled())
+				continue;
+			if (child->isTabScope())
+				continue;
+			if (child->isTabStop())
+				stops.push_back(child);
+			if (child->tabsInside())
+				collectTabStops(child, stops);
 		}
-		return 0;
 	}
+}
+
+std::vector<WindowBase*> System::tabOrder(WindowBase* from) const
+{
+	std::vector<WindowBase*> stops;
+	if (!m_rootWindow)
+		return stops;
+
+	// the scope: the frame window the window is in, the window that has
+	// all the input, or the root
+	WindowBase* scope = nullptr;
+	for (WindowBase* w = from; w && !scope; w = w->getParentConst())
+	{
+		if (w->isTabScope() || w == m_exclusiveInputWindow)
+			scope = w;
+	}
+	if (!scope && !from)
+	{
+		// no window to start from: the frame window in front
+		WindowBase::children_t& top = m_rootWindow->getChildren();
+		for (size_t i = top.size(); i-- > 0 && !scope;)
+		{
+			WindowBase* w = top[i].get();
+			if (w && w->isTabScope() && w->getVisible() && w->getEnabled() && w != m_menuWindow.get())
+				scope = w;
+		}
+	}
+	if (!scope)
+		scope = m_rootWindow.get();
+	if (!scope->getVisible() || !scope->isEnabled())
+		return stops;
+
+	collectTabStops(scope, stops);
+	// those given a place come first, lowest first; equal ones and the
+	// rest keep the order of the layout
+	std::stable_sort(stops.begin(), stops.end(), [](const WindowBase* a, const WindowBase* b)
+	{
+		const int ia = a->getTabIndex() > 0 ? a->getTabIndex() : INT_MAX;
+		const int ib = b->getTabIndex() > 0 ? b->getTabIndex() : INT_MAX;
+		return ia < ib;
+	});
+	return stops;
+}
+
+bool System::focusNext(bool backward)
+{
+	const std::vector<WindowBase*> stops = tabOrder(m_focusWindow);
+	if (stops.empty())
+		return false;
+
+	const size_t count = stops.size();
+	size_t at = 0;
+	while (at < count && stops[at] != m_focusWindow)
+		++at;
+	WindowBase* next;
+	if (at == count)
+		next = backward ? stops[count - 1] : stops[0];	// the focus is on none of them
+	else
+		next = stops[backward ? (at + count - 1) % count : (at + 1) % count];
+	if (next == m_focusWindow)
+		return false;
+	return moveFocus(next);
+}
+
+// The focus goes to a window and what scrolls around it shows it.
+bool System::moveFocus(WindowBase* to)
+{
+	if (!to || !queryInputFocus(to) || m_focusWindow != to)
+		return false;
+	for (WindowBase* outer = to->getParentConst(); outer; outer = outer->getParentConst())
+		outer->showDescendant(*to);
+	return true;
+}
+
+namespace
+{
+	Rect rootRect(WindowBase* wnd)
+	{
+		const Rect area = wnd->getArea();
+		return Rect(wnd->transformToRootCoord(area.getPosition()), area.getSize());
+	}
+
+	bool shownInTree(const WindowBase* wnd)
+	{
+		for (; wnd; wnd = wnd->getParent())
+			if (!wnd->getVisible())
+				return false;
+		return true;
+	}
+}
+
+WindowBase* System::focusTarget(WindowBase* from, nav_code direction) const
+{
+	if (!from || direction < nav_left || direction > nav_down)
+		return nullptr;
+
+	// a window the layout names goes before the nearest one: looked up
+	// beside the window first, then from each window around it
+	const std::string& link = from->getFocusLink(direction);
+	if (!link.empty())
+	{
+		for (WindowBase* around = from->getParentConst(); around; around = around->getParentConst())
+		{
+			window_ptr named = around->find(link);
+			if (!named)
+				continue;
+			// its own name keeps the focus where it is
+			if (named.get() == from)
+				return nullptr;
+			if (shownInTree(named.get()) && named->isEnabled())
+				return named.get();
+			break;	// hidden or disabled: the nearest one instead
+		}
+	}
+
+	// The nearest tab stop that lies that way. One that the focused window
+	// points at (their sides overlap across the direction) goes before one
+	// off to a side, however near that is.
+	const std::vector<WindowBase*> stops = tabOrder(from);
+	const Rect f = rootRect(from);
+	const bool across = direction == nav_left || direction == nav_right;
+	// Up and down a scrolling window the ones inside it come first: what
+	// it has scrolled out of sight lies further off than a window beside
+	// it, and is still the next one.
+	const WindowBase* scroller = nullptr;
+	for (const WindowBase* w = from->getParent(); w && !across && !scroller; w = w->getParent())
+	{
+		if (w->scrollsByTouch())
+			scroller = w;
+	}
+	WindowBase* best = nullptr;
+	bool bestInside = false;
+	bool bestFacing = false;
+	float bestScore = 0.f;
+	for (size_t i = 0; i < stops.size(); ++i)
+	{
+		WindowBase* stop = stops[i];
+		if (stop == from)
+			continue;
+		const Rect r = rootRect(stop);
+		bool ahead = false;
+		float gap = 0.f;
+		switch (direction)
+		{
+		case nav_left:
+			ahead = (r.m_left < f.m_left || r.m_right <= f.m_left) && r.m_right < f.m_right;
+			gap = f.m_left - r.m_right;
+			break;
+		case nav_right:
+			ahead = (r.m_right > f.m_right || r.m_left >= f.m_right) && r.m_left > f.m_left;
+			gap = r.m_left - f.m_right;
+			break;
+		case nav_up:
+			ahead = (r.m_top < f.m_top || r.m_bottom <= f.m_top) && r.m_bottom < f.m_bottom;
+			gap = f.m_top - r.m_bottom;
+			break;
+		default:
+			ahead = (r.m_bottom > f.m_bottom || r.m_top >= f.m_bottom) && r.m_top > f.m_top;
+			gap = r.m_top - f.m_bottom;
+			break;
+		}
+		if (!ahead)
+			continue;
+		gap = (std::max)(gap, 0.f);
+
+		// the sides across the direction
+		const float flo = across ? f.m_top : f.m_left, fhi = across ? f.m_bottom : f.m_right;
+		const float rlo = across ? r.m_top : r.m_left, rhi = across ? r.m_bottom : r.m_right;
+		const bool facing = rlo < fhi && flo < rhi;
+		const float aside = facing ? 0.f : (rlo >= fhi ? rlo - fhi : flo - rhi);
+		const float centres = fabsf((rlo + rhi) - (flo + fhi)) * 0.5f;
+		const float score = gap + aside * 2.f + centres * 0.05f;
+		bool inside = false;
+		for (const WindowBase* w = stop->getParent(); w && scroller && !inside; w = w->getParent())
+			inside = w == scroller;
+
+		bool better = !best;
+		if (!better && inside != bestInside)
+			better = inside;
+		else if (!better && facing != bestFacing)
+			better = facing;
+		else if (!better)
+			better = score < bestScore;
+		if (better)
+		{
+			best = stop;
+			bestInside = inside;
+			bestFacing = facing;
+			bestScore = score;
+		}
+	}
+	return best;
+}
+
+bool System::focusToward(nav_code direction)
+{
+	if (!m_focusWindow)
+		return false;
+	return moveFocus(focusTarget(m_focusWindow, direction));
+}
+
+bool System::handleNavigation(nav_code direction)
+{
+	if (direction < nav_left || direction > nav_down)
+		return false;
+	// a window that has all the input (a key binder waiting for a key)
+	// keeps the pad off the windows behind it
+	if (m_exclusiveInputWindow)
+		return false;
+	static const EventArgs::Keys arrows[] = { EventArgs::K_LEFT, EventArgs::K_RIGHT, EventArgs::K_UP, EventArgs::K_DOWN };
+	const EventArgs::Keys arrow = arrows[direction];
+
+	// an open context menu has the pad as it has the keys
+	if (m_isContextMenu && m_menuWindow && m_menuWindow->getVisible())
+	{
+		const bool used = m_menuWindow->onKeyboardButton(arrow, EventArgs::Down);
+		m_menuWindow->onKeyboardButton(arrow, EventArgs::Up);
+		return used;
+	}
+
+	if (!m_focusWindow || !m_focusWindow->isEnabled())
+		return false;
+	// whoever steers with a pad is shown where the focus is
+	showFocusMark(true);
+
+	if (m_focusWindow->onNavigate(arrow))
+		return true;
+	if (focusToward(direction))
+		return true;
+	// nothing that way to go to: what scrolls around the focus scrolls
+	WindowBase* focus = m_focusWindow;
+	for (WindowBase* outer = focus ? focus->getParentConst() : nullptr; outer; outer = outer->getParentConst())
+	{
+		if (outer->isEnabled() && outer->onUnusedKey(arrow, EventArgs::Down))
+		{
+			outer->onUnusedKey(arrow, EventArgs::Up);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool System::handleAction(nav_code action, bool down)
+{
+	const EventArgs::ButtonState state = down ? EventArgs::Down : EventArgs::Up;
+	if (action != nav_accept && action != nav_cancel)
+		return false;
+	// A window that has all the input gets no key made of a pad's button:
+	// a key binder would bind Space or Escape to it.
+	if (m_exclusiveInputWindow)
+		return false;
+	if (action == nav_cancel)
+		return routeKey(EventArgs::K_ESCAPE, state);
+
+	const bool menu = m_isContextMenu && m_menuWindow && m_menuWindow->getVisible();
+	if (!menu && m_focusWindow && m_focusWindow->isEnabled())
+	{
+		if (down)
+			showFocusMark(true);
+		if (m_focusWindow->onAccept(state))
+			return true;
+	}
+	return routeKey(EventArgs::K_SPACE, state);
 }
 
 bool System::proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state)
@@ -676,31 +1242,31 @@ bool System::proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state)
 	switch(key)
 	{
 		case EventArgs::K_TAB:
+			// Tab goes round the tab stops of the frame window the focus is
+			// in. With no focus it does nothing: a game decides when its
+			// interface takes the keyboard (focusNext, setInputFocus).
 			if(m_focusWindow && state == EventArgs::Down)
-			{
-				// Walk the siblings in tab order, wrapping around at either
-				// end, until the next tab stop is found. The focus stays put
-				// when no other sibling accepts it.
-				const bool backward = (m_sytemkeys & SHIFT) != 0;
-				if (WindowBase* next = findTabStopSibling(m_focusWindow, backward))
-					queryInputFocus(next);
-			}
+				focusNext((m_systemkeys & SHIFT) != 0);
 
 			break;
 		case EventArgs::K_SHIFT:
 		case EventArgs::K_LSHIFT:
 		case EventArgs::K_RSHIFT:
-			state == EventArgs::Down ? m_sytemkeys |= SHIFT : m_sytemkeys &= ~SHIFT;
+			state == EventArgs::Down ? m_systemkeys |= SHIFT : m_systemkeys &= ~SHIFT;
 			break;
 		case EventArgs::K_CONTROL:
 		case EventArgs::K_LCONTROL:
 		case EventArgs::K_RCONTROL:
-			state == EventArgs::Down ? m_sytemkeys |= CONTROL : m_sytemkeys &= ~CONTROL;
+			state == EventArgs::Down ? m_systemkeys |= CONTROL : m_systemkeys &= ~CONTROL;
 			break;
 		case EventArgs::K_MENU:
 		case EventArgs::K_LMENU:
 		case EventArgs::K_RMENU:
-			state == EventArgs::Down ? m_sytemkeys |= MENU : m_sytemkeys &= ~MENU;
+			state == EventArgs::Down ? m_systemkeys |= MENU : m_systemkeys &= ~MENU;
+			break;
+		case EventArgs::K_LWIN:
+		case EventArgs::K_RWIN:
+			state == EventArgs::Down ? m_systemkeys |= WIN : m_systemkeys &= ~WIN;
 			break;
 		case EventArgs::K_ESCAPE:
 		case EventArgs::K_RETURN:
@@ -711,9 +1277,22 @@ bool System::proceedSystemKey(EventArgs::Keys key, EventArgs::ButtonState state)
 	return true;
 }
 
+std::string System::getClipboardText()
+{
+	return m_clipboard ? m_clipboard->getText() : m_clipboardText;
+}
+
+void System::setClipboardText(const std::string& text)
+{
+	if (m_clipboard)
+		m_clipboard->setText(text);
+	else
+		m_clipboardText = text;
+}
+
 bool System::isSysKeyPressed(unsigned int key)
 {
-	return (m_sytemkeys & key) > 0;
+	return (m_systemkeys & key) > 0;
 }
 
 void System::logEvent(log::level level, const std::string& message)
@@ -727,7 +1306,16 @@ WindowBase* System::find(const std::string& name)
 	if(m_rootWindow)
 		return m_rootWindow->findChildWindow(name);
 
-	return 0;
+	return nullptr;
+}
+
+void System::showFocusMark(bool show)
+{
+	if (show == m_focusMark)
+		return;
+	m_focusMark = show;
+	if (m_focusWindow)
+		m_focusWindow->invalidate();
 }
 
 bool System::queryInputFocus(WindowBase* wnd)
@@ -736,6 +1324,9 @@ bool System::queryInputFocus(WindowBase* wnd)
 	// no change: it must not tell the window it lost the focus
 	if(wnd && wnd == m_focusWindow)
 		return true;
+	// a disabled window takes no focus; the one that has it keeps it
+	if(wnd && !wnd->isEnabled())
+		return false;
 	if(m_focusWindow)
 	{
 		WindowBase* old = m_focusWindow;
@@ -777,10 +1368,10 @@ void System::EnterExclusiveInputMode(WindowBase* wnd)
 }
 void System::LeaveExclusiveInputMode()
 {
-	m_exclusiveInputWindow = 0;
+	m_exclusiveInputWindow = nullptr;
 }
 
-window_ptr GetTargetWindow(const point& pt, WindowBase::children_t& list)
+static window_ptr GetTargetWindow(const point& pt, WindowBase::children_t& list)
 {
 	window_ptr ret;
 	WindowBase::child_riter i = list.rbegin();
@@ -840,6 +1431,8 @@ namespace
 }
 void System::tick(float delta)
 {
+	m_clock += delta;
+	tickTouch(delta);
 	if (m_animator->hasTracks()) m_animator->step(delta);
 	m_inTick = true;
 	// While m_inTick is set nothing adds to or erases from m_tickedWnd:
@@ -996,7 +1589,7 @@ void System::updateLayouts()
 			WindowBase* parent = wnd->getParentConst();
 			WindowBase* candidates[2] = {
 				wnd->getLayoutRoot(),
-				parent && parent->isLayoutContainer() ? parent->getLayoutRoot() : 0
+				parent && parent->isLayoutContainer() ? parent->getLayoutRoot() : nullptr
 			};
 			for (WindowBase* root : candidates)
 			{
@@ -1094,7 +1687,7 @@ bool System::stopDrag(void)
 	if (!m_dragfired)
 	{
 		m_dragfreeze = false;
-		m_dragWindow = 0;
+		m_dragWindow = nullptr;
 		m_dragging = false;
 	}
 
@@ -1111,8 +1704,8 @@ void System::subscribeTick(WindowBase* wnd)
 	
 	if(m_inTick)
 	{
-		std::vector<WindowBase*>::iterator i = std::find(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), wnd);
-		if(i != m_subscribeTickWnd.end())
+		std::vector<WindowBase*>::iterator waiting = std::find(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), wnd);
+		if(waiting != m_subscribeTickWnd.end())
 			return;
 		m_subscribeTickWnd.push_back(wnd);
 	}

@@ -9,6 +9,7 @@
 #include "utils.h"
 #include "label.h"
 #include "eventtypes.h"
+#include "scrollpane.h"
 
 namespace gui
 {
@@ -35,7 +36,6 @@ namespace gui
 		float& height;
 		HeightCalcTask(float& h) : height(h) {}
 		void operator () (window_ptr w) { if (w) height += w->getArea().getHeight(); }
-		HeightCalcTask& operator=(const HeightCalcTask& rhs) { rhs; }
 	};
 
 	BaseList::BaseList(System& sys, const std::string& name) 
@@ -157,7 +157,7 @@ namespace gui
 
 	ListBox::ListBox(System& sys, const std::string& name) 
 	: BaseList(sys, name)
-	, m_selection(0)
+	, m_selection(nullptr)
 	{
 	}
 
@@ -186,7 +186,7 @@ namespace gui
 
 	Label* ListBox::getSelectedItem() const
 	{
-		return m_selectedItem ? static_cast<Label*>(m_selectedItem.get()) : 0;
+		return m_selectedItem ? static_cast<Label*>(m_selectedItem.get()) : nullptr;
 	}
 
 	void ListBox::render(const Rect& finalRect, const Rect& finalClip)
@@ -208,18 +208,150 @@ namespace gui
 		}
 	}
 
+	// The item under the cursor is the selected one. A list that has the
+	// keyboard focus keeps its selection when the cursor leaves it, for
+	// the arrows to go on from.
 	bool ListBox::onMouseEnter(void)
 	{
-		m_selectedItem = 0;
+		if (hasInputFocus())
+			return true;
+		m_selectedItem = nullptr;
 		invalidate();
 		return true;
 	}
 
 	bool ListBox::onMouseLeave(void)
 	{
-		m_selectedItem = 0;
+		if (hasInputFocus())
+			return true;
+		m_selectedItem = nullptr;
 		invalidate();
 		return true;
+	}
+
+	int ListBox::getSelectedIndex() const
+	{
+		if (!m_selectedItem)
+			return -1;
+		children_t::const_iterator i = std::find(m_children.begin(), m_children.end(), m_selectedItem);
+		return i != m_children.end() ? (int)(i - m_children.begin()) : -1;
+	}
+
+	void ListBox::setSelectedIndex(int index)
+	{
+		window_ptr item;
+		if (index >= 0 && index < (int)m_children.size())
+			item = m_children[index];
+		if (item != m_selectedItem)
+		{
+			m_selectedItem = item;
+			invalidate();
+		}
+		// a list in a scroll pane keeps the selection in sight
+		if (item)
+		{
+			if (ScrollPane* pane = dynamic_cast<ScrollPane*>(getParentConst()))
+			{
+				if (pane->getTarget() == this)
+					pane->showRect(item->getArea());
+			}
+		}
+	}
+
+	bool ListBox::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
+	{
+		if (BaseList::onKeyboardButton(key, state))
+			return true;
+		// where the arrows move the focus, one past the list's end does
+		bool used = false;
+		if (arrowKeyAsStep(key, state, used))
+			return used;
+		return keySelect(key, state);
+	}
+
+	// A pad's step moves the selection while there is an item that way;
+	// from the last one the step moves the focus on.
+	bool ListBox::onNavigate(EventArgs::Keys arrow)
+	{
+		if ((arrow == EventArgs::K_LEFT || arrow == EventArgs::K_RIGHT) && m_columns < 2)
+			return false;
+		const int before = getSelectedIndex();
+		keySelect(arrow, EventArgs::Down);
+		keySelect(arrow, EventArgs::Up);
+		return getSelectedIndex() != before;
+	}
+
+	bool ListBox::keySelect(EventArgs::Keys key, EventArgs::ButtonState state)
+	{
+		const int count = (int)m_children.size();
+		const int columns = (int)m_columns;
+		const int now = getSelectedIndex();
+		int to = now;
+		switch (key)
+		{
+		case EventArgs::K_UP:		to = now < 0 ? count - 1 : now - columns; break;
+		case EventArgs::K_DOWN:		to = now < 0 ? 0 : now + columns; break;
+		case EventArgs::K_LEFT:
+		case EventArgs::K_RIGHT:
+			// across the rows of a list of several columns only
+			if (columns < 2)
+				return false;
+			to = now < 0 ? 0 : now + (key == EventArgs::K_LEFT ? -1 : 1);
+			break;
+		case EventArgs::K_HOME:		to = 0; break;
+		case EventArgs::K_END:		to = count - 1; break;
+		case EventArgs::K_PRIOR:
+		case EventArgs::K_NEXT:
+			{
+				// a page is what the pane around the list shows of it;
+				// a list shown whole goes to its end
+				int rows = count;
+				ScrollPane* pane = dynamic_cast<ScrollPane*>(getParentConst());
+				const float row = m_selectedItem ? m_selectedItem->getSize().height
+					: (count ? m_children[0]->getSize().height : 0.f);
+				if (pane && pane->getTarget() == this && row > 0.f)
+					rows = (std::max)(1, (int)(pane->getSize().height / row) - 1);
+				const int step = rows * columns;
+				if (now < 0)
+					to = key == EventArgs::K_PRIOR ? 0 : (std::min)(step, count - 1);
+				else
+					to = key == EventArgs::K_PRIOR ? now - step : now + step;
+			}
+			break;
+		case EventArgs::K_RETURN:
+		case EventArgs::K_EXECUTE:
+		case EventArgs::K_SPACE:
+			if (!m_selectedItem)
+				return false;
+			if (state == EventArgs::Up)
+				clickSelected(EventArgs::Left);
+			return true;
+		default:
+			return false;
+		}
+		if (state == EventArgs::Down && count > 0)
+		{
+			// past either end the selection stops at it; a step of several
+			// columns that would leave the list stays where it is
+			if (key == EventArgs::K_UP || key == EventArgs::K_DOWN)
+			{
+				if (to < 0 || to >= count)
+					to = now;
+			}
+			to = (std::min)((std::max)(to, 0), count - 1);
+			setSelectedIndex(to);
+		}
+		return true;
+	}
+
+	void ListBox::clickSelected(EventArgs::MouseButtons btn)
+	{
+		MouseEventArgs m;
+		m.name = "On_Clicked";
+		m.mbutton = btn;
+		m.mstate = EventArgs::Up;
+		callHandler(&m);
+		send(events::ClickEvent());
 	}
 
 	bool ListBox::onMouseMove(void)
@@ -235,7 +367,7 @@ namespace gui
 		else
 		{
 			// shouldn't be here
-			m_selectedItem = 0;
+			m_selectedItem = nullptr;
 		}
 		invalidate();
 		return true;
@@ -246,12 +378,7 @@ namespace gui
 		if(state == EventArgs::Up)
 		{
 			// the item under the cursor is the selected one at this point
-			MouseEventArgs m;
-			m.name = "On_Clicked";
-			m.mbutton = btn;
-			m.mstate = state;
-			callHandler(&m);
-			send(events::ClickEvent());
+			clickSelected(btn);
 		}
 		return true;
 	}
@@ -259,7 +386,7 @@ namespace gui
 	void ListBox::onChildRemove(window_ptr& node)
 	{
 		if(m_selectedItem == node)
-			m_selectedItem = 0;
+			m_selectedItem = nullptr;
 		BaseList::onChildRemove(node);
 	}
 
@@ -276,10 +403,10 @@ namespace gui
 		xml::node frame = node("SelectImagery");
 		if(!frame.empty())
 		{
-			m_imgset = m_system.getWindowManager().loadImageset(frame["imageset"].value());
-			if(m_imgset)
+			m_listImgset = m_system.getWindowManager().loadImageset(frame["imageset"].value());
+			if(m_listImgset)
 			{
-				const Imageset& set = *m_imgset;
+				const Imageset& set = *m_listImgset;
 				m_selection = set[frame["Image"].value()];
 			}
 		}
@@ -287,9 +414,9 @@ namespace gui
 
 	CategorizedList::CategorizedList(System& sys, const std::string& name) 
 	: BaseList(sys, name)
-	, m_folded(0)
-	, m_unfolded(0)
 	, m_indent(0.f)
+	, m_folded(nullptr)
+	, m_unfolded(nullptr)
 	{
 	}
 
@@ -400,10 +527,10 @@ namespace gui
 		if(!frame.empty())
 		{
 			std::string setname = frame["imageset"].value();
-			m_imgset = m_system.getWindowManager().loadImageset(setname);
-			if(m_imgset)
+			m_categoryImgset = m_system.getWindowManager().loadImageset(setname);
+			if(m_categoryImgset)
 			{
-				const Imageset& set = *m_imgset;
+				const Imageset& set = *m_categoryImgset;
 				m_folded = set[frame("Folded")["Image"].value()];
 				m_unfolded = set[frame("Unfolded")["Image"].value()];
 			}
@@ -421,7 +548,7 @@ namespace gui
 	CategorizedList::Category* CategorizedList::getCategoryByIndex(unsigned int idx)
 	{
 		if(idx >= m_categories.size())
-			return NULL;
+			return nullptr;
 
 		return m_categories[idx].get();
 	}
@@ -433,8 +560,12 @@ namespace gui
 
 	void CategorizedList::removeCategory(unsigned int idx)
 	{
-		if(idx >= m_categories.size())
+		if (idx >= m_categories.size())
 			return;
+		if (m_current == (int)idx)
+			m_current = -1;
+		else if (m_current > (int)idx)
+			--m_current;
 
 		// the category's items leave the list with it; the category is held
 		// here while they go
@@ -449,6 +580,7 @@ namespace gui
 	{
 		// the categories hold the item windows too
 		m_categories.clear();
+		m_current = -1;
 		BaseList::clear();
 	}
 
@@ -492,7 +624,7 @@ namespace gui
 	WindowBase* CategorizedList::Category::getWndByIndex(unsigned int idx)
 	{
 		if(idx >= children.size())
-			return NULL;
+			return nullptr;
 
 		return children[idx].get();
 	}
@@ -533,7 +665,7 @@ namespace gui
 		}
 	}
 
-	bool CategorizedList::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
+	bool CategorizedList::onMouseButton(EventArgs::MouseButtons /*btn*/, EventArgs::ButtonState state)
 	{
 		if(state == EventArgs::Up)
 		{
@@ -542,9 +674,114 @@ namespace gui
 			if(i != m_categories.end())
 			{
 				CategoryPtr p = *i;
+				m_current = (int)(i - m_categories.begin());
 				p->fold(!p->collapsed);
 			}
 		}
 		return true;
+	}
+
+	// the mark goes round the current heading, or the whole list without one
+	Rect CategorizedList::focusMarkArea(const Rect& dest) const
+	{
+		if (m_current < 0 || m_current >= (int)m_categories.size())
+			return dest;
+		Rect heading(m_categories[m_current]->clickable);
+		heading.offset(dest.getPosition());
+		return heading;
+	}
+
+	void CategorizedList::setCurrentCategory(int index)
+	{
+		if (index < 0 || index >= (int)m_categories.size())
+			index = -1;
+		if (index != m_current)
+		{
+			m_current = index;
+			invalidate();
+		}
+		if (index < 0)
+			return;
+		// a list in a scroll pane keeps the category's name in sight
+		if (ScrollPane* pane = dynamic_cast<ScrollPane*>(getParentConst()))
+		{
+			if (pane->getTarget() == this)
+				pane->showRect(m_categories[index]->clickable);
+		}
+	}
+
+	// Up and Down go from category to category, Right opens the current
+	// one and Left closes it, Return and Space do whichever applies.
+	bool CategorizedList::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
+	{
+		if (BaseList::onKeyboardButton(key, state))
+			return true;
+		bool used = false;
+		if (arrowKeyAsStep(key, state, used))
+			return used;
+		return keySelect(key, state);
+	}
+
+	// A pad's step up or down goes from category to category and on out
+	// of the list past the first and the last; left folds an open
+	// category and right unfolds a folded one.
+	bool CategorizedList::onNavigate(EventArgs::Keys arrow)
+	{
+		const int count = (int)m_categories.size();
+		const int before = m_current;
+		const bool had = before >= 0 && before < count;
+		const bool folded = had && m_categories[before]->collapsed;
+		keySelect(arrow, EventArgs::Down);
+		keySelect(arrow, EventArgs::Up);
+		if (m_current != before)
+			return true;
+		return had && m_current < (int)m_categories.size() && m_categories[m_current]->collapsed != folded;
+	}
+
+	bool CategorizedList::keySelect(EventArgs::Keys key, EventArgs::ButtonState state)
+	{
+		const int count = (int)m_categories.size();
+		if (!count)
+			return false;
+		const bool down = state == EventArgs::Down;
+		Category* current = m_current >= 0 && m_current < count ? m_categories[m_current].get() : nullptr;
+		switch (key)
+		{
+		case EventArgs::K_UP:
+			if (down) setCurrentCategory(current ? (std::max)(m_current - 1, 0) : count - 1);
+			return true;
+		case EventArgs::K_DOWN:
+			if (down) setCurrentCategory(current ? (std::min)(m_current + 1, count - 1) : 0);
+			return true;
+		case EventArgs::K_HOME:
+			if (down) setCurrentCategory(0);
+			return true;
+		case EventArgs::K_END:
+			if (down) setCurrentCategory(count - 1);
+			return true;
+		case EventArgs::K_LEFT:
+		case EventArgs::K_RIGHT:
+			if (!current)
+				return false;
+			if (down)
+			{
+				current->fold(key == EventArgs::K_LEFT);
+				setCurrentCategory(m_current);
+			}
+			return true;
+		case EventArgs::K_RETURN:
+		case EventArgs::K_EXECUTE:
+		case EventArgs::K_SPACE:
+			if (!current)
+				return false;
+			if (!down)
+			{
+				current->fold(!current->collapsed);
+				setCurrentCategory(m_current);
+			}
+			return true;
+		default:
+			return false;
+		}
 	}
 }

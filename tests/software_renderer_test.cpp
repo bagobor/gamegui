@@ -520,13 +520,13 @@ namespace
 		// Enough blended pixels that a rounding step done differently
 		// (an unfused multiply-add, a reciprocal for a division) shows.
 		for (int i = 0; i < 1440; ++i) {
-			const int texture = i / 40 % 3;
+			const int source = i / 40 % 3;
 			const float x = (float)(next() % 1000) - 20.f + (float)(next() % 256) / 256.f;
 			const float y = (float)(next() % 700) - 20.f + (float)(next() % 256) / 256.f;
 			// Uniform texels mostly under 64x64 pixels, so solid fills
 			// blend pixel by pixel, and some larger, which look the
 			// blend up; textures and fields up to 240x240.
-			const unsigned size = texture == 2 && i % 8 ? 60 : 240;
+			const unsigned size = source == 2 && i % 8 ? 60 : 240;
 			const float w = (float)(next() % size) + 1.5f, h = (float)(next() % size) + 1.5f;
 			const uint32_t alpha = i % 3 == 0 ? 0xFF : next() & 0xFF;
 			gui::QuadInfo q = quad(x, y, x + w, y + h, (alpha << 24) | (next() & 0xFFFFFF));
@@ -534,7 +534,7 @@ namespace
 				q.bottomRightCol = (alpha << 24) | (next() & 0xFFFFFF);	// blended colours
 			const float u0 = (float)(next() % 100) / 100.f - 0.1f, v0 = (float)(next() % 100) / 100.f - 0.1f;
 			q.texPosition = gui::Rect(u0, v0, u0 + (float)(next() % 80 + 1) / 100.f, v0 + (float)(next() % 80 + 1) / 100.f);
-			if (texture == 1) {
+			if (source == 1) {
 				q.sdfEdge = (float)(next() % 160 + 40) / 255.f;
 				q.sdfSoftness = (float)(next() % 40 + 1) / 255.f;
 				q.texPosition = gui::Rect(u0, v0, u0 + (float)(next() % 20 + 1) / 100.f, v0 + (float)(next() % 20 + 1) / 100.f);

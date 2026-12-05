@@ -150,6 +150,13 @@
 			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="0" width="9" height="16" slice="1" color="0.259 0.455 0.686 0.4" />
 		</Image>
 
+		<!-- The mark of the keyboard focus: a hollow outline 2 thick in the primary
+		colour, with corners of 8 that shrink round a control lower than 16. The
+		scheme draws it 3 outside the focused control (scheme/default.scheme). -->
+		<Image id="FocusMark" width="24" height="24">
+			<Rect texture="field" left="552" top="0" right="624" bottom="72" field="12" x="0" y="0" width="24" height="24" slice="12" color="0.259 0.455 0.686 1" />
+		</Image>
+
 		<!-- Panel and list box: an outlined card, corners of 12. -->
 		<Image id="WindowFill" width="8" height="8">
 			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="1" y="1" width="6" height="6" slice="11" outline="0.780 0.780 0.780 1" outlineWidth="1" color="1 1 1 1" />
