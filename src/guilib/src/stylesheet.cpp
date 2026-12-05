@@ -12,6 +12,17 @@ namespace gui
 {
 	namespace
 	{
+		/// True when some registered class has a property of this name: a
+		/// rule with no type may meet any window.
+		bool anyClassHas(const std::string& name)
+		{
+			bool found = false;
+			props::registry::for_each_class([&](const props::class_info& c) {
+				found = found || PropertyTable::instance().find(c, name) != InvalidProp;
+			});
+			return found;
+		}
+
 		std::vector<std::string> words(const std::string& text)
 		{
 			std::vector<std::string> out;
@@ -129,6 +140,11 @@ namespace gui
 				if (type && table.find(type, tag) == InvalidProp)
 				{
 					warn(rule.text, rule.selector.type + " has no property " + tag + "; the declaration is left out");
+					continue;
+				}
+				if (!type && !anyClassHas(tag))
+				{
+					warn(rule.text, "no window type has a property " + tag + "; the declaration is left out");
 					continue;
 				}
 				StyleDeclaration d;

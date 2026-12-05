@@ -285,7 +285,7 @@ The global `gui` is the system (class `System`).
 | `log(level, message)` | Writes to the log. Levels: 0 system, 1 message, 2 warning, 3 error, 4 critical |
 | `memoryStats()` | A table of memory use: `textures`, `cachedTextures`, `fonts` and `imagesets` (each `{ count, bytes }`), `scriptBytes` and `total` |
 | `animationStats()` | A table about the animations: `tracks` (running now), then what the last step did: `paused` (tracks that stood still because their window was hidden), `writes` and `layoutWrites` (properties set, and how many of those asked for a layout). `list` holds one `{ window, property, forever }` for each running track. See [Animations](#animations) |
-| `loadStyles(file [, layer])` | Loads a `<Styles>` file into a style layer, `"app"` when none is given. Returns `false`, with an error logged, when the file does not load. See [Styles](#styles) |
+| `loadStyles(file [, layer])` | Loads a `<Styles>` file into a style layer, `"app"` when none is given, in the place of a sheet loaded from the same file into that layer. Returns `false`, with an error logged, when the file does not load. See [Styles](#styles) |
 | `setVar(name, value)` | Sets the style variable a declaration names as `$name`; the value is text, as in the XML |
 | `explainStyle(window, property)` | Why the property shows what it shows: `{ origin, value, entries }`. `origin` is `"base"`, `"own"`, `"styled"` or `"animated"`; `value` is the value on screen as text; `entries` lists every declaration that applies in the window's state, strongest first, each `{ source, selector, value, won }` |
 | `resetStyles()` | `resetStyles()` for every window with styles |
@@ -450,7 +450,7 @@ Any other key is a field of your own: `this.counter = 1` stores a value on the w
 | `setTransitionEasing(text)` | The curve of those changes, as `easing` in the XML; false, and no change, for text it cannot read |
 | `isTransitioning()` | True while a change of look is still showing |
 | `animate(table)` | Starts an animation of one or more properties and returns an `Animation`; see [Animations](#animations) |
-| `stopAnimations()` | Cancels every animation of the window: each property keeps the value on screen |
+| `stopAnimations()` | Cancels every animation of the window: each property keeps the value on screen, except one a style sheet was fading, which takes its styled value at the next frame |
 | `setState(name, on)` | Sets or clears one of the states an application owns, `"User1"` to `"User4"`, in any letter case. Any other name logs a warning and changes nothing: the library sets those |
 | `hasState(name)` | Whether a state is set: `"checked"`, `"focused"`, `"hovered"`, `"pressed"`, `"open"`, `"disabled"` and the four user states. `false`, with a warning, for a name that is none |
 | `addClass(name)`, `removeClass(name)`, `hasClass(name)` | The style classes a selector such as `.primary` matches |

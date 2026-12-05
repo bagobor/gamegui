@@ -623,11 +623,40 @@ void WindowManager::loadWindowStyles(window_ptr wnd, xml::node& n)
 		{
 			if (p.type() != xml::node_element)
 				continue;
-			names[count++] = p.name();
-			if (count == 16)
+			// an element init() reads into other properties marks those
+			const char* set[3] = { p.name(), nullptr, nullptr };
+			const char* name = p.name();
+			if (std::strcmp(name, "Area") == 0)
 			{
-				styles.markOwn(*wnd, names, count);
-				count = 0;
+				set[0] = "Pos";
+				set[1] = "Size";
+			}
+			else if (std::strcmp(name, "TextOutline") == 0)
+			{
+				set[0] = "TextOutlineColor";
+				if (p["width"]) set[1] = "TextOutlineWidth";
+			}
+			else if (std::strcmp(name, "TextGlow") == 0)
+			{
+				set[0] = "TextGlowColor";
+				if (p["size"]) set[1] = "TextGlowSize";
+			}
+			else if (std::strcmp(name, "TextShadow") == 0)
+			{
+				set[0] = "TextShadowColor";
+				if (p["offset"]) set[1] = "TextShadowOffset";
+				if (p["softness"]) set[set[1] ? 2 : 1] = "TextShadowSoftness";
+			}
+			for (const char* one : set)
+			{
+				if (!one)
+					break;
+				names[count++] = one;
+				if (count == 16)
+				{
+					styles.markOwn(*wnd, names, count);
+					count = 0;
+				}
 			}
 		}
 		styles.markOwn(*wnd, names, count);

@@ -1662,7 +1662,9 @@ static int checkStyles(gui::System& system, CollectingLog& log)
 	run("this:addClass('scripted')\nassert(this:hasClass('scripted'))", "addClass");
 	if (!w->hasClass("scripted"))
 		fail("addClass does not reach the window");
+	// loaded twice, as a script that runs again after System::reset does: one copy
 	run("assert(gui:loadStyles('guitest/styles/script.styles') == true)\n"
+		"assert(gui:loadStyles('guitest/styles/script.styles') == true)\n"
 		"assert(gui:loadStyles('guitest/styles/missing.styles') == false)", "loadStyles");
 	// the missing file's error is the one this check asked for
 	const std::size_t missing = (std::size_t)std::count_if(log.errors.begin(), log.errors.end(),

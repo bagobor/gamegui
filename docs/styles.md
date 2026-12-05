@@ -24,8 +24,9 @@ between them. The gallery's Styles row (`guitest/test.xml`, sheet
 
 Each child of a `<Style>` names a registered property, as under a window's `<Properties>`, and
 holds its text form. The window types list their properties in
-[window-types.md](window-types.md). A property the selector's type does not have, or a type
-there is no such thing as, logs one warning and leaves the declaration out.
+[window-types.md](window-types.md). A property the selector's type does not have logs one
+warning and leaves the declaration out; in a rule with no type, so does a property no window type
+has. A type there is no such thing as leaves the whole rule out, with a warning.
 
 ## Loading sheets
 
@@ -41,6 +42,10 @@ std::shared_ptr<gui::StyleSheet> sheet = gui::StyleSheet::load(system, "ui/dark.
 if (sheet)
 	system.styles().addSheet(sheet, "app");
 ```
+
+`gui:loadStyles` puts the sheet in the place of one it loaded from the same file into that layer,
+so a script that runs again after `System::reset` keeps one copy. In C++, `loadSheet` does the
+same and `addSheet` always adds.
 
 Sheets sit in layers. The engine starts with `template`, `scheme` and `app`, in rising order;
 `StyleEngine::addLayer(name, after)` adds one, for a game's own skin above the scheme, say. A
@@ -96,7 +101,8 @@ A window's own value counts as a local declaration with no state. Two things mak
 window's own:
 
 - the `<Properties>` of the window's own node in a layout (a template's `<Properties>` are
-  defaults, and every sheet beats them);
+  defaults, and every sheet beats them). `<Area>` makes `Pos` and `Size` own, and `<TextGlow>`,
+  `<TextOutline>` and `<TextShadow>` their colour and each attribute they carry;
 - a setter call from a script or C++, after the engine last wrote the property.
 
 So `Button { Forecolor }` in a sheet loses to a button whose node sets `<Forecolor>`, and
@@ -142,7 +148,8 @@ at once, so a screen that opens shows its styles with no fade.
 A style transition is a track of the [animator](animation.md) that runs no handler and fires no
 `On_AnimationEnd`. An animation started with `wnd:animate` owns its property while it runs: the
 styles wait. A value it leaves on screen becomes the window's own, as a setter's does;
-`resetStyles` hands the property back to the styles.
+`resetStyles` hands the property back to the styles. `wnd:stopAnimations()` ends a style
+transition too, and the property takes its styled value at the next frame.
 
 ## Why a window shows what it shows
 

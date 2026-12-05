@@ -313,7 +313,7 @@ void System::makeLuaBinding(void)
 			.addFunction("loadStyles", +[](System* self, const std::string& file, const luabridge::LuaRef& layer) {
 				std::shared_ptr<StyleSheet> sheet = StyleSheet::load(*self, file);
 				if (!sheet) return false;
-				self->styles().addSheet(sheet, layer.isString() ? layer.unsafe_cast<std::string>() : std::string("app"));
+				self->styles().loadSheet(sheet, layer.isString() ? layer.unsafe_cast<std::string>() : std::string("app"));
 				return true;
 			})
 			.addFunction("setVar", +[](System* self, const std::string& name, const std::string& value) { self->styles().setVar(name, value); })

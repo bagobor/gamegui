@@ -219,6 +219,8 @@ namespace gui
 		StyleValue now;
 		if (!table.get(bound, now))
 			return refuse(target, prop, "its value cannot be read");
+		if (target.hasStyleData())
+			m_system.styles().trackStarting(target, prop, now);
 		if (sorted.front().time > 0.f)
 		{
 			AnimKey first;
@@ -391,8 +393,17 @@ namespace gui
 			h.generation = m_tracks[h.index].generation;
 			mine.push_back(h);
 		}
+		std::vector<PropId> styled;
+		for (std::size_t i = 0; i < mine.size(); ++i)
+			if (m_tracks[mine[i].index].style)
+				styled.push_back(m_tracks[mine[i].index].prop.id);
+		// the handlers of the other tracks may remove the window
+		const std::weak_ptr<WindowBase> alive = held(target);
 		for (std::size_t i = 0; i < mine.size(); ++i)
 			cancel(mine[i]);
+		if (!styled.empty() && !alive.expired())
+			for (PropId p : styled)
+				m_system.styles().styleTrackDropped(target, p);
 	}
 
 	void Animator::forget(WindowBase& target)
@@ -402,13 +413,20 @@ namespace gui
 			release(it->second, false);
 	}
 
-	void Animator::clear()
+	void Animator::clear(bool toStyles)
 	{
+		std::vector<std::pair<window_ptr, PropId> > styled;
 		for (unsigned i = 0; i < m_tracks.size(); ++i)
 		{
-			if (m_tracks[i].live)
-				release(i, true);
+			if (!m_tracks[i].live)
+				continue;
+			if (toStyles && m_tracks[i].style)
+				if (window_ptr w = held(*m_tracks[i].target))
+					styled.push_back(std::make_pair(w, m_tracks[i].prop.id));
+			release(i, true);
 		}
+		for (const std::pair<window_ptr, PropId>& s : styled)
+			m_system.styles().styleTrackDropped(*s.first, s.second);
 	}
 
 	void Animator::release(unsigned index, bool touchTarget)

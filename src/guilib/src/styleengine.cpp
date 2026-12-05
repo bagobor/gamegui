@@ -96,6 +96,7 @@ namespace gui
 		unsigned char pendingCount = 0;
 		std::vector<LocalDecl> locals;			// in the order set
 		bool reapply = false;					// an own value changed: walk every held property
+		bool snap = false;						// the next apply starts no transition
 		// the engine's list of windows with style data
 		WindowBase* owner = nullptr;
 		StyleData* prev = nullptr;
@@ -202,19 +203,42 @@ namespace gui
 	void StyleEngine::addSheet(const std::shared_ptr<StyleSheet>& sheet, const std::string& layer)
 	{
 		if (!sheet) return;
+		layerFor(*sheet, layer).sheets.push_back(sheet);
+		changed();
+	}
+
+	void StyleEngine::loadSheet(const std::shared_ptr<StyleSheet>& sheet, const std::string& layer)
+	{
+		if (!sheet) return;
+		std::vector<std::shared_ptr<StyleSheet> >& sheets = layerFor(*sheet, layer).sheets;
+		std::vector<std::shared_ptr<StyleSheet> >::iterator it = std::find_if(sheets.begin(), sheets.end(),
+			[&](const std::shared_ptr<StyleSheet>& s) { return s->source() == sheet->source(); });
+		if (it == sheets.end())
+			sheets.push_back(sheet);
+		else
+		{
+			// in the place of the first, so the order of the layer stays
+			*it = sheet;
+			sheets.erase(std::remove_if(it + 1, sheets.end(),
+				[&](const std::shared_ptr<StyleSheet>& s) { return s->source() == sheet->source(); }), sheets.end());
+		}
+		changed();
+	}
+
+	StyleEngine::Layer& StyleEngine::layerFor(const StyleSheet& sheet, const std::string& layer)
+	{
 		Layer* target = nullptr;
 		for (Layer& l : m_layers)
 			if (l.name == layer)
 				target = &l;
 		if (!target)
 		{
-			m_system.logEvent(log::warning, "No style layer " + layer + ": the sheet " + sheet->source() + " joins the app layer.");
+			m_system.logEvent(log::warning, "No style layer " + layer + ": the sheet " + sheet.source() + " joins the app layer.");
 			for (Layer& l : m_layers)
 				if (l.name == "app")
 					target = &l;
 		}
-		target->sheets.push_back(sheet);
-		changed();
+		return *target;
 	}
 
 	void StyleEngine::removeSheet(const std::shared_ptr<StyleSheet>& sheet)
@@ -379,7 +403,7 @@ namespace gui
 				}
 				if (wnd.m_style)
 				{
-					resolveAndApply(wnd, keep);
+					resolveAndApply(wnd, keep, !wnd.m_style->snap);
 					release(wnd);
 				}
 			}
@@ -652,6 +676,7 @@ namespace gui
 		}
 		const bool all = d.reapply;
 		d.reapply = false;
+		d.snap = false;
 		if (next == d.shown && !all)
 			return;
 
@@ -664,7 +689,7 @@ namespace gui
 		d.shownOwner = d.matched;
 
 		// every property either block holds, and with `all` every one the
-		// window owns; the list is kept for the next apply at this depth
+		// engine holds; the list is kept for the next apply at this depth
 		struct Depth
 		{
 			std::size_t& depth;
@@ -677,8 +702,10 @@ namespace gui
 		ids.clear();
 		if (old) for (const ResolvedValue& v : old->values) ids.push_back(v.id);
 		if (next) for (const ResolvedValue& v : next->values) ids.push_back(v.id);
-		// a pending own value is on screen and no block has it: nothing to give back
-		if (all) for (const HeldProp& h : d.held) if (h.own) ids.push_back(h.id);
+		// a pending own value is on screen and no block has it: nothing to give
+		// back. A held entry that is not own and in no block is a property on
+		// its way back to its base value.
+		if (all) for (const HeldProp& h : d.held) ids.push_back(h.id);
 		std::sort(ids.begin(), ids.end());
 		ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
 
@@ -798,6 +825,24 @@ namespace gui
 			settle(*h, value);
 			h->written = value;
 		}
+	}
+
+	void StyleEngine::styleTrackDropped(WindowBase& wnd, PropId)
+	{
+		// a reset applies the styles itself
+		if (!wnd.m_style || m_resetting) return;
+		wnd.m_style->reapply = true;
+		wnd.m_style->snap = true;
+		queue(wnd, false);
+	}
+
+	void StyleEngine::trackStarting(WindowBase& wnd, PropId prop, const StyleValue& now)
+	{
+		if (!wnd.m_style) return;
+		StyleData& d = *wnd.m_style;
+		if (!isPending(d, prop) && findHeld(d.held, prop) == d.held.end())
+			return;
+		settle(*findHeld(d, prop), now);
 	}
 
 	HeldProp& StyleEngine::hold(StyleData& d, WindowBase& wnd, PropId id)

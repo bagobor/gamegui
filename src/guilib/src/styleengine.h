@@ -62,6 +62,10 @@ namespace gui
 		/// sheets already there, and every window in the tree is matched
 		/// again at the next flush.
 		void addSheet(const std::shared_ptr<StyleSheet>& sheet, const std::string& layer = "app");
+		/// addSheet, in the place of the layer's sheets that came from the
+		/// same source: a script that loads a file again after
+		/// System::reset keeps one copy. gui:loadStyles uses it.
+		void loadSheet(const std::shared_ptr<StyleSheet>& sheet, const std::string& layer = "app");
 		void removeSheet(const std::shared_ptr<StyleSheet>& sheet);
 
 		/// A variable a declaration names as "$name". A change matches the
@@ -130,8 +134,15 @@ namespace gui
 		/// has gone. keep: it held its value, which is now the window's own;
 		/// otherwise the styles apply again.
 		void trackEnded(WindowBase& wnd, PropId prop, bool keep);
+		/// From the animator: someone else cancelled a style track (cancelAll,
+		/// clear). The next flush shows the styled value with no transition.
+		void styleTrackDropped(WindowBase& wnd, PropId prop);
 		/// From the animator: a style track wrote this value.
 		void styleWrote(WindowBase& wnd, PropId prop, const StyleValue& value);
+		/// From the animator: a track starts on the property, which shows
+		/// `now`. An own value the engine has not read yet takes it, before
+		/// the track writes over it.
+		void trackStarting(WindowBase& wnd, PropId prop, const StyleValue& now);
 
 		// for WindowBase: its classes live in its style data
 		static bool hasClass(const WindowBase& wnd, const std::string& name);
@@ -192,6 +203,8 @@ namespace gui
 		/// The transition in force in the block for this property.
 		static const TransitionSpec* covering(const Resolved* block, const std::string& property);
 		void changed();
+		/// The layer of that name; an unknown one, with a warning, "app".
+		Layer& layerFor(const StyleSheet& sheet, const std::string& layer);
 
 		System& m_system;
 		std::vector<Layer> m_layers;

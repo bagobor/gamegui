@@ -174,15 +174,17 @@ namespace
 		spec->candidates({ "Label", "WindowBase" }, { "title" }, "", found);
 		CHECK(selectors(found) == std::vector<std::string>{ ".title" }, "candidates for a Label with class title");
 
-		// bad sheet input: two warnings at load, the good rules all kept
+		// bad sheet input: three warnings at load, the good rules all kept
 		const std::size_t warnings = f.log.warnings.size();
 		std::shared_ptr<gui::StyleSheet> bad = gui::StyleSheet::load(f.system, "guitest/styles/bad.styles");
 		if (CHECK(bad != nullptr, "a sheet with bad input loads"))
 		{
-			CHECK(f.log.warnings.size() == warnings + 2, "two warnings at load");
+			CHECK(f.log.warnings.size() == warnings + 3, "three warnings at load");
 			CHECK(f.warningsWith("guitest/styles/bad.styles: Button Label: combinators") == 1, "the broken selector, with its file");
 			CHECK(f.warningsWith("NoSuchProp") == 1, "the unknown property");
-			CHECK(bad->rules().size() == 3, "the three rules with a good selector stay");
+			CHECK(f.warningsWith("guitest/styles/bad.styles: .x: no window type has a property Backcolour") == 1,
+				"a misspelt property in a rule with no type, with its file and selector");
+			CHECK(bad->rules().size() == 4 && bad->rules()[3].declarations.size() == 1, "the four rules with a good selector stay, the misspelt declaration left out");
 			CHECK(bad->rules()[0].declarations.size() == 1 && bad->rules()[0].declarations[0].property == "Forecolor",
 				"the unknown property is left out of its rule, the rest stays");
 		}
@@ -451,6 +453,27 @@ namespace
 			CHECK(title->hasClass("big") && f.shows(*title, "Forecolor", green),
 				"an instance node naming a template child gives it a class and an own value a stateless rule leaves");
 
+		}
+		{
+			// <Area> sets Pos and Size, <TextGlow size> the glow's colour and size
+			Fixture f;
+			f.add(rule("Button", "<Size>50 20</Size><TextGlowColor>1 0 0 1</TextGlowColor><TextGlowSize>9</TextGlowSize>"));
+			if (!CHECK(f.system.loadXml("guitest/styles/own.xml") != nullptr, "the layout loads")) return;
+			f.system.updateStyles();
+			gui::WindowBase* placed = find(f.system.getRootWindow(), "Placed");
+			CHECK(f.shows(*placed, "Size", "210 60") && f.shows(*placed, "TextGlowColor", green) && f.shows(*placed, "TextGlowSize", "3"),
+				"the values of <Area> and <TextGlow> are the window's own");
+			CHECK(f.shows(*find(f.system.getRootWindow(), "Own"), "Size", "50 20"), "a window without <Area> takes the rule's size");
+		}
+		{
+			Fixture f;
+			f.add(rule("Button", "<Forecolor>1 0 0 1</Forecolor><Backcolor>0 0 1 1</Backcolor>")
+				+ rule("Button:hovered", "<Forecolor>0 0 1 1</Forecolor><Backcolor>1 1 1 1</Backcolor>")
+				+ rule(".title", "<Font>BigDefault</Font>")
+				+ rule("Label", "<Forecolor>1 0 0 1</Forecolor>"));
+			if (!CHECK(f.system.loadXml("guitest/styles/own.xml") != nullptr, "the layout loads")) return;
+			f.system.updateStyles();
+			gui::WindowBase& root = f.system.getRootWindow();
 			gui::WindowBase* local = find(root, "Local");
 			CHECK(f.shows(*local, "Backcolor", green), "a local stateless <Style> beats a sheet's stateless rule");
 			CHECK(f.shows(*local, "TextGlowSize", "4"), "a local :hovered style waits for the hover (4 is the default)");
@@ -496,8 +519,8 @@ namespace
 			const std::size_t marks = f.system.styles().markOwnCount();
 			CHECK(f.system.loadXml("guitest/test.xml") != nullptr, "the gallery loads");
 			f.system.updateStyles();
-			// the Styles row's three buttons with a class: Text each (Area is no registered property)
-			CHECK(f.system.styles().markOwnCount() == marks + 3 && !find(f.system.getRootWindow(), "Animation")->hasStyleData(),
+			// the Styles row's three buttons with a class: Pos, Size (from <Area>) and Text each
+			CHECK(f.system.styles().markOwnCount() == marks + 9 && !find(f.system.getRootWindow(), "Animation")->hasStyleData(),
 				"with no sheet, the loader marks only windows with a class or a <Style>");
 		}
 	}
@@ -601,6 +624,20 @@ namespace
 			CHECK(b->getBackColor() == before, "the cancelled track left no own value: the leave gives the base back");
 			f.system.styles().resetAll();
 			CHECK(!f.system.animator().find(*other, back) && f.shows(*other, "Backcolor", red), "resetAll resets every styled window");
+		}
+		{
+			// a layout's own value no rule has reached yet, then a track over it
+			Fixture f;
+			f.add(rule("Button:hovered", "<Forecolor>1 0 0 1</Forecolor>"));
+			if (!CHECK(f.system.loadXml("guitest/styles/own.xml") != nullptr, "the layout loads")) return;
+			f.system.updateStyles();
+			gui::WindowBase* own = find(f.system.getRootWindow(), "Own");
+			const gui::PropId fore = gui::PropertyTable::instance().find(*own, "Forecolor");
+			f.system.animator().animateTo(*own, fore, gui::StyleValue::of(gui::Color(0.f, 0.f, 1.f, 1.f)), 4.f);
+			f.system.tick(1.f);
+			f.system.styles().resetStyles(*own);
+			f.system.updateStyles();
+			CHECK(f.shows(*own, "Forecolor", green), "resetStyles during a track gives the layout's own value back");
 		}
 		{
 			const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("gamegui_style_test_" + std::to_string((unsigned long)std::hash<std::string>()(g_root) % 100000));
@@ -750,6 +787,20 @@ namespace
 			f.system.updateStyles();
 			f.system.tick(2.f);
 			CHECK(near(b->getBackColor().getRed(), 0.f), "the own value was never anything but black: a later hover returns to black");
+
+			// a style transition stopped from outside the engine
+			b->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			f.system.tick(0.25f);
+			f.system.animator().cancelAll(*b);
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Backcolor", white) && !f.system.animator().find(*b, back), "stopAnimations: the styled value shows at once");
+			b->setStateBits(State::Hovered, false);
+			f.system.updateStyles();
+			f.system.tick(0.25f);
+			f.system.animator().clear();
+			f.system.updateStyles();
+			CHECK(near(b->getBackColor().getRed(), 0.f), "a cleared animator: the styled value shows at once");
 
 			gui::WindowBase* late = f.make("Button", "late");
 			late->setArea(gui::Rect(10, 60, 110, 90));

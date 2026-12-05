@@ -26,5 +26,11 @@
 			</Style>
 		</Button>
 		<Panel name="Classes" class="b a" />
+		<Button name="Placed">
+			<Properties>
+				<Area>10 10 210 60</Area>
+				<TextGlow size="3">0 1 0 1</TextGlow>
+			</Properties>
+		</Button>
 	</Children>
 </root>

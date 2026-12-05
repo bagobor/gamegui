@@ -85,14 +85,17 @@ namespace gui
 		void cancel(AnimHandle h);	// the value on screen stays
 		void finish(AnimHandle h);	// jumps to the end value; a forever track to the end of its run
 		void restore(AnimHandle h);	// back to the value it started from
-		/// Cancels every track of the window.
+		/// Cancels every track of the window. A style transition goes too, and
+		/// the style engine shows the styled value at its next flush.
 		void cancelAll(WindowBase& target);
 
 		/// Drops the tracks of a window that is being destroyed: nothing is
 		/// written and no handler runs.
 		void forget(WindowBase& target);
-		/// Drops every track the same way, for System::reset.
-		void clear();
+		/// Drops every track the same way, for System::reset. The style
+		/// engine hears of the style transitions of windows that stay, unless
+		/// toStyles is false (the System going).
+		void clear(bool toStyles = true);
 
 		bool hasTracks() const { return m_live != 0; }
 		/// Moves every track on by delta seconds. System::tick calls it; a

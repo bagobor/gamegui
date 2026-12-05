@@ -83,7 +83,7 @@ System::~System(void)
 {
 	// Destroy the window tree while the rest of the system is still alive:
 	// window destructors call back into onWindowDestroyed().
-	m_animator->clear();
+	m_animator->clear(false);
 	m_tickedWnd.clear();
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
