@@ -199,6 +199,8 @@ namespace
 		CHECK(list->setValue("Spacing", " 0.25\t") && list->getValue("Spacing") == "0.25", "and around a number");
 		CHECK(list->setValue("Checked", " 0 ") && !box->isChecked(), "and around a bool");
 		CHECK(list->setValue("Text", " two ") && box->getText() == " two " && list->setValue("Text", "hello"), "a string keeps its spaces");
+		CHECK(!list->setValue("Spacing", "nan") && !list->setValue("Spacing", "inf") && !list->setValue("Spacing", "-inf")
+			&& list->getValue("Spacing") == "0.25", "a number must be finite");
 
 		// losing the focus commits too
 		gui::Editbox* name = editor(*list, "Name");

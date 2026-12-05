@@ -388,6 +388,8 @@ namespace gui
 			double limit = 0.0;
 			if (stop != start && !*stop)
 			{
+				// props reads "nan" and "inf", and a NaN passes any range test
+				if (!std::isfinite(v)) return false;
 				if (attribute(p.atributes, "min", limit) && v < limit) return false;
 				if (attribute(p.atributes, "max", limit) && v > limit) return false;
 			}
