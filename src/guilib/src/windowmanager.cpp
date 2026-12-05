@@ -12,6 +12,7 @@
 #include "states.h"
 #include "styleengine.h"
 
+#include <cstring>
 #include <unordered_set>
 
 #include "panel.h"
@@ -604,10 +605,14 @@ window_ptr WindowManager::createFromTemplate(const std::string& file, WindowVect
 void WindowManager::loadWindowStyles(window_ptr wnd, xml::node& n)
 {
 	StyleEngine& styles = m_system.styles();
-	std::istringstream classes(n["class"].value());
-	std::string word;
-	while (classes >> word)
-		wnd->addClass(word);
+	const char* classes = n["class"].value();
+	if (classes && *classes)
+	{
+		std::istringstream words(classes);
+		std::string word;
+		while (words >> word)
+			wnd->addClass(word);
+	}
 
 	xml::node properties = n("Properties");
 	if (m_templateDepth == 0 && !properties.empty() && (styles.generation() != 0 || wnd->hasStyleData()))
@@ -630,10 +635,11 @@ void WindowManager::loadWindowStyles(window_ptr wnd, xml::node& n)
 
 	for (xml::node style = n.first_child(); !style.empty(); style = style.next_sibling())
 	{
-		if (style.type() != xml::node_element || std::string(style.name()) != "Style")
+		if (style.type() != xml::node_element || std::strcmp(style.name(), "Style") != 0)
 			continue;
 		unsigned short states = 0;
 		std::istringstream names(style["state"].value());
+		std::string word;
 		bool ok = true;
 		while (names >> word)
 		{
