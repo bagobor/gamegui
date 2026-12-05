@@ -130,8 +130,8 @@ namespace gui::devtools
 		/// no longer exists" for a window since destroyed, "no node with id
 		/// <id>" for an id never handed out, and "node 1 is the document,
 		/// not a window" for the document (Automation::kDocumentId): a
-		/// method that takes the document checks for it first. Input never goes to a Target built from
-		/// anything else.
+		/// method that takes the document checks for it first. Input never
+		/// goes to a Target built from anything else.
 		WindowBase& window(const char* key = "nodeId") const;
 		/// wnd's node id, noted as sent to this connection. The one way an
 		/// id goes into a reply.

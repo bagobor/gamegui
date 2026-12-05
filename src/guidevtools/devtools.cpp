@@ -203,15 +203,17 @@ void Core::pump(Session& session)
 {
 	if (session.blocked)
 	{
+		// the count of steps run stays what it was after a detach
+		const bool ran = m_automation->stepsRun() >= session.stepsTarget;
 		const bool detached = !attached();
-		if (!detached && m_automation->stepsRun() < session.stepsTarget)
+		if (!detached && !ran)
 			return;
 		session.blocked = false;
 		json held = std::move(session.held);
 		session.held = json();
-		// the steps a detached automation was asked for never run: the
-		// command did not do what it said
-		if (detached && held.is_object() && held.contains("result"))
+		// the steps a detached automation was asked for and had not run
+		// never will: the command did not do what it said
+		if (!ran && held.is_object() && held.contains("result"))
 			held = errorReply(held["id"], kServerError, "the automation was detached from its system before the steps ran");
 		if (!held.is_null())
 			send(session.conn, held);

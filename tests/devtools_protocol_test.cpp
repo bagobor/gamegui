@@ -622,6 +622,20 @@ namespace
 			"detached: a step asked for now is refused");
 		CHECK(isError(replyTo(f.send(c, R"({"id":5,"method":"GameGUI.step","params":{"frames":0}})"), 5), -32000),
 			"detached: 0 frames too");
+
+		// steps that all ran before the detach did what the command said:
+		// its reply stays a success, even when update() first sees it after
+		Fixture g;
+		const int d = g.devtools.openLoopback();
+		g.send(d, R"({"id":1,"method":"GameGUI.setTimePolicy","params":{"mode":"lockstep"}})");
+		CHECK(g.send(d, R"({"id":2,"method":"GameGUI.step","params":{"frames":3}})").empty(), "detached after: the step command is held");
+		for (int i = 0; i < 3; ++i)
+			g.system.tick(1.f / 60.f);
+		g.system.attachAutomation(nullptr);
+		g.devtools.update();
+		got = g.take(d);
+		if (!CHECK(got.size() == 1 && isEmptyResult(replyTo(got, 2)), "detached after: steps that ran before the detach reply {}"))
+			dump(got);
 	}
 
 	// A wait that holds replies {}.
