@@ -4,12 +4,14 @@
 
 #include "guilib.h"
 #include "src/selector.h"
+#include "src/eventtypes.h"
 #include "src/propertytable.h"
 #include "src/styleengine.h"
 #include "src/stylesheet.h"
 #include "test_support.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -29,10 +31,10 @@ namespace
 		gui::Renderer renderer;
 		gui::System system;
 
-		Fixture()
+		explicit Fixture(const char* scheme = "default")
 			: fs(std::make_shared<DiskFilesystem>(g_root))
 			, renderer(device, fs)
-			, system(renderer, "default", nullptr, log)
+			, system(renderer, scheme, nullptr, log)
 		{
 			log.quiet = true;
 			renderer.setOriginalSize(gui::Size(1024.f, 768.f));
@@ -481,6 +483,145 @@ namespace
 	}
 }
 
+namespace
+{
+	bool near(float a, float b) { return std::fabs(a - b) < 0.02f; }
+
+	void test_reset_bits()
+	{
+		namespace State = gui::State;
+		Fixture f;
+		gui::WindowBase* b = f.make("Button", "kept");
+		b->setArea(gui::Rect(10, 10, 110, 40));
+		gui::window_ptr kept = b->ptr();
+		f.system.queryInputFocus(b);
+		gui::event move = {};
+		move.mouse.type = gui::event_mouse | gui::mouse_move;
+		move.mouse.x = 20;
+		move.mouse.y = 20;
+		f.system.handle_event(move);
+		CHECK(b->hasState(State::Focused) && b->hasState(State::Hovered), "focused and hovered through the system");
+		f.system.reset();
+		CHECK(!kept->hasState(State::Focused) && !kept->hasState(State::Hovered), "a window a host keeps across a reset loses both bits");
+	}
+
+	void test_transitions()
+	{
+		namespace State = gui::State;
+		const gui::Color black(0.f, 0.f, 0.f, 1.f);
+		const std::string sheet = rule("Button", "<Transitions properties='Backcolor' duration='1' easing='linear'/>")
+			+ rule("Button:hovered", "<Backcolor>1 1 1 1</Backcolor><Forecolor>0 0 1 1</Forecolor>");
+		{
+			Fixture f;
+			f.add(sheet);
+			gui::WindowBase* b = f.make("Button", "b");
+			b->setArea(gui::Rect(10, 10, 110, 40));
+			b->setBackColor(black);
+			f.system.draw();
+			const gui::PropId back = gui::PropertyTable::instance().find(*b, "Backcolor");
+
+			b->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Forecolor", blue), "a property the transition does not cover switches at once");
+			CHECK(f.system.animator().isStyleTrack(f.system.animator().find(*b, back)), "a style track runs on the covered one");
+			f.system.tick(0.25f);
+			CHECK(near(b->getBackColor().getRed(), 0.25f), "a quarter of a second in: a quarter of the way");
+
+			f.system.tick(0.25f);
+			b->setStateBits(State::Hovered, false);
+			f.system.updateStyles();
+			f.system.tick(0.25f);
+			const float falling = b->getBackColor().getRed();
+			CHECK(near(falling, 0.25f), "left at half way: a quarter of a second later, a quarter of the way");
+			f.system.tick(0.1f);
+			CHECK(b->getBackColor().getRed() < falling, "and falling");
+			f.system.tick(1.f);
+			CHECK(near(b->getBackColor().getRed(), 0.f) && !f.system.animator().find(*b, back), "at the end it is black, the track gone");
+
+			b->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			f.system.tick(2.f);
+			b->setStateBits(State::Hovered, false);
+			f.system.updateStyles();
+			f.system.tick(2.f);
+			CHECK(near(b->getBackColor().getRed(), 0.f), "the own value was never anything but black: a later hover returns to black");
+
+			gui::WindowBase* late = f.make("Button", "late");
+			late->setArea(gui::Rect(10, 60, 110, 90));
+			late->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(f.shows(*late, "Backcolor", white) && !f.system.animator().find(*late, back), "a window not drawn last frame switches with no track");
+
+			gui::WindowBase* explicitly = f.make("Button", "explicit");
+			explicitly->setArea(gui::Rect(10, 100, 110, 130));
+			explicitly->setBackColor(black);
+			f.system.draw();
+			gui::StyleValue yellow;
+			gui::PropertyTable::instance().parse(back, "1 1 0 1", yellow);
+			const gui::AnimHandle h = f.system.animator().animateTo(*explicitly, back, yellow, 1.f, gui::Easing::linear());
+			explicitly->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			f.system.tick(0.5f);
+			CHECK(f.system.animator().isRunning(h) && near(explicitly->getBackColor().getBlue(), 0.f) && near(explicitly->getBackColor().getRed(), 0.5f),
+				"an explicit track keeps writing over a style change");
+			f.system.animator().restore(h);
+			f.system.updateStyles();
+			f.system.tick(1.f);
+			CHECK(f.shows(*explicitly, "Backcolor", white), "restored, the hover colour shows");
+		}
+		{
+			Fixture f;
+			f.add(rule("Button", "<Transitions duration='1'/>") + rule("Button:hovered", "<Font>BigDefault</Font>"));
+			gui::WindowBase* b = f.make("Button", "font");
+			b->setArea(gui::Rect(10, 10, 110, 40));
+			f.system.draw();
+			b->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Font", "BigDefault"), "a discrete property under a transition switches at once");
+		}
+		{
+			Fixture f;
+			f.add(rule("Button:hovered", "<Size>50 50</Size>"));
+			gui::WindowBase* a = f.make("Button", "a");
+			gui::WindowBase* b = f.make("Button", "b");
+			std::weak_ptr<gui::WindowBase> gone = a->ptr();
+			struct Remover : gui::events::listener { int calls = 0; } remover;
+			gui::WindowBase* root = &f.system.getRootWindow();
+			remover.subscribe<gui::events::SizedEvent>([&remover, root, a](gui::events::SizedEvent) {
+				if (remover.calls++ == 0) root->remove(a->ptr());
+			}, a);
+			a->setStateBits(State::Hovered, true);
+			b->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(remover.calls >= 1 && gone.expired(), "a window whose handler destroys it during the apply is gone");
+			CHECK(f.shows(*b, "Size", "50 50") && f.system.styles().pending() == 0, "the flush completes and the next window gets its values");
+		}
+		{
+			// a setter's handler that sets local styles on its own window
+			// grows the list the apply walks
+			Fixture f;
+			f.add(rule("Button:hovered", "<Size>50 50</Size><Backcolor>1 0 0 1</Backcolor><Forecolor>1 0 0 1</Forecolor>"
+				"<TextGlowSize>9</TextGlowSize><TextOutlineWidth>3</TextOutlineWidth>"));
+			gui::WindowBase* a = f.make("Button", "a");
+			struct Styler : gui::events::listener { int calls = 0; } styler;
+			gui::StyleEngine* styles = &f.system.styles();
+			styler.subscribe<gui::events::SizedEvent>([&styler, styles, a](gui::events::SizedEvent) {
+				if (styler.calls++ != 0) return;
+				const char* props[] = { "Pos", "Opacity", "Modulate", "TextShadowColor", "TextGlowColor", "TextOutlineColor",
+					"Translate", "Scale", "Pivot", "Gap", "TabIndex", "Padding" };
+				const char* values[] = { "5 5", "0.5", "1 1 1 1", "0 0 0 1", "0 0 0 1", "0 0 0 1", "1 1", "1 1", "0 0", "2", "3", "1 1 1 1" };
+				for (int i = 0; i < 12; ++i)
+					styles->setLocalStyle(*a, 0, props[i], values[i]);
+			}, a);
+			a->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			f.system.updateStyles();
+			CHECK(styler.calls >= 1 && f.shows(*a, "Forecolor", red) && f.shows(*a, "TextGlowSize", "9") && f.shows(*a, "TextOutlineWidth", "3")
+				&& f.shows(*a, "Opacity", "0.5"), "the apply goes on with the values it chose, and the local ones apply after");
+		}
+	}
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2)
@@ -498,6 +639,8 @@ int main(int argc, char** argv)
 	test_sheets();
 	test_cascade();
 	test_own_values();
+	test_transitions();
+	test_reset_bits();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

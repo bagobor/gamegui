@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <sstream>
 
+#include "animator.h"
 #include "properties.h"
 #include "system.h"
 #include "window.h"
@@ -478,12 +479,24 @@ namespace gui
 		ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
 
 		PropertyTable& table = PropertyTable::instance();
+		Animator& animator = m_system.animator();
+		const bool tracks = wnd.hasTracks();
+		// a change on a window seen in the last frame may animate
+		const bool onScreen = wnd.m_lastDrawn != 0 && wnd.m_lastDrawn + 1 >= m_system.getDrawCount();
 		for (PropId id : ids)
 		{
 			const ResolvedValue* o = findValue(old, id);
 			const ResolvedValue* n = findValue(next, id);
 			if (!all && o && n && o->stateful == n->stateful && o->value == n->value)
 				continue;
+			AnimHandle running;
+			if (tracks)
+			{
+				running = animator.find(wnd, id);
+				// an explicit track owns the property until it goes
+				if (running && !animator.isStyleTrack(running))
+					continue;
+			}
 			std::vector<HeldProp>::iterator h = findHeld(d.held, id);
 			if (!n && h == d.held.end())
 				continue;	// never written, nothing to give back
@@ -500,16 +513,73 @@ namespace gui
 				h->ownValue = field;
 			}
 
-			const StyleValue& target = n && (n->stateful || !h->own) ? n->value : h->own ? h->ownValue : h->base;
-			if (!read || field != target)
-				table.set(bound, target);
+			// a copy: the setter's handlers may change the held list
+			const StyleValue target = n && (n->stateful || !h->own) ? n->value : h->own ? h->ownValue : h->base;
+			const TransitionSpec* spec = onScreen && read && field != target ? covering(next, table.entry(id).name) : nullptr;
+			const bool animated = spec && animator.transition(wnd, id, target, *spec);
+			if (!animated)
+			{
+				if (running)
+					animator.cancel(running);	// a style track: no handler runs
+				if (!read || field != target)
+					table.set(bound, target);
+			}
+			if (wnd.m_style != &d)
+				return;	// a setter's handler destroyed the window's data
+			h = findHeld(d.held, id);
+			if (h == d.held.end() || animated)
+				continue;	// a style track reports its own writes
 			StyleValue back;
 			h->written = table.get(bound, back) ? back : target;
 			if (!n && !h->own)
 				d.held.erase(h);
-			if (wnd.m_style != &d)
-				return;	// a setter's handler destroyed the window's data
 		}
+	}
+
+	const TransitionSpec* StyleEngine::covering(const Resolved* block, const std::string& property)
+	{
+		if (!block) return nullptr;
+		// the highest ranked rule comes last
+		for (std::vector<TransitionSpec>::const_reverse_iterator it = block->transitions.rbegin(); it != block->transitions.rend(); ++it)
+			if (it->properties.empty() || std::find(it->properties.begin(), it->properties.end(), property) != it->properties.end())
+				return &*it;
+		return nullptr;
+	}
+
+	void StyleEngine::trackEnded(WindowBase& wnd, PropId prop, bool keep)
+	{
+		if (!wnd.m_style) return;
+		StyleData& d = *wnd.m_style;
+		if (keep)
+		{
+			HeldProp& h = hold(d, wnd, prop);
+			StyleValue field;
+			if (PropertyTable::instance().get(PropertyTable::instance().bind(prop, wnd), field))
+			{
+				h.own = true;
+				h.ownValue = field;
+				h.written = field;
+			}
+			return;
+		}
+		// back to the styles: the next flush walks every property again
+		std::vector<HeldProp>::iterator h = findHeld(d.held, prop);
+		if (h != d.held.end())
+		{
+			StyleValue field;
+			if (PropertyTable::instance().get(PropertyTable::instance().bind(prop, wnd), field))
+				h->written = field;	// the restored value is no direct write
+		}
+		d.reapply = true;
+		queue(wnd, false);
+	}
+
+	void StyleEngine::styleWrote(WindowBase& wnd, PropId prop, const StyleValue& value)
+	{
+		if (!wnd.m_style) return;
+		std::vector<HeldProp>::iterator h = findHeld(wnd.m_style->held, prop);
+		if (h != wnd.m_style->held.end())
+			h->written = value;
 	}
 
 	HeldProp& StyleEngine::hold(StyleData& d, WindowBase& wnd, PropId id)

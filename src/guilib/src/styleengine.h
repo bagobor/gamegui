@@ -23,6 +23,7 @@ namespace gui
 	class WindowBase;
 	struct StyleData;
 	struct HeldProp;
+	struct Resolved;
 	struct MatchedRules;
 
 	class StyleEngine
@@ -74,6 +75,13 @@ namespace gui
 		/// values stay.
 		void clearLocalStyles(WindowBase& wnd);
 
+		/// From the animator: an explicit track on a styled window's property
+		/// has gone. keep: it held its value, which is now the window's own;
+		/// otherwise the styles apply again.
+		void trackEnded(WindowBase& wnd, PropId prop, bool keep);
+		/// From the animator: a style track wrote this value.
+		void styleWrote(WindowBase& wnd, PropId prop, const StyleValue& value);
+
 		// for WindowBase: its classes live in its style data
 		static bool hasClass(const WindowBase& wnd, const std::string& name);
 		static std::string getClasses(const WindowBase& wnd);
@@ -101,6 +109,8 @@ namespace gui
 		HeldProp& hold(StyleData& d, WindowBase& wnd, PropId id);
 		/// Drops the window's style data when it holds nothing.
 		void release(WindowBase& wnd);
+		/// The transition in force in the block for this property.
+		static const TransitionSpec* covering(const Resolved* block, const std::string& property);
 		void changed();
 
 		System& m_system;

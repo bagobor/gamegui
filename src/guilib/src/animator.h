@@ -19,6 +19,7 @@ namespace gui
 {
 	class System;
 	class WindowBase;
+	struct TransitionSpec;
 
 	/// Names one track. A handle stays safe after its track has gone: it is
 	/// then not running, and cancel, finish and restore do nothing.
@@ -67,6 +68,16 @@ namespace gui
 		/// From the value now to `to`.
 		AnimHandle animateTo(WindowBase& target, PropId prop, const StyleValue& to, float duration,
 			const Easing& easing = Easing::standard(), const AnimOptions& options = AnimOptions());
+
+		/// A track the style engine owns (see StyleEngine). A second call on
+		/// the same property retargets it from the value on screen; when `to`
+		/// is the value the running track started from and its easing only
+		/// rises, it retraces its way in the time it has spent. Such a track
+		/// runs no handler when it goes. A null handle when nothing is to be
+		/// animated: the caller then sets the value.
+		AnimHandle transition(WindowBase& target, PropId prop, const StyleValue& to, const TransitionSpec& spec);
+		/// True for a running track that transition() made.
+		bool isStyleTrack(AnimHandle h) const { return running(h) && m_tracks[h.index].style; }
 
 		bool isRunning(AnimHandle h) const;
 		/// The track running on this window and property, or a null handle.
@@ -125,6 +136,8 @@ namespace gui
 			bool moves = false;		// a kind that moves between keys; the others step
 			bool layout = false;	// its setter queues a layout solve
 			bool whenHidden = false;	// runs while its window is hidden
+			bool style = false;		// the style engine's: no handler, its writes reported
+			bool restored = false;	// restore() ends it
 		};
 
 		/// Where a track's time puts it.

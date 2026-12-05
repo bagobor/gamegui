@@ -195,6 +195,10 @@ void System::reset(bool resources, bool scripts)
 	m_windowMgr->reset(resources);
 
 	logEvent(log::system, "Resetting window tree...");
+	// a window the host keeps across the reset must not keep bits that
+	// name a hover and a focus the system no longer knows
+	if (m_containsMouse) m_containsMouse->setStateBits(State::Hovered, false);
+	if (m_focusWindow) m_focusWindow->resetInputFocus();
 	m_tickedWnd.clear();
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
