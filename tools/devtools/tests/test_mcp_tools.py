@@ -2,10 +2,15 @@ import asyncio
 import base64
 import importlib.util
 import inspect
+import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+import types
 import unittest
 from unittest import mock
 
@@ -249,6 +254,78 @@ PARAMETERS = {
 }
 
 
+def load_server():
+    """mcp_server.py as a module, over a stand-in for the mcp package: its
+    shutdown functions use none of it."""
+    stand_in = {name: types.ModuleType(name) for name in
+                ("mcp", "mcp.server", "mcp.server.mcpserver", "mcp.server.mcpserver.exceptions")}
+    stand_in["mcp.server.mcpserver"].Image = object
+    stand_in["mcp.server.mcpserver"].MCPServer = object
+    stand_in["mcp.server.mcpserver.exceptions"].ToolError = Exception
+    with mock.patch.dict(sys.modules, stand_in):
+        spec = importlib.util.spec_from_file_location("mcp_server_under_test", SERVER_SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return module
+
+
+class ShutdownTest(unittest.TestCase):
+    """How mcp_server.py closes when SIGTERM comes during a call: no wait
+    without bound for the call, which holds the lock (no mcp package)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = load_server()
+
+    def test_close_once_the_lock_is_free(self):
+        lock = threading.Lock()
+        done = []
+        self.server.shut(lock, lambda: done.append(("close", lock.locked())), lambda: done.append("force"))
+        self.assertEqual(done, [("close", True)])
+        self.assertFalse(lock.locked())
+
+    def test_close_after_the_call_returns(self):
+        lock = threading.Lock()
+        lock.acquire()
+        threading.Timer(0.1, lock.release).start()
+        done = []
+        self.server.shut(lock, lambda: done.append("close"), lambda: done.append("force"), wait=5)
+        self.assertEqual(done, ["close"])
+
+    def test_force_when_a_call_holds_on(self):
+        lock = threading.Lock()
+        held, release = threading.Event(), threading.Event()
+
+        def call():
+            with lock:
+                held.set()
+                release.wait(10)
+        caller = threading.Thread(target=call)
+        caller.start()
+        self.addCleanup(caller.join)
+        self.addCleanup(release.set)
+        held.wait(5)
+        done = []
+        started = time.monotonic()
+        self.server.shut(lock, lambda: done.append("close"), lambda: done.append("force"), wait=0.2)
+        self.assertEqual(done, ["force"])
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_terminate(self):
+        host = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.server.terminate(host, grace=5)
+        self.assertIsNotNone(host.returncode)
+
+    @unittest.skipIf(sys.platform == "win32", "SIGTERM cannot be ignored on Windows")
+    def test_terminate_kills_a_host_that_stays(self):
+        code = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(1, flush=True); time.sleep(60)"
+        host = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE)
+        self.addCleanup(host.stdout.close)
+        host.stdout.readline()   # its SIGTERM handler is set
+        self.server.terminate(host, grace=0.2)
+        self.assertEqual(host.returncode, -signal.SIGKILL)
+
+
 def field(obj, snake, camel):
     """A result's field: mcp 2 names it in snake case, mcp 1 in camel case."""
     return getattr(obj, snake) if hasattr(obj, snake) else getattr(obj, camel)
@@ -291,6 +368,37 @@ class McpServerTest(unittest.TestCase):
         self.assertEqual(field(shot.content[0], "mime_type", "mimeType"), "image/png")
         self.assertEqual(base64.b64decode(shot.content[0].data), data)
         self.assertEqual(server.calls[2:], [("GameGUI.click", {"selector": "#Nothing"}), ("GameGUI.screenshot", {})])
+
+    @unittest.skipIf(sys.platform == "win32", "SIGTERM is TerminateProcess on Windows")
+    def test_sigterm_during_a_call(self):
+        # stdin stays open and the call's reply comes late: the server
+        # exits once CLOSE_WAIT has passed all the same
+        server = FakeServer().start()
+        self.addCleanup(server.stop)
+        server.delay["GameGUI.key"] = 30
+        process = subprocess.Popen([sys.executable, SERVER_SCRIPT, "--url", server.url], stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.stdin.close)
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+
+        def send(message):
+            process.stdin.write(json.dumps(dict(message, jsonrpc="2.0")) + "\n")
+            process.stdin.flush()
+        send({"id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}})
+        self.assertIn('"id":1', process.stdout.readline())
+        send({"method": "notifications/initialized"})
+        send({"id": 2, "method": "tools/call", "params": {"name": "press_key", "arguments": {"name": "RETURN"}}})
+        deadline = time.monotonic() + 10
+        while ("GameGUI.key", {"name": "RETURN"}) not in server.calls and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertIn(("GameGUI.key", {"name": "RETURN"}), server.calls)
+        started = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        # CLOSE_WAIT (5 s), then close() waits up to 1 s for the server's close frame
+        self.assertEqual(process.wait(15), 0)
+        self.assertLess(time.monotonic() - started, 8)
 
     async def session(self, url, errlog):
         from mcp import ClientSession, StdioServerParameters

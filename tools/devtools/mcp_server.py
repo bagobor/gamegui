@@ -8,7 +8,10 @@ inspects and drives a running GUI with the calls a test makes.
 --url connects to a host that runs (guitest --devtools 9223 prints its
 address). --launch starts the command after -- with launch(), in the
 current directory, and asks it to exit when the server exits (stdin closed,
-or SIGTERM). The tools are gamegui_devtools/mcp_tools.py's: snapshot,
+or SIGTERM). On SIGTERM the server waits CLOSE_WAIT seconds at most for a
+call in flight; past that it closes the connection anyway, or with
+--launch terminates the host, and then exits. The tools are
+gamegui_devtools/mcp_tools.py's: snapshot,
 click, type_text, press_key, wait_for, get_property, set_property,
 evaluate, screenshot (a PNG image), set_time and step. A call that fails
 comes back as a tool error with the server's message. The server does not
@@ -32,12 +35,16 @@ server's own messages go to stderr, and launch() reads the host's output.
 """
 
 import argparse
+import functools
 import inspect
+import os
 import signal
+import subprocess
 import sys
 import threading
 
 from gamegui_devtools import GameGUIError, connect, launch, mcp_tools
+from gamegui_devtools.launch import EXIT_GRACE
 
 try:
     from mcp.server.mcpserver import Image, MCPServer
@@ -49,32 +56,71 @@ except ModuleNotFoundError as e:
     from mcp.server.fastmcp import FastMCP as MCPServer, Image
     from mcp.server.fastmcp.exceptions import ToolError
 
+# how long a SIGTERM waits for a call in flight before it closes anyway
+CLOSE_WAIT = 5.0
+
 
 def main(args: list) -> None:
     options, command = parse(args)
-    # SIGTERM ends the server as a closed stdin does, so a launched host exits too
+    # mcp 2 runs each call on a worker thread: one at a time on the
+    # connection, and close() too, since SIGTERM can come during a call
+    lock = threading.Lock()
+    # a SIGTERM while launch() waits for the host: launch() stops it
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(0))
     try:
         if options.launch:
             app = launch(command)
-            ui, close = app.ui, app.close
+            # with a call holding the connection, end the host without it
+            ui, close, force = app.ui, app.close, functools.partial(terminate, app.process)
             print("mcp_server.py: launched %s, DevTools at %s" % (command[0], app.url), file=sys.stderr)
         else:
             ui = connect(options.url)
-            close = ui.close
+            close = force = ui.close
     except (OSError, RuntimeError, ValueError, GameGUIError) as e:
         sys.exit("mcp_server.py: %s%s" % ("" if options.launch else options.url + ": ", e))
-    # mcp 2 runs each call on a worker thread: one at a time on the
-    # connection, and close() too, since SIGTERM can come during a call
-    lock = threading.Lock()
+    signal.signal(signal.SIGTERM, lambda signum, frame: stop(lock, close, force))
     try:
         server = MCPServer("gamegui", instructions=mcp_tools.INSTRUCTIONS)
         for tool in mcp_tools.TOOLS:
             server.add_tool(bind(tool, ui, lock), name=tool.__name__, description=inspect.getdoc(tool))
         server.run("stdio")
     finally:
-        with lock:
+        shut(lock, close, force)
+
+
+def shut(lock, close, force, wait: float = CLOSE_WAIT) -> None:
+    """close() under lock once no call holds it; force() instead when a
+    call still holds it after wait seconds. A call waits for its reply up
+    to the client's timeout (30 s), and a wait for its frames on top."""
+    if lock.acquire(timeout=wait):
+        try:
             close()
+        finally:
+            lock.release()
+    else:
+        force()
+
+
+def stop(lock, close, force) -> None:
+    """SIGTERM once connected: shut(), then exit at once. A SystemExit
+    would not end the server: the mcp package's shutdown waits for stdin
+    to close and for the call in flight to return."""
+    try:
+        shut(lock, close, force)
+    finally:
+        sys.stderr.flush()
+        os._exit(0)
+
+
+def terminate(process: subprocess.Popen, grace: float = EXIT_GRACE) -> None:
+    """Ends a launched host without its connection, which a call holds:
+    SIGTERM, then SIGKILL after grace seconds."""
+    process.terminate()
+    try:
+        process.wait(grace)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def parse(args: list):
