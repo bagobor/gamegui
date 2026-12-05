@@ -218,7 +218,6 @@ namespace gui
 				.reg("Height", &WindowBase::getLayoutHeight, &WindowBase::setLayoutHeight, "layout=yes;help=fit, grow, <n>, <n>% or auto")
 				.reg("LayoutIgnore", &WindowBase::getLayoutIgnore, &WindowBase::setLayoutIgnore, "layout=yes")
 				.reg("ChildAlign", &WindowBase::getChildAlignFlags, &WindowBase::setChildAlignFlags, "layout=yes;help=left, right or hcenter with top, bottom or vcenter")
-				.reg("TabStop", &WindowBase::isTabStop, &WindowBase::setTabStop)
 				.reg("TextOutlineColor", &WindowBase::getTextOutlineColor, &WindowBase::setTextOutlineColor, "help=red green blue alpha, each 0..1")
 				.reg("TextOutlineWidth", &WindowBase::getTextOutlineWidth, &WindowBase::setTextOutlineWidth, "min=0")
 				.reg("TextGlowColor", &WindowBase::getTextGlowColor, &WindowBase::setTextGlowColor, "help=red green blue alpha, each 0..1")

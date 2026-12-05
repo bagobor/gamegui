@@ -571,11 +571,13 @@ if(GAMEGUI_BUILD_TESTS)
 	add_test(NAME transition_test COMMAND transition_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(property_table_test tests/property_table_test.cpp)
+	gamegui_warnings(property_table_test)
 	target_include_directories(property_table_test PRIVATE src/guilib)
 	target_link_libraries(property_table_test PRIVATE guilib)
 	add_test(NAME property_table_test COMMAND property_table_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(states_test tests/states_test.cpp)
+	gamegui_warnings(states_test)
 	target_include_directories(states_test PRIVATE src/guilib)
 	target_link_libraries(states_test PRIVATE guilib)
 	add_test(NAME states_test COMMAND states_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
