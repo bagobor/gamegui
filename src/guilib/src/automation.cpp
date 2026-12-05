@@ -10,6 +10,12 @@ namespace gui
 Automation::Automation(System& sys)
 	: m_system(sys)
 {
+	if (m_system.automation())
+	{
+		m_system.logEvent(log::error, "Automation: this system already has one attached; "
+			"the new one stays detached and hears nothing");
+		return;
+	}
 	m_system.attachAutomation(this);
 }
 

@@ -30,6 +30,11 @@ namespace gui
 	/// the system it is given and detaches when destroyed, so it must not
 	/// outlive that system.
 	///
+	/// One Automation per System. A second one made while another is
+	/// attached logs an error and stays detached: its hooks never fire, so
+	/// its listeners hear nothing and window() keeps answering for the ids
+	/// it gave out even after their windows are destroyed.
+	///
 	/// Node ids: each window gets an id the first time nodeId() sees it,
 	/// stable until the window is destroyed and never reused. Ids start at
 	/// 2; kDocumentId (1) is the document node above the root window.

@@ -2,13 +2,14 @@
 // id the first time automation sees it, stable while it lives and never
 // reused; a destroyed window's id resolves to nothing. Tree listeners hear
 // every window joining or leaving a parent and every window destroyed. A
-// system with no automation attached calls nothing.
+// system with no automation attached calls nothing, and takes one only.
 // Arguments: the bin/data directory, then the tests/data directory.
 
 #include "guilib.h"
 #include "src/automation.h"
 #include "test_support.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -20,29 +21,6 @@ namespace
 {
 	std::string g_root;
 	std::string g_testRoot;
-
-	// bin/data, with the layouts under automation/ read from tests/data
-	struct TestDataFilesystem : DiskFilesystem
-	{
-		using DiskFilesystem::DiskFilesystem;
-
-		std::string load_text(const std::string& filename) override
-		{
-			if (filename.compare(0, 11, "automation/") == 0)
-			{
-				std::string out;
-				FILE* fp = fopen((g_testRoot + filename).c_str(), "rb");
-				if (!fp) return out;
-				char buffer[4096];
-				size_t n;
-				while ((n = fread(buffer, 1, sizeof(buffer), fp)) > 0)
-					out.append(buffer, n);
-				fclose(fp);
-				return out;
-			}
-			return DiskFilesystem::load_text(filename);
-		}
-	};
 
 	struct Fixture
 	{
@@ -58,7 +36,8 @@ namespace
 		gui::WindowBase* edit = nullptr;
 
 		Fixture()
-			: fs(std::make_shared<TestDataFilesystem>(g_root))
+			// bin/data, with the layouts under automation/ read from tests/data
+			: fs(std::make_shared<TestDataFilesystem>(g_root, g_testRoot, "automation/"))
 			, renderer(device, fs)
 			, system(renderer, "default", nullptr, log)
 			, root(system.getRootWindow())
@@ -106,6 +85,25 @@ namespace
 		void destroyed(gui::WindowBase& wnd) override
 		{
 			events.push_back("destroyed " + wnd.getName());
+		}
+	};
+
+	// Notes, for each window destroyed, whether the system still had the
+	// focus on it at that moment.
+	struct FocusProbe : gui::TreeObserver
+	{
+		explicit FocusProbe(gui::System& s) : sys(s) {}
+
+		gui::System& sys;
+		std::vector<std::string> focusedWhenDestroyed;
+
+		void childAdded(gui::WindowBase& /*parent*/, gui::WindowBase& /*child*/, size_t /*index*/) override {}
+		void childRemoved(gui::WindowBase& /*parent*/, gui::WindowBase& /*child*/) override {}
+
+		void destroyed(gui::WindowBase& wnd) override
+		{
+			if (sys.getWindowWithFocus() == &wnd)
+				focusedWhenDestroyed.push_back(wnd.getName());
 		}
 	};
 
@@ -191,6 +189,70 @@ namespace
 		CHECK(rec.events.empty(), "observer: a removed listener hears nothing");
 	}
 
+	void test_destroying_a_subtree()
+	{
+		Fixture fx;
+		if (!fx.load()) return;
+		gui::Automation automation(fx.system);
+		RecordingObserver rec;
+		automation.addTreeListener(&rec);
+
+		const int panelId = automation.nodeId(*fx.panel);
+		const int editId = automation.nodeId(*fx.edit);
+		destroy(fx.panel);
+		// the panel leaves its parent, then goes; its child goes with it and
+		// reports no removal from the panel
+		const std::vector<std::string> expected = { "removed Frame Panel", "destroyed Panel", "destroyed Edit" };
+		if (!CHECK(rec.events == expected, "subtree: removed from the parent, then the window, then its child destroyed"))
+			print_events(rec.events);
+		CHECK(std::find(rec.events.begin(), rec.events.end(), "removed Panel Edit") == rec.events.end(),
+			"subtree: the child reports no removal from the destroyed window");
+		CHECK(automation.window(panelId) == nullptr && automation.window(editId) == nullptr,
+			"subtree: both ids resolve to null");
+	}
+
+	void test_focus_seen_while_destroyed()
+	{
+		Fixture fx;
+		if (!fx.load()) return;
+		gui::Automation automation(fx.system);
+		FocusProbe probe(fx.system);
+		automation.addTreeListener(&probe);
+
+		fx.edit->setInputFocus(true);
+		if (!CHECK(fx.system.getWindowWithFocus() == fx.edit, "focus: the edit box takes the focus")) return;
+		destroy(fx.edit);
+		const std::vector<std::string> expected = { "Edit" };
+		CHECK(probe.focusedWhenDestroyed == expected, "focus: a listener sees the destroyed window still focused");
+		CHECK(fx.system.getWindowWithFocus() == nullptr, "focus: and the system drops it afterwards");
+	}
+
+	void test_second_automation_stays_detached()
+	{
+		Fixture fx;
+		if (!fx.load()) return;
+		gui::Automation first(fx.system);
+		RecordingObserver firstRec;
+		first.addTreeListener(&firstRec);
+		{
+			gui::Automation second(fx.system);
+			CHECK(fx.system.automation() == &first, "one per system: the first stays attached");
+			CHECK(fx.log.errors.size() == 1, "one per system: the second logs an error");
+
+			RecordingObserver secondRec;
+			second.addTreeListener(&secondRec);
+			const int id = second.nodeId(*fx.button);
+			CHECK(second.window(id) == fx.button, "one per system: the second's window() answers for its ids");
+			fx.system.createWindow(fx.panel, "Quiet", "Label");
+			CHECK(secondRec.events.empty(), "one per system: the second's listeners hear nothing");
+			CHECK(firstRec.events.size() == 1, "one per system: the first's listeners still hear");
+		}
+		CHECK(fx.system.automation() == &first, "one per system: destroying the second leaves the first attached");
+		fx.system.createWindow(fx.panel, "Loud", "Label");
+		CHECK(firstRec.events.size() == 2, "one per system: and the first still hears");
+		fx.log.errors.clear();
+	}
+
 	void test_detached_system_calls_nothing()
 	{
 		Fixture fx;
@@ -233,6 +295,9 @@ int main(int argc, char** argv)
 	test_node_ids_stable_and_unique();
 	test_ids_not_reused_after_destroy();
 	test_observer_sees_add_remove_destroy();
+	test_destroying_a_subtree();
+	test_focus_seen_while_destroyed();
+	test_second_automation_stays_detached();
 	test_detached_system_calls_nothing();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);

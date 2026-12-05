@@ -420,10 +420,9 @@ namespace gui
 		// a child added or removed changes this window's layout
 		void onChildAdd(node_ptr& node) override;
 		void onChildRemove(node_ptr& node) override;
-		// tell the system's automation, when one is attached; a class that
-		// overrides these must call them
-		void onChildAdded(WindowBase& child, size_t index) override;
-		void onChildRemoved(WindowBase& child) override;
+		// tell the system's automation, when one is attached
+		void onChildAdded(WindowBase& child, size_t index) final;
+		void onChildRemoved(WindowBase& child) final;
 
 	private:
 		// render(), or the cached quads: see draw()
