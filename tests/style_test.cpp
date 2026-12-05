@@ -383,6 +383,104 @@ namespace
 	}
 }
 
+namespace
+{
+	gui::WindowBase* find(gui::WindowBase& from, const char* path)
+	{
+		gui::WindowBase* w = &from;
+		std::string rest = path;
+		while (w && !rest.empty())
+		{
+			const std::size_t slash = rest.find('/');
+			const std::string name = rest.substr(0, slash);
+			rest = slash == std::string::npos ? std::string() : rest.substr(slash + 1);
+			w = w->child(name).get();
+		}
+		CHECK(w != nullptr, "finds the window");
+		return w;
+	}
+
+	void test_own_values()
+	{
+		namespace State = gui::State;
+		{
+			Fixture f;
+			f.add(rule("Button", "<Forecolor>1 0 0 1</Forecolor><Backcolor>0 0 1 1</Backcolor>")
+				+ rule("Button:hovered", "<Forecolor>0 0 1 1</Forecolor><Backcolor>1 1 1 1</Backcolor>")
+				+ rule(".title", "<Font>BigDefault</Font>")
+				+ rule("Label", "<Forecolor>1 0 0 1</Forecolor>"));
+			if (!CHECK(f.system.loadXml("guitest/styles/own.xml") != nullptr, "the layout loads")) return;
+			f.system.updateStyles();
+			gui::WindowBase& root = f.system.getRootWindow();
+
+			gui::WindowBase* own = find(root, "Own");
+			CHECK(f.shows(*own, "Forecolor", green), "an instance node's own value beats a stateless sheet rule");
+			own->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(f.shows(*own, "Forecolor", blue), "a :hovered rule wins over it while hovered");
+			own->setStateBits(State::Hovered, false);
+			f.system.updateStyles();
+			CHECK(f.shows(*own, "Forecolor", green), "and gives the own value back after");
+
+			CHECK(f.shows(*find(root, "Heading"), "Font", "BigDefault"), "a sheet beats a template's <Properties>");
+
+			gui::WindowBase* frame = find(root, "Frame");
+			gui::WindowBase* title = find(root, "Frame/Title");
+			CHECK(frame->getClasses() == "dialog framed", "the template's root class and the instance's add up");
+			CHECK(title->hasClass("big") && f.shows(*title, "Forecolor", green),
+				"an instance node naming a template child gives it a class and an own value a stateless rule leaves");
+
+			gui::WindowBase* local = find(root, "Local");
+			CHECK(f.shows(*local, "Backcolor", green), "a local stateless <Style> beats a sheet's stateless rule");
+			CHECK(f.shows(*local, "TextGlowSize", "4"), "a local :hovered style waits for the hover (4 is the default)");
+			local->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(f.shows(*local, "TextGlowSize", "7"), "and applies with it");
+			CHECK(f.shows(*local, "Backcolor", white), "a sheet's :hovered rule beats the local stateless one");
+			local->setStateBits(State::Hovered, false);
+			f.system.updateStyles();
+			CHECK(f.shows(*local, "TextGlowSize", "4") && f.shows(*local, "Backcolor", green), "the hover gone, both are back");
+
+			CHECK(find(root, "Classes")->getClasses() == "a b", "class=\"b a\" gives \"a b\"");
+		}
+		{
+			Fixture f;
+			f.add(rule("Button", "<Forecolor>1 0 0 1</Forecolor>") + rule("Button:hovered", "<Forecolor>0 0 1 1</Forecolor>"));
+			gui::WindowBase* b = f.make("Button");
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Forecolor", red), "styled");
+			b->setForeColor(gui::Color(1.f, 1.f, 0.f, 1.f));
+			b->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Forecolor", blue), "the hover shows over a direct write");
+			b->setStateBits(State::Hovered, false);
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Forecolor", "1 1 0 1"), "a direct write is the window's own: it comes back, not the sheet's value");
+		}
+		{
+			Fixture f;
+			f.add(rule("ProbeWindow:hovered", "<Level>0.5</Level>"));
+			ProbeWindow* p = f.probe();
+			p->level = 0.25f;
+			f.system.updateStyles();
+			p->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(p->level == 0.5f, "a property only a :hovered rule sets");
+			p->setStateBits(State::Hovered, false);
+			f.system.updateStyles();
+			CHECK(p->level == 0.25f, "returns to its base value");
+		}
+		{
+			Fixture f;
+			const std::size_t marks = f.system.styles().markOwnCount();
+			CHECK(f.system.loadXml("guitest/test.xml") != nullptr, "the gallery loads");
+			f.system.updateStyles();
+			CHECK(f.system.styles().markOwnCount() == marks && !find(f.system.getRootWindow(), "Animation")->hasStyleData(),
+				"with no sheet, no class and no <Style>, the loader marks nothing");
+		}
+	}
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2)
@@ -399,6 +497,7 @@ int main(int argc, char** argv)
 	test_selectors();
 	test_sheets();
 	test_cascade();
+	test_own_values();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

@@ -3,7 +3,7 @@
 // cursor is in the tree: window types under <Children>, a type's properties
 // under its <Properties>, and so on.
 
-const SECTIONS = ["Properties", "Events", "Children"];
+const SECTIONS = ["Properties", "Events", "Children", "Style"];
 
 // The schema lists names as strings, as objects with a name, or as the keys
 // of an object; all three read the same here.
@@ -40,7 +40,7 @@ export function layoutHints(schema) {
 			return ["Children", "Properties", "Events"];
 		if (parent === "Children")
 			return typeNames;
-		if (parent === "Properties")
+		if (parent === "Properties" || parent === "Style")
 			return properties(grandparent);
 		if (parent === "Events")
 			return events(grandparent);
@@ -78,12 +78,20 @@ export function layoutHints(schema) {
 			if (name === "file" && types[tag]) {
 				const own = types[tag].template;
 				list = [...new Set([own, ...names(schema.templates)].filter(Boolean))];
+			} else if (name === "state" && tag === "Style") {
+				// several states, a space apart: complete the last
+				const word = typed.match(/[\w]*$/)[0];
+				from = cursor.ch - word.length;
+				list = names(schema.styleStates);
 			}
 		} else if (attribute) {
 			const [, tag, typed] = attribute;
 			from = cursor.ch - typed.length;
 			if (types[tag]) {
-				list = ["name", "file"];
+				list = names(schema.windowAttributes || ["name", "file"]);
+				wrap = (name) => name + '=""';
+			} else if (tag === "Style") {
+				list = ["state"];
 				wrap = (name) => name + '=""';
 			}
 		} else if (text && inner.tagName == null) {

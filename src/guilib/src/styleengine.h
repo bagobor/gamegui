@@ -22,6 +22,7 @@ namespace gui
 	class System;
 	class WindowBase;
 	struct StyleData;
+	struct HeldProp;
 	struct MatchedRules;
 
 	class StyleEngine
@@ -59,6 +60,19 @@ namespace gui
 		std::size_t matchCount() const { return m_matchCount; }		///< MatchedRules built since the start
 		std::size_t resolveCount() const { return m_resolveCount; }	///< Resolved blocks built since the start
 		std::size_t generation() const { return m_generation; }		///< rises when sheets or variables change
+		std::size_t markOwnCount() const { return m_markOwnCount; }	///< markOwn() calls since the start
+
+		/// The window's own XML node set this property: stateless sheet rules
+		/// leave it alone. The loader calls it after init() has run.
+		void markOwn(WindowBase& wnd, const std::string& property);
+		/// A local declaration; states 0 for none. A stateless one is the
+		/// window's own value, as a setter call is: the later of the two
+		/// stands. False, with a warning, for a property the window lacks
+		/// or text it cannot read.
+		bool setLocalStyle(WindowBase& wnd, unsigned short states, const std::string& property, const std::string& text);
+		/// Drops the window's local declarations that have a state. Own
+		/// values stay.
+		void clearLocalStyles(WindowBase& wnd);
 
 		// for WindowBase: its classes live in its style data
 		static bool hasClass(const WindowBase& wnd, const std::string& name);
@@ -82,6 +96,9 @@ namespace gui
 		const std::vector<std::string>& typeChain(WindowBase& wnd);
 		std::shared_ptr<MatchedRules> match(WindowBase& wnd, const std::vector<std::string>& classes);
 		void resolveAndApply(WindowBase& wnd);
+		/// The held entry of a property, made with the field's value as
+		/// base and as last written when it is new.
+		HeldProp& hold(StyleData& d, WindowBase& wnd, PropId id);
 		/// Drops the window's style data when it holds nothing.
 		void release(WindowBase& wnd);
 		void changed();
@@ -104,5 +121,6 @@ namespace gui
 		std::size_t m_matchCount = 0;
 		std::size_t m_resolveCount = 0;
 		std::size_t m_generation = 0;
+		std::size_t m_markOwnCount = 0;
 	};
 }

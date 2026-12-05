@@ -83,6 +83,11 @@ namespace gui
 		void loadScheme(const std::string& scheme);
 
 		window_ptr createFromFile(const std::string& file, WindowVector& newWindows);
+		/// createFromFile for a window node's file= link: its nodes mark no
+		/// own values.
+		window_ptr createFromTemplate(const std::string& file, WindowVector& newWindows);
+		/// The node's class attribute, own values and <Style> children.
+		void loadWindowStyles(window_ptr wnd, xml::node& n);
 		window_ptr createWindow(window_ptr parent, xml::node& n, WindowVector& newWindows);
 		
 		void loadWindowProperties(window_ptr wnd, xml::node& n);
@@ -112,6 +117,7 @@ namespace gui
 		std::map<const Font*, std::string> m_fontSources;	// the .font file each font came from
 		FocusMark m_focusMark;
 		Easing m_transitionEasing = Easing::standard();
+		int m_templateDepth = 0;	// inside a file= link
 		typedef std::list<std::string> TypesList;
 		TypesList m_registeredTypes;
 

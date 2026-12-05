@@ -21,9 +21,16 @@ namespace gui
 
 	/// The winners for one state mask, sorted by property id, and the
 	/// transitions in force.
+	struct ResolvedValue
+	{
+		PropId id;
+		StyleValue value;
+		bool stateful;	// the winner needs a state: it applies over an own value
+	};
+
 	struct Resolved
 	{
-		std::vector<std::pair<PropId, StyleValue> > values;
+		std::vector<ResolvedValue> values;	// sorted by id
 		std::vector<TransitionSpec> transitions;
 	};
 
@@ -42,12 +49,22 @@ namespace gui
 		std::unordered_map<unsigned short, std::unique_ptr<Resolved> > resolved;	// by mask & mentioned
 	};
 
-	/// What the engine keeps of a property it wrote.
+	/// What the engine keeps of a property it wrote or the window owns.
 	struct HeldProp
 	{
 		PropId id = InvalidProp;
 		StyleValue base;		// the value before the engine first wrote
-		StyleValue written;		// the value the engine wrote last
+		StyleValue written;		// what the field read after the engine's last write
+		bool own = false;		// the window set it: stateless rules leave it
+		StyleValue ownValue;
+	};
+
+	/// A local declaration with a state.
+	struct LocalDecl
+	{
+		PropId id;
+		StyleValue value;
+		unsigned short states;
 	};
 
 	struct StyleData
@@ -58,6 +75,8 @@ namespace gui
 		std::shared_ptr<MatchedRules> shownOwner;
 		const Resolved* shown = nullptr;
 		std::vector<HeldProp> held;				// sorted by id
+		std::vector<LocalDecl> locals;			// in the order set
+		bool reapply = false;					// an own value changed: walk every held property
 	};
 
 	namespace
@@ -86,9 +105,19 @@ namespace gui
 			}
 		};
 
-		bool sameValue(const Resolved* block, std::size_t i, const StyleValue& v)
+		const ResolvedValue* findValue(const Resolved* block, PropId id)
 		{
-			return block && i < block->values.size() && block->values[i].second == v;
+			if (!block) return nullptr;
+			std::vector<ResolvedValue>::const_iterator it = std::lower_bound(block->values.begin(), block->values.end(), id,
+				[](const ResolvedValue& v, PropId i) { return v.id < i; });
+			return it != block->values.end() && it->id == id ? &*it : nullptr;
+		}
+
+		std::vector<HeldProp>::iterator findHeld(std::vector<HeldProp>& held, PropId id)
+		{
+			std::vector<HeldProp>::iterator it = std::lower_bound(held.begin(), held.end(), id,
+				[](const HeldProp& p, PropId i) { return p.id < i; });
+			return it != held.end() && it->id == id ? it : held.end();
 		}
 	}
 
@@ -256,7 +285,8 @@ namespace gui
 	void StyleEngine::release(WindowBase& wnd)
 	{
 		StyleData* d = wnd.m_style;
-		if (d && d->classes.empty() && !d->matched && !d->shown)
+		if (d && d->classes.empty() && !d->matched && !d->shown && d->locals.empty()
+			&& std::none_of(d->held.begin(), d->held.end(), [](const HeldProp& h) { return h.own; }))
 		{
 			delete d;
 			wnd.m_style = nullptr;
@@ -315,18 +345,25 @@ namespace gui
 				++sheetIndex;
 			}
 		}
-		if (found.empty())
+		// a window with local declarations has rules of its own: not shared
+		const std::vector<LocalDecl>* locals = wnd.m_style && !wnd.m_style->locals.empty() ? &wnd.m_style->locals : nullptr;
+		if (found.empty() && !locals)
 			return std::shared_ptr<MatchedRules>();
 
-		std::string key = chain.empty() ? std::string() : chain[0];
-		key += '\x1f';
-		for (const std::string& c : classes)
-			key += c + ' ';
-		if (namesMatter)
-			key += '\x1f' + name;
-		std::weak_ptr<MatchedRules>& slot = m_matches[key];
-		if (std::shared_ptr<MatchedRules> shared = slot.lock())
-			return shared;
+		std::weak_ptr<MatchedRules> unshared;
+		std::weak_ptr<MatchedRules>* slot = &unshared;
+		if (!locals)
+		{
+			std::string key = chain.empty() ? std::string() : chain[0];
+			key += '\x1f';
+			for (const std::string& c : classes)
+				key += c + ' ';
+			if (namesMatter)
+				key += '\x1f' + name;
+			slot = &m_matches[key];
+			if (std::shared_ptr<MatchedRules> shared = slot->lock())
+				return shared;
+		}
 
 		std::shared_ptr<MatchedRules> m = std::make_shared<MatchedRules>();
 		++m_matchCount;
@@ -365,6 +402,21 @@ namespace gui
 				decls.push_back(std::make_pair(k, out));
 			}
 		}
+		if (locals)
+		{
+			// the top origin, above every layer
+			const unsigned layer = (unsigned)m_layers.size();
+			for (unsigned i = 0; i < locals->size(); ++i)
+			{
+				const LocalDecl& l = (*locals)[i];
+				m->mentioned = (unsigned short)(m->mentioned | l.states);
+				StyleDecl out;
+				out.id = l.id;
+				out.value = l.value;
+				out.states = l.states;
+				decls.push_back(std::make_pair(Key{ l.states, layer, 0, 0, i, 0 }, out));
+			}
+		}
 		std::stable_sort(decls.begin(), decls.end(),
 			[](const std::pair<Key, StyleDecl>& a, const std::pair<Key, StyleDecl>& b) { return a.first < b.first; });
 		std::stable_sort(transitions.begin(), transitions.end(),
@@ -374,7 +426,7 @@ namespace gui
 			m->decls.push_back(std::move(d.second));
 		for (std::pair<Key, MatchedRules::Transitions>& t : transitions)
 			m->transitions.push_back(std::move(t.second));
-		slot = m;
+		*slot = m;
 		return m;
 	}
 
@@ -391,72 +443,144 @@ namespace gui
 			{
 				slot.reset(new Resolved());
 				++m_resolveCount;
-				std::unordered_map<PropId, const StyleValue*> winners;
+				std::unordered_map<PropId, const StyleDecl*> winners;
 				for (const StyleDecl& decl : m.decls)
 					if ((decl.states & ~mask) == 0)
-						winners[decl.id] = &decl.value;
+						winners[decl.id] = &decl;
 				slot->values.reserve(winners.size());
-				for (const std::pair<const PropId, const StyleValue*>& w : winners)
-					slot->values.push_back(std::make_pair(w.first, *w.second));
+				for (const std::pair<const PropId, const StyleDecl*>& w : winners)
+					slot->values.push_back(ResolvedValue{ w.first, w.second->value, w.second->states != 0 });
 				std::sort(slot->values.begin(), slot->values.end(),
-					[](const std::pair<PropId, StyleValue>& a, const std::pair<PropId, StyleValue>& b) { return a.first < b.first; });
+					[](const ResolvedValue& a, const ResolvedValue& b) { return a.id < b.id; });
 				for (const MatchedRules::Transitions& t : m.transitions)
 					if ((t.states & ~mask) == 0)
 						slot->transitions.insert(slot->transitions.end(), t.specs.begin(), t.specs.end());
 			}
 			next = slot.get();
 		}
-		if (next == d.shown)
+		const bool all = d.reapply;
+		d.reapply = false;
+		if (next == d.shown && !all)
 			return;
 
-		// the old and the new block side by side, both sorted by id
 		const Resolved* old = d.shown;
 		std::shared_ptr<MatchedRules> oldOwner = d.shownOwner;	// keeps `old` alive to the end
 		d.shown = next;
 		d.shownOwner = d.matched;
+
+		// every property either block holds, and with `all` every one the
+		// window owns
+		std::vector<PropId> ids;
+		if (old) for (const ResolvedValue& v : old->values) ids.push_back(v.id);
+		if (next) for (const ResolvedValue& v : next->values) ids.push_back(v.id);
+		if (all) for (const HeldProp& h : d.held) if (h.own) ids.push_back(h.id);
+		std::sort(ids.begin(), ids.end());
+		ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+
 		PropertyTable& table = PropertyTable::instance();
-		const std::size_t oldCount = old ? old->values.size() : 0, newCount = next ? next->values.size() : 0;
-		std::size_t i = 0, j = 0;
-		while (i < oldCount || j < newCount)
+		for (PropId id : ids)
 		{
-			const PropId oldId = i < oldCount ? old->values[i].first : InvalidProp;
-			const PropId newId = j < newCount ? next->values[j].first : InvalidProp;
-			if (j < newCount && (i >= oldCount || newId <= oldId))
+			const ResolvedValue* o = findValue(old, id);
+			const ResolvedValue* n = findValue(next, id);
+			if (!all && o && n && o->stateful == n->stateful && o->value == n->value)
+				continue;
+			std::vector<HeldProp>::iterator h = findHeld(d.held, id);
+			if (!n && h == d.held.end())
+				continue;	// never written, nothing to give back
+			const BoundProp bound = table.bind(id, wnd);
+			StyleValue field;
+			const bool read = table.get(bound, field);
+			if (h == d.held.end())
+				h = d.held.insert(std::lower_bound(d.held.begin(), d.held.end(), id,
+					[](const HeldProp& p, PropId i) { return p.id < i; }), HeldProp{ id, field, field, false, StyleValue() });
+			else if (read && field != h->written)
 			{
-				const StyleValue& v = next->values[j].second;
-				const bool same = newId == oldId && sameValue(old, i, v);
-				if (newId == oldId) ++i;
-				++j;
-				if (same) continue;
-				// the first write keeps what the field held
-				std::vector<HeldProp>::iterator h = std::lower_bound(d.held.begin(), d.held.end(), newId,
-					[](const HeldProp& p, PropId id) { return p.id < id; });
-				const BoundProp bound = table.bind(newId, wnd);
-				if (h == d.held.end() || h->id != newId)
-				{
-					HeldProp p;
-					p.id = newId;
-					table.get(bound, p.base);
-					h = d.held.insert(h, p);
-				}
-				h->written = v;
-				table.set(bound, v);
+				// a direct write since the engine's last: the window's own
+				h->own = true;
+				h->ownValue = field;
 			}
-			else
-			{
-				// the property left the block: back to its earlier value
-				++i;
-				std::vector<HeldProp>::iterator h = std::lower_bound(d.held.begin(), d.held.end(), oldId,
-					[](const HeldProp& p, PropId id) { return p.id < id; });
-				if (h == d.held.end() || h->id != oldId)
-					continue;
-				const StyleValue base = h->base;
+
+			const StyleValue& target = n && (n->stateful || !h->own) ? n->value : h->own ? h->ownValue : h->base;
+			if (!read || field != target)
+				table.set(bound, target);
+			StyleValue back;
+			h->written = table.get(bound, back) ? back : target;
+			if (!n && !h->own)
 				d.held.erase(h);
-				table.set(table.bind(oldId, wnd), base);
-			}
 			if (wnd.m_style != &d)
 				return;	// a setter's handler destroyed the window's data
 		}
+	}
+
+	HeldProp& StyleEngine::hold(StyleData& d, WindowBase& wnd, PropId id)
+	{
+		std::vector<HeldProp>::iterator h = findHeld(d.held, id);
+		if (h != d.held.end())
+			return *h;
+		StyleValue field;
+		PropertyTable::instance().get(PropertyTable::instance().bind(id, wnd), field);
+		return *d.held.insert(std::lower_bound(d.held.begin(), d.held.end(), id,
+			[](const HeldProp& p, PropId i) { return p.id < i; }), HeldProp{ id, field, field, false, StyleValue() });
+	}
+
+	void StyleEngine::markOwn(WindowBase& wnd, const std::string& property)
+	{
+		++m_markOwnCount;
+		PropertyTable& table = PropertyTable::instance();
+		const PropId id = table.find(wnd, property);
+		if (id == InvalidProp) return;
+		StyleData& d = data(wnd);
+		HeldProp& h = hold(d, wnd, id);
+		StyleValue field;
+		if (!table.get(table.bind(id, wnd), field)) return;
+		h.own = true;
+		h.ownValue = field;
+		h.written = field;
+	}
+
+	bool StyleEngine::setLocalStyle(WindowBase& wnd, unsigned short states, const std::string& property, const std::string& text)
+	{
+		PropertyTable& table = PropertyTable::instance();
+		const PropId id = table.find(wnd, property);
+		StyleValue v;
+		if (id == InvalidProp || !table.parse(id, text, v))
+		{
+			m_system.logEvent(log::warning, "The window " + wnd.getName() + " has a <Style> it cannot use: "
+				+ (id == InvalidProp ? std::string(wnd.getType()) + " has no property " + property : property + " cannot read \"" + text + "\""));
+			return false;
+		}
+		StyleData& d = data(wnd);
+		if (states == 0)
+		{
+			// the window's own value, as a setter call would make it; a
+			// direct write before this one is overruled
+			HeldProp& h = hold(d, wnd, id);
+			StyleValue field;
+			if (table.get(table.bind(id, wnd), field))
+				h.written = field;
+			h.own = true;
+			h.ownValue = v;
+			d.reapply = true;
+			queue(wnd, false);
+			return true;
+		}
+		for (LocalDecl& l : d.locals)
+			if (l.id == id && l.states == states)
+			{
+				l.value = v;
+				queue(wnd, true);
+				return true;
+			}
+		d.locals.push_back(LocalDecl{ id, v, states });
+		queue(wnd, true);
+		return true;
+	}
+
+	void StyleEngine::clearLocalStyles(WindowBase& wnd)
+	{
+		if (!wnd.m_style || wnd.m_style->locals.empty()) return;
+		wnd.m_style->locals.clear();
+		queue(wnd, true);
 	}
 
 	bool StyleEngine::hasClass(const WindowBase& wnd, const std::string& name)

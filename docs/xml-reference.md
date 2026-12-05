@@ -262,6 +262,33 @@ many children.
   windows do not reorder themselves when clicked.
 - A fixed `Width` reads back from script as the bare number: `"fixed 120"` reads `"120"`.
 
+## Classes and local styles
+
+A window element may carry a `class` attribute, a space-separated list of names that a style
+sheet's `.name` selectors match. A template's root may have one too; the two lists add up.
+
+A window element may also hold `<Style>` children: declarations for this window alone, above every
+sheet. Each child of a `<Style>` names a property, as under `<Properties>`. The `state` attribute
+names the states the declarations need, all of them: `checked`, `focused`, `hovered`, `pressed`,
+`open`, `disabled`, `user1` to `user4`.
+
+```xml
+<Button name="Save" class="primary wide" file="base\button.xml">
+	<Properties>
+		<Text>Save</Text>
+	</Properties>
+	<Style state="hovered">
+		<TextGlowSize>6</TextGlowSize>
+	</Style>
+</Button>
+```
+
+A property set under the window's own `<Properties>` is the window's own value: a sheet's rule
+with no state leaves it alone, and a rule with a state shows over it and gives it back when the
+state goes. A `<Style>` with no `state` sets own values the same way. A template's `<Properties>`
+are defaults: every sheet beats them. Sheets that load after a layout do not know which of its
+values are its own, so load the sheets first.
+
 ## Events
 
 An event element holds a Luau chunk that runs when the event fires. Inside it, `this` is the window

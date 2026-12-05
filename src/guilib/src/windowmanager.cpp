@@ -8,6 +8,9 @@
 #include "window.h"
 #include "system.h"
 #include "memorystats.h"
+#include "propertytable.h"
+#include "states.h"
+#include "styleengine.h"
 
 #include <unordered_set>
 
@@ -470,7 +473,7 @@ window_ptr WindowManager::createWindow(window_ptr parent, xml::node& n, WindowVe
 		{
 			if(!link.empty())
 			{
-				wnd = createFromFile(link, newWindows);
+				wnd = createFromTemplate(link, newWindows);
 			}
 			else
 			{
@@ -510,7 +513,7 @@ window_ptr WindowManager::createWindow(window_ptr parent, xml::node& n, WindowVe
 		{
 			if(!link.empty())
 			{
-				wnd = createFromFile(link, newWindows);
+				wnd = createFromTemplate(link, newWindows);
 			}
 			else
 			{
@@ -530,6 +533,7 @@ window_ptr WindowManager::createWindow(window_ptr parent, xml::node& n, WindowVe
 		{
 			wnd->setName(name);
 			loadWindowProperties(wnd, n);
+			loadWindowStyles(wnd, n);
 		}
 		loadWindowEvents(wnd, n);
 
@@ -558,6 +562,59 @@ void WindowManager::loadWindowProperties(window_ptr wnd, xml::node& n)
 	// whatever the properties changed, the window renders afresh
 	wnd->invalidate();
 }
+window_ptr WindowManager::createFromTemplate(const std::string& file, WindowVector& newWindows)
+{
+	// a template's nodes set defaults, not the window's own values
+	++m_templateDepth;
+	window_ptr wnd = createFromFile(file, newWindows);
+	--m_templateDepth;
+	return wnd;
+}
+
+void WindowManager::loadWindowStyles(window_ptr wnd, xml::node& n)
+{
+	StyleEngine& styles = m_system.styles();
+	std::istringstream classes(n["class"].value());
+	std::string word;
+	while (classes >> word)
+		wnd->addClass(word);
+
+	xml::node properties = n("Properties");
+	if (m_templateDepth == 0 && !properties.empty() && (styles.generation() != 0 || wnd->hasStyleData()))
+	{
+		PropertyTable& table = PropertyTable::instance();
+		for (xml::node p = properties.first_child(); !p.empty(); p = p.next_sibling())
+			if (p.type() == xml::node_element && table.find(*wnd, p.name()) != InvalidProp)
+				styles.markOwn(*wnd, p.name());
+	}
+
+	for (xml::node style = n.first_child(); !style.empty(); style = style.next_sibling())
+	{
+		if (style.type() != xml::node_element || std::string(style.name()) != "Style")
+			continue;
+		unsigned short states = 0;
+		std::istringstream names(style["state"].value());
+		bool ok = true;
+		while (names >> word)
+		{
+			unsigned short bit = 0;
+			if (!parseStateName(word, bit))
+			{
+				m_system.logEvent(log::warning, "The window " + wnd->getName() + " has a <Style> for a state there is no such thing as: \""
+					+ word + "\". The states are checked, focused, hovered, pressed, open, disabled and user1 to user4.");
+				ok = false;
+				break;
+			}
+			states = (unsigned short)(states | bit);
+		}
+		if (!ok) continue;
+		for (xml::node d = style.first_child(); !d.empty(); d = d.next_sibling())
+			if (d.type() == xml::node_element)
+				styles.setLocalStyle(*wnd, states, d.name(), d.child_value());
+	}
+	styles.windowReady(*wnd);
+}
+
 void WindowManager::loadWindowEvents(window_ptr wnd, xml::node& n)
 {
 	xml::node events = n("Events");
