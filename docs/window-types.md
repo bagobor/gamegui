@@ -1045,6 +1045,12 @@ one for all four sides). They are described once in
 windows' existing getters and setters; a window of a type with none registered shows those of
 `WindowBase`.
 
+The text effects appear as their seven values, one row each, where the XML groups them into three
+elements: `TextOutlineColor` and `TextOutlineWidth`, `TextGlowColor` and `TextGlowSize`,
+`TextShadowColor`, `TextShadowOffset` (`x y`) and `TextShadowSoftness`. `ChildAlign` is written
+as in XML (`hcenter | vcenter`), and `TabStop` is a bool. `Align`, `Stick` and `Area` have no
+row.
+
 | Property | Value | Meaning |
 | --- | --- | --- |
 | `LabelWidth` | number, 0 or more | Width of the name column. Initially 110 |
@@ -1483,6 +1489,15 @@ handler that reacts to a choice. A click anywhere outside the menu hides it.
 round the items, Home and End to the first and last, Return and Space choose the selected item as
 a click does, Escape hides the menu. Other keys go where they went. In script `selected` is the
 index of the item the cursor or the arrows are on, -1 for none, and `itemCount` counts the items.
+
+**Scrolling.** A menu grows to fit its items. A script that gives it a shorter `area` gets a
+menu that shows as many whole items as fit and scrolls through the rest: the wheel moves three
+items a turn (only the sign of the delta counts), and the arrows, Home and End scroll to the item
+they select. A small arrow at the top or bottom right marks a side with more items;
+a click on it scrolls three items that way. `rowHeight`
+is one item's height, to size the area in whole items; `scroll` is the first item shown, and
+`visibleRows` counts the items shown. Set the area after adding the items: each item added
+makes the menu one row taller again.
 
 ```xml
 <root>

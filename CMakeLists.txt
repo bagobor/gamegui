@@ -196,9 +196,18 @@ FetchContent_Declare(clay
 # PropertyList control without changing the window classes.
 FetchContent_Declare(props
 	GIT_REPOSITORY https://github.com/bagobor/cpp-props-nonintrusive.git
-	GIT_TAG        e36e7338137486b97c3477485be4bc2e7aa8c396)
+	GIT_TAG        51268d6c5eda864ceed6247cd5de2f63a05e1b80)
 
-FetchContent_MakeAvailable(luau luabridge3 clay props)
+# UTF8-CPP (header only) converts between UTF-8 and UTF-16 and replaces bytes
+# that are not UTF-8. Its own CMake project adds install rules, so it is
+# skipped the same way as LuaBridge3's.
+FetchContent_Declare(utfcpp
+	GIT_REPOSITORY https://github.com/nemtrif/utfcpp.git
+	GIT_TAG        v5.0.0
+	GIT_SHALLOW    TRUE
+	SOURCE_SUBDIR  source/utf8)
+
+FetchContent_MakeAvailable(luau luabridge3 clay props utfcpp)
 
 # Skribidi lays text out: HarfBuzz shapes it (kerning, ligatures, marks,
 # complex scripts), SheenBidi orders mixed left-to-right and right-to-left
@@ -347,7 +356,6 @@ endfunction()
 file(GLOB GUILIB_SOURCES CONFIGURE_DEPENDS
 	src/guilib/*.cpp src/guilib/*.h
 	src/guilib/src/*.cpp src/guilib/src/*.h
-	src/guilib/src/utf8/*.h
 	src/guilib/xml/*.cpp src/guilib/xml/*.h src/guilib/xml/*.inl)
 # clay_shim.c is the only file that includes clay.h. It is C: clay.h does not
 # compile as C++ below C++20, and guilib is C++17.
@@ -357,6 +365,8 @@ gamegui_warnings(guilib)
 target_include_directories(guilib
 	PUBLIC  src
 	PRIVATE src/guilib ${clay_SOURCE_DIR})
+# utils.cpp is the only file that includes utf8.h
+target_include_directories(guilib SYSTEM PRIVATE ${utfcpp_SOURCE_DIR}/source)
 set_source_files_properties(src/guilib/src/clay_shim.c PROPERTIES
 	SKIP_PRECOMPILE_HEADERS ON
 	COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
@@ -607,6 +617,18 @@ if(GAMEGUI_BUILD_TESTS)
 	target_include_directories(transition_test PRIVATE src/guilib)
 	target_link_libraries(transition_test PRIVATE guilib)
 	add_test(NAME transition_test COMMAND transition_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+	add_executable(property_table_test tests/property_table_test.cpp)
+	gamegui_warnings(property_table_test)
+	target_include_directories(property_table_test PRIVATE src/guilib)
+	target_link_libraries(property_table_test PRIVATE guilib)
+	add_test(NAME property_table_test COMMAND property_table_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+	add_executable(states_test tests/states_test.cpp)
+	gamegui_warnings(states_test)
+	target_include_directories(states_test PRIVATE src/guilib)
+	target_link_libraries(states_test PRIVATE guilib)
+	add_test(NAME states_test COMMAND states_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(draw_cache_test tests/draw_cache_test.cpp)
 	gamegui_warnings(draw_cache_test)

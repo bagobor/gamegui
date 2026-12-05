@@ -89,16 +89,43 @@ void WindowBase::setEnabled(bool enable)
 	if (m_enabled == enable)
 		return;
 	m_enabled = enable;
+	syncDisabledBits(m_parent && !m_parent->isEnabled());
 	invalidate();
-	if (enable)
+	if (!enable)
+	{
+		// what the window, or one inside it, was in the middle of ends here
+		WindowBase* focus = m_system.getWindowWithFocus();
+		if (focus && (focus == this || focus->isChildrenOf(this)))
+			m_system.queryInputFocus(nullptr);
+		WindowBase* capture = m_system.getCaptureWindow();
+		if (capture && (capture == this || capture->isChildrenOf(this)))
+			m_system.queryCaptureInput(nullptr);
+	}
+	// a disabled window takes no hover: the one under the cursor leaves it,
+	// or gets it back. The system looks the window up again: a handler
+	// above may have destroyed the one that was there.
+	m_system.refreshHover();
+}
+
+void WindowBase::syncDisabledBits(bool parentDisabled)
+{
+	const bool off = parentDisabled || !m_enabled;
+	// the windows inside already match this one's bit
+	if (hasState(State::Disabled) == off)
 		return;
-	// what the window, or one inside it, was in the middle of ends here
-	WindowBase* focus = m_system.getWindowWithFocus();
-	if (focus && (focus == this || focus->isChildrenOf(this)))
-		m_system.queryInputFocus(nullptr);
-	WindowBase* capture = m_system.getCaptureWindow();
-	if (capture && (capture == this || capture->isChildrenOf(this)))
-		m_system.queryCaptureInput(nullptr);
+	setStateBits(State::Disabled, off);
+	for (const node_ptr& child : m_children)
+		child->syncDisabledBits(off);
+}
+
+void WindowBase::onParentChange(WindowBase* /*old_parent*/)
+{
+	// put into a disabled window, or taken out of one
+	syncDisabledBits(m_parent && !m_parent->isEnabled());
+	// and the hover with it, once the window is in its new place: a window
+	// taken out runs no handler, as its parent may be going
+	if (m_parent)
+		m_system.refreshHover();
 }
 
 const std::string& WindowBase::getFocusLink(int direction) const
@@ -479,12 +506,43 @@ void WindowBase::setVisible(bool visible)
 	}
 }
 
+const char* stateName(unsigned short bit)
+{
+	static const char* const names[] = { "checked", "focused", "hovered", "pressed", "open", "disabled", "user1", "user2", "user3", "user4" };
+	for (int i = 0; i < 10; ++i)
+		if (bit == (1u << i))
+			return names[i];
+	return "";
+}
+
+bool parseStateName(const std::string& name, unsigned short& bit)
+{
+	std::string lower(name);
+	for (char& c : lower)
+		c = (char)tolower((unsigned char)c);
+	for (int i = 0; i < 10; ++i)
+	{
+		if (lower == stateName((unsigned short)(1u << i)))
+		{
+			bit = (unsigned short)(1u << i);
+			return true;
+		}
+	}
+	return false;
+}
+
+void WindowBase::setStateBits(unsigned short bits, bool on)
+{
+	m_stateMask = on ? (unsigned short)(m_stateMask | bits) : (unsigned short)(m_stateMask & ~bits);
+}
+
 void WindowBase::setInputFocus(bool query)
 {
 	const bool focus = query ? m_system.queryInputFocus(this) : true;
 	if (focus != m_focus)
 		invalidate();
 	m_focus = focus;
+	setStateBits(State::Focused, focus);
 }
 
 bool WindowBase::hitTest(const point& pt)
@@ -994,7 +1052,10 @@ void WindowBase::init(xml::node& node)
 
 	setting = node("Enabled");
 	if(!setting.empty())
+	{
 		m_enabled = StringToBool(setting.first_child().value());
+		syncDisabledBits(m_parent && !m_parent->isEnabled());
+	}
 
 	setting = node("Align");
 	if(!setting.empty())
