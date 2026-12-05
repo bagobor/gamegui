@@ -308,8 +308,8 @@ namespace
 
 	// automation/input.xml: a panel Root at 20 20 with a button Btn that
 	// counts its clicks in Clicks and its double clicks in Doubles, an edit
-	// box, a check box, a scroll pane and a hidden frame window Cover over
-	// the button.
+	// box, a check box, a scroll pane with a button Far out of its view and
+	// a hidden frame window Cover over the button.
 	struct InputFixture
 	{
 		CollectingLog log;
@@ -325,16 +325,21 @@ namespace
 		gui::Editbox* edit = nullptr;
 		gui::Checkbox* check = nullptr;
 		gui::ScrollPane* pane = nullptr;
+		gui::WindowBase* farButton = nullptr;
 		gui::WindowBase* cover = nullptr;
 
-		InputFixture()
+		/// originalPerViewport: GUI units per unit of the viewport the host's
+		/// events are in; 1 as most hosts set it, 0.5 for a viewport twice
+		/// the original size.
+		explicit InputFixture(float originalPerViewport = 1.f)
 			: fs(std::make_shared<TestDataFilesystem>(g_root, g_testRoot, "automation/"))
 			, renderer(device, fs)
 			, system(renderer, "default", nullptr, log)
 			, automation(system)
 		{
-			// as a host does: the pointer's positions are in GUI units
-			renderer.setOriginalSize(renderer.getViewportSize());
+			// as a host does: it gives the renderer the size the GUI is laid out in
+			const gui::Size viewport = renderer.getViewportSize();
+			renderer.setOriginalSize(gui::Size(viewport.width * originalPerViewport, viewport.height * originalPerViewport));
 			gui::event resized = {};
 			resized.type = gui::event_viewport_resize;
 			system.handle_event(resized);
@@ -357,8 +362,9 @@ namespace
 			edit = dynamic_cast<gui::Editbox*>(system.find("Root.Edit"));
 			check = dynamic_cast<gui::Checkbox*>(system.find("Root.Check"));
 			pane = dynamic_cast<gui::ScrollPane*>(system.find("Root.Pane"));
+			farButton = system.find("Root.Pane.Page.Far");
 			cover = system.find("Root.Cover");
-			return CHECK(root && btn && clicks && doubles && edit && check && pane && cover,
+			return CHECK(root && btn && clicks && doubles && edit && check && pane && farButton && cover,
 				"the input layout has its windows");
 		}
 	};
@@ -481,12 +487,86 @@ namespace
 		const gui::ActionResult result = fx.automation.click(on(fx.check, 6.f, 6.f));
 		CHECK(result.ok && fx.check->isChecked(), "click offset: a click 6 6 into the check box ticks it");
 
-		// an offset outside the window lands on another one
-		const gui::ActionResult outside = fx.automation.click(on(fx.check, 6.f, -50.f));
-		if (!CHECK(!outside.ok && outside.error.find("Root.Check is covered by ") == 0,
-				"click offset: an offset outside the window is refused"))
-			printf("  error: %s\n", outside.error.c_str());
+		// an offset outside the window is refused
+		expectError(fx.automation.click(on(fx.check, 6.f, -50.f)), "Root.Check is not under the point 36 70",
+			"click offset: an offset outside the window is refused");
 		CHECK(fx.check->isChecked(), "click offset: and changes nothing");
+	}
+
+	void test_click_ignored_fails()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		fx.btn->setIgnoreInputEvents(true);
+		expectError(fx.automation.click(on(fx.btn)), "Root.Btn ignores input", "click ignored: the error names the button");
+		fx.btn->setIgnoreInputEvents(false);
+		fx.root->setIgnoreInputEvents(true);
+		expectError(fx.automation.click(on(fx.btn)), "Root.Btn ignores input",
+			"click ignored: a panel that ignores input takes it from its button");
+		CHECK(fx.clicks->getText() == "0", "click ignored: nothing was clicked");
+	}
+
+	void test_click_out_of_view_fails()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		// the page's foot is below the pane's bottom edge
+		expectError(fx.automation.click(on(fx.farButton)), "Root.Pane.Page.Far is out of view",
+			"click out of view: a button scrolled out of the pane is refused");
+		expectError(fx.automation.move(on(fx.farButton)), "Root.Pane.Page.Far is out of view",
+			"click out of view: and so is a move onto it");
+
+		// scrolled into view, it takes the click
+		fx.pane->showDescendant(*fx.farButton);
+		const gui::ActionResult shown = fx.automation.click(on(fx.farButton));
+		if (!CHECK(shown.ok && fx.system.getWindowWithFocus() == fx.farButton, "click out of view: scrolled to, it is clicked"))
+			printf("  error: %s\n", shown.error.c_str());
+	}
+
+	// A host whose viewport is not the size the GUI is laid out in: the
+	// pointer must still land on the GUI point aimed at.
+	void test_scaled_host()
+	{
+		const float scales[] = { 0.5f, 2.f };
+		for (float scale : scales)
+		{
+			InputFixture fx(scale);
+			if (!fx.load()) return;
+			const std::string name = scale < 1.f ? "viewport twice the GUI: " : "viewport half the GUI: ";
+
+			const gui::ActionResult clicked = fx.automation.click(on(fx.btn));
+			const gui::point pointer = fx.system.getCursor().getPosition();
+			if (!CHECK(clicked.ok && pointer.x == 80.f && pointer.y == 44.f,
+					(name + "the pointer lands on the button's centre").c_str()))
+				printf("  ok: %s; error: %s; pointer at %g %g\n", clicked.ok ? "yes" : "no", clicked.error.c_str(),
+					static_cast<double>(pointer.x), static_cast<double>(pointer.y));
+			CHECK(fx.clicks->getText() == "1", (name + "and clicks it").c_str());
+
+			// a finger tapped on it clicks it too
+			fx.automation.touch(1, gui::touch_began, on(fx.btn));
+			fx.automation.touch(1, gui::touch_ended, on(fx.btn));
+			if (!CHECK(fx.clicks->getText() == "2", (name + "a tap clicks it").c_str()))
+				printf("  clicks: %s\n", fx.clicks->getText().c_str());
+
+			// a point target is in GUI units as well
+			fx.automation.move(at(36.f, 126.f));
+			const gui::point moved = fx.system.getCursor().getPosition();
+			CHECK(moved.x == 36.f && moved.y == 126.f, (name + "a point target lands on that point").c_str());
+		}
+	}
+
+	void test_no_screen_size()
+	{
+		// a host that gave the renderer no size, minimised for one
+		Fixture fx;
+		if (!fx.load()) return;
+		gui::Automation automation(fx.system);
+		fx.renderer.setOriginalSize(gui::Size(0.f, 0.f));
+		const std::string why = "no GUI units on the screen yet: the renderer's original size or viewport is empty";
+		expectError(automation.click(at(10.f, 10.f)), why, "no screen size: a click has nowhere to go");
+		expectError(automation.touch(0, gui::touch_began, on(fx.button)), why, "no screen size: nor has a finger");
 	}
 
 	void test_keys_and_text()
@@ -646,6 +726,10 @@ int main(int argc, char** argv)
 	test_click_disabled_fails();
 	test_click_covered_names_cover();
 	test_click_offset();
+	test_click_ignored_fails();
+	test_click_out_of_view_fails();
+	test_scaled_host();
+	test_no_screen_size();
 	test_keys_and_text();
 	test_double_click_count_2();
 	test_touch_scrolls();

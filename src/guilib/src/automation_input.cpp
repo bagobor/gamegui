@@ -11,6 +11,7 @@
 #include "window.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace gui
@@ -40,10 +41,25 @@ namespace
 		return button == button_left || button == button_middle || button == button_right;
 	}
 
-	// where a host's mouse can be: whole units, as mouse_move takes them
-	point wholeUnits(const point& pt)
+	// System reads a host's mouse and touch positions in its viewport's
+	// units and scales them into GUI units by the renderer's original size
+	// over the viewport (Cursor::getPosition). This is that scale, GUI units
+	// per host unit, worked out as Cursor works it out; 0 with no viewport.
+	point hostScale(System& sys)
 	{
-		return point(static_cast<float>(static_cast<int>(pt.x)), static_cast<float>(static_cast<int>(pt.y)));
+		Renderer& render = sys.getRenderer();
+		const RenderDevice::ViewPort& vp = render.renderDevice().getViewport();
+		if (vp.w == 0 || vp.h == 0)
+			return point(0.f, 0.f);
+		const Size& original = render.getOriginalSize();
+		return point(original.width / static_cast<float>(vp.w), original.height / static_cast<float>(vp.h));
+	}
+
+	std::string units(float value)
+	{
+		char text[32];
+		snprintf(text, sizeof(text), "%g", static_cast<double>(value));
+		return text;
 	}
 
 	void sendMouseMove(System& sys, const point& pt)
@@ -88,31 +104,68 @@ ActionResult Automation::actionable(const Target& target, const point& pt) const
 	if (!target.window)
 		return ActionResult();
 
-	const WindowBase& wnd = *target.window;
+	WindowBase& wnd = *target.window;
+	const WindowBase* root = &m_system.getRootWindow();
 	// a window out of the tree is not on the screen either
 	const WindowBase* top = &wnd;
 	while (top->getParent())
 		top = top->getParent();
-	if (!isShown(wnd) || top != &m_system.getRootWindow())
+	if (!isShown(wnd) || top != root)
 		return refused(pathOf(wnd) + " is hidden");
 	if (!wnd.isEnabled())
 		return refused(pathOf(wnd) + " is disabled");
 
+	// System::getTargetWindow passes by a window that ignores input, and
+	// everything in it
+	for (const WindowBase* w = &wnd; w != root; w = w->getParent())
+	{
+		if (w->getIgnoreInputEvents())
+			return refused(pathOf(wnd) + " ignores input");
+	}
+
+	// From here on hitTest fails only where the point is outside the
+	// window's area: outside the target's own, the point misses it;
+	// outside a window that holds it, a scroll pane for one, the target
+	// is cut off there.
+	if (!wnd.hitTest(pt))
+		return refused(pathOf(wnd) + " is not under the point " + units(pt.x) + " " + units(pt.y));
+	for (WindowBase* a = wnd.getParentConst(); a != root; a = a->getParentConst())
+	{
+		if (!a->hitTest(pt))
+			return refused(pathOf(wnd) + " is out of view");
+	}
+
+	// the point reaches the target unless a window on top takes it first;
+	// with no window there a press goes to the root window
 	WindowBase* hit = m_system.getTargetWindow(pt);
 	if (!hit)
-		return refused(pathOf(wnd) + " is not under the point "
-			+ std::to_string(static_cast<int>(pt.x)) + " " + std::to_string(static_cast<int>(pt.y)));
+		hit = &m_system.getRootWindow();
 	if (hit != &wnd && !hit->isChildrenOf(&wnd))
 		return refused(pathOf(wnd) + " is covered by " + pathOf(*hit));
 	return ActionResult();
 }
 
+ActionResult Automation::aim(const Target& target, point& host) const
+{
+	const point scale = hostScale(m_system);
+	if (!(scale.x > 0.f && scale.y > 0.f && std::isfinite(scale.x) && std::isfinite(scale.y)))
+		return refused("no GUI units on the screen yet: the renderer's original size or viewport is empty");
+
+	const point inGui = targetPoint(target);
+	host = point(inGui.x / scale.x, inGui.y / scale.y);
+	// A host's mouse is on whole units of its own, and so is the pointer a
+	// finger works; System scales that back. The check looks there.
+	const point landed(static_cast<float>(static_cast<int>(host.x)) * scale.x,
+		static_cast<float>(static_cast<int>(host.y)) * scale.y);
+	return actionable(target, landed);
+}
+
 ActionResult Automation::move(const Target& target)
 {
-	const point pt = wholeUnits(targetPoint(target));
-	const ActionResult checked = actionable(target, pt);
+	point host;
+	const ActionResult checked = aim(target, host);
 	if (checked.ok)
-		sendMouseMove(m_system, pt);
+		sendMouseMove(m_system, host);
 	return checked;
 }
 
@@ -220,18 +273,16 @@ ActionResult Automation::touch(int id, touch_phase phase, const Target& target)
 	if (code < touch_began || code > touch_cancelled)
 		return refused("unknown touch phase " + std::to_string(code));
 
-	// the finger goes where the target points; the pointer it works goes
-	// to whole units, and that is where the check looks
-	const point pt = targetPoint(target);
-	const ActionResult checked = actionable(target, wholeUnits(pt));
+	point host;
+	const ActionResult checked = aim(target, host);
 	if (!checked.ok)
 		return checked;
 
 	event e = makeEvent(event_touch);
 	e.touch.id = id;
 	e.touch.phase = code;
-	e.touch.x = pt.x;
-	e.touch.y = pt.y;
+	e.touch.x = host.x;
+	e.touch.y = host.y;
 	m_system.handle_event(e);
 	return checked;
 }

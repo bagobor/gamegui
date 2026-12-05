@@ -1,8 +1,9 @@
 <?xml version="1.0" ?>
 <!-- automation_test, input: a panel Root with a button that counts its
      clicks and double clicks in two labels, an edit box, a check box, a
-     scroll pane with a tall label in it, and a frame window Cover over the
-     button, hidden at first. -->
+     scroll pane with a tall label in it (a button Far at its foot, out of
+     the pane's view), and a frame window Cover over the button, hidden at
+     first. -->
 <root>
 	<Children>
 		<Panel name="Root" file="base\panel.xml">
@@ -53,6 +54,14 @@
 								<Area>0 0 180 600</Area>
 								<Text>A page taller than the pane.</Text>
 							</Properties>
+							<Children>
+								<Button name="Far" file="base\button.xml">
+									<Properties>
+										<Area>10 500 80 28</Area>
+										<Text>Far</Text>
+									</Properties>
+								</Button>
+							</Children>
 						</Label>
 					</Children>
 					<Events>

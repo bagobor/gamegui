@@ -97,21 +97,34 @@ namespace gui
 		/// The window's area in GUI units from the top left of the screen.
 		Rect screenBox(const WindowBase& wnd) const;
 
-		// Input, sent through System::handle_event as a host sends it. A
-		// window target is checked first: it must be in the root window's
-		// tree and visible, as must every window it is in; enabled; and the
-		// window a mouse press at the point would go to
-		// (System::getTargetWindow) must be it or one inside it. If not,
-		// nothing is sent and the result says why: "<path> is hidden",
-		// "<path> is disabled", "<path> is covered by <path of the window
-		// there>", or "<path> is not under the point <x> <y>" with no
-		// window there. A point target is not checked. The pointer goes to
-		// whole units, as a host's mouse does, and the check looks there.
-		// Positions go into the events unscaled: GUI units are the units a
-		// host's events use while the renderer's original size equals its
-		// viewport, as the hosts here set them. A call with an argument out
-		// of range (a mouse button, a click count, a touch phase or a pad
-		// code) is refused and sends nothing.
+		// Input, sent through System::handle_event as a host sends it.
+		//
+		// Targets are in GUI units, whatever the host. A host's mouse and
+		// touch positions are in its viewport's units, which System scales
+		// by the renderer's original size over the viewport; Automation
+		// undoes that scale before it sends a position, and puts the
+		// mouse on whole units of the host's, as a host's mouse is.
+		//
+		// A window target is checked first, where the pointer will land.
+		// If a check fails, nothing is sent and the result says why:
+		//   "<path> is hidden"       it, or a window it is in, is hidden,
+		//                            or it is out of the root window's tree
+		//   "<path> is disabled"     it, or a window it is in, is disabled
+		//   "<path> ignores input"   it, or a window it is in, has
+		//                            IgnoreInputEvents set
+		//   "<path> is not under the point <x> <y>"
+		//                            the point is outside it (an offset
+		//                            past its edge)
+		//   "<path> is out of view"  the point is outside a window it is in:
+		//                            scrolled or clipped out of sight
+		//   "<path> is covered by <path>"
+		//                            another window on top takes the point
+		//                            (System::getTargetWindow, as a mouse
+		//                            press goes)
+		// A point target is not checked. A call with an argument out of
+		// range (a mouse button, a click count, a touch phase or a pad
+		// code), or made while the renderer has no original size or
+		// viewport, is refused and sends nothing.
 
 		/// Moves the pointer to the target.
 		ActionResult move(const Target& target);
@@ -168,9 +181,12 @@ namespace gui
 
 		// Where a target points, before the pointer is put on whole units.
 		point targetPoint(const Target& target) const;
-		// The checks a window target must pass for input at pt; a point
-		// target passes.
+		// The checks a window target must pass for input at pt, in GUI
+		// units; a point target passes.
 		ActionResult actionable(const Target& target, const point& pt) const;
+		// The target's point in the host's units (host), checked where
+		// the system's pointer lands from there.
+		ActionResult aim(const Target& target, point& host) const;
 
 		System& m_system;
 
