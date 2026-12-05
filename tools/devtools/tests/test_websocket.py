@@ -1,4 +1,5 @@
 import socket
+import time
 import unittest
 from unittest import mock
 
@@ -126,6 +127,7 @@ class SocketTest(unittest.TestCase):
             self.ws.recv(5)
         self.assertIn("a frame of 67108865 bytes, more than the 67108864 this client takes", str(caught.exception))
         self.assertEqual(self.client_frame(), (True, CLOSE, (1002).to_bytes(2, "big")))
+        self.assert_failed()
 
     def test_a_frame_at_the_limit_is_awaited(self):
         self.server.sendall(bytes([0x81, 127]) + websocket.MAX_INBOUND.to_bytes(8, "big"))
@@ -141,6 +143,27 @@ class SocketTest(unittest.TestCase):
                 self.ws.recv(5)
         self.assertIn("a message of more than the 100 bytes this client takes", str(caught.exception))
         self.assertEqual(self.client_frame(), (True, CLOSE, (1002).to_bytes(2, "big")))
+        self.assert_failed()
+
+    def assert_failed(self):
+        """The client sent its close frame and dropped the socket: what
+        comes next fails at once, with no wait for the server."""
+        self.assertEqual(self.server.recv(65536), b"", "the client keeps the socket open")
+        start = time.monotonic()
+        with self.assertRaises(ConnectionClosed):
+            self.ws.recv(5)
+        with self.assertRaises(ConnectionClosed):
+            self.ws.send("anything")
+        self.assertLess(time.monotonic() - start, 1)
+
+    def test_fail_closes_the_connection(self):
+        error = self.ws.fail("the server sent a message that is no JSON object")
+        self.assertIsInstance(error, ProtocolError)
+        self.assertEqual(str(error), "the server sent a message that is no JSON object")
+        self.assertEqual(self.client_frame(), (True, CLOSE, (1002).to_bytes(2, "big")))
+        self.assert_failed()
+        # closing after a failure does nothing
+        self.ws.close()
 
     def test_message_over_the_server_limit_is_refused(self):
         with self.assertRaises(ValueError):

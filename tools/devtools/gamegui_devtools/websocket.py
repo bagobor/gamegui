@@ -3,7 +3,9 @@
 Enough for gamegui's DevTools server: ws:// URLs only, no extensions, text
 messages out, and in: fragments put back together, pings answered, a close
 frame echoed, a frame or message over MAX_INBOUND (64 MiB) refused with
-ProtocolError. The handshake sends Host as the URL names it
+ProtocolError. A ProtocolError fails the connection: the client sends a
+close frame and drops the socket, so later calls raise ConnectionClosed at
+once. The handshake sends Host as the URL names it
 (`127.0.0.1:<port>` for the address the server prints) and no Origin.
 
     ws = connect("ws://127.0.0.1:9223/0", timeout=30)
@@ -208,13 +210,26 @@ class WebSocket:
         self._closed_by_server = ConnectionClosed(message, code)
         raise self._closed_by_server
 
+    def fail(self, message: str) -> ProtocolError:
+        """Fails the connection: sends a close frame (1002, protocol error)
+        if it can, drops the socket without waiting for the server's, and
+        returns ProtocolError(message) for the caller to raise. What comes
+        next raises ConnectionClosed at once."""
+        if self._sock is not None:
+            if not self._close_sent and self._closed_by_server is None:
+                try:
+                    self._send_frame(CLOSE, (1002).to_bytes(2, "big"))
+                except OSError:
+                    pass   # TimeoutError and ConnectionError are OSErrors
+            self._sock.close()
+            self._sock = None
+        self._buf.clear()
+        self._fragments = None
+        self._fragment_size = 0
+        return ProtocolError(message)
+
     def _fail(self, what: str) -> ProtocolError:
-        if not self._close_sent and self._sock is not None:
-            try:
-                self._send_frame(CLOSE, (1002).to_bytes(2, "big"))
-            except OSError:
-                pass
-        return ProtocolError("WebSocket protocol error: " + what)
+        return self.fail("WebSocket protocol error: " + what)
 
     def _send_frame(self, opcode: int, payload: bytes) -> None:
         if self._sock is None:

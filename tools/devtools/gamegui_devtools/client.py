@@ -14,15 +14,20 @@ its reply. A target is a selector string, a Node (from find or query) or an
 Errors: a refused request raises GameGUIError(code, message) with the
 server's code and message; a failed expect() raises AssertionError with the
 server's detail; no reply in time raises TimeoutError, and a lost
-connection, or a message that is no JSON object, ConnectionError.
+connection, or a message that is no JSON object, ConnectionError. A message
+that is no JSON object fails the connection, and so does a broken WebSocket
+frame: the next call raises ConnectionError at once. A reply that comes
+after its request timed out is dropped.
 
 Messages: on connect the client enables the Runtime and Log domains, and
-keeps what they send in ui.messages, a list of Message(source, level, text):
+keeps what they send in ui.messages, a deque of Message(source, level, text):
 source "console" for a script's print (Runtime.consoleAPICalled, level
 "log"), "log" for what the GUI logs (Log.entryAdded: "verbose", "info",
 "warning" or "error"). An event handler's script error comes only through
 Log, so check ui.errors(), the messages of level "error". ui.events keeps
-every event the server sent, as {"method", "params"}, in order.
+the events the server sent, as {"method", "params"}, in order. Both keep
+the last HISTORY (10000) entries, or as many as the history argument of
+connect() or launch() says, so a long-lived client does not grow for ever.
 
 Screenshot references: expect_screenshot(name) compares with
 <root>/<platform>/<name>, where root is the references argument of
@@ -38,7 +43,7 @@ import json
 import os
 import platform
 import time
-from collections import namedtuple
+from collections import deque, namedtuple
 from typing import Callable
 
 from . import png
@@ -46,6 +51,8 @@ from . import websocket
 
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_REFERENCES = os.path.join("tests", "devtools", "references")
+# how many events and messages a GameGUI keeps
+HISTORY = 10000
 
 Message = namedtuple("Message", "source level text")
 
@@ -146,22 +153,22 @@ class GameGUI:
 
     timeout bounds each reply (waits and steps get their frames' time on
     top); detail, if given, returns text that a lost connection's or a
-    timeout's error adds to its message.
+    timeout's error adds to its message; history is how many events and
+    messages it keeps.
     """
 
     def __init__(self, ws: websocket.WebSocket, timeout: float = DEFAULT_TIMEOUT,
-                 references: str | None = None, detail: Callable[[], str] | None = None):
+                 references: str | None = None, detail: Callable[[], str] | None = None,
+                 history: int = HISTORY):
         self.timeout = timeout
         self.references = references
-        self.events: list[dict] = []
-        self.messages: list[Message] = []
+        self.events: deque[dict] = deque(maxlen=history)
+        self.messages: deque[Message] = deque(maxlen=history)
         self.exit_requested = False
         self.time = TimeControl(self)
         self._ws = ws
         self._detail = detail
         self._next_id = 1
-        # replies that came while another was awaited: none is dropped
-        self._replies: dict[int, dict] = {}
         try:
             self._request("Runtime.enable", {})
             self._request("Log.enable", {})
@@ -343,9 +350,10 @@ class GameGUI:
         missing reference is written, and the check fails so that someone
         reviews it. With GAMEGUI_UPDATE_REFERENCES=1 the check passes: a
         missing reference is written, and one whose pixels differ is written
-        over (one whose pixels match stays as it is, whatever its bytes). On
-        a mismatch <name>.actual.png and <name>.diff.png (the differing pixels
-        in red) go next to the reference, and the check fails.
+        over (one whose pixels match stays as it is, whatever its bytes). A
+        reference that png.decode() cannot read differs from any screenshot.
+        On a mismatch <name>.actual.png and <name>.diff.png (the differing
+        pixels in red) go next to the reference, and the check fails.
         """
         root = self.references or os.environ.get("GAMEGUI_REFERENCES") or DEFAULT_REFERENCES
         path = os.path.join(root, platform_name(), name)
@@ -361,10 +369,14 @@ class GameGUI:
             if not update:
                 raise AssertionError("%s: new reference written, review it" % path)
             return
-        with open(path, "rb") as f:
-            reference = png.decode(f.read())
         actual = png.decode(data)
-        same_size = (actual.width, actual.height) == (reference.width, reference.height)
+        reference = unreadable = None
+        with open(path, "rb") as f:
+            try:
+                reference = png.decode(f.read())
+            except ValueError as e:
+                unreadable = e   # it differs from any screenshot
+        same_size = reference is not None and (actual.width, actual.height) == (reference.width, reference.height)
         count, image = png.diff(reference, actual, tolerance) if same_size else (None, None)
         if count == 0 or update:
             if count != 0:
@@ -372,6 +384,9 @@ class GameGUI:
             _remove(actual_path, diff_path)
             return
         _write(actual_path, data)
+        if reference is None:
+            _remove(diff_path)
+            raise AssertionError("%s cannot be read (%s); see %s" % (path, unreadable, actual_path))
         if not same_size:
             _remove(diff_path)
             raise AssertionError("%s: the screenshot is %dx%d, the reference %dx%d; see %s"
@@ -406,19 +421,19 @@ class GameGUI:
         return reply.get("result", {})
 
     def _reply(self, msg_id: int, deadline: float) -> dict:
-        while msg_id not in self._replies:
+        while True:
             text = self._ws.recv(max(0.0, deadline - time.monotonic()))
             try:
                 message = json.loads(text)
             except ValueError:
                 message = None
             if not isinstance(message, dict):
-                raise websocket.ProtocolError("the server sent a message that is no JSON object: %.200r" % (text,))
-            if "id" in message:
-                self._replies[message["id"]] = message
-            else:
+                raise self._ws.fail("the server sent a message that is no JSON object: %.200r" % (text,))
+            if "id" not in message:
                 self._event(message)
-        return self._replies.pop(msg_id)
+            elif message["id"] == msg_id:
+                return message
+            # else the reply to a request that timed out: nobody awaits it
 
     def _event(self, event: dict) -> None:
         self.events.append(event)
@@ -466,11 +481,13 @@ class GameGUI:
         return params["selector"] if "selector" in params else "path:" + self.describe(target)["path"]
 
 
-def connect(url: str, timeout: float = DEFAULT_TIMEOUT, references: str | None = None) -> GameGUI:
+def connect(url: str, timeout: float = DEFAULT_TIMEOUT, references: str | None = None,
+            history: int = HISTORY) -> GameGUI:
     """Connects to a running host's DevTools address (ws://127.0.0.1:<port>/0).
     timeout bounds the connection and each reply; references is the root of
-    the screenshot references."""
-    return GameGUI(websocket.connect(url, timeout), timeout, references)
+    the screenshot references; history is how many events and messages the
+    GameGUI keeps."""
+    return GameGUI(websocket.connect(url, timeout), timeout, references, history=history)
 
 
 def platform_name() -> str:
