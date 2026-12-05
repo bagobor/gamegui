@@ -20,6 +20,7 @@ namespace gui
 	class Menu;
 	class WindowManager;
 	class Size;
+	class Automation;
 
 	enum sys_keys {
 		SHIFT	=	1,
@@ -232,8 +233,15 @@ namespace gui
 		void setTickClear() { m_tickClear = true; }
 
 		/// Called by a window that is being destroyed, so the system drops
-		/// every non-owning pointer it still holds to that window.
+		/// every non-owning pointer it still holds to that window. The
+		/// attached automation hears of it first.
 		void onWindowDestroyed(WindowBase* wnd);
+
+		/// The automation core its windows report tree changes to; null, the
+		/// default, for none. Automation's constructor attaches it and its
+		/// destructor detaches it.
+		void attachAutomation(Automation* a) { m_automation = a; }
+		Automation* automation() const { return m_automation; }
 
 		/// Batches the GUI for render(). Returns whether the frame may look
 		/// different from the last one: false when every window drew the
@@ -507,6 +515,8 @@ namespace gui
 #endif
 
 		log&	m_logger;
+
+		Automation*	m_automation = nullptr;
 
 		std::vector<WindowBase*>	m_tickedWnd;
 		std::vector<WindowBase*>	m_subscribeTickWnd;

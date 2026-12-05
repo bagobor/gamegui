@@ -1,0 +1,93 @@
+#include "stdafx.h"
+#include "automation.h"
+
+#include "system.h"
+#include "window.h"
+
+namespace gui
+{
+
+Automation::Automation(System& sys)
+	: m_system(sys)
+{
+	m_system.attachAutomation(this);
+}
+
+Automation::~Automation()
+{
+	if (m_system.automation() == this)
+		m_system.attachAutomation(nullptr);
+}
+
+int Automation::nodeId(WindowBase& wnd)
+{
+	auto found = m_ids.find(&wnd);
+	if (found != m_ids.end())
+		return found->second;
+
+	const int id = m_nextId++;
+	m_ids.emplace(&wnd, id);
+	m_windows.emplace(id, &wnd);
+	return id;
+}
+
+WindowBase* Automation::window(int id) const
+{
+	auto found = m_windows.find(id);
+	return found == m_windows.end() ? nullptr : found->second;
+}
+
+void Automation::addTreeListener(TreeObserver* listener)
+{
+	if (!listener || std::find(m_listeners.begin(), m_listeners.end(), listener) != m_listeners.end())
+		return;
+	m_listeners.push_back(listener);
+}
+
+void Automation::removeTreeListener(TreeObserver* listener)
+{
+	auto found = std::find(m_listeners.begin(), m_listeners.end(), listener);
+	if (found == m_listeners.end())
+		return;
+	if (m_notifying)
+		*found = nullptr;
+	else
+		m_listeners.erase(found);
+}
+
+template <class Call>
+void Automation::notify(Call call)
+{
+	// by index: a listener added meanwhile is appended and hears this too
+	++m_notifying;
+	for (size_t i = 0; i < m_listeners.size(); ++i)
+	{
+		if (m_listeners[i])
+			call(*m_listeners[i]);
+	}
+	if (--m_notifying == 0)
+		m_listeners.erase(std::remove(m_listeners.begin(), m_listeners.end(), nullptr), m_listeners.end());
+}
+
+void Automation::childAdded(WindowBase& parent, WindowBase& child, size_t index)
+{
+	notify([&](TreeObserver& l) { l.childAdded(parent, child, index); });
+}
+
+void Automation::childRemoved(WindowBase& parent, WindowBase& child)
+{
+	notify([&](TreeObserver& l) { l.childRemoved(parent, child); });
+}
+
+void Automation::destroyed(WindowBase& wnd)
+{
+	notify([&](TreeObserver& l) { l.destroyed(wnd); });
+
+	auto found = m_ids.find(&wnd);
+	if (found == m_ids.end())
+		return;
+	m_windows.erase(found->second);
+	m_ids.erase(found);
+}
+
+}

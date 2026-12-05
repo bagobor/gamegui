@@ -67,9 +67,12 @@ public:
 		{
 			node->resetParent();
 
-			m_children.insert(iwhere, node);
+			// insert() first: it invalidates every iterator, begin() included
+			const child_iter at = m_children.insert(iwhere, node);
+			const size_t index = static_cast<size_t>(at - m_children.begin());
 			onChildAdd(node);
 			node->setParent((T*)this);
+			onChildAdded(*node, index);
 		}
 	}
 
@@ -82,6 +85,7 @@ public:
 			m_children.erase(std::remove(m_children.begin(), m_children.end(), node), m_children.end());
 			onChildRemove(node);
 			node->setParent(nullptr);
+			onChildRemoved(*node);
 		}
 	}
 
@@ -195,6 +199,13 @@ protected:
 	virtual void onParentChange(T* /*old_parent*/)	{}
 	virtual void onChildAdd(node_ptr& /*node*/)	{}
 	virtual void onChildRemove(node_ptr& /*node*/) {}
+	/// After add() put child in the children, at index, and made this its
+	/// parent. Not called when add() changed nothing.
+	virtual void onChildAdded(T& /*child*/, size_t /*index*/) {}
+	/// After remove() took child out of the children and cleared its
+	/// parent. Not called when remove() changed nothing, nor for the
+	/// children a destroyed node drops.
+	virtual void onChildRemoved(T& /*child*/) {}
 
 protected:
 	std::string m_name;

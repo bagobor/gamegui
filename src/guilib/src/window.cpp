@@ -5,6 +5,7 @@
 #include "utils.h"
 #include "system.h"
 #include "windowmanager.h"
+#include "automation.h"
 
 #include "eventtypes.h"
 
@@ -393,6 +394,18 @@ void WindowBase::onChildRemove(node_ptr& /*node*/)
 {
 	invalidateLayout();
 	invalidate();
+}
+
+void WindowBase::onChildAdded(WindowBase& child, size_t index)
+{
+	if (Automation* automation = m_system.automation())
+		automation->childAdded(*this, child, index);
+}
+
+void WindowBase::onChildRemoved(WindowBase& child)
+{
+	if (Automation* automation = m_system.automation())
+		automation->childRemoved(*this, child);
 }
 
 void WindowBase::setArea(const Rect& rc) 

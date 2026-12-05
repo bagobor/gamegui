@@ -576,6 +576,13 @@ if(GAMEGUI_BUILD_TESTS)
 	target_link_libraries(draw_cache_test PRIVATE guilib)
 	add_test(NAME draw_cache_test COMMAND draw_cache_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
+	add_executable(automation_test tests/automation_test.cpp)
+	gamegui_warnings(automation_test)
+	target_include_directories(automation_test PRIVATE src/guilib)
+	target_link_libraries(automation_test PRIVATE guilib)
+	add_test(NAME automation_test COMMAND automation_test
+		${CMAKE_CURRENT_SOURCE_DIR}/bin/data ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
+
 	find_package(Threads REQUIRED)
 	add_executable(resource_manager_test tests/resource_manager_test.cpp)
 	gamegui_warnings(resource_manager_test)

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include "system.h"
 
+#include "automation.h"
 #include "renderer.h"
 #include "renderhelper.h"
 #include "utils.h"
@@ -98,6 +99,10 @@ System::~System(void)
 void System::onWindowDestroyed(WindowBase* wnd)
 {
 	if (!wnd) return;
+
+	// the automation first, while the system still holds its pointers
+	if (m_automation)
+		m_automation->destroyed(*wnd);
 
 	// No handlers are called here: the window is already half destroyed.
 	if (m_focusWindow == wnd) m_focusWindow = nullptr;

@@ -1,0 +1,79 @@
+#pragma once
+
+#include <cstddef>
+#include <unordered_map>
+#include <vector>
+
+namespace gui
+{
+	class System;
+	class WindowBase;
+
+	/// Told when a window joins or leaves a parent, or is destroyed.
+	class TreeObserver
+	{
+	public:
+		virtual ~TreeObserver() {}
+
+		/// child now has parent, and is its child number index.
+		virtual void childAdded(WindowBase& parent, WindowBase& child, size_t index) = 0;
+		/// child has left parent; it may join another or be destroyed next.
+		virtual void childRemoved(WindowBase& parent, WindowBase& child) = 0;
+		/// wnd is being destroyed: its derived parts are gone, and only its
+		/// address and name can still be used. A window destroyed with its
+		/// parent reports no childRemoved first.
+		virtual void destroyed(WindowBase& wnd) = 0;
+	};
+
+	/// The automation core: an in-process API to inspect and drive a GUI,
+	/// for the replay script and the DevTools server. It attaches itself to
+	/// the system it is given and detaches when destroyed, so it must not
+	/// outlive that system.
+	///
+	/// Node ids: each window gets an id the first time nodeId() sees it,
+	/// stable until the window is destroyed and never reused. Ids start at
+	/// 2; kDocumentId (1) is the document node above the root window.
+	///
+	/// Tree listeners hear every hook the system's windows report.
+	class Automation : public TreeObserver
+	{
+	public:
+		static constexpr int kDocumentId = 1;
+
+		explicit Automation(System& sys);
+		~Automation() override;
+		Automation(const Automation&) = delete;
+		Automation& operator=(const Automation&) = delete;
+
+		/// The window's id, given to it now if it has none.
+		int nodeId(WindowBase& wnd);
+		/// The window with this id; null for an id never given or a window
+		/// since destroyed.
+		WindowBase* window(int id) const;
+
+		/// listener hears every hook until removed. Adding one twice adds
+		/// it once; either call may come from inside a hook.
+		void addTreeListener(TreeObserver* listener);
+		void removeTreeListener(TreeObserver* listener);
+
+		// TreeObserver, called by the system's windows: passed on to the
+		// listeners. destroyed() drops the window's id after the listeners
+		// heard it, so they can still look the id up.
+		void childAdded(WindowBase& parent, WindowBase& child, size_t index) override;
+		void childRemoved(WindowBase& parent, WindowBase& child) override;
+		void destroyed(WindowBase& wnd) override;
+
+	private:
+		template <class Call> void notify(Call call);
+
+		System& m_system;
+
+		int m_nextId = kDocumentId + 1;
+		std::unordered_map<WindowBase*, int> m_ids;
+		std::unordered_map<int, WindowBase*> m_windows;
+
+		// a listener removed during notify() leaves a null slot until it ends
+		std::vector<TreeObserver*> m_listeners;
+		int m_notifying = 0;
+	};
+}
