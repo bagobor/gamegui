@@ -76,7 +76,8 @@ namespace gui
 	// marks), and one character at least. 'width' is how wide that is.
 	static size_t fitWord(Font& font, const std::string& text, size_t pos, size_t len, float room, float& width)
 	{
-		const std::wstring wide = UTF8ToUTF16(text.substr(pos, len));
+		const std::string word = text.substr(pos, len);
+		const std::wstring wide = UTF8ToUTF16(word);
 		const std::vector<bool> bounds = graphemeBounds(wide);
 		size_t fit = 0;
 		width = 0.f;
@@ -92,7 +93,7 @@ namespace gui
 			if (w > room)
 				break;
 		}
-		return UTF16ToUTF8(wide.substr(0, fit)).length();
+		return UTF8BytesForUTF16(word, fit);
 	}
 
 	MarkupBase::MarkupBase(System& sys, const std::string& name) :

@@ -23,6 +23,44 @@ namespace gui
 		return out;
 	}
 
+	namespace
+	{
+		// The character at 'it', which moves past it. Bytes that are not
+		// UTF-8 (Latin-1 text, a cut string) read as U+FFFD: one for each
+		// maximal part of a sequence (Unicode's rule), so an overlong form
+		// or an encoded surrogate reads as one U+FFFD per byte.
+		// (the vendored utf8::replace_invalid does not compile)
+		uint32_t nextLenient(std::string::const_iterator& it, std::string::const_iterator end)
+		{
+			std::string::const_iterator at = it;
+			try
+			{
+				const uint32_t cp = utf8::next(at, end);
+				it = at;
+				return cp;
+			}
+			catch (const utf8::exception&)
+			{
+			}
+			// skip the continuation bytes the lead allows, the second one
+			// in the lead's own range
+			const unsigned char lead = (unsigned char)*it;
+			size_t more = lead >= 0xF0 && lead <= 0xF4 ? 3 : lead >= 0xE0 && lead <= 0xEF ? 2 : lead >= 0xC2 && lead <= 0xDF ? 1 : 0;
+			const unsigned char lo = lead == 0xE0 ? 0xA0 : lead == 0xF0 ? 0x90 : 0x80;
+			const unsigned char hi = lead == 0xED ? 0x9F : lead == 0xF4 ? 0x8F : 0xBF;
+			at = it + 1;
+			for (bool second = true; more > 0 && at != end; --more, second = false)
+			{
+				const unsigned char c = (unsigned char)*at;
+				if (second ? (c < lo || c > hi) : (c & 0xC0) != 0x80)
+					break;
+				++at;
+			}
+			it = at;
+			return 0xFFFD;
+		}
+	}
+
 	void UTF8ToUTF16(const std::string& text, std::wstring& out)
 	{
 		out.clear();
@@ -34,35 +72,12 @@ namespace gui
 		}
 		catch (const utf8::exception&)
 		{
-			// a byte that is not UTF-8 (Latin-1 text, a cut string): show
-			// U+FFFD for it rather than throw out of setText
-			// (the vendored utf8::replace_invalid does not compile)
+			// a byte that is not UTF-8: show U+FFFD for it rather than
+			// throw out of setText
 			out.clear();
 			for (std::string::const_iterator it = text.begin(); it != text.end();)
 			{
-				std::string::const_iterator at = it;
-				uint32_t cp = 0xFFFD;
-				try { cp = utf8::next(at, text.end()); }
-				catch (const utf8::exception&)
-				{
-					// one U+FFFD for each maximal part of a sequence (Unicode's
-					// rule): skip the continuation bytes its lead allows, the
-					// second one in the lead's own range, so an overlong form
-					// or an encoded surrogate reads as one U+FFFD per byte
-					const unsigned char lead = (unsigned char)*it;
-					size_t more = lead >= 0xF0 && lead <= 0xF4 ? 3 : lead >= 0xE0 && lead <= 0xEF ? 2 : lead >= 0xC2 && lead <= 0xDF ? 1 : 0;
-					const unsigned char lo = lead == 0xE0 ? 0xA0 : lead == 0xF0 ? 0x90 : 0x80;
-					const unsigned char hi = lead == 0xED ? 0x9F : lead == 0xF4 ? 0x8F : 0xBF;
-					at = it + 1;
-					for (bool second = true; more > 0 && at != text.end(); --more, second = false)
-					{
-						const unsigned char c = (unsigned char)*at;
-						if (second ? (c < lo || c > hi) : (c & 0xC0) != 0x80)
-							break;
-						++at;
-					}
-				}
-				it = at;
+				const uint32_t cp = nextLenient(it, text.end());
 				if (cp > 0xFFFF)
 				{
 					out += (wchar_t)(0xD800 + ((cp - 0x10000) >> 10));
@@ -72,6 +87,15 @@ namespace gui
 					out += (wchar_t)cp;
 			}
 		}
+	}
+
+	size_t UTF8BytesForUTF16(const std::string& text, size_t units)
+	{
+		// read as UTF8ToUTF16 reads, counting the units each character makes
+		std::string::const_iterator it = text.begin();
+		for (size_t made = 0; made < units && it != text.end();)
+			made += nextLenient(it, text.end()) > 0xFFFF ? 2 : 1;
+		return static_cast<size_t>(it - text.begin());
 	}
 
 	// translate from UTF-16 to UTF-8
