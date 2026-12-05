@@ -510,7 +510,7 @@ bar:updateLayout()
 | `Thumb` | `progress` | read/write | Position along the track, 0–1 |
 | | `trackarea` | read/write | The track, a `Rect` |
 | | `getProgress()`, `setProgress(number)`, `getTrackarea()`, `setTrackarea(rect)` | methods | The same |
-| `KeyBinder`, `MarkupBase`, `MarkupText`, `ScrollThumb` | | | No members of their own. Markup text is set through `text` |
+| `KeyBinder`, `MarkupBase`, `MarkupText`, `ScrollThumb` | | | No members of their own. Markup text is set through `text`; a markup window keeps its text as UTF-8, so bytes that are not UTF-8 read back as U+FFFD (�) |
 
 Assigning `checked` changes the box without raising `On_StateChanged`.
 
