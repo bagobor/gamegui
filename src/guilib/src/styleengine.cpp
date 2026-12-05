@@ -48,7 +48,17 @@ namespace gui
 		};
 		std::vector<Transitions> transitions;	// in cascade order
 		unsigned short mentioned = 0;			// every state bit a rule needs
-		std::unordered_map<unsigned short, std::unique_ptr<Resolved> > resolved;	// by mask & mentioned
+		// by mask & mentioned; a few masks, looked up for every window
+		std::vector<std::pair<unsigned short, std::unique_ptr<Resolved> > > resolved;
+
+		std::unique_ptr<Resolved>& block(unsigned short mask)
+		{
+			for (std::pair<unsigned short, std::unique_ptr<Resolved> >& r : resolved)
+				if (r.first == mask)
+					return r.second;
+			resolved.emplace_back(mask, std::unique_ptr<Resolved>());
+			return resolved.back().second;
+		}
 	};
 
 	/// What the engine keeps of a property it wrote or the window owns.
@@ -59,6 +69,9 @@ namespace gui
 		StyleValue written;		// what the field read after the engine's last write
 		bool own = false;		// the window set it: stateless rules leave it
 		StyleValue ownValue;
+		// marked own at load and not read yet: the field holds the own value,
+		// which is also base and last written (see settle)
+		bool unread = false;
 	};
 
 	/// A local declaration with a state.
@@ -77,8 +90,16 @@ namespace gui
 		std::shared_ptr<MatchedRules> shownOwner;
 		const Resolved* shown = nullptr;
 		std::vector<HeldProp> held;				// sorted by id
+		// own values a layout set that no rule has reached yet: the field
+		// still shows each, so it needs no entry until the engine reads it
+		PropId pending[6];
+		unsigned char pendingCount = 0;
 		std::vector<LocalDecl> locals;			// in the order set
 		bool reapply = false;					// an own value changed: walk every held property
+		// the engine's list of windows with style data
+		WindowBase* owner = nullptr;
+		StyleData* prev = nullptr;
+		StyleData* next = nullptr;
 	};
 
 	namespace
@@ -115,11 +136,43 @@ namespace gui
 			return it != block->values.end() && it->id == id ? &*it : nullptr;
 		}
 
+		/// An unread entry takes the field's value now.
+		void settle(HeldProp& h, const StyleValue& field)
+		{
+			if (!h.unread) return;
+			h.base = field;
+			h.written = field;
+			h.ownValue = field;
+			h.unread = false;
+		}
+
 		std::vector<HeldProp>::iterator findHeld(std::vector<HeldProp>& held, PropId id)
 		{
 			std::vector<HeldProp>::iterator it = std::lower_bound(held.begin(), held.end(), id,
 				[](const HeldProp& p, PropId i) { return p.id < i; });
 			return it != held.end() && it->id == id ? it : held.end();
+		}
+
+		bool isPending(const StyleData& d, PropId id)
+		{
+			return std::find(d.pending, d.pending + d.pendingCount, id) != d.pending + d.pendingCount;
+		}
+
+		/// The window's entry for id; a pending own value becomes an unread one.
+		std::vector<HeldProp>::iterator findHeld(StyleData& d, PropId id)
+		{
+			PropId* const end = d.pending + d.pendingCount;
+			PropId* const p = std::find(d.pending, end, id);
+			if (p == end)
+				return findHeld(d.held, id);
+			std::copy(p + 1, end, p);
+			--d.pendingCount;
+			HeldProp fresh;
+			fresh.id = id;
+			fresh.own = true;
+			fresh.unread = true;
+			return d.held.insert(std::lower_bound(d.held.begin(), d.held.end(), id,
+				[](const HeldProp& h, PropId i) { return h.id < i; }), fresh);
 		}
 	}
 
@@ -205,8 +258,8 @@ namespace gui
 		++m_generation;
 		m_matches.clear();
 		// a window with no style data matched no rule: no variable reaches it
-		for (WindowBase* w : m_styled)
-			queue(*w, true);
+		for (StyleData* d = m_first; d; d = d->next)
+			queue(*d->owner, true);
 	}
 
 	bool StyleEngine::getVar(const std::string& name, std::string& text) const
@@ -225,17 +278,36 @@ namespace gui
 		queueTree(wnd);
 	}
 
+	namespace
+	{
+		const std::uint32_t SlotTag = 0x80000000u;
+	}
+
+	StyleEngine::Queued* StyleEngine::slot(WindowBase& wnd)
+	{
+		if (!wnd.m_styleSlot)
+			return nullptr;
+		std::vector<Queued>& in = (wnd.m_styleSlot & SlotTag) == m_queueTag ? m_queue : m_work;
+		return &in[(wnd.m_styleSlot & ~SlotTag) - 1];
+	}
+
+	bool StyleEngine::unqueue(WindowBase& wnd)
+	{
+		Queued* q = slot(wnd);
+		if (!q)
+			return false;
+		if ((wnd.m_styleSlot & SlotTag) == m_queueTag)
+			--m_pending;
+		const bool rematch = q->rematch;
+		q->wnd = nullptr;
+		wnd.m_styleSlot = 0;
+		return rematch;
+	}
+
 	void StyleEngine::windowDestroyed(WindowBase& wnd)
 	{
-		std::unordered_map<WindowBase*, std::size_t>::iterator q = m_queued.find(&wnd);
-		if (q != m_queued.end())
-		{
-			m_queue[q->second].wnd = nullptr;
-			m_queued.erase(q);
-		}
-		if (wnd.m_style) m_styled.erase(&wnd);
-		delete wnd.m_style;
-		wnd.m_style = nullptr;
+		unqueue(wnd);
+		drop(wnd);
 	}
 
 	void StyleEngine::classesChanged(WindowBase& wnd)
@@ -251,26 +323,28 @@ namespace gui
 
 	void StyleEngine::queue(WindowBase& wnd, bool rematch)
 	{
-		std::unordered_map<WindowBase*, std::size_t>::iterator q = m_queued.find(&wnd);
-		if (q != m_queued.end())
+		// a window the running pass has yet to reach is resolved by it
+		if (Queued* q = slot(wnd))
 		{
-			m_queue[q->second].rematch = m_queue[q->second].rematch || rematch;
+			q->rematch = q->rematch || rematch;
 			return;
 		}
-		m_queued[&wnd] = m_queue.size();
 		m_queue.push_back(Queued{ &wnd, rematch });
+		wnd.m_styleSlot = (std::uint32_t)m_queue.size() | m_queueTag;
+		++m_pending;
 	}
 
 	void StyleEngine::queueTree(WindowBase& wnd)
 	{
-		std::vector<WindowBase*> stack{ &wnd };
-		while (!stack.empty())
+		// the stack is kept for its capacity: nothing here calls out
+		m_walk.assign(1, &wnd);
+		while (!m_walk.empty())
 		{
-			WindowBase* w = stack.back();
-			stack.pop_back();
+			WindowBase* w = m_walk.back();
+			m_walk.pop_back();
 			queue(*w, true);
 			for (const window_ptr& c : w->getChildren())
-				stack.push_back(c.get());
+				m_walk.push_back(c.get());
 		}
 	}
 
@@ -281,16 +355,21 @@ namespace gui
 		const int maxPasses = 8;
 		for (int pass = 0; pass < maxPasses && !m_queue.empty(); ++pass)
 		{
-			std::vector<Queued> work;
-			work.swap(m_queue);
-			m_queued.clear();
-			for (const Queued& q : work)
+			// the queued windows keep their slots: the tags tell them apart
+			m_work.swap(m_queue);
+			m_queue.clear();
+			m_queueTag ^= SlotTag;
+			m_pending = 0;
+			for (std::size_t i = 0; i < m_work.size(); ++i)
 			{
-				if (!q.wnd) continue;	// destroyed since it was queued
+				const Queued q = m_work[i];
+				if (!q.wnd) continue;	// destroyed, or reset, since it was queued
 				WindowBase& wnd = *q.wnd;
-				// a setter's handler may take the window out of the tree:
-				// it stays alive until this window is done
-				std::shared_ptr<TreeNode<WindowBase> > keep = wnd.weak_from_this().lock();
+				wnd.m_styleSlot = 0;	// queued again from here on: the next pass
+				// a setter's handler may take the window out of the tree: the
+				// apply keeps it alive from its first write until this window
+				// is done
+				std::shared_ptr<void> keep;
 				if (q.rematch)
 				{
 					std::shared_ptr<MatchedRules> m = match(wnd, wnd.m_style ? wnd.m_style->classes : noClasses());
@@ -300,10 +379,11 @@ namespace gui
 				}
 				if (wnd.m_style)
 				{
-					resolveAndApply(wnd);
+					resolveAndApply(wnd, keep);
 					release(wnd);
 				}
 			}
+			m_work.clear();
 		}
 		m_flushing = false;
 	}
@@ -312,22 +392,33 @@ namespace gui
 	{
 		if (!wnd.m_style)
 		{
-			wnd.m_style = new StyleData();
-			m_styled.insert(&wnd);
+			StyleData* d = new StyleData();
+			d->owner = &wnd;
+			d->next = m_first;
+			if (m_first) m_first->prev = d;
+			m_first = d;
+			wnd.m_style = d;
 		}
 		return *wnd.m_style;
+	}
+
+	void StyleEngine::drop(WindowBase& wnd)
+	{
+		StyleData* d = wnd.m_style;
+		if (!d) return;
+		if (d->prev) d->prev->next = d->next;
+		else m_first = d->next;
+		if (d->next) d->next->prev = d->prev;
+		delete d;
+		wnd.m_style = nullptr;
 	}
 
 	void StyleEngine::release(WindowBase& wnd)
 	{
 		StyleData* d = wnd.m_style;
-		if (d && d->classes.empty() && !d->matched && !d->shown && d->locals.empty()
+		if (d && d->classes.empty() && !d->matched && !d->shown && d->locals.empty() && d->pendingCount == 0
 			&& std::none_of(d->held.begin(), d->held.end(), [](const HeldProp& h) { return h.own; }))
-		{
-			m_styled.erase(&wnd);
-			delete d;
-			wnd.m_style = nullptr;
-		}
+			drop(wnd);
 	}
 
 	const std::vector<std::string>& StyleEngine::typeChain(WindowBase& wnd)
@@ -391,30 +482,77 @@ namespace gui
 		return nullptr;
 	}
 
+	const StyleEngine::ClassOf& StyleEngine::classOf(WindowBase& wnd)
+	{
+		const std::type_info* type = &typeid(wnd);
+		std::unordered_map<const std::type_info*, ClassOf>::const_iterator it = m_classes.find(type);
+		if (it != m_classes.end())
+			return it->second;
+		// as windowProperties picks it
+		const props::class_info own = props::registry::type_of(typeid(wnd));
+		ClassOf c{ own ? own : props::registry::type_of<WindowBase>(), (bool)own };
+		return m_classes.emplace(type, c).first->second;
+	}
+
+	const void* StyleEngine::typeKey(WindowBase& wnd)
+	{
+		return classOf(wnd).cls.record();
+	}
+
+	props::object_ref StyleEngine::objectOf(WindowBase& wnd)
+	{
+		const ClassOf& c = classOf(wnd);
+		return c.exact ? c.cls.bind(dynamic_cast<void*>(&wnd)) : c.cls.bind(static_cast<void*>(&wnd));
+	}
+
 	std::shared_ptr<MatchedRules> StyleEngine::match(WindowBase& wnd, const std::vector<std::string>& classes)
 	{
-		const std::vector<std::string>& chain = typeChain(wnd);
-		const std::string& name = wnd.getName();
-		std::vector<Found> found;
-		const bool namesMatter = gather(wnd, classes, found);
 		// a window with local declarations has rules of its own: not shared
 		const std::vector<LocalDecl>* locals = wnd.m_style && !wnd.m_style->locals.empty() ? &wnd.m_style->locals : nullptr;
-		if (found.empty() && !locals)
-			return std::shared_ptr<MatchedRules>();
-
-		std::weak_ptr<MatchedRules> unshared;
-		std::weak_ptr<MatchedRules>* slot = &unshared;
+		MatchSlot* slot = nullptr;
 		if (!locals)
 		{
-			std::string key = chain.empty() ? std::string() : chain[0];
-			key += '\x1f';
+			// the windows of one class with the same classes match the same
+			// rules, unless a rule names one of them
+			const std::string& name = wnd.getName();
+			bool named = false;
+			if (!name.empty())
+				for (const Layer& l : m_layers)
+					for (const std::shared_ptr<StyleSheet>& sheet : l.sheets)
+						named = named || sheet->namesWindow(name);
+			const void* type = typeKey(wnd);
+			m_key.assign(reinterpret_cast<const char*>(&type), sizeof(type));
 			for (const std::string& c : classes)
-				key += c + ' ';
-			if (namesMatter)
-				key += '\x1f' + name;
-			slot = &m_matches[key];
-			if (std::shared_ptr<MatchedRules> shared = slot->lock())
-				return shared;
+			{
+				m_key += c;
+				m_key += ' ';
+			}
+			if (named)
+			{
+				m_key += '\x1f';
+				m_key += name;
+			}
+			std::unordered_map<std::string, MatchSlot>::iterator it = m_matches.find(m_key);
+			if (it == m_matches.end())
+			{
+				// windows hold their own match: dropping the cache only costs a rematch
+				if (m_matches.size() >= MatchCacheMax)
+					m_matches.clear();
+				it = m_matches.emplace(m_key, MatchSlot()).first;
+			}
+			slot = &it->second;	// a node: the reference outlives a rehash
+			if (slot->none)
+				return std::shared_ptr<MatchedRules>();
+			if (slot->rules)
+				return slot->rules;
+		}
+
+		std::vector<Found> found;
+		gather(wnd, classes, found);
+		if (found.empty() && !locals)
+		{
+			slot->none = true;
+			return std::shared_ptr<MatchedRules>();
 		}
 
 		std::shared_ptr<MatchedRules> m = std::make_shared<MatchedRules>();
@@ -479,11 +617,12 @@ namespace gui
 			m->decls.push_back(std::move(d.second));
 		for (std::pair<Key, MatchedRules::Transitions>& t : transitions)
 			m->transitions.push_back(std::move(t.second));
-		*slot = m;
+		if (slot)
+			slot->rules = m;
 		return m;
 	}
 
-	void StyleEngine::resolveAndApply(WindowBase& wnd, bool animate)
+	void StyleEngine::resolveAndApply(WindowBase& wnd, std::shared_ptr<void>& keep, bool animate)
 	{
 		StyleData& d = *wnd.m_style;
 		const Resolved* next = nullptr;
@@ -491,7 +630,7 @@ namespace gui
 		{
 			MatchedRules& m = *d.matched;
 			const unsigned short mask = (unsigned short)(wnd.getStateMask() & m.mentioned);
-			std::unique_ptr<Resolved>& slot = m.resolved[mask];
+			std::unique_ptr<Resolved>& slot = m.block(mask);
 			if (!slot)
 			{
 				slot.reset(new Resolved());
@@ -525,10 +664,20 @@ namespace gui
 		d.shownOwner = d.matched;
 
 		// every property either block holds, and with `all` every one the
-		// window owns
-		std::vector<PropId> ids;
+		// window owns; the list is kept for the next apply at this depth
+		struct Depth
+		{
+			std::size_t& depth;
+			explicit Depth(std::size_t& d) : depth(d) { ++depth; }
+			~Depth() { --depth; }
+		} depth(m_applyDepth);
+		if (m_idLists.size() < m_applyDepth)
+			m_idLists.emplace_back();
+		std::vector<PropId>& ids = m_idLists[m_applyDepth - 1];	// a deque: a deeper apply leaves it in place
+		ids.clear();
 		if (old) for (const ResolvedValue& v : old->values) ids.push_back(v.id);
 		if (next) for (const ResolvedValue& v : next->values) ids.push_back(v.id);
+		// a pending own value is on screen and no block has it: nothing to give back
 		if (all) for (const HeldProp& h : d.held) if (h.own) ids.push_back(h.id);
 		std::sort(ids.begin(), ids.end());
 		ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
@@ -538,6 +687,7 @@ namespace gui
 		const bool tracks = wnd.hasTracks();
 		// a change on a window seen in the last frame may animate
 		const bool onScreen = animate && wnd.m_lastDrawn != 0 && wnd.m_lastDrawn + 1 >= m_system.getDrawCount();
+		props::object_ref whole;	// bound once, when a property first needs it
 		for (PropId id : ids)
 		{
 			const ResolvedValue* o = findValue(old, id);
@@ -552,15 +702,19 @@ namespace gui
 				if (running && !animator.isStyleTrack(running))
 					continue;
 			}
-			std::vector<HeldProp>::iterator h = findHeld(d.held, id);
+			std::vector<HeldProp>::iterator h = findHeld(d, id);
 			if (!n && h == d.held.end())
 				continue;	// never written, nothing to give back
-			const BoundProp bound = table.bind(id, wnd);
+			if (!whole)
+				whole = objectOf(wnd);
+			const BoundProp bound = table.bind(id, whole);
 			StyleValue field;
 			const bool read = table.get(bound, field);
 			if (h == d.held.end())
 				h = d.held.insert(std::lower_bound(d.held.begin(), d.held.end(), id,
 					[](const HeldProp& p, PropId i) { return p.id < i; }), HeldProp{ id, field, field, false, StyleValue() });
+			else if (h->unread)
+				settle(*h, field);
 			else if (read && field != h->written)
 			{
 				// a direct write since the engine's last: the window's own
@@ -571,6 +725,8 @@ namespace gui
 			// a copy: the setter's handlers may change the held list
 			const StyleValue target = n && (n->stateful || !h->own) ? n->value : h->own ? h->ownValue : h->base;
 			const TransitionSpec* spec = onScreen && read && field != target ? covering(next, table.entry(id).name) : nullptr;
+			if (!keep)
+				keep = wnd.weak_from_this().lock();	// the writes may run handlers that destroy it
 			const bool animated = spec && animator.transition(wnd, id, target, *spec);
 			if (!animated)
 			{
@@ -581,7 +737,7 @@ namespace gui
 			}
 			if (wnd.m_style != &d || d.shown != next)
 				return;	// a setter's handler destroyed the window's data, or applied another block
-			h = findHeld(d.held, id);
+			h = findHeld(d, id);
 			if (h == d.held.end() || animated)
 				continue;	// a style track reports its own writes
 			StyleValue back;
@@ -611,6 +767,7 @@ namespace gui
 			StyleValue field;
 			if (PropertyTable::instance().get(PropertyTable::instance().bind(prop, wnd), field))
 			{
+				settle(h, field);
 				h.own = true;
 				h.ownValue = field;
 				h.written = field;
@@ -618,12 +775,15 @@ namespace gui
 			return;
 		}
 		// back to the styles: the next flush walks every property again
-		std::vector<HeldProp>::iterator h = findHeld(d.held, prop);
+		std::vector<HeldProp>::iterator h = findHeld(d, prop);
 		if (h != d.held.end())
 		{
 			StyleValue field;
 			if (PropertyTable::instance().get(PropertyTable::instance().bind(prop, wnd), field))
+			{
+				settle(*h, field);	// a restore gives the value the track started from
 				h->written = field;	// the restored value is no direct write
+			}
 		}
 		d.reapply = true;
 		queue(wnd, false);
@@ -632,14 +792,17 @@ namespace gui
 	void StyleEngine::styleWrote(WindowBase& wnd, PropId prop, const StyleValue& value)
 	{
 		if (!wnd.m_style) return;
-		std::vector<HeldProp>::iterator h = findHeld(wnd.m_style->held, prop);
+		std::vector<HeldProp>::iterator h = findHeld(*wnd.m_style, prop);
 		if (h != wnd.m_style->held.end())
+		{
+			settle(*h, value);
 			h->written = value;
+		}
 	}
 
 	HeldProp& StyleEngine::hold(StyleData& d, WindowBase& wnd, PropId id)
 	{
-		std::vector<HeldProp>::iterator h = findHeld(d.held, id);
+		std::vector<HeldProp>::iterator h = findHeld(d, id);
 		if (h != d.held.end())
 			return *h;
 		StyleValue field;
@@ -650,17 +813,66 @@ namespace gui
 
 	void StyleEngine::markOwn(WindowBase& wnd, const std::string& property)
 	{
-		++m_markOwnCount;
+		const PropId id = PropertyTable::instance().find(wnd, property);
+		if (id != InvalidProp)
+			markOwn(wnd, &id, 1);
+		else
+			++m_markOwnCount;
+	}
+
+	void StyleEngine::markOwn(WindowBase& wnd, const char* const* names, std::size_t count)
+	{
 		PropertyTable& table = PropertyTable::instance();
-		const PropId id = table.find(wnd, property);
-		if (id == InvalidProp) return;
+		const props::class_info type = classOf(wnd).cls;
+		PropId ids[16];
+		std::size_t found = 0;
+		for (std::size_t i = 0; i < count && found < 16; ++i)
+		{
+			const PropId id = table.find(type, names[i]);
+			if (id != InvalidProp)
+				ids[found++] = id;
+		}
+		if (found)
+			markOwn(wnd, ids, found);
+		if (count > 16)
+			markOwn(wnd, names + 16, count - 16);
+	}
+
+	void StyleEngine::markOwn(WindowBase& wnd, const PropId* ids, std::size_t count)
+	{
+		m_markOwnCount += count;
+		if (count == 0) return;
+		PropertyTable& table = PropertyTable::instance();
 		StyleData& d = data(wnd);
-		HeldProp& h = hold(d, wnd, id);
-		StyleValue field;
-		if (!table.get(table.bind(id, wnd), field)) return;
-		h.own = true;
-		h.ownValue = field;
-		h.written = field;
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			std::vector<HeldProp>::iterator h = std::lower_bound(d.held.begin(), d.held.end(), ids[i],
+				[](const HeldProp& p, PropId id) { return p.id < id; });
+			if (h == d.held.end() || h->id != ids[i])
+			{
+				if (isPending(d, ids[i]))
+					continue;
+				if (d.pendingCount < sizeof(d.pending) / sizeof(d.pending[0]))
+				{
+					d.pending[d.pendingCount++] = ids[i];
+					continue;
+				}
+				// the value is read when the engine first needs it
+				HeldProp fresh;
+				fresh.id = ids[i];
+				fresh.own = true;
+				fresh.unread = true;
+				d.held.insert(h, fresh);
+				continue;
+			}
+			StyleValue field;
+			if (!table.get(table.bind(ids[i], objectOf(wnd)), field))
+				continue;
+			h->own = true;
+			h->ownValue = field;
+			h->written = field;
+			h->unread = false;
+		}
 	}
 
 	bool StyleEngine::setLocalStyle(WindowBase& wnd, unsigned short states, const std::string& property, const std::string& text)
@@ -690,7 +902,10 @@ namespace gui
 			HeldProp& h = hold(d, wnd, id);
 			StyleValue field;
 			if (table.get(table.bind(id, wnd), field))
+			{
+				settle(h, field);
 				h.written = field;
+			}
 			h.own = true;
 			h.ownValue = v;
 			d.reapply = true;
@@ -719,7 +934,7 @@ namespace gui
 	void StyleEngine::resetStyles(WindowBase& wnd)
 	{
 		// a track's handler may take the window out of the tree
-		std::shared_ptr<TreeNode<WindowBase> > keep = wnd.weak_from_this().lock();
+		std::shared_ptr<void> keep = wnd.weak_from_this().lock();
 		if (wnd.hasTracks())
 		{
 			m_resetting = true;
@@ -727,15 +942,7 @@ namespace gui
 			m_resetting = false;
 		}
 		// what the queue owes the window is done here
-		bool rematch = false;
-		std::unordered_map<WindowBase*, std::size_t>::iterator q = m_queued.find(&wnd);
-		if (q != m_queued.end())
-		{
-			rematch = m_queue[q->second].rematch;
-			m_queue[q->second].wnd = nullptr;
-			m_queued.erase(q);
-		}
-		if (rematch)
+		if (unqueue(wnd))
 		{
 			std::shared_ptr<MatchedRules> m = match(wnd, classes(wnd));
 			if (m || wnd.m_style)
@@ -744,17 +951,19 @@ namespace gui
 		if (!wnd.m_style)
 			return;
 		wnd.m_style->reapply = true;
-		resolveAndApply(wnd, false);
+		resolveAndApply(wnd, keep, false);
 		release(wnd);
 	}
 
 	void StyleEngine::resetAll()
 	{
-		// a reset's handlers may destroy windows: each is looked up again
-		const std::vector<WindowBase*> all(m_styled.begin(), m_styled.end());
-		for (WindowBase* w : all)
-			if (m_styled.count(w))
-				resetStyles(*w);
+		// a reset's handlers may destroy windows: each is held weakly
+		std::vector<std::weak_ptr<TreeNode<WindowBase> > > all;
+		for (StyleData* d = m_first; d; d = d->next)
+			all.push_back(d->owner->weak_from_this());
+		for (const std::weak_ptr<TreeNode<WindowBase> >& w : all)
+			if (std::shared_ptr<TreeNode<WindowBase> > alive = w.lock())
+				resetStyles(static_cast<WindowBase&>(*alive));
 	}
 
 	namespace
@@ -881,9 +1090,9 @@ namespace gui
 		bool own = false;
 		if (d)
 		{
-			std::vector<HeldProp>::iterator h = findHeld(d->held, id);
+			std::vector<HeldProp>::iterator h = findHeld(*d, id);
 			// a direct write the next flush has not seen yet counts
-			own = h != d->held.end() && (h->own || (read && field != h->written));
+			own = h != d->held.end() && (h->own || (!h->unread && read && field != h->written));
 		}
 		const bool wins = !entries.empty() && (entries[0].first.states != 0 || !own);
 		if (m_system.animator().hasTracks() && m_system.animator().find(wnd, id))
@@ -908,7 +1117,7 @@ namespace gui
 		const ResolvedValue* n = findValue(d->shown, id);
 		std::vector<HeldProp>::const_iterator h = std::lower_bound(d->held.begin(), d->held.end(), id,
 			[](const HeldProp& p, PropId i) { return p.id < i; });
-		const bool own = h != d->held.end() && h->id == id && h->own;
+		const bool own = (h != d->held.end() && h->id == id && h->own) || isPending(*d, id);
 		if (n && (n->stateful || !own))
 			return StyleExplanation::Styled;
 		return own ? StyleExplanation::Own : StyleExplanation::Base;

@@ -88,6 +88,9 @@ namespace gui
 		/// An empty object for InvalidProp and for a window whose class
 		/// does not have the property.
 		BoundProp bind(PropId id, WindowBase& wnd) const;
+		/// The same with the window's object as windowProperties gives it,
+		/// for a caller that binds many properties of one window.
+		BoundProp bind(PropId id, const props::object_ref& whole) const;
 		bool get(const BoundProp& p, StyleValue& out) const;
 		/// Calls the property's setter. False for a read-only property, a
 		/// value of another kind, or text the property's type cannot read.

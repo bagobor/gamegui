@@ -67,6 +67,8 @@ namespace gui
 		/// part is never a candidate.
 		void candidates(const std::vector<std::string>& typeChain, const std::vector<std::string>& classes,
 			const std::string& name, std::vector<const StyleRule*>& out) const;
+		/// True when a rule names a window called this.
+		bool namesWindow(const std::string& name) const { return m_byName.count(name) != 0; }
 		/// True when a declaration's value is "$name".
 		bool usesVariable(const std::string& name) const { return m_variables.count(name) != 0; }
 

@@ -173,7 +173,7 @@ void System::onWindowDestroyed(WindowBase* wnd)
 		m_dirtyLayouts.erase(std::remove(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), wnd), m_dirtyLayouts.end());
 	if (wnd->hasTracks())
 		m_animator->forget(*wnd);
-	if (wnd->hasStyleData() || m_styles->pending())
+	if (wnd->hasStyleData() || wnd->styleQueued())
 		m_styles->windowDestroyed(*wnd);
 }
 

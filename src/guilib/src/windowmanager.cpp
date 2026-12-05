@@ -612,10 +612,20 @@ void WindowManager::loadWindowStyles(window_ptr wnd, xml::node& n)
 	xml::node properties = n("Properties");
 	if (m_templateDepth == 0 && !properties.empty() && (styles.generation() != 0 || wnd->hasStyleData()))
 	{
-		PropertyTable& table = PropertyTable::instance();
+		const char* names[16];
+		std::size_t count = 0;
 		for (xml::node p = properties.first_child(); !p.empty(); p = p.next_sibling())
-			if (p.type() == xml::node_element && table.find(*wnd, p.name()) != InvalidProp)
-				styles.markOwn(*wnd, p.name());
+		{
+			if (p.type() != xml::node_element)
+				continue;
+			names[count++] = p.name();
+			if (count == 16)
+			{
+				styles.markOwn(*wnd, names, count);
+				count = 0;
+			}
+		}
+		styles.markOwn(*wnd, names, count);
 	}
 
 	for (xml::node style = n.first_child(); !style.empty(); style = style.next_sibling())

@@ -347,6 +347,19 @@ namespace
 				f.make("Button")->addClass("a");
 			f.system.updateStyles();
 			CHECK(f.system.styles().matchCount() == matches + 1, "100 Buttons with the same classes share one match");
+
+			// a layout loaded again: its windows are new, their match is not
+			while (!f.system.getRootWindow().getChildren().empty())
+				f.system.getRootWindow().remove(f.system.getRootWindow().getChildren().front());
+			f.make("Button")->addClass("a");
+			f.system.updateStyles();
+			CHECK(f.system.styles().matchCount() == matches + 1, "a match outlives the windows that used it");
+
+			// a class for every window: the cache stays bounded
+			for (int i = 0; i < 5000; ++i)
+				f.make("Button")->addClass("k" + std::to_string(i));
+			f.system.updateStyles();
+			CHECK(f.system.styles().matchCacheSize() <= 4096, "the match cache keeps at most 4096 entries");
 		}
 		{
 			Fixture f;
@@ -782,6 +795,26 @@ namespace
 			f.system.updateStyles();
 			CHECK(remover.calls >= 1 && gone.expired(), "a window whose handler destroys it during the apply is gone");
 			CHECK(f.shows(*b, "Size", "50 50") && f.system.styles().pending() == 0, "the flush completes and the next window gets its values");
+		}
+		{
+			// the handler destroys a window queued after its own
+			Fixture f;
+			f.add(rule("Button:hovered", "<Size>50 50</Size>"));
+			gui::WindowBase* a = f.make("Button", "a");
+			gui::WindowBase* b = f.make("Button", "b");
+			gui::WindowBase* c = f.make("Button", "c");
+			std::weak_ptr<gui::WindowBase> gone = b->ptr();
+			struct Remover : gui::events::listener { int calls = 0; } remover;
+			gui::WindowBase* root = &f.system.getRootWindow();
+			remover.subscribe<gui::events::SizedEvent>([&remover, root, b](gui::events::SizedEvent) {
+				if (remover.calls++ == 0) root->remove(b->ptr());
+			}, a);
+			a->setStateBits(State::Hovered, true);
+			b->setStateBits(State::Hovered, true);
+			c->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(remover.calls >= 1 && gone.expired() && f.shows(*c, "Size", "50 50") && f.system.styles().pending() == 0,
+				"a window destroyed by an earlier window's handler is left out of the flush");
 		}
 		{
 			// a setter's handler that sets local styles on its own window

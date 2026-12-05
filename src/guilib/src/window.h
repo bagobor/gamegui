@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include "base.h"
 
@@ -176,6 +177,8 @@ namespace gui
 		/// True while the style engine keeps data for the window: it has a
 		/// class or a sheet's rule matches it.
 		bool hasStyleData() const { return m_style != nullptr; }
+		/// The style engine has the window in its queue.
+		bool styleQueued() const { return m_styleSlot != 0; }
 		/// Renames the window; a sheet's #name rules match it at the next
 		/// flush.
 		void setName(const std::string& name);
@@ -612,6 +615,7 @@ namespace gui
 		// null while every render-only property has its default
 		std::unique_ptr<RenderProps>	m_renderProps;
 		unsigned short	m_stateMask = 0;	// State bits
+		std::uint32_t	m_styleSlot = 0;	// the style engine's: 0, or where the window is in its queue
 		friend class StyleEngine;
 		StyleData*		m_style = nullptr;	// the style engine's; null for an unstyled window
 		// 0 enabled, 1 disabled: the window fades between the two
