@@ -203,8 +203,11 @@ namespace gui
 		/// a double click as a host that reports its own sends it: press,
 		/// release, mouse_dbclick, release.
 		ActionResult click(const Target& target, int button = button_left, int count = 1);
-		/// A mouse button going down, or up, where the pointer is.
-		ActionResult buttonDown(int button);
+		/// A mouse button going down, or up, where the pointer is. A press
+		/// with count 2 is the second press of a double click, as a host
+		/// that reports its own sends it: mouse_dbclick in place of the
+		/// press (click's count 2 sends the same).
+		ActionResult buttonDown(int button, int count = 1);
 		ActionResult buttonUp(int button);
 		/// The wheel turning where the pointer is: delta as mouse_wheel
 		/// takes it, below 0 to scroll down.

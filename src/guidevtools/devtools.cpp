@@ -1,10 +1,10 @@
 #include "devtools.h"
 
 #include "core.h"
+#include "domain_common.h"
 
 #include "guilib/src/system.h"
 
-#include <chrono>
 #include <iterator>
 #include <utility>
 
@@ -18,31 +18,6 @@ namespace
 {
 	// gamegui sets no version number; /json/version names this one.
 	const char* const kVersion = "dev";
-
-	// Log.entryAdded's level for a log level.
-	const char* entryLevel(log::level level)
-	{
-		switch (level)
-		{
-		case log::system:
-			return "verbose";
-		case log::warning:
-			return "warning";
-		case log::error:
-		case log::critical:
-			return "error";
-		case log::message:
-		case log::log_levels_num:
-			break;
-		}
-		return "info";
-	}
-
-	// Milliseconds since the epoch, as CDP's timestamps count them.
-	double nowMs()
-	{
-		return std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count();
-	}
 }
 
 Core::Core(System& sys, const DevToolsOptions& opts)
@@ -57,6 +32,12 @@ Core::Core(System& sys, const DevToolsOptions& opts)
 		m_automation = m_ownAutomation.get();
 	}
 	m_logListener = m_automation->addLogListener([this](log::level level, const std::string& text) { logged(level, text); });
+	// What a script prints reaches the Console. R20: a host that brings its
+	// own Lua state (ScriptSystem's externalState) keeps that state's own
+	// print, which never reaches the system, so its scripts' lines reach
+	// no client; only the print the script system installs in a state it
+	// made itself calls System::logPrint, and through it this listener.
+	m_printListener = m_automation->addPrintListener([this](const std::string& text) { printed(text); });
 	m_automation->addTreeListener(&m_dom);
 }
 
@@ -68,6 +49,7 @@ Core::~Core()
 	// each session's waits dropped and its lockstep given back
 	while (!m_sessions.empty())
 		close(m_sessions.begin()->first);
+	m_automation->removePrintListener(m_printListener);
 	m_automation->removeLogListener(m_logListener);
 }
 
@@ -122,12 +104,17 @@ std::string Core::socketAddress() const
 	std::string address = "127.0.0.1:" + std::to_string(port());
 	if (!m_options.token.empty())
 		address += "/" + m_options.token;
-	return address + "/0";
+	return address + "/" + kFrameId;
 }
 
 std::string Core::frontendUrl() const
 {
 	return DevTools::kFrontendUrlPrefix + socketAddress();
+}
+
+std::string Core::pageUrl() const
+{
+	return "gamegui://" + m_options.title;
 }
 
 std::string Core::httpGet(const std::string& path) const
@@ -139,10 +126,10 @@ std::string Core::httpGet(const std::string& path) const
 	if (path == base + "/json/list" || path == base + "/json")
 	{
 		const json target = {
-			{ "id", "0" },
+			{ "id", kFrameId },
 			{ "type", "page" },
 			{ "title", m_options.title },
-			{ "url", "gamegui://" + m_options.title },
+			{ "url", pageUrl() },
 			{ "webSocketDebuggerUrl", "ws://" + socketAddress() },
 			{ "devtoolsFrontendUrl", frontendUrl() },
 		};
@@ -264,6 +251,7 @@ void Core::close(int conn)
 	for (int id : session->waits)
 		m_automation->cancelWait(id);
 	overlayClosed(*this, *session);
+	inputClosed(*this, *session);
 
 	// Review Focus 2: a client that froze time and went leaves the GUI
 	// running, unless another connection still holds lockstep
@@ -406,17 +394,6 @@ void Core::setRealTime()
 	m_lockstepBySessions = false;
 	for (auto& entry : m_sessions)
 		entry.second->lockstep = false;
-}
-
-void Core::logged(log::level level, const std::string& message)
-{
-	const json entry = {
-		{ "source", "other" },
-		{ "level", entryLevel(level) },
-		{ "text", message },
-		{ "timestamp", nowMs() },
-	};
-	emit("Log", "Log.entryAdded", json{ { "entry", entry } });
 }
 
 }

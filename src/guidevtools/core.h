@@ -69,6 +69,12 @@ namespace gui::devtools
 	/// another asked too, and the highlight it set goes. (domain_overlay.cpp)
 	void overlayClosed(Core& core, Session& session);
 
+	/// A connection closed: the fingers it holds down are taken away
+	/// (touch_cancelled), so that the system hears them end and takes the
+	/// next finger, and the keys it sent down go up, so that no modifier
+	/// stays held for the user. (domain_input.cpp)
+	void inputClosed(Core& core, Session& session);
+
 	class Core
 	{
 	public:
@@ -93,6 +99,9 @@ namespace gui::devtools
 		/// "127.0.0.1:<port>/0", or "127.0.0.1:<port>/<token>/0"
 		std::string socketAddress() const;
 		std::string frontendUrl() const;
+		/// "gamegui://<title>": the target's URL in /json/list, the page's
+		/// frame's, and the origin of its execution context.
+		std::string pageUrl() const;
 		std::string httpGet(const std::string& path) const;
 		void update();
 
@@ -141,6 +150,11 @@ namespace gui::devtools
 
 		DomEvents& dom() { return m_dom; }
 
+		/// Lives as long as this Core: a callback that may come after it is
+		/// gone (a host's frame) holds this and does nothing once it
+		/// expired.
+		std::weak_ptr<void> lifetime() const { return m_alive; }
+
 		/// GameGUI.exit asks the host to quit with code;
 		/// DevTools::exitRequested reads it.
 		void requestExit(int code);
@@ -152,13 +166,18 @@ namespace gui::devtools
 		void close(int conn);
 		void pump(Session& session);
 		void sendText(int conn, const std::string& text);
+		// the log listener's and the print listener's (domain_log.cpp,
+		// domain_runtime.cpp)
 		void logged(log::level level, const std::string& message);
+		void printed(const std::string& text);
 
 		System& m_system;
 		const DevToolsOptions m_options;
 		std::unique_ptr<Automation> m_ownAutomation;
 		Automation* m_automation = nullptr;
 		int m_logListener = 0;
+		int m_printListener = 0;
+		const std::shared_ptr<void> m_alive = std::make_shared<int>(0);
 		// a connection switched the time from real to lockstep, and it
 		// has not been put back since
 		bool m_lockstepBySessions = false;

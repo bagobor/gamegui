@@ -961,6 +961,14 @@ namespace
 				&& fx.clicks->getText() == "1",
 			"buttons: down and up click the button");
 		expectError(fx.automation.buttonDown(3), "unknown mouse button 3", "buttons: there are three buttons");
+		// the second press of a double click, as a host with double clicks
+		// of its own sends it
+		CHECK(fx.automation.buttonDown(gui::button_left).ok && fx.automation.buttonUp(gui::button_left).ok &&
+				fx.automation.buttonDown(gui::button_left, 2).ok && fx.automation.buttonUp(gui::button_left).ok &&
+				fx.doubles->getText() == "1",
+			"buttons: a press with count 2 is a double click");
+		expectError(fx.automation.buttonDown(gui::button_left, 3), "a press is the first or second of a click, not 3",
+			"buttons: a press is a click's first or second");
 		expectError(fx.automation.click(on(fx.btn), gui::button_left, 3), "a click is 1 or 2 presses, not 3",
 			"buttons: a click is single or double");
 

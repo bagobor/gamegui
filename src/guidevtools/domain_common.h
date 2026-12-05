@@ -3,6 +3,7 @@
 
 #include "session.h"
 
+#include <chrono>
 #include <string>
 
 namespace gui::devtools
@@ -17,5 +18,15 @@ namespace gui::devtools
 	inline ProtocolError failed(const std::string& what)
 	{
 		return ProtocolError{ kServerError, what };
+	}
+
+	/// The page's one frame: its id is the target's, as /json/list gives
+	/// it. The Page domain's frame and the Runtime's context name it.
+	constexpr const char* kFrameId = "0";
+
+	/// Milliseconds since the epoch, as CDP's timestamps count them.
+	inline double nowMs()
+	{
+		return std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count();
 	}
 }

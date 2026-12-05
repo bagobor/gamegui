@@ -297,11 +297,20 @@ ActionResult Automation::click(const Target& target, int button, int count)
 	return acted(moved);
 }
 
-ActionResult Automation::buttonDown(int button)
+ActionResult Automation::buttonDown(int button, int count)
 {
 	if (!isMouseButton(button))
 		return refused("unknown mouse button " + std::to_string(button));
-	sendMouseButton(m_system, button, true);
+	if (count != 1 && count != 2)
+		return refused("a press is the first or second of a click, not " + std::to_string(count));
+	if (count == 2)
+	{
+		event e = makeEvent(event_mouse | mouse_dbclick);
+		e.mouse.button = button;
+		m_system.handle_event(e);
+	}
+	else
+		sendMouseButton(m_system, button, true);
 	return acted(ActionResult());
 }
 

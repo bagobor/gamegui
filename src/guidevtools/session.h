@@ -3,6 +3,7 @@
 // given, and the table of methods. The DevTools' insides are in core.h.
 
 #include "guilib/src/color.h"
+#include "guilib/src/vector.h"
 
 #include <nlohmann/json.hpp>
 
@@ -97,6 +98,21 @@ namespace gui::devtools
 		/// mode, which clears the highlight, ends
 		int highlighted = 0;
 		Color highlightFill, highlightBorder;
+
+		// Runtime (domain_runtime.cpp)
+
+		/// the id of the next exceptionDetails it is sent: each connection
+		/// counts its own, from 1
+		int nextException = 1;
+
+		// Input (domain_input.cpp)
+
+		/// its fingers down, by their id, where each touched last (GUI
+		/// units): taken away when it closes
+		std::map<int, point> touches;
+		/// the keys it sent down (Input.dispatchKeyEvent) and not up yet:
+		/// up when it closes
+		std::set<int> keysDown;
 
 		/// messages not run yet, and their bytes
 		std::deque<std::string> queue;
@@ -206,6 +222,10 @@ namespace gui::devtools
 	void addDomMethods(Methods& m);
 	void addCssMethods(Methods& m);
 	void addOverlayMethods(Methods& m);
+	void addPageMethods(Methods& m);
+	void addRuntimeMethods(Methods& m);
+	void addLogMethods(Methods& m);
+	void addInputMethods(Methods& m);
 
 	/// Runs one message a connection sent: the reply to send, or null when
 	/// the handler answers later. Never throws for anything the client

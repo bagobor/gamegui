@@ -482,8 +482,9 @@ if(GAMEGUI_DEVTOOLS AND NOT EMSCRIPTEN)
 		PUBLIC  src
 		PRIVATE src/guidevtools)
 	target_link_libraries(guidevtools PUBLIC guilib)
-	# no public header of guidevtools includes nlohmann/json
-	target_link_libraries(guidevtools PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
+	# no public header of guidevtools includes nlohmann/json; libpng
+	# encodes Page.captureScreenshot's frames
+	target_link_libraries(guidevtools PRIVATE nlohmann_json::nlohmann_json png_static Threads::Threads)
 	if(WIN32)
 		target_link_libraries(guidevtools PRIVATE ws2_32)
 	endif()
@@ -644,7 +645,8 @@ if(GAMEGUI_BUILD_TESTS)
 		add_executable(devtools_protocol_test tests/devtools_protocol_test.cpp)
 		gamegui_warnings(devtools_protocol_test)
 		target_include_directories(devtools_protocol_test PRIVATE src/guilib)
-		target_link_libraries(devtools_protocol_test PRIVATE guidevtools nlohmann_json::nlohmann_json Threads::Threads)
+		# libpng reads the screenshots back
+		target_link_libraries(devtools_protocol_test PRIVATE guidevtools nlohmann_json::nlohmann_json png_static Threads::Threads)
 		if(WIN32)
 			target_link_libraries(devtools_protocol_test PRIVATE ws2_32)
 		endif()

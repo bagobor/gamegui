@@ -6,6 +6,7 @@
 
 #include "core.h"
 #include "domain_common.h"
+#include "input_mapping.h"
 #include "json_text.h"
 #include "session.h"
 
@@ -609,12 +610,6 @@ namespace
 		return cmd.object("event");
 	}
 
-	void acted(const ActionResult& result)
-	{
-		if (!result.ok)
-			throw failed(jsonSafe(result.error));
-	}
-
 	// DOM.dispatchMouseEvent {nodeId, event: {type, x, y, button,
 	// wheelDirection}} (UI DevTools): x and y from the node's top left, in
 	// GUI units. Everything is checked before any input goes.
@@ -628,15 +623,7 @@ namespace
 		const std::string buttonName = fieldString(event, "button", "none");
 		const std::string direction = fieldString(event, "wheelDirection", "none");
 
-		int button = -1;
-		if (buttonName == "left")
-			button = button_left;
-		else if (buttonName == "middle")
-			button = button_middle;
-		else if (buttonName == "right")
-			button = button_right;
-		else if (buttonName != "none" && buttonName != "back" && buttonName != "forward")
-			throw invalid("event.button must be none, left, middle, right, back or forward");
+		const int button = mouseButton(buttonName, "event.button");
 
 		const bool press = type == "mousePressed";
 		const bool release = type == "mouseReleased";
@@ -646,54 +633,26 @@ namespace
 			throw invalid("event.type must be mousePressed, mouseReleased, mouseMoved, mouseDragged, mouseEntered, mouseExited or mouseWheel");
 		if ((press || release) && button < 0)
 			throw invalid("event.button must be left, middle or right for " + type);
-		int delta = 0;
-		if (wheel)
+		MouseInput input;
+		input.button = button;
+		if (press)
+			input.kind = MouseInput::Press;
+		else if (release)
+			input.kind = MouseInput::Release;
+		else if (wheel)
 		{
+			input.kind = MouseInput::Wheel;
 			if (direction == "up")
-				delta = 1;
+				input.delta = 1;
 			else if (direction == "down")
-				delta = -1;
+				input.delta = -1;
 			else
 				throw invalid("event.wheelDirection must be up or down: gamegui has no wheel to the side");
 		}
 
 		Automation& a = cmd.core.automation();
-		Target target;
-		target.at = a.screenBox(wnd).getPosition() + point(static_cast<float>(x), static_cast<float>(y));
-		acted(a.move(target));
-		if (press)
-			acted(a.buttonDown(button));
-		else if (release)
-			acted(a.buttonUp(button));
-		else if (wheel)
-			acted(a.wheel(delta));
+		sendMouse(a, a.screenBox(wnd).getPosition() + point(static_cast<float>(x), static_cast<float>(y)), input);
 		return json::object();
-	}
-
-	std::string utf8(unsigned code)
-	{
-		std::string out;
-		if (code < 0x80)
-			out += static_cast<char>(code);
-		else if (code < 0x800)
-		{
-			out += static_cast<char>(0xC0 | (code >> 6));
-			out += static_cast<char>(0x80 | (code & 0x3F));
-		}
-		else if (code < 0x10000)
-		{
-			out += static_cast<char>(0xE0 | (code >> 12));
-			out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-			out += static_cast<char>(0x80 | (code & 0x3F));
-		}
-		else
-		{
-			out += static_cast<char>(0xF0 | (code >> 18));
-			out += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
-			out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-			out += static_cast<char>(0x80 | (code & 0x3F));
-		}
-		return out;
 	}
 
 	// DOM.dispatchKeyEvent {nodeId, event: {type, keyCode, key, isChar}}

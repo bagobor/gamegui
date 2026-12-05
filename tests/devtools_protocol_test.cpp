@@ -27,12 +27,14 @@
 #include "test_support.h"
 
 #include <nlohmann/json.hpp>
+#include <png.h>
 
 #include <algorithm>
 #include <chrono>
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <string>
@@ -497,7 +499,7 @@ namespace
 		const int c = f.devtools.openLoopback();
 		const char* empty[] = {
 			"Network.enable", "Network.configureDurableMessages", "Network.setAttachDebugStack",
-			"Page.enable", "Profiler.enable", "Runtime.enable",
+			"Page.enable", "Profiler.enable",
 			"Debugger.setPauseOnExceptions", "Debugger.setAsyncCallStackDepth",
 			"Log.enable", "Log.startViolationsReport", "DOM.enable", "CSS.enable",
 			"Overlay.enable", "Overlay.setShowViewportSizeOnResize",
@@ -513,10 +515,12 @@ namespace
 			"Overlay.setShowFlexOverlays", "Overlay.setShowScrollSnapOverlays",
 			"Overlay.setShowContainerQueryOverlays", "Overlay.setShowIsolatedElements",
 			"Page.startScreencast",
+			// what the Console sends as one types, and its Clear button
+			"Runtime.compileScript", "Runtime.releaseObjectGroup", "Runtime.discardConsoleEntries", "Log.clear",
 		};
 		const char* missing[] = {
 			// their results have required fields
-			"Page.getResourceTree", "Debugger.enable", "Runtime.getIsolateId",
+			"Debugger.enable", "Runtime.getIsolateId",
 			"Network.emulateNetworkConditionsByRule", "Page.addScriptToEvaluateOnNewDocument",
 			"Page.getNavigationHistory",
 		};
@@ -544,6 +548,28 @@ namespace
 		const int rootId = f.devtools.automation().nodeId(f.system.getRootWindow());
 		CHECK(at(f.call(c, "CSS.getComputedStyleForNode", { { "nodeId", rootId } }), "/result/computedStyle").is_array(),
 			"connect: CSS.getComputedStyleForNode");
+
+		// the Page and Runtime ones with required fields
+		const json frame = {
+			{ "id", "0" },
+			{ "loaderId", "0" },
+			{ "url", "gamegui://gamegui" },
+			{ "domainAndRegistry", "" },
+			{ "securityOrigin", "gamegui://gamegui" },
+			{ "mimeType", "text/html" },
+			{ "secureContextType", "Secure" },
+			{ "crossOriginIsolatedContextType", "NotIsolated" },
+			{ "gatedAPIFeatures", json::array() },
+		};
+		const json tree = f.call(c, "Page.getResourceTree");
+		if (!CHECK(at(tree, "/result/frameTree/frame") == frame && at(tree, "/result/frameTree/resources") == json::array(),
+				"connect: Page.getResourceTree, one frame at gamegui://<title> and no resources"))
+			dump({ tree });
+		CHECK(at(f.call(c, "Runtime.globalLexicalScopeNames"), "/result/names") == json::array(),
+			"connect: Runtime.globalLexicalScopeNames: Luau has no lexical globals");
+		std::vector<json> events;
+		CHECK(isEmptyResult(f.call(c, "Runtime.enable", json::object(), &events)) && events.size() == 1,
+			"connect: Runtime.enable, after its context");
 	}
 
 	// The body of a GET, parsed; an empty object for a 404 or a body that
@@ -2028,6 +2054,621 @@ namespace
 		CHECK(found, "utf-8: the style's Text, its range counted in UTF-16 units");
 	}
 
+	// ---- Page, Runtime, Log and Input ----
+
+	// Runtime.evaluate's reply for expression, with more params.
+	json evaluate(Fixture& f, int c, const std::string& expression, const json& more = json::object())
+	{
+		json params = { { "expression", expression } };
+		params.update(more);
+		return f.call(c, "Runtime.evaluate", params);
+	}
+
+	// A number is a number RemoteObject; what JSON has no number for is
+	// its unserializableValue.
+	void test_evaluate_number()
+	{
+		Fixture f;
+		const int c = f.devtools.openLoopback();
+		const json reply = evaluate(f, c, "1 + 1");
+		const json two = json::parse(R"({"result":{"type":"number","value":2,"description":"2"}})");
+		if (!CHECK(at(reply, "/result") == two && at(reply, "/result/result/value").is_number_integer(),
+				"evaluate: 1 + 1 is {type: number, value: 2, description: \"2\"}"))
+			dump({ reply });
+		CHECK(at(evaluate(f, c, "2.5"), "/result/result") == json::parse(R"({"type":"number","value":2.5,"description":"2.5"})"),
+			"evaluate: 2.5");
+		const std::pair<const char*, const char*> special[] = {
+			{ "0/0", "NaN" }, { "math.huge", "Infinity" }, { "-math.huge", "-Infinity" }, { "-0", "-0" },
+		};
+		for (const auto& k : special)
+		{
+			const json expected = { { "type", "number" }, { "unserializableValue", k.second }, { "description", k.second } };
+			const json got = at(evaluate(f, c, k.first), "/result/result");
+			if (!CHECK(got == expected, (std::string("evaluate: ") + k.first + " is " + k.second).c_str()))
+				dump({ got });
+		}
+	}
+
+	// nil is undefined, and so is a chunk that returns nothing; strings,
+	// booleans, tables, windows and functions are RemoteObjects.
+	void test_evaluate_undefined()
+	{
+		Fixture f;
+		if (!f.load("automation/tree.xml"))
+			return;
+		const int c = f.devtools.openLoopback();
+		const json undefined = { { "result", { { "type", "undefined" } } } };
+		json reply = evaluate(f, c, "nil");
+		if (!CHECK(at(reply, "/result") == undefined, "evaluate: nil is undefined"))
+			dump({ reply });
+		CHECK(at(evaluate(f, c, "local y = 1"), "/result") == undefined, "evaluate: a statement is undefined");
+		CHECK(at(evaluate(f, c, "x = 5"), "/result") == undefined && at(evaluate(f, c, "x"), "/result/result/value") == 5,
+			"evaluate: a chunk runs, and its global stays");
+		CHECK(at(evaluate(f, c, "'a' .. 'b'"), "/result/result") == json({ { "type", "string" }, { "value", "ab" } }), "evaluate: a string");
+		CHECK(at(evaluate(f, c, "1 < 2"), "/result/result") == json({ { "type", "boolean" }, { "value", true } }), "evaluate: a boolean");
+		CHECK(at(evaluate(f, c, "{1, 2}"), "/result/result") == json({ { "type", "object" }, { "description", "table (2 entries)" } }),
+			"evaluate: a table is an object, described");
+		reply = evaluate(f, c, "gui:find('Frame.Button')");
+		if (!CHECK(at(reply, "/result/result") == json({ { "type", "object" }, { "description", "Button Frame.Button" } }),
+				"evaluate: a window is an object: its type and path"))
+			dump({ reply });
+		CHECK(at(evaluate(f, c, "print"), "/result/result/type") == "function", "evaluate: a function");
+		CHECK(at(evaluate(f, c, "'a\\255'"), "/result/result/value") == std::string("a") + kReplacement,
+			"evaluate: a string that is not UTF-8 gets U+FFFD");
+		CHECK(isError(f.call(c, "Runtime.evaluate"), -32602), "evaluate: no expression");
+	}
+
+	// A failure is a result with exceptionDetails, Luau's message in both.
+	void test_evaluate_exception()
+	{
+		Fixture f;
+		const int c = f.devtools.openLoopback();
+		json reply = evaluate(f, c, "error('boom', 0)");
+		const json expected = json::parse(R"({"result":{"type":"object","subtype":"error","description":"boom"},
+			"exceptionDetails":{"exceptionId":1,"text":"boom","lineNumber":0,"columnNumber":0}})");
+		if (!CHECK(at(reply, "/result") == expected, "exception: error('boom', 0) gives Luau's message"))
+			dump({ reply });
+		reply = evaluate(f, c, "nosuch.field");
+		const std::string text = textAt(reply, "/result/exceptionDetails/text");
+		if (!CHECK(at(reply, "/result/exceptionDetails/exceptionId") == 2 && text.find("console:1:") == 0 &&
+					textAt(reply, "/result/result/description") == text,
+				"exception: the next one is 2, its message names the console's chunk"))
+			dump({ reply });
+		reply = evaluate(f, c, "1 +");
+		CHECK(at(reply, "/result/result/subtype") == "error" && !textAt(reply, "/result/exceptionDetails/text").empty(),
+			"exception: what does not compile");
+		const int other = f.devtools.openLoopback();
+		CHECK(at(evaluate(f, other, "error('x')"), "/result/exceptionDetails/exceptionId") == 1, "exception: each connection counts its own");
+	}
+
+	// The Console evaluates what one types to preview it, with
+	// throwOnSideEffect: gamegui runs none of it.
+	void test_evaluate_side_effect_preview_not_run()
+	{
+		Fixture f;
+		const int c = f.devtools.openLoopback();
+		json reply = evaluate(f, c, "x = 7", { { "throwOnSideEffect", true }, { "timeout", 500 } });
+		const json expected = json::parse(R"({"result":{"type":"undefined"},"exceptionDetails":{"exceptionId":1,
+			"text":"EvalError: Possible side-effect in debug-evaluate","lineNumber":0,"columnNumber":0}})");
+		if (!CHECK(at(reply, "/result") == expected, "preview: x = 7 with throwOnSideEffect gives the EvalError"))
+			dump({ reply });
+		CHECK(at(evaluate(f, c, "x"), "/result/result") == json({ { "type", "undefined" } }), "preview: and x was never set");
+		CHECK(at(evaluate(f, c, "1 + 1", { { "throwOnSideEffect", false } }), "/result/result/value") == 2, "preview: false runs it");
+		CHECK(isError(evaluate(f, c, "1", { { "throwOnSideEffect", "yes" } }), -32602), "preview: a flag that is no boolean");
+	}
+
+	// print reaches the Console once, as consoleAPICalled, from the Console
+	// or from any script; an event handler's error reaches it as a log
+	// entry.
+	void test_console_api_called_on_print()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		f.system.getScriptSystem().setPrintEcho(false);
+		const int c = f.devtools.openLoopback();
+		const int logOnly = f.devtools.openLoopback();
+		std::vector<json> events;
+		json reply = f.call(c, "Runtime.enable", json::object(), &events);
+		const json context = {
+			{ "id", 1 },
+			{ "origin", "gamegui://gamegui" },
+			{ "name", "Luau" },
+			{ "uniqueId", "gamegui-luau" },
+			{ "auxData", { { "isDefault", true }, { "type", "default" }, { "frameId", "0" } } },
+		};
+		if (!CHECK(isEmptyResult(reply) && events.size() == 1 && at(events[0], "/method") == "Runtime.executionContextCreated" &&
+					at(events[0], "/params/context") == context,
+				"console: Runtime.enable announces the one context, Luau, in frame 0"))
+			dump(events);
+		f.call(logOnly, "Log.enable");
+
+		events.clear();
+		reply = f.call(c, "Runtime.evaluate", { { "expression", "print('hello', 1)" } }, &events);
+		const json args = json::array({ { { "type", "string" }, { "value", "hello\t1" } } });
+		if (!CHECK(events.size() == 1 && at(events[0], "/method") == "Runtime.consoleAPICalled" &&
+					at(events[0], "/params/type") == "log" && at(events[0], "/params/args") == args &&
+					at(events[0], "/params/executionContextId") == 1 && at(events[0], "/params/timestamp").is_number() &&
+					at(reply, "/result/result/type") == "undefined",
+				"console: print's line as consoleAPICalled, before the reply"))
+			dump(events);
+		CHECK(f.take(logOnly).empty(), "console: and not as a log entry");
+
+		gui::WindowBase* btn = f.system.find("Root.Btn");
+		gui::Target target;
+		target.window = btn;
+		btn->addScriptEventHandler("On_Clicked", "print('clicked')");
+		f.devtools.automation().click(target);
+		std::vector<json> got = f.take(c);
+		CHECK(got.size() == 1 && at(got[0], "/params/args/0/value") == "clicked", "console: a handler's print too");
+
+		// an error in a handler is logged, once, as an error entry
+		f.log.quietErrors = true;
+		f.call(c, "Log.enable");
+		btn->addScriptEventHandler("On_Clicked", "error('broken handler')");
+		f.devtools.automation().click(target);
+		got = f.take(c);
+		bool logged = false;
+		for (const json& m : got)
+			logged = logged || (at(m, "/params/entry/level") == "error" && textAt(m, "/params/entry/text").find("broken handler") != std::string::npos);
+		if (!CHECK(logged && named(got, "Runtime.consoleAPICalled").empty() && named(got, "Log.entryAdded").size() == got.size(),
+				"console: a handler's error is a Log.entryAdded error, and no consoleAPICalled"))
+			dump(got);
+		f.log.errors.clear();
+
+		f.call(c, "Runtime.disable");
+		events.clear();
+		reply = f.call(c, "Runtime.evaluate", { { "expression", "print('unheard')" } }, &events);
+		CHECK(at(reply, "/result/result/type") == "undefined" && events.empty(), "console: Runtime.disable ends it");
+	}
+
+	// Log.entryAdded's level for each gui::log level, from the host and
+	// from a script.
+	void test_log_entry_added_levels()
+	{
+		Fixture f;
+		f.log.quietErrors = true;
+		const int c = f.devtools.openLoopback();
+		f.call(c, "Log.enable");
+		const std::pair<gui::log::level, const char*> levels[] = {
+			{ gui::log::system, "verbose" }, { gui::log::message, "info" }, { gui::log::warning, "warning" },
+			{ gui::log::error, "error" }, { gui::log::critical, "error" },
+		};
+		for (const auto& l : levels)
+		{
+			f.system.logEvent(l.first, std::string("at ") + l.second);
+			const std::vector<json> got = f.take(c);
+			const json entry = got.size() == 1 ? objectAt(got[0], "/params/entry") : json::object();
+			CHECK(at(got.empty() ? json() : got[0], "/method") == "Log.entryAdded" && entry.value("level", "") == l.second &&
+					entry.value("text", "") == std::string("at ") + l.second && entry.value("source", "") == "other" &&
+					at(entry, "/timestamp").is_number(),
+				(std::string("log: ") + l.second).c_str());
+		}
+		CHECK(f.system.getScriptSystem().ExecuteString("log:warn('careful')"), "log: the script runs");
+		const std::vector<json> got = f.take(c);
+		CHECK(got.size() == 1 && at(got[0], "/params/entry/level") == "warning" && at(got[0], "/params/entry/text") == "careful",
+			"log: a script's log:warn is a warning");
+		CHECK(isEmptyResult(f.call(c, "Log.clear")), "log: Log.clear");
+		f.call(c, "Log.disable");
+		f.system.logEvent(gui::log::message, "unheard");
+		CHECK(f.take(c).empty(), "log: Log.disable ends it");
+		f.log.errors.clear();
+	}
+
+	// The middle of wnd's box, in GUI units.
+	json centreOf(Fixture& f, gui::WindowBase& wnd)
+	{
+		const gui::Rect box = f.devtools.automation().screenBox(wnd);
+		return { { "x", box.m_left + box.getWidth() / 2 }, { "y", box.m_top + box.getHeight() / 2 } };
+	}
+
+	// Input.dispatchMouseEvent: point input in GUI units; clickCount 2 is
+	// a double click; modifiers are held around the event.
+	void test_input_mouse_click()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		gui::Label* clicks = dynamic_cast<gui::Label*>(f.system.find("Root.Clicks"));
+		gui::Label* doubles = dynamic_cast<gui::Label*>(f.system.find("Root.Doubles"));
+		gui::WindowBase* btn = f.system.find("Root.Btn");
+		if (!CHECK(clicks && doubles && btn, "mouse: the layout"))
+			return;
+		const json centre = centreOf(f, *btn);
+		const int c = f.devtools.openLoopback();
+		auto mouse = [&](const char* type, const json& more = json::object()) {
+			json params = { { "type", type }, { "button", "left" }, { "clickCount", 1 } };
+			params.update(centre);
+			params.update(more);
+			return f.call(c, "Input.dispatchMouseEvent", params);
+		};
+		json reply = mouse("mousePressed");
+		CHECK(isEmptyResult(reply) && isEmptyResult(mouse("mouseReleased")) && clicks->getText() == "1",
+			"mouse: pressed and released at the button's centre click it");
+		mouse("mousePressed");
+		mouse("mouseReleased");
+		mouse("mousePressed", { { "clickCount", 2 } });
+		mouse("mouseReleased", { { "clickCount", 2 } });
+		CHECK(doubles->getText() == "1", "mouse: the second press with clickCount 2 is a double click");
+		CHECK(isEmptyResult(mouse("mouseMoved", { { "button", "none" }, { "x", 1 }, { "y", 1 } })), "mouse: a move");
+
+		// the wheel over the pane: deltaY above 0 scrolls down
+		gui::WindowBase* page = f.system.find("Root.Pane.Page");
+		const float top = page->getArea().m_top;
+		json wheel = centreOf(f, *f.system.find("Root.Pane"));
+		wheel.update({ { "type", "mouseWheel" }, { "deltaX", 0 }, { "deltaY", 100 } });
+		CHECK(isEmptyResult(f.call(c, "Input.dispatchMouseEvent", wheel)) && page->getArea().m_top < top, "mouse: the wheel scrolls the pane");
+		wheel.update({ { "deltaX", 100 }, { "deltaY", 0 } });
+		CHECK(isError(f.call(c, "Input.dispatchMouseEvent", wheel), -32602), "mouse: no wheel to the side");
+
+		// each modifier held while the click lands, none after
+		btn->addScriptEventHandler("On_Clicked",
+			"local s = '' "
+			"if gui:isSysKeyPressed(16) then s = s .. 'alt ' end "
+			"if gui:isSysKeyPressed(4) then s = s .. 'ctrl ' end "
+			"if gui:isSysKeyPressed(64) then s = s .. 'meta ' end "
+			"if gui:isSysKeyPressed(1) then s = s .. 'shift' end "
+			"gui:find('Root.Clicks').text = s");
+		const unsigned all = gui::SHIFT | gui::CONTROL | gui::MENU | gui::WIN;
+		mouse("mousePressed", { { "modifiers", 15 } });
+		mouse("mouseReleased", { { "modifiers", 15 } });
+		CHECK(clicks->getText() == "alt ctrl meta shift" && !f.system.isSysKeyPressed(all),
+			"mouse: modifiers 15 are Alt, Ctrl, Meta and Shift, held around the event and released after");
+		mouse("mousePressed", { { "modifiers", 8 } });
+		mouse("mouseReleased", { { "modifiers", 8 } });
+		CHECK(clicks->getText() == "shift", "mouse: modifiers 8 is Shift");
+
+		// a modifier the client holds stays held
+		f.call(c, "Input.dispatchKeyEvent", { { "type", "rawKeyDown" }, { "windowsVirtualKeyCode", 16 }, { "modifiers", 8 } });
+		mouse("mousePressed", { { "modifiers", 8 } });
+		mouse("mouseReleased", { { "modifiers", 8 } });
+		CHECK(clicks->getText() == "shift" && f.system.isSysKeyPressed(gui::SHIFT), "mouse: a Shift held before stays held after");
+		f.call(c, "Input.dispatchKeyEvent", { { "type", "keyUp" }, { "windowsVirtualKeyCode", 16 } });
+		CHECK(!f.system.isSysKeyPressed(gui::SHIFT), "mouse: and goes up with its keyUp");
+
+		// an event that fails still releases its modifiers
+		const gui::Size original = f.renderer.getOriginalSize();
+		f.renderer.setOriginalSize(gui::Size(0.f, 0.f));
+		reply = mouse("mousePressed", { { "modifiers", 8 } });
+		f.renderer.setOriginalSize(original);
+		if (!CHECK(isError(reply, -32000) && !f.system.isSysKeyPressed(all), "mouse: a refused event, its modifiers released"))
+			dump({ reply });
+
+		CHECK(isError(mouse("mouseClicked"), -32602), "mouse: an unknown type");
+		CHECK(isError(mouse("mousePressed", { { "button", "none" } }), -32602), "mouse: a press needs a button");
+		CHECK(isError(mouse("mousePressed", { { "modifiers", 16 } }), -32602), "mouse: modifiers past 15");
+		CHECK(isError(f.call(c, "Input.dispatchMouseEvent", { { "type", "mouseMoved" }, { "x", 1 } }), -32602), "mouse: no y");
+		CHECK(isError(mouse("mousePressed", { { "x", "left" } }), -32602), "mouse: an x that is no number");
+	}
+
+	// Input.dispatchKeyEvent goes where the focus is: keyDown with text
+	// types the text, rawKeyDown does not, char types alone; insertText and
+	// imeSetComposition as an input method sends them.
+	void test_input_key_and_text()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		gui::Label* edit = dynamic_cast<gui::Label*>(f.system.find("Root.Edit"));
+		if (!CHECK(edit != nullptr, "keys: the edit box"))
+			return;
+		f.system.find("Root.Edit")->setInputFocus(true);
+		const int c = f.devtools.openLoopback();
+		auto key = [&](const json& params) { return f.call(c, "Input.dispatchKeyEvent", params); };
+		auto insert = [&](const std::string& text) { return f.call(c, "Input.insertText", { { "text", text } }); };
+
+		CHECK(isEmptyResult(insert("ab")) && edit->getText() == "ab", "keys: insertText types ab");
+		CHECK(isEmptyResult(key({ { "type", "keyDown" }, { "windowsVirtualKeyCode", 8 } })) && edit->getText() == "a",
+			"keys: keyDown 8 (Backspace) deletes");
+		CHECK(isEmptyResult(key({ { "type", "keyUp" }, { "windowsVirtualKeyCode", 8 } })) && edit->getText() == "a", "keys: keyUp 8");
+		CHECK(isEmptyResult(insert("x")) && edit->getText() == "ax", "keys: insertText x appends");
+		key({ { "type", "keyDown" }, { "windowsVirtualKeyCode", 67 }, { "text", "c" } });
+		key({ { "type", "keyUp" }, { "windowsVirtualKeyCode", 67 } });
+		CHECK(edit->getText() == "axc", "keys: keyDown with text types it");
+		key({ { "type", "rawKeyDown" }, { "windowsVirtualKeyCode", 68 }, { "text", "d" } });
+		key({ { "type", "keyUp" }, { "windowsVirtualKeyCode", 68 } });
+		CHECK(edit->getText() == "axc", "keys: rawKeyDown types nothing");
+		CHECK(isEmptyResult(key({ { "type", "char" }, { "text", "e" } })) && edit->getText() == "axce", "keys: char types its text");
+		key({ { "type", "keyDown" }, { "windowsVirtualKeyCode", 13 }, { "text", "\r" } });
+		key({ { "type", "keyUp" }, { "windowsVirtualKeyCode", 13 } });
+		CHECK(edit->getText() == "axce", "keys: Enter's text \\r is no character typed: the key does its work");
+
+		// a modifier's own key down with its bit set leaves it held
+		key({ { "type", "rawKeyDown" }, { "windowsVirtualKeyCode", 17 }, { "modifiers", 2 } });
+		CHECK(f.system.isSysKeyPressed(gui::CONTROL), "keys: Control down, with its own bit, stays down");
+		key({ { "type", "keyUp" }, { "windowsVirtualKeyCode", 17 } });
+		CHECK(!f.system.isSysKeyPressed(gui::CONTROL), "keys: and comes up");
+		key({ { "type", "keyDown" }, { "windowsVirtualKeyCode", 70 }, { "modifiers", 8 } });
+		CHECK(!f.system.isSysKeyPressed(gui::SHIFT), "keys: a key with Shift held: Shift released after");
+
+		CHECK(isEmptyResult(f.call(c, "Input.imeSetComposition", { { "text", "ni" }, { "selectionStart", 2 }, { "selectionEnd", 2 } })) &&
+				edit->getText() == "axce",
+			"keys: imeSetComposition composes, the text stays");
+		CHECK(isEmptyResult(insert("\xE4\xBD\xA0")) && edit->getText() == "axce\xE4\xBD\xA0", "keys: insertText commits");
+
+		CHECK(isError(key({ { "type", "keyPress" }, { "windowsVirtualKeyCode", 65 } }), -32602), "keys: an unknown type");
+		CHECK(isError(key({ { "type", "keyDown" }, { "windowsVirtualKeyCode", 256 } }), -32602), "keys: a key code past 255");
+		CHECK(isError(key({ { "type", "keyDown" }, { "windowsVirtualKeyCode", 65 }, { "modifiers", -1 } }), -32602),
+			"keys: modifiers below 0");
+		CHECK(isError(f.call(c, "Input.insertText"), -32602), "keys: insertText needs text");
+		CHECK(isError(f.call(c, "Input.imeSetComposition", { { "text", 5 } }), -32602), "keys: composition text is a string");
+		CHECK(edit->getText() == "axce\xE4\xBD\xA0", "keys: refused events typed nothing");
+
+		// a connection that closes with a key down lets it go
+		const int d = f.devtools.openLoopback();
+		f.call(d, "Input.dispatchKeyEvent", { { "type", "rawKeyDown" }, { "windowsVirtualKeyCode", 16 } });
+		CHECK(f.system.isSysKeyPressed(gui::SHIFT), "keys: Shift down for a connection");
+		f.devtools.closeLoopback(d);
+		f.devtools.update();
+		CHECK(!f.system.isSysKeyPressed(gui::SHIFT), "keys: the keys a closed connection held go up");
+	}
+
+	// Input.dispatchTouchEvent: touchStart and touchMove name the fingers
+	// down, touchEnd and touchCancel lift them all; a finger is never left
+	// down, not even by a connection that closes.
+	void test_input_touch()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		gui::Label* clicks = dynamic_cast<gui::Label*>(f.system.find("Root.Clicks"));
+		gui::WindowBase* btn = f.system.find("Root.Btn");
+		if (!CHECK(clicks && btn, "touch: the layout"))
+			return;
+		const json centre = centreOf(f, *btn);
+		const int c = f.devtools.openLoopback();
+		auto touch = [&](int conn, const char* type, const json& points) {
+			return f.call(conn, "Input.dispatchTouchEvent", { { "type", type }, { "touchPoints", points } });
+		};
+		const json one = json::array({ centre });
+		CHECK(isEmptyResult(touch(c, "touchStart", one)) && isEmptyResult(touch(c, "touchEnd", json::array())) && clicks->getText() == "1",
+			"touch: a tap on the button clicks it");
+
+		json five = centre;
+		five["id"] = 5;
+		touch(c, "touchStart", json::array({ five }));
+		CHECK(isEmptyResult(touch(c, "touchCancel", json::array())) && clicks->getText() == "1", "touch: a cancelled touch clicks nothing");
+		touch(c, "touchStart", one);
+		json moved = centre;
+		moved["x"] = moved["x"].get<double>() + 2;
+		CHECK(isEmptyResult(touch(c, "touchMove", json::array({ moved }))), "touch: a finger moved");
+		touch(c, "touchEnd", json::array());
+		CHECK(clicks->getText() == "2", "touch: and the finger the cancel lifted lets the next one click");
+
+		// a connection that closes with a finger down lifts it
+		const int d = f.devtools.openLoopback();
+		json nine = centre;
+		nine["id"] = 9;
+		touch(d, "touchStart", json::array({ nine }));
+		f.devtools.closeLoopback(d);
+		f.devtools.update();
+		touch(c, "touchStart", one);
+		touch(c, "touchEnd", json::array());
+		CHECK(clicks->getText() == "3", "touch: the finger of a closed connection is lifted");
+
+		CHECK(isError(touch(c, "touchStart", json::array()), -32602), "touch: touchStart names a finger");
+		json twice = centre;
+		twice["id"] = 1;
+		CHECK(isError(touch(c, "touchStart", json::array({ twice, twice })), -32602), "touch: one point per id");
+		CHECK(isError(touch(c, "touchHold", one), -32602), "touch: an unknown type");
+		CHECK(isError(touch(c, "touchStart", json::array({ { { "x", 1 } } })), -32602), "touch: a point with no y");
+		CHECK(isError(touch(c, "touchStart", json::array({ 7 })), -32602), "touch: a point that is no object");
+		touch(c, "touchStart", one);
+		touch(c, "touchEnd", json::array());
+		CHECK(clicks->getText() == "4", "touch: refused events left no finger down");
+	}
+
+	// In lockstep each input call runs a step (the modifier's keys too):
+	// the reply, and the command after it, wait until they ran.
+	void test_input_lockstep_holds_reply()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		gui::Label* clicks = dynamic_cast<gui::Label*>(f.system.find("Root.Clicks"));
+		gui::WindowBase* btn = f.system.find("Root.Btn");
+		if (!CHECK(clicks && btn, "lockstep input: the layout"))
+			return;
+		gui::Automation& a = f.devtools.automation();
+		const int c = f.devtools.openLoopback();
+		f.send(c, R"({"id":1,"method":"GameGUI.setTimePolicy","params":{"mode":"lockstep"}})");
+		json press = { { "type", "mousePressed" }, { "button", "left" }, { "clickCount", 1 }, { "modifiers", 8 } };
+		press.update(centreOf(f, *btn));
+		f.devtools.sendLoopback(c, json({ { "id", 2 }, { "method", "Input.dispatchMouseEvent" }, { "params", press } }).dump());
+		f.devtools.sendLoopback(c, R"({"id":3,"method":"Foo.bar"})");
+		f.devtools.update();
+		CHECK(f.take(c).empty() && a.pendingSteps() > 1, "lockstep input: the reply waits for the event's steps, and holds the next command");
+		for (int i = 0; i < 10 && a.pendingSteps() > 0; ++i)
+			f.frame();
+		const std::vector<json> got = f.take(c);
+		if (!CHECK(got.size() == 2 && isEmptyResult(got[0]) && got[0]["id"] == 2 && isError(got[1], -32601),
+				"lockstep input: once they ran, the reply, then the next command"))
+			dump(got);
+		press["type"] = "mouseReleased";
+		f.devtools.sendLoopback(c, json({ { "id", 4 }, { "method", "Input.dispatchMouseEvent" }, { "params", press } }).dump());
+		f.devtools.update();
+		for (int i = 0; i < 10 && a.pendingSteps() > 0; ++i)
+			f.frame();
+		CHECK(isEmptyResult(replyTo(f.take(c), 4)) && clicks->getText() == "1" && !f.system.isSysKeyPressed(gui::SHIFT),
+			"lockstep input: the click landed, Shift up after it");
+	}
+
+	// RFC 4648 base64, padded; "" for text that is not.
+	std::string base64Decode(const std::string& text)
+	{
+		static const std::string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+		std::string out;
+		unsigned int bits = 0;
+		int count = 0;
+		for (const char ch : text)
+		{
+			if (ch == '=')
+				break;
+			const size_t value = alphabet.find(ch);
+			if (value == std::string::npos)
+				return std::string();
+			bits = (bits << 6) | static_cast<unsigned int>(value);
+			count += 6;
+			if (count >= 8)
+			{
+				count -= 8;
+				out += static_cast<char>((bits >> count) & 0xFF);
+			}
+		}
+		return out;
+	}
+
+	// A PNG's pixels, RGBA; false when it does not decode.
+	bool decodePng(const std::string& data, std::vector<unsigned char>& rgba, int& width, int& height)
+	{
+		png_image image;
+		memset(&image, 0, sizeof(image));
+		image.version = PNG_IMAGE_VERSION;
+		if (!png_image_begin_read_from_memory(&image, data.data(), data.size()))
+			return false;
+		image.format = PNG_FORMAT_RGBA;
+		rgba.resize(PNG_IMAGE_SIZE(image));
+		width = static_cast<int>(image.width);
+		height = static_cast<int>(image.height);
+		if (!png_image_finish_read(&image, nullptr, rgba.data(), 0, nullptr))
+		{
+			png_image_free(&image);
+			return false;
+		}
+		return true;
+	}
+
+	// A frame of width x height whose pixel (x, y) is (x, y, 100, 255).
+	std::vector<unsigned char> gradient(int width, int height)
+	{
+		std::vector<unsigned char> rgba;
+		for (int y = 0; y < height; ++y)
+		{
+			for (int x = 0; x < width; ++x)
+			{
+				rgba.push_back(static_cast<unsigned char>(x));
+				rgba.push_back(static_cast<unsigned char>(y));
+				rgba.push_back(100);
+				rgba.push_back(255);
+			}
+		}
+		return rgba;
+	}
+
+	// Page.captureScreenshot replies when the host hands the next frame
+	// back: a base64 PNG of it, or of the clip's part of it.
+	void test_capture_screenshot_png()
+	{
+		Fixture f;
+		std::vector<gui::Automation::FramePixels> frames;
+		f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
+		const int c = f.devtools.openLoopback();
+		f.devtools.sendLoopback(c, R"({"id":1,"method":"Page.captureScreenshot","params":{"format":"png"}})");
+		f.devtools.update();
+		if (!CHECK(f.take(c).empty() && frames.size() == 1, "screenshot: no reply before the frame"))
+			return;
+		const std::vector<unsigned char> red = { 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255 };
+		frames[0](true, red, 2, 2);
+		std::vector<json> got = f.take(c);
+		const std::string png = base64Decode(textAt(replyTo(got, 1), "/result/data"));
+		const auto be32 = [&png](size_t at) {
+			return png.size() < at + 4 ? 0u : (static_cast<unsigned>(static_cast<unsigned char>(png[at])) << 24) |
+				(static_cast<unsigned>(static_cast<unsigned char>(png[at + 1])) << 16) |
+				(static_cast<unsigned>(static_cast<unsigned char>(png[at + 2])) << 8) | static_cast<unsigned char>(png[at + 3]);
+		};
+		if (!CHECK(png.compare(0, 8, "\x89PNG\r\n\x1a\n") == 0 && png.compare(12, 4, "IHDR") == 0 && be32(16) == 2 && be32(20) == 2,
+				"screenshot: the frame comes back as a PNG, IHDR 2x2"))
+			dump(got);
+		std::vector<unsigned char> pixels;
+		int width = 0;
+		int height = 0;
+		CHECK(decodePng(png, pixels, width, height) && pixels == red, "screenshot: its pixels are the frame's");
+
+		// a clip in GUI units, times the pixel scale
+		f.renderer.setPixelScale(2.f);
+		const json clip = { { "x", 0.5 }, { "y", 1 }, { "width", 1 }, { "height", 0.5 }, { "scale", 1 } };
+		f.devtools.sendLoopback(c, json({ { "id", 2 }, { "method", "Page.captureScreenshot" }, { "params", { { "clip", clip } } } }).dump());
+		f.devtools.update();
+		frames.back()(true, gradient(4, 4), 4, 4);
+		const std::vector<unsigned char> part = { 1, 2, 100, 255, 2, 2, 100, 255 };
+		got = f.take(c);
+		CHECK(decodePng(base64Decode(textAt(replyTo(got, 2), "/result/data")), pixels, width, height) && width == 2 && height == 1 &&
+				pixels == part,
+			"screenshot: clip 0.5 1 1 0.5 at scale 2 is the frame's pixels 1..2 of row 2");
+
+		// errors
+		auto capture = [&](const json& params) {
+			const size_t before = frames.size();
+			const json reply = f.call(c, "Page.captureScreenshot", params);
+			CHECK(frames.size() == before, "screenshot: a refused capture asks the host for nothing");
+			return reply;
+		};
+		CHECK(isError(capture({ { "format", "jpeg" } }), -32602), "screenshot: png alone");
+		json bad = clip;
+		bad["scale"] = 2;
+		CHECK(isError(capture({ { "clip", bad } }), -32602), "screenshot: a clip scale other than 1");
+		bad = clip;
+		bad["width"] = 0;
+		CHECK(isError(capture({ { "clip", bad } }), -32602), "screenshot: a clip with no width");
+		bad = clip;
+		bad.erase("y");
+		CHECK(isError(capture({ { "clip", bad } }), -32602), "screenshot: a clip with no y");
+
+		f.devtools.sendLoopback(c, R"({"id":3,"method":"Page.captureScreenshot"})");
+		f.devtools.update();
+		frames.back()(false, std::vector<unsigned char>(), 0, 0);
+		json reply = replyTo(f.take(c), 3);
+		CHECK(isError(reply, -32000) && errorText(reply) == "the host could not read the frame back", "screenshot: the host's failure");
+		f.devtools.sendLoopback(c, R"({"id":4,"method":"Page.captureScreenshot","params":{"clip":{"x":10,"y":10,"width":5,"height":5}}})");
+		f.devtools.update();
+		frames.back()(true, gradient(4, 4), 4, 4);
+		reply = replyTo(f.take(c), 4);
+		CHECK(isError(reply, -32000) && errorText(reply) == "the clip holds no pixel of the 4x4 frame", "screenshot: a clip off the frame");
+		f.devtools.sendLoopback(c, R"({"id":5,"method":"Page.captureScreenshot"})");
+		f.devtools.update();
+		frames.back()(true, std::vector<unsigned char>(3), 2, 2);
+		CHECK(isError(replyTo(f.take(c), 5), -32000), "screenshot: a frame shorter than its size");
+
+		// a connection that closes before its frame: the frame comes to no one
+		const int d = f.devtools.openLoopback();
+		f.devtools.sendLoopback(d, R"({"id":1,"method":"Page.captureScreenshot"})");
+		f.devtools.update();
+		f.devtools.closeLoopback(d);
+		f.devtools.update();
+		frames.back()(true, red, 2, 2);
+		CHECK(f.devtools.takeLoopback(d).empty() && f.take(c).empty(), "screenshot: closed before the frame, nothing is sent");
+
+		// the DevTools gone before the frame, the host's automation still there
+		CollectingLog log;
+		log.quiet = true;
+		NullDevice device;
+		gui::filesystem_ptr fs = std::make_shared<DiskFilesystem>(g_root);
+		gui::Renderer renderer(device, fs);
+		gui::System system(renderer, "default", nullptr, log);
+		gui::Automation host(system);
+		gui::Automation::FramePixels late;
+		{
+			gui::DevTools devtools(system);
+			devtools.setFrameCapture([&late](gui::Automation::FramePixels done) { late = std::move(done); });
+			const int e = devtools.openLoopback();
+			devtools.sendLoopback(e, R"({"id":1,"method":"Page.captureScreenshot"})");
+			devtools.update();
+		}
+		// handed back after the DevTools went, it reaches nothing (no crash)
+		if (CHECK(static_cast<bool>(late), "screenshot: the host holds the request"))
+			late(true, red, 2, 2);
+	}
+
+	// A host with no readback cannot capture.
+	void test_capture_without_host_errors()
+	{
+		Fixture f;
+		const int c = f.devtools.openLoopback();
+		const json reply = f.call(c, "Page.captureScreenshot", { { "format", "png" } });
+		if (!CHECK(isError(reply, -32000) && errorText(reply) == "this host cannot capture frames", "no capture: -32000"))
+			dump({ reply });
+	}
+
 	// The server's connections reach the same sessions: discovery over HTTP,
 	// one command over a WebSocket, and its close.
 	struct RawClient
@@ -2251,6 +2892,18 @@ int main(int argc, char** argv)
 	test_dom_dispatch_mouse_event();
 	test_stale_node_error();
 	test_invalid_utf8_text();
+	test_evaluate_number();
+	test_evaluate_undefined();
+	test_evaluate_exception();
+	test_evaluate_side_effect_preview_not_run();
+	test_console_api_called_on_print();
+	test_log_entry_added_levels();
+	test_input_mouse_click();
+	test_input_key_and_text();
+	test_input_touch();
+	test_input_lockstep_holds_reply();
+	test_capture_screenshot_png();
+	test_capture_without_host_errors();
 	test_server_reaches_sessions();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);

@@ -160,18 +160,23 @@ namespace
 		addDomMethods(m);
 		addCssMethods(m);
 		addOverlayMethods(m);
+		addPageMethods(m);
+		addRuntimeMethods(m);
+		addLogMethods(m);
+		addInputMethods(m);
 		m["GameGUI.setTimePolicy"] = &setTimePolicy;
 		m["GameGUI.step"] = &step;
 		m["GameGUI.waitFor"] = &waitFor;
 
 		// What Chrome's frontend calls on connect (and the chrome://inspect
 		// window, Page.startScreencast), whose results have no required
-		// field. Those whose results have one (Page.getResourceTree,
-		// Debugger.enable, Runtime.getIsolateId,
-		// Page.addScriptToEvaluateOnNewDocument and others) are not here:
-		// -32601 is an answer the frontend takes, {} is not. The DOM's and
-		// the CSS' (DOM.pushNodesByBackendIdsToFrontend,
-		// CSS.takeComputedStyleUpdates) have their domain's handlers.
+		// field. Those whose results have one (Debugger.enable,
+		// Runtime.getIsolateId, Page.addScriptToEvaluateOnNewDocument and
+		// others) are not here: -32601 is an answer the frontend takes, {}
+		// is not. The DOM's, the CSS', the Page's and the Runtime's
+		// (DOM.pushNodesByBackendIdsToFrontend, CSS.takeComputedStyleUpdates,
+		// Page.getResourceTree, Runtime.globalLexicalScopeNames) have their
+		// domain's handlers.
 		static const char* const kEmpty[] = {
 			"Network.configureDurableMessages", "Network.setAttachDebugStack",
 			"Network.setBlockedURLs", "Network.overrideNetworkState",
