@@ -42,7 +42,8 @@ namespace gui
 
 	void TabContainer::setSelected(int i)
 	{
-		m_wantSelected = i;
+		if (m_loading)
+			m_wantSelected = i;
 		if (i >= 0 && (size_t)i < m_children.size())
 			select(m_children[i].get(), false);
 	}
@@ -65,6 +66,9 @@ namespace gui
 		const WindowBase* page = getPage(i);
 		if (!page)
 			return std::string();
+		auto set = m_pageTitles.find(page);
+		if (set != m_pageTitles.end())
+			return set->second;
 		auto it = m_titles.find(page->getName());
 		return it != m_titles.end() ? it->second : page->getName();
 	}
@@ -74,7 +78,7 @@ namespace gui
 		const WindowBase* page = getPage(i);
 		if (!page)
 			return;
-		m_titles[page->getName()] = title;
+		m_pageTitles[page] = title;
 		invalidate();
 	}
 
@@ -202,8 +206,10 @@ namespace gui
 	void TabContainer::onChildAdd(window_ptr& node)
 	{
 		Panel::onChildAdd(node);
-		const int index = (int)m_children.size() - 1;
-		if (!m_selected || index == m_wantSelected)
+		// TreeNode::add can insert the page anywhere, not only at the end
+		const auto at = std::find(m_children.begin(), m_children.end(), node);
+		const int index = (int)(at - m_children.begin());
+		if (!m_selected || (m_loading && index == m_wantSelected))
 			m_selected = node.get();
 		layoutPages();
 		invalidate();
@@ -212,6 +218,10 @@ namespace gui
 	void TabContainer::onChildRemove(window_ptr& node)
 	{
 		Panel::onChildRemove(node);
+		m_pageTitles.erase(node.get());
+		// the page leaves the container's hiding behind
+		if (!node->getVisible())
+			node->setVisible(true);
 		if (node.get() == m_selected)
 			m_selected = m_children.empty() ? nullptr : m_children.front().get();
 		m_hoverTab = -1;
@@ -225,6 +235,7 @@ namespace gui
 		// <Selected> picks among the pages the layout loads; pages
 		// added later do not take the selection
 		m_wantSelected = -1;
+		m_loading = false;
 		layoutPages();
 		return Panel::onLoad();
 	}
@@ -266,8 +277,10 @@ namespace gui
 
 	bool TabContainer::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
 	{
+		// raises On_MouseButton for scripts
+		const bool handled = Panel::onMouseButton(btn, state);
 		if (btn != EventArgs::Left)
-			return true;
+			return handled;
 		const int tab = tabUnderCursor();
 		if (state == EventArgs::Down)
 		{

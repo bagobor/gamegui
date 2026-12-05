@@ -301,7 +301,7 @@ namespace gui
 			registry::class_<ScrollPane>("ScrollPane").base<WindowBase>();
 			void (TabContainer::*setTabFont)(const std::string&) = &TabContainer::setFont;
 			registry::class_<TabContainer>("TabContainer").base<Panel>()
-				.reg("Selected", &TabContainer::getSelected, &TabContainer::setSelected, "min=0;animate=no")
+				.reg("Selected", &TabContainer::getSelected, &TabContainer::setSelected, "min=-1;animate=no")
 				.reg("Font", &TabContainer::getFontName, setTabFont, "kind=font")
 				.reg("HeaderHeight", &TabContainer::getHeaderHeight, &TabContainer::setHeaderHeight, "min=0")
 				.reg("TabPadding", &TabContainer::getTabPadding, &TabContainer::setTabPadding, "min=0")

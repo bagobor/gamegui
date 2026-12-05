@@ -2286,6 +2286,26 @@ namespace
 		// removing the selected page selects the first
 		tabs->remove(tabs->getChildren()[2]);
 		CHECK(tabs->getSelectedPage() == one && one->getVisible() && tabs->getTabCount() == 2, "tabs: removing the selected page selects the first");
+
+		// a page that leaves the container shows again
+		gui::window_ptr twoPtr = tabs->getChildren()[1];
+		CHECK(!twoPtr->getVisible(), "tabs: an unselected page is hidden");
+		tabs->remove(twoPtr);
+		CHECK(twoPtr->getVisible() && tabs->getTabCount() == 1, "tabs: a removed page shows again");
+
+		// a title set at run time belongs to its page, not to the name
+		gui::WindowBase* a = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Same", 0.f, 0.f, 10.f, 10.f);
+		gui::WindowBase* b = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Same", 0.f, 0.f, 10.f, 10.f);
+		if (!CHECK(a && b && tabs->getTabCount() == 3, "tabs: adds two pages of one name")) return;
+		tabs->setTabTitle(1, "First same");
+		CHECK(tabs->getTabTitle(1) == "First same" && tabs->getTabTitle(2) == "Same", "tabs: setTabTitle names one page only");
+
+		// after load, an index past the end selects nothing and arms nothing
+		tabs->setSelected(4);
+		CHECK(tabs->getSelectedPage() == one, "tabs: setSelected past the end changes nothing");
+		make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Four", 0.f, 0.f, 10.f, 10.f);
+		make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Five", 0.f, 0.f, 10.f, 10.f);
+		CHECK(tabs->getTabCount() == 5 && tabs->getSelectedPage() == one, "tabs: a page added later does not take the selection");
 	}
 
 }

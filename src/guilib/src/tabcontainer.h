@@ -113,7 +113,11 @@ namespace gui
 		int m_wantSelected = 0;
 		int m_hoverTab = -1;
 		int m_pressedTab = -1;
-		/// titles by page name
+		/// false once the layout has loaded: m_wantSelected applies only before
+		bool m_loading = true;
+		/// titles from <TabTitle page="">, by page name
 		std::map<std::string, std::string> m_titles;
+		/// titles set by setTabTitle, by page
+		std::map<const WindowBase*, std::string> m_pageTitles;
 	};
 }
