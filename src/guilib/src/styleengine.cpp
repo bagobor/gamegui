@@ -517,7 +517,10 @@ namespace gui
 			return;
 
 		const Resolved* old = d.shown;
-		std::shared_ptr<MatchedRules> oldOwner = d.shownOwner;	// keeps `old` alive to the end
+		// both blocks stay alive to the end: a setter's handler may reset the
+		// window and replace the block shown
+		std::shared_ptr<MatchedRules> oldOwner = d.shownOwner;
+		std::shared_ptr<MatchedRules> nextOwner = d.matched;
 		d.shown = next;
 		d.shownOwner = d.matched;
 
@@ -576,8 +579,8 @@ namespace gui
 				if (!read || field != target)
 					table.set(bound, target);
 			}
-			if (wnd.m_style != &d)
-				return;	// a setter's handler destroyed the window's data
+			if (wnd.m_style != &d || d.shown != next)
+				return;	// a setter's handler destroyed the window's data, or applied another block
 			h = findHeld(d.held, id);
 			if (h == d.held.end() || animated)
 				continue;	// a style track reports its own writes

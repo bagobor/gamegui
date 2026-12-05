@@ -806,6 +806,26 @@ namespace
 			CHECK(styler.calls >= 1 && f.shows(*a, "Forecolor", red) && f.shows(*a, "TextGlowSize", "9") && f.shows(*a, "TextOutlineWidth", "3")
 				&& f.shows(*a, "Opacity", "0.5"), "the apply goes on with the values it chose, and the local ones apply after");
 		}
+		{
+			// a setter's handler that resets its own window's styles, with a
+			// new match owed, replaces the block the apply walks
+			Fixture f;
+			f.add(rule("Button:hovered", "<Size>50 50</Size><Backcolor>1 0 0 1</Backcolor><Forecolor>1 0 0 1</Forecolor>"
+				"<TextGlowSize>9</TextGlowSize><TextOutlineWidth>3</TextOutlineWidth>")
+				+ rule(".x:hovered", "<Backcolor>0 0 1 1</Backcolor>"));
+			gui::WindowBase* a = f.make("Button", "a");
+			struct Resetter : gui::events::listener { int calls = 0; } resetter;
+			gui::StyleEngine* styles = &f.system.styles();
+			resetter.subscribe<gui::events::SizedEvent>([&resetter, styles, a](gui::events::SizedEvent) {
+				if (resetter.calls++ != 0) return;
+				a->addClass("x");
+				styles->resetStyles(*a);
+			}, a);
+			a->setStateBits(State::Hovered, true);
+			f.system.updateStyles();
+			CHECK(resetter.calls >= 1 && f.shows(*a, "Backcolor", blue) && f.shows(*a, "Forecolor", red) && f.shows(*a, "TextGlowSize", "9")
+				&& f.system.styles().pending() == 0, "a reset from a setter's handler applies the new block; the walk of the old one stops");
+		}
 	}
 }
 
