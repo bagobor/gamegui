@@ -1,12 +1,13 @@
 import socket
 import unittest
+from unittest import mock
 
 import support  # noqa: F401  (puts gamegui_devtools on the path)
 from support import FakeServer, accept_key
 
 from gamegui_devtools import websocket
 from gamegui_devtools.websocket import (CLOSE, CONTINUATION, PING, PONG, TEXT, ConnectionClosed,
-                                        WebSocket, decode_frame, encode_frame)
+                                        ProtocolError, WebSocket, decode_frame, encode_frame)
 
 
 class FrameTest(unittest.TestCase):
@@ -117,6 +118,29 @@ class SocketTest(unittest.TestCase):
         self.server.sendall(encode_frame(CLOSE, (1000).to_bytes(2, "big")))
         self.ws.close()
         self.assertEqual(self.client_frame(), (True, CLOSE, (1000).to_bytes(2, "big")))
+
+    def test_a_frame_over_the_limit_is_refused_on_its_header(self):
+        # 64 MiB + 1 announced, and nothing sent after the header
+        self.server.sendall(bytes([0x81, 127]) + (websocket.MAX_INBOUND + 1).to_bytes(8, "big"))
+        with self.assertRaises(ProtocolError) as caught:
+            self.ws.recv(5)
+        self.assertIn("a frame of 67108865 bytes, more than the 67108864 this client takes", str(caught.exception))
+        self.assertEqual(self.client_frame(), (True, CLOSE, (1002).to_bytes(2, "big")))
+
+    def test_a_frame_at_the_limit_is_awaited(self):
+        self.server.sendall(bytes([0x81, 127]) + websocket.MAX_INBOUND.to_bytes(8, "big"))
+        with self.assertRaises(TimeoutError):
+            self.ws.recv(0.05)
+
+    def test_a_message_over_the_limit_is_refused(self):
+        with mock.patch.object(websocket, "MAX_INBOUND", 100):
+            self.server.sendall(encode_frame(TEXT, b"x" * 60, fin=False) + encode_frame(CONTINUATION, b"y" * 40))
+            self.assertEqual(self.ws.recv(5), "x" * 60 + "y" * 40)
+            self.server.sendall(encode_frame(TEXT, b"x" * 60, fin=False) + encode_frame(CONTINUATION, b"y" * 41))
+            with self.assertRaises(ProtocolError) as caught:
+                self.ws.recv(5)
+        self.assertIn("a message of more than the 100 bytes this client takes", str(caught.exception))
+        self.assertEqual(self.client_frame(), (True, CLOSE, (1002).to_bytes(2, "big")))
 
     def test_message_over_the_server_limit_is_refused(self):
         with self.assertRaises(ValueError):

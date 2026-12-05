@@ -6,7 +6,9 @@
     print(app.returncode)
 
 The host's stdout and stderr are read to the end on threads, so it never
-blocks on a full pipe; the last lines are kept for error messages.
+blocks on a full pipe; the last lines are kept for error messages. Each
+thread closes its pipe when the pipe ends, which can be after the host
+exited: a process the host started (sh -c, xvfb-run) may hold it open.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import queue
 import re
 import subprocess
 import threading
+import time
 
 from . import websocket
 from .client import DEFAULT_TIMEOUT, GameGUI
@@ -66,7 +69,9 @@ class App:
     def close(self) -> None:
         """Sends GameGUI.exit unless the host exited or was asked to, waits
         EXIT_GRACE seconds, then terminates it, then kills it. A host never
-        connected to is terminated at once."""
+        connected to is terminated at once. Then it waits EXIT_GRACE seconds
+        at most for the host's output to end; a pipe still held open by a
+        process the host started is left to its reader thread."""
         if self._closed:
             return
         self._closed = True
@@ -89,24 +94,28 @@ class App:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
+        # closing a pipe here while its reader still reads would block
+        # until the reader's read returns: the readers close their own
+        deadline = time.monotonic() + EXIT_GRACE
         for reader in self._readers:
-            reader.join(EXIT_GRACE)
-        self.process.stdout.close()
-        self.process.stderr.close()
+            reader.join(max(0.0, deadline - time.monotonic()))
 
     def _drain(self, stream, stdout: bool) -> None:
         listening = stdout
-        for line in stream:
-            line = line.rstrip("\r\n")
-            with self._lock:
-                self._lines.append(line)
+        try:
+            for line in stream:
+                line = line.rstrip("\r\n")
+                with self._lock:
+                    self._lines.append(line)
+                if listening:
+                    match = LISTENING.search(line)
+                    if match:
+                        self._listening.put(match.group(1))
+                        listening = False
+        finally:
+            stream.close()
             if listening:
-                match = LISTENING.search(line)
-                if match:
-                    self._listening.put(match.group(1))
-                    listening = False
-        if listening:
-            self._listening.put(None)
+                self._listening.put(None)
 
     def _wait_for_url(self, timeout: float) -> str:
         try:

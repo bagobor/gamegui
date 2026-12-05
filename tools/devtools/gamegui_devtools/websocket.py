@@ -2,7 +2,8 @@
 
 Enough for gamegui's DevTools server: ws:// URLs only, no extensions, text
 messages out, and in: fragments put back together, pings answered, a close
-frame echoed. The handshake sends Host as the URL names it
+frame echoed, a frame or message over MAX_INBOUND (64 MiB) refused with
+ProtocolError. The handshake sends Host as the URL names it
 (`127.0.0.1:<port>` for the address the server prints) and no Origin.
 
     ws = connect("ws://127.0.0.1:9223/0", timeout=30)
@@ -24,6 +25,8 @@ CONTINUATION, TEXT, BINARY, CLOSE, PING, PONG = 0x0, 0x1, 0x2, 0x8, 0x9, 0xA
 
 # the largest message the server takes; it closes the connection on a larger one
 MAX_MESSAGE = 16 * 1024 * 1024
+# the largest frame, and message, this client takes from the server
+MAX_INBOUND = 64 * 1024 * 1024
 
 _GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _MAX_HEAD = 64 * 1024
@@ -68,9 +71,11 @@ def encode_frame(opcode: int, payload: bytes, fin: bool = True, mask: bytes | No
     return bytes(header) + mask + apply_mask(payload, mask)
 
 
-def decode_frame(buf: bytes | bytearray) -> tuple[bool, int, bytes, int] | None:
+def decode_frame(buf: bytes | bytearray, limit: int | None = None) -> tuple[bool, int, bytes, int] | None:
     """The frame at buf's start as (fin, opcode, payload, size), its payload
-    unmasked and size its length in buf; None while buf holds only part of it."""
+    unmasked and size its length in buf; None while buf holds only part of it.
+    A payload longer than limit bytes raises ProtocolError as soon as the
+    header names its length."""
     if len(buf) < 2:
         return None
     first, second = buf[0], buf[1]
@@ -88,6 +93,8 @@ def decode_frame(buf: bytes | bytearray) -> tuple[bool, int, bytes, int] | None:
             return None
         n = int.from_bytes(buf[2:10], "big")
         pos = 10
+    if limit is not None and n > limit:
+        raise ProtocolError("a frame of %d bytes, more than the %d this client takes" % (n, limit))
     mask = None
     if second & 0x80:
         if len(buf) < pos + 4:
@@ -115,6 +122,7 @@ class WebSocket:
         self._timeout = timeout
         self._fragments: list[bytes] | None = None
         self._fragment_opcode = TEXT
+        self._fragment_size = 0
         self._close_sent = False
         self._closed_by_server: ConnectionClosed | None = None
 
@@ -145,9 +153,13 @@ class WebSocket:
                     return self._message(opcode, payload)
                 self._fragments = [payload]
                 self._fragment_opcode = opcode
+                self._fragment_size = len(payload)
             elif opcode == CONTINUATION:
                 if self._fragments is None:
                     raise self._fail("a continuation frame with no message to continue")
+                self._fragment_size += len(payload)
+                if self._fragment_size > MAX_INBOUND:
+                    raise self._fail("a message of more than the %d bytes this client takes" % MAX_INBOUND)
                 self._fragments.append(payload)
                 if fin:
                     data = b"".join(self._fragments)
@@ -197,10 +209,11 @@ class WebSocket:
         raise self._closed_by_server
 
     def _fail(self, what: str) -> ProtocolError:
-        try:
-            self._send_frame(CLOSE, (1002).to_bytes(2, "big"))
-        except OSError:
-            pass
+        if not self._close_sent and self._sock is not None:
+            try:
+                self._send_frame(CLOSE, (1002).to_bytes(2, "big"))
+            except OSError:
+                pass
         return ProtocolError("WebSocket protocol error: " + what)
 
     def _send_frame(self, opcode: int, payload: bytes) -> None:
@@ -220,7 +233,10 @@ class WebSocket:
         if self._sock is None:
             raise ConnectionClosed("the connection is closed")
         while True:
-            frame = decode_frame(self._buf)
+            try:
+                frame = decode_frame(self._buf, MAX_INBOUND)
+            except ProtocolError as e:
+                raise self._fail(str(e)) from None
             if frame is not None:
                 del self._buf[:frame[3]]
                 return frame[:3]

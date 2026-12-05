@@ -2,16 +2,20 @@ import base64
 import math
 import os
 import shutil
+import signal
+import struct
 import sys
 import tempfile
+import time
 import unittest
+import zlib
 from unittest import mock
 
 import support
 from support import FakeServer
 
 import gamegui_devtools
-from gamegui_devtools import GameGUI, GameGUIError, connect, launch, png
+from gamegui_devtools import GameGUI, GameGUIError, connect, launch, png, websocket
 from gamegui_devtools.client import Node, platform_name
 from gamegui_devtools.png import Image
 
@@ -168,6 +172,18 @@ class ClientTest(unittest.TestCase):
         self.ui.wait_for_idle(timeout_frames=30)
         self.assertEqual(self.last_call(), ("GameGUI.waitForIdle", {"timeoutFrames": 30}))
 
+    def test_wait_for_sends_an_explicit_state_with_a_property(self):
+        # the server refuses the mix: the client does not drop the state
+        self.server.errors["GameGUI.waitFor"] = (-32602, "state and property: give one of them")
+        with self.assertRaises(GameGUIError) as caught:
+            self.ui.wait_for("#Clicks", state="hidden", property="Text", equals="9")
+        self.assertEqual(caught.exception.code, -32602)
+        self.assertEqual(self.last_call(), ("GameGUI.waitFor", {
+            "selector": "#Clicks", "state": "hidden", "property": "Text", "equals": "9", "timeoutFrames": 600}))
+        with self.assertRaises(GameGUIError):
+            self.ui.wait_for(lua="gui ~= nil", state="visible")
+        self.assertEqual(self.last_call(), ("GameGUI.waitFor", {"state": "visible", "lua": "gui ~= nil", "timeoutFrames": 600}))
+
     def test_time(self):
         self.ui.time.lockstep()
         self.assertEqual(self.last_call(), ("GameGUI.setTimePolicy", {"mode": "lockstep", "step": 1 / 60}))
@@ -181,12 +197,25 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(self.last_call(), ("GameGUI.setTimePolicy", {"mode": "real"}))
 
     def test_waits_allow_for_their_frames(self):
-        # a wait in real time can take timeoutFrames / 60 s on top of the reply
-        with mock.patch.object(self.ui, "_request", wraps=self.ui._request) as request:
-            self.ui.wait_for("#Btn", timeout_frames=1200)
-            self.ui.time.step(600)
-        self.assertEqual(request.call_args_list[0][0][2], 5 + 1200 / 60)
-        self.assertEqual(request.call_args_list[1][0][2], 5 + 600 / 60)
+        # each reply comes 0.4 s late: past the connection's 0.15 s, within
+        # the 1 s that 60 frames add to it (a wait in real time can take
+        # timeoutFrames / 60 s), whether the call is typed or raw
+        for method in ("GameGUI.waitFor", "GameGUI.step", "GameGUI.describe"):
+            self.server.delay[method] = 0.4
+        self.ui.timeout = 0.15
+        self.ui.wait_for("#Btn", timeout_frames=60)
+        self.ui.time.step(60)
+        self.ui.send("GameGUI.waitFor", selector="#Btn", timeoutFrames=60)
+        self.ui.send("GameGUI.step", frames=60)
+        self.assertEqual(self.server.calls[2:], [
+            ("GameGUI.waitFor", {"selector": "#Btn", "state": "visible", "timeoutFrames": 60}),
+            ("GameGUI.step", {"frames": 60}),
+            ("GameGUI.waitFor", {"selector": "#Btn", "timeoutFrames": 60}),
+            ("GameGUI.step", {"frames": 60}),
+        ])
+        # a call with no frames gets the connection's timeout alone
+        with self.assertRaises(TimeoutError):
+            self.ui.send("GameGUI.describe", nodeId=2)
 
     def test_expect_to_have_text(self):
         self.ui.expect("#Clicks").to_have_text("x")
@@ -207,6 +236,13 @@ class ClientTest(unittest.TestCase):
         self.ui.expect(Node(self.ui, 3)).to_be_enabled()
         self.assertEqual(self.last_call(), ("GameGUI.waitFor", {
             "selector": "path:Root.Btn", "state": "enabled", "timeoutFrames": 600}))
+
+    def test_expect_a_destroyed_node_is_an_assertion(self):
+        self.server.errors["GameGUI.describe"] = (-32000, "node 3 no longer exists")
+        with self.assertRaises(AssertionError) as caught:
+            self.ui.expect(Node(self.ui, 3)).to_be_visible()
+        self.assertIn("Node(3) to be visible: node 3 no longer exists", str(caught.exception))
+        self.assertNotIn("GameGUI.waitFor", [method for method, _ in self.server.calls])
 
     def test_expect_failure_is_an_assertion(self):
         detail = 'timed out after 600 frames: Root.Clicks: visible, enabled, Text = "0"'
@@ -238,6 +274,21 @@ class ClientTest(unittest.TestCase):
             ("log", "warning", "careful"),
         ])
         self.assertEqual([m.text for m in self.ui.errors()], ["OnClick: test.lua:3: boom"])
+
+    def test_a_message_that_is_no_json_object_is_a_connection_error(self):
+        for text in ("<html>not json", "[1, 2]"):
+            with self.subTest(text=text):
+                server = FakeServer().start()
+                self.addCleanup(server.stop)
+                ui = GameGUI(websocket.connect(server.url, 5), 5, detail=lambda: "\nthe host is still running")
+                self.addCleanup(ui.close)
+                server.events["GameGUI.click"] = [text]
+                with self.assertRaises(ConnectionError) as caught:
+                    ui.click("#Ok")
+                message = str(caught.exception)
+                self.assertIn("GameGUI.click: ", message)
+                self.assertIn("no JSON object: %r" % text, message)
+                self.assertTrue(message.endswith("\nthe host is still running"), message)
 
     def test_a_late_reply_is_matched_by_id(self):
         self.server.hold.add("GameGUI.step")
@@ -284,7 +335,9 @@ class ScreenshotExpectTest(unittest.TestCase):
         os.environ.pop("GAMEGUI_REFERENCES", None)
 
     def serve(self, pixels):
-        data = png.encode(Image(2, 1, bytes(pixels)))
+        return self.serve_bytes(png.encode(Image(2, 1, bytes(pixels))))
+
+    def serve_bytes(self, data):
         self.server.results["GameGUI.screenshot"] = {"data": base64.b64encode(data).decode(), "width": 2, "height": 1}
         return data
 
@@ -350,6 +403,25 @@ class ScreenshotExpectTest(unittest.TestCase):
         os.environ["GAMEGUI_UPDATE_REFERENCES"] = "1"
         self.ui.expect_screenshot("button.png")
         self.assertEqual(self.read(self.reference), data)
+
+    def test_update_references_writes_a_missing_one(self):
+        data = self.serve([1, 2, 3, 255, 4, 5, 6, 255])
+        os.environ["GAMEGUI_UPDATE_REFERENCES"] = "1"
+        self.ui.expect_screenshot("button.png")
+        self.assertEqual(self.read(self.reference), data)
+
+    def test_update_references_keeps_matching_pixels(self):
+        # other bytes (a new encoder's, say) with the same pixels, then
+        # pixels within the tolerance: the reference stays as it was
+        self.write_reference([1, 2, 3, 255, 4, 5, 6, 255])
+        before = self.read(self.reference)
+        os.environ["GAMEGUI_UPDATE_REFERENCES"] = "1"
+        self.serve_bytes(with_text_chunk(png.encode(Image(2, 1, bytes([1, 2, 3, 255, 4, 5, 6, 255])))))
+        self.ui.expect_screenshot("button.png")
+        self.assertEqual(self.read(self.reference), before)
+        self.serve([1, 2, 3, 255, 4, 7, 6, 255])
+        self.ui.expect_screenshot("button.png", tolerance=2)
+        self.assertEqual(self.read(self.reference), before)
 
     def test_references_root_from_the_environment(self):
         self.ui.close()
@@ -433,11 +505,40 @@ class LaunchTest(unittest.TestCase):
         self.assertIn("fatal: GameGUI.click", message)
         self.assertEqual(app.returncode, 7)
 
+    @unittest.skipIf(sys.platform == "win32", "needs sh and sleep")
+    def test_close_while_another_process_holds_the_pipes(self):
+        # sh leaves a child that holds the host's stdout and stderr open after
+        # the host exits: close() must not wait for the pipes to end
+        script = 'sleep 30 & echo "child $!"; exec "$0" "$1" host'
+        with mock.patch.object(launch_module, "EXIT_GRACE", 0.5):
+            app = launch(["sh", "-c", script, sys.executable, support.HERE])
+            child = next(int(line.split()[1]) for line in app.output() if line.startswith("child "))
+            self.addCleanup(kill, child)
+            start = time.monotonic()
+            app.close()
+            elapsed = time.monotonic() - start
+        self.assertLess(elapsed, 5)
+        self.assertEqual(app.returncode, 0)
+
     def test_a_host_that_does_not_exit_is_terminated(self):
         with mock.patch.object(launch_module, "EXIT_GRACE", 0.2):
             with launch(self.host("--ignore-exit")) as app:
                 pass
         self.assertNotEqual(app.returncode, 0)
+
+
+def kill(pid):
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def with_text_chunk(data):
+    """The PNG with a tEXt chunk before IEND: other bytes, the same pixels."""
+    body = b"Comment\x00other bytes"
+    chunk = struct.pack(">I", len(body)) + b"tEXt" + body + struct.pack(">I", zlib.crc32(b"tEXt" + body))
+    return data[:-12] + chunk + data[-12:]
 
 
 if __name__ == "__main__":

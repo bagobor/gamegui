@@ -14,7 +14,7 @@ its reply. A target is a selector string, a Node (from find or query) or an
 Errors: a refused request raises GameGUIError(code, message) with the
 server's code and message; a failed expect() raises AssertionError with the
 server's detail; no reply in time raises TimeoutError, and a lost
-connection ConnectionError.
+connection, or a message that is no JSON object, ConnectionError.
 
 Messages: on connect the client enables the Runtime and Log domains, and
 keeps what they send in ui.messages, a list of Message(source, level, text):
@@ -128,14 +128,17 @@ class Expectation:
         self._wait("to be disabled", state="disabled")
 
     def _wait(self, what: str, **condition) -> None:
-        selector = self._ui._selector(self._target)
+        selector = None
         try:
+            # describe() refuses a destroyed node: that fails the expectation too
+            selector = self._ui._selector(self._target)
             self._ui.wait_for(selector, timeout_frames=self._timeout_frames, **condition)
         except GameGUIError as e:
             # -32602 is a mistake in the test, not a failed expectation
             if e.code != -32000:
                 raise
-            raise AssertionError("expected %s %s: %s" % (selector, what, e.message)) from None
+            subject = selector if selector is not None else repr(self._target)
+            raise AssertionError("expected %s %s: %s" % (subject, what, e.message)) from None
 
 
 class GameGUI:
@@ -178,7 +181,13 @@ class GameGUI:
 
     def send(self, method: str, reply_timeout: float | None = None, **params) -> dict:
         """Sends any method with params, waits for its reply (reply_timeout
-        seconds, the connection's timeout by default) and returns its result."""
+        seconds; by default the connection's timeout, plus their time for
+        params that ask for frames, timeoutFrames or frames) and returns its
+        result."""
+        if reply_timeout is None:
+            frames = params.get("timeoutFrames", params.get("frames"))
+            if isinstance(frames, (int, float)) and not isinstance(frames, bool) and frames > 0:
+                reply_timeout = self._frames_timeout(frames)
         return self._request(method, params, reply_timeout)
 
     def errors(self) -> list[Message]:
@@ -281,22 +290,27 @@ class GameGUI:
             return None
         return remote
 
-    def wait_for(self, selector=None, state: str = "visible", property: str | None = None,
+    def wait_for(self, selector=None, state: str | None = None, property: str | None = None,
                  equals: str | None = None, lua: str | None = None, timeout_frames: int = 600) -> None:
-        """Waits for the selector's first match to be in a state, or for its
-        property to equal a text, or for a Luau expression to hold (with no
-        selector). GameGUIError -32000 when timeout_frames frames went by."""
+        """Waits for the selector's first match to be in a state ("visible"
+        unless given), or for its property to equal a text, or for a Luau
+        expression to hold (with no selector). A state given with property,
+        equals or lua goes to the server too, which refuses the mix with
+        GameGUIError -32602. GameGUIError -32000 when timeout_frames frames
+        went by."""
         params = {}
         if selector is not None:
             params["selector"] = self._selector(selector)
+        if state is not None:
+            params["state"] = state
+        elif property is None and equals is None and lua is None:
+            params["state"] = "visible"
         if property is not None:
             params["property"] = property
         if equals is not None:
             params["equals"] = equals
         if lua is not None:
             params["lua"] = lua
-        elif property is None and equals is None:
-            params["state"] = state
         params["timeoutFrames"] = timeout_frames
         self._request("GameGUI.waitFor", params, self._frames_timeout(timeout_frames))
 
@@ -305,7 +319,12 @@ class GameGUI:
         self._request("GameGUI.waitForIdle", {"timeoutFrames": timeout_frames}, self._frames_timeout(timeout_frames))
 
     def expect(self, target, timeout_frames: int = 600) -> Expectation:
-        """Assertions on the target, which wait up to timeout_frames frames."""
+        """Assertions on the target, which wait up to timeout_frames frames.
+
+        A Node's expectation follows its path, read when the assertion
+        starts: the wait checks whatever window has that path, as a selector
+        does, not the node itself. A node destroyed before the assertion
+        starts fails it with AssertionError."""
         return Expectation(self, target, timeout_frames)
 
     def screenshot(self, path: str | None = None, target=None) -> bytes:
@@ -322,37 +341,41 @@ class GameGUI:
 
         A pixel differs when a channel differs by more than tolerance. A
         missing reference is written, and the check fails so that someone
-        reviews it; GAMEGUI_UPDATE_REFERENCES=1 writes it over the old one and
-        passes. On a mismatch <name>.actual.png and <name>.diff.png (the
-        differing pixels in red) go next to the reference, and the check fails.
+        reviews it. With GAMEGUI_UPDATE_REFERENCES=1 the check passes: a
+        missing reference is written, and one whose pixels differ is written
+        over (one whose pixels match stays as it is, whatever its bytes). On
+        a mismatch <name>.actual.png and <name>.diff.png (the differing pixels
+        in red) go next to the reference, and the check fails.
         """
         root = self.references or os.environ.get("GAMEGUI_REFERENCES") or DEFAULT_REFERENCES
         path = os.path.join(root, platform_name(), name)
         stem = os.path.splitext(path)[0]
         actual_path = stem + ".actual.png"
         diff_path = stem + ".diff.png"
+        update = os.environ.get("GAMEGUI_UPDATE_REFERENCES") == "1"
         data = self.screenshot(target=target)
-        exists = os.path.exists(path)
-        if not exists or os.environ.get("GAMEGUI_UPDATE_REFERENCES") == "1":
+        if not os.path.exists(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             _write(path, data)
             _remove(actual_path, diff_path)
-            if not exists and os.environ.get("GAMEGUI_UPDATE_REFERENCES") != "1":
+            if not update:
                 raise AssertionError("%s: new reference written, review it" % path)
             return
         with open(path, "rb") as f:
             reference = png.decode(f.read())
         actual = png.decode(data)
-        if (actual.width, actual.height) != (reference.width, reference.height):
-            _write(actual_path, data)
-            _remove(diff_path)
-            raise AssertionError("%s: the screenshot is %dx%d, the reference %dx%d; see %s"
-                                 % (path, actual.width, actual.height, reference.width, reference.height, actual_path))
-        count, image = png.diff(reference, actual, tolerance)
-        if count == 0:
+        same_size = (actual.width, actual.height) == (reference.width, reference.height)
+        count, image = png.diff(reference, actual, tolerance) if same_size else (None, None)
+        if count == 0 or update:
+            if count != 0:
+                _write(path, data)
             _remove(actual_path, diff_path)
             return
         _write(actual_path, data)
+        if not same_size:
+            _remove(diff_path)
+            raise AssertionError("%s: the screenshot is %dx%d, the reference %dx%d; see %s"
+                                 % (path, actual.width, actual.height, reference.width, reference.height, actual_path))
         _write(diff_path, png.encode(image))
         raise AssertionError("%s: %d pixel(s) differ by more than %d; see %s and %s"
                              % (path, count, tolerance, actual_path, diff_path))
@@ -384,7 +407,13 @@ class GameGUI:
 
     def _reply(self, msg_id: int, deadline: float) -> dict:
         while msg_id not in self._replies:
-            message = json.loads(self._ws.recv(max(0.0, deadline - time.monotonic())))
+            text = self._ws.recv(max(0.0, deadline - time.monotonic()))
+            try:
+                message = json.loads(text)
+            except ValueError:
+                message = None
+            if not isinstance(message, dict):
+                raise websocket.ProtocolError("the server sent a message that is no JSON object: %.200r" % (text,))
             if "id" in message:
                 self._replies[message["id"]] = message
             else:

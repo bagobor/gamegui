@@ -19,6 +19,7 @@ import os
 import socket
 import sys
 import threading
+import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir)))
 
@@ -38,7 +39,9 @@ class FakeServer:
     calls      (method, params) for each request, in order
     results    method -> result (default {})
     errors     method -> (code, message)
-    events     method -> events ({"method", "params"}) sent before its reply
+    events     method -> events ({"method", "params"}, or a str sent as it
+               is) sent before its reply
+    delay      method -> seconds the server waits before its reply
     hold       methods whose reply waits until the next request comes
     headers    the upgrade request's headers, names in lower case
     """
@@ -50,6 +53,7 @@ class FakeServer:
         self.results = {}
         self.errors = {}
         self.events = {}
+        self.delay = {}
         self.hold = set()
         self.headers = {}
         self.on_call = None
@@ -155,13 +159,16 @@ class FakeServer:
         if method in self.hold:
             self._held.append(reply)
             return
+        if method in self.delay:
+            time.sleep(self.delay[method])
         self._send(conn, reply)
         if method == "GameGUI.exit":
             # as in guitest, a later exit's code replaces an earlier one's
             self.exit_code = params.get("code", 0)
 
     def _send(self, conn, message):
-        conn.sendall(websocket.encode_frame(websocket.TEXT, json.dumps(message).encode("utf-8")))
+        text = message if isinstance(message, str) else json.dumps(message)
+        conn.sendall(websocket.encode_frame(websocket.TEXT, text.encode("utf-8")))
 
 
 def host(args):
