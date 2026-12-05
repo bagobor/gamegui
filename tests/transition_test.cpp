@@ -70,6 +70,118 @@ namespace
 		CHECK(e.x1 == before.x1 && e.y1 == before.y1 && e.x2 == before.x2 && e.y2 == before.y2, "a rejected easing leaves the old one");
 	}
 
+	float halfWay(float t) { return t * 0.5f; }
+
+	void test_easing_shapes()
+	{
+		typedef gui::Easing E;
+		const char* shapes[] = { "sine", "quad", "cubic", "quart", "quint", "expo", "circ", "back", "elastic", "bounce", "spring" };
+		const char* directions[] = { "in", "out", "in-out", "out-in" };
+		for (int s = 0; s < 11; ++s)
+		{
+			E curve[4];
+			for (int d = 0; d < 4; ++d)
+			{
+				const std::string name = std::string(shapes[s]) + "-" + directions[d];
+				E e;
+				if (!CHECK(E::parse(name, e), (name + " parses").c_str()))
+					return;
+				CHECK(e.type == E::Shaped && e.shape == (E::Shape)s && e.direction == (E::Direction)d, (name + " is that shape and direction").c_str());
+				CHECK(e == E::shaped((E::Shape)s, (E::Direction)d), (name + " equals shaped()").c_str());
+				CHECK(e(0.f) == 0.f && near(e(1.f), 1.f), (name + " runs from 0 to 1").c_str());
+				CHECK(e(-1.f) == e(0.f) && e(2.f) == e(1.f), (name + " clamps time outside [0, 1]").c_str());
+				curve[d] = e;
+			}
+			const E& in = curve[0], & out = curve[1], & inOut = curve[2], & outIn = curve[3];
+			bool mirrors = true;
+			for (float t : { 0.2f, 0.5f, 0.9f })
+				mirrors = mirrors && near(out(t), 1.f - in(1.f - t));
+			CHECK(mirrors, (std::string(shapes[s]) + ": out mirrors in").c_str());
+			CHECK(near(inOut(0.5f), 0.5f) && near(outIn(0.5f), 0.5f), (std::string(shapes[s]) + ": both halves meet half way").c_str());
+			CHECK(near(inOut(0.25f), 0.5f * in(0.5f)) && near(inOut(0.75f), 0.5f + 0.5f * out(0.5f)), (std::string(shapes[s]) + ": in-out is in, then out").c_str());
+			CHECK(near(outIn(0.25f), 0.5f * out(0.5f)) && near(outIn(0.75f), 0.5f + 0.5f * in(0.5f)), (std::string(shapes[s]) + ": out-in is out, then in").c_str());
+		}
+
+		CHECK(E::shaped(E::Quad, E::In)(0.5f) == 0.25f, "quad-in is the square");
+		CHECK(E::shaped(E::Cubic, E::Out)(0.5f) == 0.875f, "cubic-out is the mirrored cube");
+		CHECK(near(E::shaped(E::Sine, E::Out)(0.5f), 0.70711f) && near(E::shaped(E::Quart, E::In)(0.5f), 0.0625f)
+			&& near(E::shaped(E::Quint, E::In)(0.5f), 0.03125f) && near(E::shaped(E::Expo, E::Out)(0.5f), 0.96875f)
+			&& near(E::shaped(E::Circ, E::Out)(0.5f), 0.86603f), "the smooth shapes give Penner's values");
+		CHECK(near(E::shaped(E::Back, E::Out)(0.5f), 1.08770f) && near(E::shaped(E::Bounce, E::Out)(0.5f), 0.765625f)
+			&& near(E::shaped(E::Elastic, E::Out)(0.5f), 1.015625f)
+			&& near(E::shaped(E::Spring, E::Out)(0.25f), 1.f - std::exp(-1.75f) * std::cos(3.14159265f) * 0.75f), "and so do the lively ones");
+
+		float backTop = 0.f, elasticTop = 0.f, springTop = 0.f, bounceLow = 1.f, bounceTop = 0.f;
+		for (int i = 0; i <= 100; ++i)
+		{
+			const float t = i / 100.f;
+			backTop = std::max(backTop, E::shaped(E::Back, E::Out)(t));
+			elasticTop = std::max(elasticTop, E::shaped(E::Elastic, E::Out)(t));
+			springTop = std::max(springTop, E::shaped(E::Spring, E::Out)(t));
+			bounceLow = std::min(bounceLow, E::shaped(E::Bounce, E::Out)(t));
+			bounceTop = std::max(bounceTop, E::shaped(E::Bounce, E::Out)(t));
+		}
+		CHECK(backTop > 1.05f && elasticTop > 1.05f && springTop > 1.05f, "back, elastic and spring pass the end");
+		CHECK(bounceLow >= 0.f && bounceTop <= 1.f, "bounce stays between the ends");
+
+		const E four = E::steps(4);
+		CHECK(four.type == E::Steps && four.stepCount == 4, "steps(4) is four steps");
+		CHECK(four(0.24f) == 0.f && four(0.25f) == 0.25f && four(0.99f) == 0.75f && four(1.f) == 1.f, "it holds each step until the next");
+		CHECK(four(-1.f) == 0.f && four(2.f) == 1.f, "and clamps time");
+		CHECK(E::steps(0).stepCount == 1 && E::steps(5000).stepCount == 1000, "a step count stays in 1..1000");
+
+		E e;
+		CHECK(E::parse("steps(4)", e) && e == four, "parses steps(4)");
+		CHECK(E::parse(" Steps( 12 ) ", e) && e == E::steps(12), "in any case, with spaces");
+		CHECK(E::parse("steps(1)", e) && e(0.99f) == 0.f && e(1.f) == 1.f, "one step jumps at the end");
+		CHECK(E::parse("steps(1000)", e) && e.stepCount == 1000, "takes a thousand steps");
+		CHECK(E::parse("overshoot", e) && e == E::shaped(E::Back, E::Out), "overshoot is back-out");
+		CHECK(E::parse("Elastic-In-Out", e) && e == E::shaped(E::Elastic, E::InOut), "shape names read in any case");
+		const E before = e;
+		CHECK(!E::parse("steps(0)", e) && !E::parse("steps(1001)", e) && !E::parse("steps(-3)", e) && !E::parse("steps()", e)
+			&& !E::parse("steps(2.5)", e) && !E::parse("steps(4", e) && !E::parse("steps(4) x", e) && !E::parse("steps 4", e), "rejects a step count that is not 1..1000");
+		CHECK(!E::parse("quad-sideways", e) && !E::parse("-out", e) && !E::parse("quad", e) && !E::parse("quad-", e)
+			&& !E::parse("quad-in-", e) && !E::parse("wobble-in", e) && !E::parse("quad-in-out-in", e), "rejects a shape or a direction it does not know");
+		CHECK(e == before, "a rejected easing leaves the old one");
+
+		CHECK(E::standard().monotonic() && E::linear().monotonic() && four.monotonic(), "a Bezier inside the square and steps only rise");
+		CHECK(E::shaped(E::Sine, E::InOut).monotonic() && E::shaped(E::Quad, E::In).monotonic() && E::shaped(E::Cubic, E::OutIn).monotonic()
+			&& E::shaped(E::Quart, E::Out).monotonic() && E::shaped(E::Quint, E::In).monotonic() && E::shaped(E::Expo, E::InOut).monotonic()
+			&& E::shaped(E::Circ, E::Out).monotonic(), "the smooth shapes only rise");
+		CHECK(!E::shaped(E::Back, E::Out).monotonic() && !E::shaped(E::Elastic, E::In).monotonic() && !E::shaped(E::Bounce, E::Out).monotonic()
+			&& !E::shaped(E::Spring, E::InOut).monotonic(), "back, elastic, bounce and spring do not");
+		CHECK(!E(0.3f, -0.5f, 0.7f, 1.5f).monotonic() && !E(0.3f, 0.f, 0.7f, 1.2f).monotonic(), "nor a Bezier whose y leaves [0, 1]");
+		bool rises = true;
+		for (int s = 0; s < 7; ++s)
+			for (int d = 0; d < 4; ++d)
+			{
+				const E c = E::shaped((E::Shape)s, (E::Direction)d);
+				float last = 0.f;
+				for (int i = 1; i <= 200; ++i)
+				{
+					const float v = c(i / 200.f);
+					rises = rises && v >= last;
+					last = v;
+				}
+			}
+		CHECK(rises, "a curve that says it only rises does");
+
+		const E cio = E::shaped(E::Cubic, E::InOut);
+		CHECK(near(cio.inverse(cio(0.3f)), 0.3f) && near(cio.inverse(cio(0.8f)), 0.8f), "inverse undoes a curve that only rises");
+		CHECK(E::shaped(E::Back, E::Out).inverse(0.4f) == 0.4f && E::shaped(E::Bounce, E::In).inverse(0.7f) == 0.7f, "and hands back its argument for one that does not");
+
+		const E fn = E::custom(&halfWay);
+		CHECK(fn.type == E::Function && fn(0.5f) == 0.25f && fn(1.f) == 0.5f && fn(3.f) == 0.5f && fn(-3.f) == 0.f, "a C++ function is called with clamped time");
+		CHECK(!fn.monotonic() && fn.inverse(0.4f) == 0.4f, "and is not taken to rise");
+		CHECK(E::custom(nullptr) == E::linear() && near(E::custom(nullptr)(0.3f), 0.3f), "no function is linear");
+
+		CHECK(E::linear() == E() && E::standard() != E::linear() && E::steps(3) != E::steps(4) && E::steps(3) == E::steps(3)
+			&& E::shaped(E::Quad, E::In) != E::shaped(E::Quad, E::Out) && E::shaped(E::Quad, E::In) != E::shaped(E::Cubic, E::In)
+			&& fn == E::custom(&halfWay) && fn != E::linear() && E::steps(1) != E::linear(), "two easings are equal when they are the same curve");
+		CHECK(sizeof(E) <= 32, "an easing stays small: every window holds one");
+		CHECK(sizeof(gui::StateTransition) <= 48, "and so does the transition that holds it");
+	}
+
 	enum { A, B, C };
 
 	void test_state_transition()
@@ -436,6 +548,7 @@ int main(int argc, char** argv)
 		g_root += '/';
 
 	test_easing();
+	test_easing_shapes();
 	test_state_transition();
 	test_button();
 	test_ticks_shared();

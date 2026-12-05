@@ -183,7 +183,7 @@ FetchContent_Declare(clay
 # PropertyList control without changing the window classes.
 FetchContent_Declare(props
 	GIT_REPOSITORY https://github.com/bagobor/cpp-props-nonintrusive.git
-	GIT_TAG        e36e7338137486b97c3477485be4bc2e7aa8c396)
+	GIT_TAG        51268d6c5eda864ceed6247cd5de2f63a05e1b80)
 
 # UTF8-CPP (header only) converts between UTF-8 and UTF-16 and replaces bytes
 # that are not UTF-8. Its own CMake project adds install rules, so it is
@@ -579,6 +579,18 @@ if(GAMEGUI_BUILD_TESTS)
 	target_include_directories(transition_test PRIVATE src/guilib)
 	target_link_libraries(transition_test PRIVATE guilib)
 	add_test(NAME transition_test COMMAND transition_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+	add_executable(property_table_test tests/property_table_test.cpp)
+	gamegui_warnings(property_table_test)
+	target_include_directories(property_table_test PRIVATE src/guilib)
+	target_link_libraries(property_table_test PRIVATE guilib)
+	add_test(NAME property_table_test COMMAND property_table_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+	add_executable(states_test tests/states_test.cpp)
+	gamegui_warnings(states_test)
+	target_include_directories(states_test PRIVATE src/guilib)
+	target_link_libraries(states_test PRIVATE guilib)
+	add_test(NAME states_test COMMAND states_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
 	add_executable(draw_cache_test tests/draw_cache_test.cpp)
 	gamegui_warnings(draw_cache_test)

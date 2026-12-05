@@ -47,6 +47,7 @@ Release Library
 
 # CMake build trees
 /build/cmake*/
+/build/styles/
 /build/web/
 /build/site*/
 /cmake-build*/

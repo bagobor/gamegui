@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <clocale>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <mutex>
 #include <ostream>
@@ -33,6 +35,9 @@
 #include "combobox.h"
 #include "markuptext.h"
 #include "propertylist.h"
+#include "menu.h"
+#include "tooltip.h"
+#include "dragcontainer.h"
 
 namespace gui
 {
@@ -42,6 +47,13 @@ namespace gui
 		std::string readAll(std::istream& is)
 		{
 			return std::string(std::istreambuf_iterator<char>(is), std::istreambuf_iterator<char>());
+		}
+
+		// the C locale's decimal point, when it is not '.'
+		const char* localePoint()
+		{
+			const char* point = std::localeconv()->decimal_point;
+			return (point && std::strcmp(point, ".") != 0) ? point : nullptr;
 		}
 
 		/// Reads between `least` and `most` finite numbers separated by
@@ -56,7 +68,7 @@ namespace gui
 				if (!*p) break;
 				if (count == most) return 0;
 				char* end = nullptr;
-				const float v = std::strtof(p, &end);
+				const float v = static_cast<float>(readNumber(p, &end));
 				if (end == p || !std::isfinite(v)) return 0;
 				if (*end && *end != ' ' && *end != '\t') return 0;
 				out[count++] = v;
@@ -71,9 +83,17 @@ namespace gui
 		{
 			char buff[32];
 			snprintf(buff, sizeof(buff), "%g", v);
-			if (std::strtof(buff, nullptr) != v)
+			if (static_cast<float>(std::strtod(buff, nullptr)) != v)
 				snprintf(buff, sizeof(buff), "%.9g", v);
-			return buff;
+			std::string text(buff);
+			// snprintf writes the C locale's point
+			if (const char* point = localePoint())
+			{
+				const size_t at = text.find(point);
+				if (at != std::string::npos)
+					text.replace(at, std::strlen(point), ".");
+			}
+			return text;
 		}
 
 		std::ostream& writeNumbers(std::ostream& os, std::initializer_list<float> values)
@@ -137,6 +157,17 @@ namespace gui
 		return is;
 	}
 
+	std::ostream& operator<<(std::ostream& os, const ChildAlignFlags& v) { return os << AlignmentToString(v.bits); }
+	std::istream& operator>>(std::istream& is, ChildAlignFlags& v)
+	{
+		// as the XML reads it: words it does not know count for nothing,
+		// and a text with no known word is refused
+		const unsigned int bits = StringToAlignment(readAll(is));
+		if (bits) v.bits = bits;
+		else is.setstate(std::ios::failbit);
+		return is;
+	}
+
 	std::ostream& operator<<(std::ostream& os, LayoutDirection v) { return os << LayoutDirectionToString(v); }
 	std::istream& operator>>(std::istream& is, LayoutDirection& v)
 	{
@@ -180,7 +211,7 @@ namespace gui
 
 			registry::class_<WindowBase>("WindowBase")
 				.reg("Type", &WindowBase::getType)
-				.reg("Name", &WindowBase::getName, &WindowBase::setName)
+				.reg("Name", &WindowBase::getName, &WindowBase::setName, "animate=no")
 				.reg("Visible", &WindowBase::getVisible, &WindowBase::setVisible)
 				.reg("Enabled", &WindowBase::getEnabled, &WindowBase::setEnabled)
 				.reg("TabStop", &WindowBase::isTabStop, &WindowBase::setTabStop)
@@ -197,25 +228,33 @@ namespace gui
 				.reg("Draggable", &WindowBase::isDraggable, &WindowBase::setDraggable)
 				.reg("AcceptDrop", &WindowBase::isAcceptDrop, &WindowBase::setAcceptDrop)
 				.reg("IgnoreInputEvents", &WindowBase::getIgnoreInputEvents, &WindowBase::setIgnoreInputEvents)
-				.reg("Layout", &WindowBase::getLayoutDirection, &WindowBase::setLayoutDirection, "help=none, row or column")
-				.reg("Gap", &WindowBase::getLayoutGap, &WindowBase::setLayoutGap, "min=0")
-				.reg("Padding", &WindowBase::getLayoutPadding, &WindowBase::setLayoutPadding, "help=left top right bottom, or one for all")
-				.reg("Width", &WindowBase::getLayoutWidth, &WindowBase::setLayoutWidth, "help=fit, grow, <n>, <n>% or auto")
-				.reg("Height", &WindowBase::getLayoutHeight, &WindowBase::setLayoutHeight, "help=fit, grow, <n>, <n>% or auto")
-				.reg("LayoutIgnore", &WindowBase::getLayoutIgnore, &WindowBase::setLayoutIgnore)
-				.reg("Transition", &WindowBase::getTransition, &WindowBase::setTransition, "min=0;max=59.999;help=seconds, under 60");
+				.reg("Layout", &WindowBase::getLayoutDirection, &WindowBase::setLayoutDirection, "layout=yes;help=none, row or column")
+				.reg("Gap", &WindowBase::getLayoutGap, &WindowBase::setLayoutGap, "min=0;layout=yes")
+				.reg("Padding", &WindowBase::getLayoutPadding, &WindowBase::setLayoutPadding, "layout=yes;help=left top right bottom, or one for all")
+				.reg("Width", &WindowBase::getLayoutWidth, &WindowBase::setLayoutWidth, "layout=yes;help=fit, grow, <n>, <n>% or auto")
+				.reg("Height", &WindowBase::getLayoutHeight, &WindowBase::setLayoutHeight, "layout=yes;help=fit, grow, <n>, <n>% or auto")
+				.reg("LayoutIgnore", &WindowBase::getLayoutIgnore, &WindowBase::setLayoutIgnore, "layout=yes")
+				.reg("ChildAlign", &WindowBase::getChildAlignFlags, &WindowBase::setChildAlignFlags, "layout=yes;help=left, right or hcenter with top, bottom or vcenter")
+				.reg("TextOutlineColor", &WindowBase::getTextOutlineColor, &WindowBase::setTextOutlineColor, "help=red green blue alpha, each 0..1")
+				.reg("TextOutlineWidth", &WindowBase::getTextOutlineWidth, &WindowBase::setTextOutlineWidth, "min=0")
+				.reg("TextGlowColor", &WindowBase::getTextGlowColor, &WindowBase::setTextGlowColor, "help=red green blue alpha, each 0..1")
+				.reg("TextGlowSize", &WindowBase::getTextGlowSize, &WindowBase::setTextGlowSize, "min=0")
+				.reg("TextShadowColor", &WindowBase::getTextShadowColor, &WindowBase::setTextShadowColor, "help=red green blue alpha, each 0..1")
+				.reg("TextShadowOffset", &WindowBase::getTextShadowOffset, &WindowBase::setTextShadowOffset, "help=x y")
+				.reg("TextShadowSoftness", &WindowBase::getTextShadowSoftness, &WindowBase::setTextShadowSoftness, "min=0")
+				.reg("Transition", &WindowBase::getTransition, &WindowBase::setTransition, "min=0;max=59.999;animate=no;help=seconds, under 60");
 
 			registry::class_<Panel>("Panel").base<WindowBase>();
 			registry::class_<ImageBox>("ImageBox").base<WindowBase>()
 				.reg("imageset", &ImageBox::getImageset, &ImageBox::setImageset)
-				.reg("Image", &ImageBox::getImage, &ImageBox::setImage)
+				.reg("Image", &ImageBox::getImage, &ImageBox::setImage, "kind=image")
 				.reg("VertFormatting", &ImageBox::getVertFormat, &ImageBox::setVertFormat)
 				.reg("HorzFormatting", &ImageBox::getHorzFormat, &ImageBox::setHorzFormat);
 
 			void (Label::*setFontName)(const std::string&) = &Label::setFont;
 			registry::class_<Label>("Label").base<WindowBase>()
 				.reg("Text", &Label::getText, &Label::setText)
-				.reg("Font", &Label::getFontName, setFontName)
+				.reg("Font", &Label::getFontName, setFontName, "kind=font")
 				.reg("Formatting", &Label::getTextFormatting, &Label::setTextFormatting)
 				.reg("Spacing", &Label::getSpacing, &Label::setSpacing)
 				.reg("Overflow", &Label::getOverflowName, &Label::setOverflowName);
@@ -227,12 +266,12 @@ namespace gui
 			registry::class_<Checkbox>("Checkbox").base<Label>()
 				.reg("Checked", &Checkbox::isChecked, &Checkbox::setChecked);
 			registry::class_<Editbox>("Editbox").base<Label>()
-				.reg("MaxLength", &Editbox::getMaxLength, &Editbox::setMaxLength)
-				.reg("Password", &Editbox::getPassword, &Editbox::setPassword)
-				.reg("Numeric", &Editbox::isNumeric, &Editbox::setNumeric)
-				.reg("ReadOnly", &Editbox::getReadOnly, &Editbox::setReadOnly)
+				.reg("MaxLength", &Editbox::getMaxLength, &Editbox::setMaxLength, "animate=no")
+				.reg("Password", &Editbox::getPassword, &Editbox::setPassword, "animate=no")
+				.reg("Numeric", &Editbox::isNumeric, &Editbox::setNumeric, "animate=no")
+				.reg("ReadOnly", &Editbox::getReadOnly, &Editbox::setReadOnly, "animate=no")
 				.reg("Placeholder", &Editbox::getPlaceholder, &Editbox::setPlaceholder)
-				.reg("MultiLine", &Editbox::getMultiLine, &Editbox::setMultiLine)
+				.reg("MultiLine", &Editbox::getMultiLine, &Editbox::setMultiLine, "animate=no")
 				.reg("CaretBlink", &Editbox::getCaretBlink, &Editbox::setCaretBlink);
 			registry::class_<Combobox>("Combobox").base<Editbox>();
 			registry::class_<KeyBinder>("KeyBinder").base<Label>();
@@ -262,6 +301,10 @@ namespace gui
 			registry::class_<MarkupBase>("MarkupBase").base<Label>();
 			registry::class_<MarkupText>("MarkupText").base<MarkupBase>();
 
+			registry::class_<Menu>("Menu").base<Panel>();
+			registry::class_<Tooltip>("Tooltip").base<WindowBase>();
+			registry::class_<DragContainer>("DragContainer").base<WindowBase>();
+
 			registry::class_<PropertyList>("PropertyList").base<WindowBase>()
 				.reg("LabelWidth", &PropertyList::getLabelWidth, &PropertyList::setLabelWidth, "min=0");
 		}
@@ -271,6 +314,50 @@ namespace gui
 	{
 		static std::once_flag once;
 		std::call_once(once, registerAll);
+	}
+
+	std::string numberText(float v)
+	{
+		return shortNumber(v);
+	}
+
+	double readNumber(const char* text, char** end)
+	{
+		const char* point = localePoint();
+		if (!point)
+			return std::strtod(text, end);
+		// the characters a number may have, its '.' given as the locale's
+		// point; the locale's own point is not one of them
+		const size_t pointLen = std::strlen(point);
+		std::string copy;
+		const char* p = text;
+		for (; *p; ++p)
+		{
+			const char c = *p;
+			if (c == '.')
+				copy += point;
+			else if (std::isalnum(static_cast<unsigned char>(c)) || c == '+' || c == '-' || c == ' ' || c == '\t'
+				|| c == '\n' || c == '\r' || c == '\f' || c == '\v')
+				copy += c;
+			else
+				break;
+		}
+		char* stop = nullptr;
+		const double v = std::strtod(copy.c_str(), &stop);
+		if (end)
+		{
+			// back from the copy to the text: each point stood for one '.'
+			const size_t used = static_cast<size_t>(stop - copy.c_str());
+			size_t i = 0, j = 0;
+			while (j < used)
+			{
+				if (text[i] == '.') j += pointLen;
+				else ++j;
+				++i;
+			}
+			*end = const_cast<char*>(text + i);
+		}
+		return v;
 	}
 
 	props::object_ref windowProperties(WindowBase& wnd)
@@ -309,7 +396,7 @@ namespace gui
 				{
 					const std::string value = attribs.substr(pos + want.size(), end - pos - want.size());
 					char* stop = nullptr;
-					out = std::strtod(value.c_str(), &stop);
+					out = readNumber(value.c_str(), &stop);
 					return stop != value.c_str() && !*stop;
 				}
 				pos = end + 1;
@@ -344,20 +431,30 @@ namespace gui
 	bool setPropertyText(const props::property& p, const props::object_ref& owner, const std::string& text)
 	{
 		if (p.is_read_only()) return false;
+		// space around the text is not part of a value, except a string's:
+		// props reads none in front of one
 		std::string value = text;
+		if (p.value_type != typeid(std::string))
+		{
+			const char* const space = " \t\r\n";
+			const size_t first = value.find_first_not_of(space);
+			value = first == std::string::npos ? std::string() : value.substr(first, value.find_last_not_of(space) - first + 1);
+		}
 		if (p.value_type == typeid(bool))
 		{
-			if (text == "true") value = "1";
-			else if (text == "false") value = "0";
+			if (value == "true") value = "1";
+			else if (value == "false") value = "0";
 		}
 		if (isNumberType(p.value_type))
 		{
 			const char* start = value.c_str();
 			char* stop = nullptr;
-			const double v = std::strtod(start, &stop);
+			const double v = readNumber(start, &stop);
 			double limit = 0.0;
 			if (stop != start && !*stop)
 			{
+				// props reads "nan" and "inf", and a NaN passes any range test
+				if (!std::isfinite(v)) return false;
 				if (attribute(p.atributes, "min", limit) && v < limit) return false;
 				if (attribute(p.atributes, "max", limit) && v > limit) return false;
 			}

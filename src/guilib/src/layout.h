@@ -25,6 +25,16 @@ namespace gui
 		bool operator!=(const SizeRule& other) const { return !operator==(other); }
 	};
 
+	/// A window's ChildAlign flags as a type of their own, so that the
+	/// property has the XML's text form ("hcenter | vcenter") and not a
+	/// number's.
+	struct ChildAlignFlags
+	{
+		unsigned int bits = Left | Top;
+		bool operator==(const ChildAlignFlags& other) const { return bits == other.bits; }
+		bool operator!=(const ChildAlignFlags& other) const { return bits != other.bits; }
+	};
+
 	/// A window's layout properties: how it places its children, and how its
 	/// parent's layout sizes it.
 	struct LayoutSpec

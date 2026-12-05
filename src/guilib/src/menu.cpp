@@ -76,6 +76,7 @@ void Menu::reset(void)
 {
 	m_system.setContextMenuState(false);
 	setVisible(false);
+	setStateBits(State::Open, false);
 	m_arrowPressed = m_arrowLastPress = false;
 }
 
@@ -85,6 +86,7 @@ void Menu::show(point& pt)
 	rise();
 	m_system.setContextMenuState(true);
 	setVisible(true);
+	setStateBits(State::Open, true);
 }
 
 void Menu::render(const Rect& finalRect, const Rect& finalClip)

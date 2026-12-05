@@ -24,6 +24,7 @@ namespace gui
 
 		bool onMouseEnter() override;
 		bool onMouseLeave() override;
+		bool onMouseMove() override;
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
 		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
 		bool onCaptureLost() override;
@@ -49,6 +50,13 @@ namespace gui
 		bool m_checked;
 		bool m_hovered;
 		bool m_pushed;
+
+	private:
+		/// Sets Checked, Hovered and Pressed to what visualState() shows.
+		/// Called wherever one of the three can change.
+		void syncStateBits();
+
+	protected:
 
 		ImagesetPtr m_imgset;
 		const Image* m_imgUnchecked;
