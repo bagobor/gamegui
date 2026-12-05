@@ -68,12 +68,17 @@ failed=0
 for r in gl metal vulkan software; do
 	$NEW --help 2>&1 | grep -qw $r || { print "screenshots $r: not in this build"; continue }
 	mkdir -p $OUT/shots-base $OUT/shots-new
+	# a run that saves nothing must not leave the last run's picture to compare
+	rm -f $OUT/base-$r.png $OUT/new-$r.png
 	(cd $OUT/shots-base && $OLD --data $OLDDATA --renderer $r --script guitest/controls.script --screenshot $OUT/base-$r.png > $OUT/base-$r.log 2>&1)
 	oldrc=$?
 	(cd $OUT/shots-new && $NEW --data $NEWDATA --renderer $r --script guitest/controls.script --screenshot $OUT/new-$r.png > $OUT/new-$r.log 2>&1)
 	newrc=$?
 	if (( newrc )); then
 		print "screenshots $r: FAIL, the control script exits with $newrc (base: $oldrc), see $OUT/new-$r.log"
+		failed=1
+	elif (( oldrc )); then
+		print "screenshots $r: FAIL, the base's control script exits with $oldrc, see $OUT/base-$r.log"
 		failed=1
 	elif cmp -s $OUT/base-$r.png $OUT/new-$r.png; then
 		print "screenshots $r: identical"
