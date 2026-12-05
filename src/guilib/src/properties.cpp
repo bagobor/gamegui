@@ -52,8 +52,8 @@ namespace gui
 		// the C locale's decimal point, when it is not '.'
 		const char* localePoint()
 		{
-			const char* point = std::localeconv()->decimal_point;
-			return (point && std::strcmp(point, ".") != 0) ? point : nullptr;
+			const char* dot = std::localeconv()->decimal_point;
+			return (dot && std::strcmp(dot, ".") != 0) ? dot : nullptr;
 		}
 
 		/// Reads between `least` and `most` finite numbers separated by
@@ -87,11 +87,11 @@ namespace gui
 				snprintf(buff, sizeof(buff), "%.9g", v);
 			std::string text(buff);
 			// snprintf writes the C locale's point
-			if (const char* point = localePoint())
+			if (const char* dot = localePoint())
 			{
-				const size_t at = text.find(point);
+				const size_t at = text.find(dot);
 				if (at != std::string::npos)
-					text.replace(at, std::strlen(point), ".");
+					text.replace(at, std::strlen(dot), ".");
 			}
 			return text;
 		}
@@ -329,14 +329,14 @@ namespace gui
 
 	double readNumber(const char* text, char** end)
 	{
-		const char* point = localePoint();
-		if (!point)
+		const char* dot = localePoint();
+		if (!dot)
 			return std::strtod(text, end);
 		// the space strtod skips, then the characters a number may have, its
 		// '.' given as the locale's point; the locale's own point is not one
 		// of them. The copy ends at the space after the number: a text of
 		// many numbers is not copied whole for each.
-		const size_t pointLen = std::strlen(point);
+		const size_t dotLen = std::strlen(dot);
 		std::string copy;
 		const char* p = text;
 		for (; *p && std::isspace(static_cast<unsigned char>(*p)); ++p)
@@ -345,7 +345,7 @@ namespace gui
 		{
 			const char c = *p;
 			if (c == '.')
-				copy += point;
+				copy += dot;
 			else if (std::isalnum(static_cast<unsigned char>(c)) || c == '+' || c == '-')
 				copy += c;
 			else
@@ -360,7 +360,7 @@ namespace gui
 			size_t i = 0, j = 0;
 			while (j < used)
 			{
-				if (text[i] == '.') j += pointLen;
+				if (text[i] == '.') j += dotLen;
 				else ++j;
 				++i;
 			}
