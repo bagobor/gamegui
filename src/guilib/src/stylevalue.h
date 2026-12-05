@@ -28,6 +28,21 @@ namespace gui
 	public:
 		/// The float 0.
 		StyleValue() {}
+		// A text value holds its text in the pool: copies count, and the
+		// last one to go frees it.
+		StyleValue(const StyleValue& o) { copyFrom(o); retain(); }
+		StyleValue(StyleValue&& o) noexcept { copyFrom(o); o.m_i = 0; }
+		StyleValue& operator=(const StyleValue& o)
+		{
+			if (this != &o) { o.retain(); release(); copyFrom(o); }
+			return *this;
+		}
+		StyleValue& operator=(StyleValue&& o) noexcept
+		{
+			if (this != &o) { release(); copyFrom(o); o.m_i = 0; }
+			return *this;
+		}
+		~StyleValue() { release(); }
 		static StyleValue of(float v);
 		static StyleValue of(int v);
 		static StyleValue of(bool v);
@@ -60,11 +75,29 @@ namespace gui
 		bool operator!=(const StyleValue& o) const { return !operator==(o); }
 
 	private:
+		// Enum and the kinds after it hold text; text 0 is the empty one,
+		// never freed
+		bool holdsText() const { return m_kind >= ValueKind::Enum && m_i != 0; }
+		void retain() const { if (holdsText()) retainText(m_i); }
+		void release() { if (holdsText()) releaseText(m_i); }
+		static void retainText(int n);
+		static void releaseText(int n);
+		void copyFrom(const StyleValue& o)
+		{
+			m_kind = o.m_kind;
+			m_rule = o.m_rule;
+			for (int i = 0; i < 4; ++i) m_f[i] = o.m_f[i];
+			m_i = o.m_i;
+		}
+
 		ValueKind m_kind = ValueKind::Float;
 		unsigned char m_rule = 0;	// SizeRule::Kind
 		float m_f[4] = { 0.f, 0.f, 0.f, 0.f };
 		int m_i = 0;				// Int, Bool, or the number of interned text
 	};
+
+	/// How many texts the StyleValues alive now hold, each counted once.
+	size_t styleTextCount();
 
 	/// Float, Int, Color, Point, Size and Rect move between two values; the
 	/// other kinds step from one to the other.

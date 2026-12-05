@@ -109,6 +109,39 @@ namespace
 		CHECK(sizeof(StyleValue) <= 24, "stays small");
 	}
 
+	// a text no value holds any more leaves the pool: an animation through
+	// many strings does not keep each one for the life of the program
+	void test_text_pool()
+	{
+		using gui::StyleValue;
+		using gui::ValueKind;
+		const size_t before = gui::styleTextCount();
+		{
+			const StyleValue kept = StyleValue::text(ValueKind::String, "pool-kept");
+			CHECK(gui::styleTextCount() == before + 1, "a new text is held");
+			for (int i = 0; i < 1000; ++i)
+			{
+				const StyleValue passing = StyleValue::text(ValueKind::String, "pool-" + std::to_string(i));
+				if (passing.asText() != "pool-" + std::to_string(i))
+					CHECK(false, "a value reads its own text");
+			}
+			CHECK(gui::styleTextCount() == before + 1, "texts made and dropped are not kept");
+
+			StyleValue copy = kept;
+			StyleValue moved = StyleValue::text(ValueKind::String, "pool-moved");
+			StyleValue target = std::move(moved);
+			CHECK(copy == kept && copy.asText() == "pool-kept" && target.asText() == "pool-moved", "copies and moves keep their text");
+			copy = StyleValue::of(2.f);
+			CHECK(kept.asText() == "pool-kept" && gui::styleTextCount() == before + 2, "overwriting a copy leaves the text with the other");
+			target = kept;
+			CHECK(gui::styleTextCount() == before + 1 && target == kept, "assigning drops the text the value held");
+			const StyleValue again = StyleValue::text(ValueKind::String, "pool-again");
+			CHECK(again.asText() == "pool-again" && kept.asText() == "pool-kept", "a freed place takes a new text");
+		}
+		CHECK(gui::styleTextCount() == before, "all gone when no value holds them");
+		CHECK(StyleValue::text(ValueKind::String, "").asText().empty() && gui::styleTextCount() == before, "the empty text is not counted");
+	}
+
 	struct Fixture
 	{
 		CollectingLog log;
@@ -326,6 +359,7 @@ int main(int argc, char** argv)
 		g_root += '/';
 
 	test_style_value();
+	test_text_pool();
 	test_property_table();
 	test_registry_additions();
 	test_parse();

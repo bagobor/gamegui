@@ -7,6 +7,7 @@
 #include <deque>
 #include <sstream>
 #include <unordered_map>
+#include <vector>
 
 #include "properties.h"
 
@@ -14,31 +15,65 @@ namespace gui
 {
 	namespace
 	{
-		/// Every text a StyleValue was made from, once. The numbers stay
-		/// valid for the life of the process, as the texts do: a deque
-		/// never moves what it holds.
+		/// The texts StyleValues hold, each once, with how many values hold
+		/// it. A text no value holds is freed and its place reused. A deque
+		/// never moves what it holds, so a text stays where it is while a
+		/// value holds it. Not for use from two threads at once.
 		struct TextPool
 		{
-			std::deque<std::string> texts;
+			struct Entry
+			{
+				std::string text;
+				unsigned refs = 0;
+			};
+			std::deque<Entry> entries;
 			std::unordered_map<std::string, int> numbers;
+			std::vector<int> unused;
 
-			TextPool() { texts.push_back(std::string()); numbers[std::string()] = 0; }
+			TextPool() { entries.emplace_back(); numbers[std::string()] = 0; }
 
-			int intern(const std::string& s)
+			/// The text's number, held once more.
+			int acquire(const std::string& s)
 			{
 				const std::unordered_map<std::string, int>::const_iterator it = numbers.find(s);
-				if (it != numbers.end()) return it->second;
-				const int n = static_cast<int>(texts.size());
-				texts.push_back(s);
-				numbers[s] = n;
+				if (it != numbers.end())
+				{
+					if (it->second != 0) ++entries[it->second].refs;
+					return it->second;
+				}
+				int n;
+				if (!unused.empty())
+				{
+					n = unused.back();
+					unused.pop_back();
+				}
+				else
+				{
+					n = static_cast<int>(entries.size());
+					entries.emplace_back();
+				}
+				entries[n].text = s;
+				entries[n].refs = 1;
+				numbers.emplace(s, n);
 				return n;
+			}
+
+			void release(int n)
+			{
+				Entry& e = entries[n];
+				if (--e.refs != 0) return;
+				numbers.erase(e.text);
+				std::string().swap(e.text);
+				unused.push_back(n);
 			}
 		};
 
 		TextPool& pool()
 		{
-			static TextPool p;
-			return p;
+			// never destroyed: a static StyleValue may let its text go
+			// after this would have been
+			static TextPool* p = new TextPool;
+			return *p;
 		}
 
 		bool isTextKind(ValueKind kind)
@@ -75,6 +110,21 @@ namespace gui
 
 		float mix(float a, float b, float t) { return a + (b - a) * t; }
 		float clamp01(float v) { return v < 0.f ? 0.f : (v > 1.f ? 1.f : v); }
+	}
+
+	void StyleValue::retainText(int n)
+	{
+		++pool().entries[n].refs;
+	}
+
+	void StyleValue::releaseText(int n)
+	{
+		pool().release(n);
+	}
+
+	size_t styleTextCount()
+	{
+		return pool().numbers.size() - 1;
 	}
 
 	StyleValue StyleValue::of(float v)
@@ -145,7 +195,7 @@ namespace gui
 	{
 		StyleValue s;
 		s.m_kind = isTextKind(kind) ? kind : ValueKind::Text;
-		s.m_i = pool().intern(text);
+		s.m_i = pool().acquire(text);
 		return s;
 	}
 
@@ -168,7 +218,7 @@ namespace gui
 
 	const std::string& StyleValue::asText() const
 	{
-		return pool().texts[isTextKind(m_kind) ? m_i : 0];
+		return pool().entries[isTextKind(m_kind) ? m_i : 0].text;
 	}
 
 	bool StyleValue::finite() const
