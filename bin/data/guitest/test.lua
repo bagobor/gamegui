@@ -237,6 +237,47 @@ function Gallery.onMenu()
 	args.handled = true
 end
 
+-- Animation -------------------------------------------------------------------
+
+-- Each button starts one animation on the sample panel; nothing moves before a
+-- click. The status label names the animation that ended last.
+local function sample()
+	return gui:find("Animation.Sample")
+end
+
+local function animationDone(name)
+	return function(finished)
+		label("Animation.Status").text = name .. (finished and ": done" or ": stopped")
+	end
+end
+
+-- A press: down fast, then a spring back that passes the size and settles.
+function Gallery.onPop()
+	sample():animate{ Scale = 0.96, duration = 0.08, easing = "quad-out",
+		onDone = function(finished)
+			if not finished then return end
+			sample():animate{ Scale = 1, duration = 0.25, easing = "back-out", onDone = animationDone("pop") }
+		end }
+end
+
+-- The other three go to their far value on one click and back on the next.
+function Gallery.onFade()
+	Gallery.faded = not Gallery.faded
+	sample():animate{ Opacity = Gallery.faded and 0.25 or 1, duration = 0.3, onDone = animationDone("fade") }
+end
+
+function Gallery.onSlide()
+	Gallery.slid = not Gallery.slid
+	sample():animate{ Translate = Point(Gallery.slid and 24 or 0, 0), duration = 0.3, easing = "ease-out",
+		onDone = animationDone("slide") }
+end
+
+function Gallery.onColour()
+	Gallery.tinted = not Gallery.tinted
+	sample():animate{ Backcolor = Gallery.tinted and Color(0.5, 0.75, 1, 1) or Color(1, 1, 1, 1), duration = 0.3,
+		onDone = animationDone("colour") }
+end
+
 -- Property inspector ---------------------------------------------------------
 
 -- Shows the properties of the named window in the Inspector window.
@@ -267,6 +308,20 @@ function Gallery.expect(name, text)
 	local wnd = gui:find(name)
 	assert(wnd ~= nil, "no window named " .. name)
 	assert(wnd.text == text, name .. " reads \"" .. tostring(wnd.text) .. "\", expected \"" .. text .. "\"")
+end
+
+-- Fails unless the property of the named window reads 'text', as the
+-- Inspector would show it. The Inspector's list does the reading (scripts have
+-- no call that reads a property by name) and gets its own target back.
+function Gallery.expectProperty(name, property, text)
+	local wnd = gui:find(name)
+	assert(wnd ~= nil, "no window named " .. name)
+	local list = to_propertylist(gui:find("Inspector.Pane.Properties"))
+	local before = list.target
+	list.target = wnd
+	local value = list:getValue(property)
+	list.target = before
+	assert(value == text, name .. " has " .. property .. " \"" .. tostring(value) .. "\", expected \"" .. text .. "\"")
 end
 
 -- Fails unless the first number in the label lies in lo..hi. For values set

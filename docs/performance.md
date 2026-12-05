@@ -186,6 +186,45 @@ their 0.9 ms. The software device's present (copying the frame into an OpenGL te
   piece. TaharezLook's frame windows draw through textures, which costs 20 ms of GPU when they all
   change.
 
+## Styles and animation
+
+`style_bench` times the animator by itself, with no drawing: 10,000 panels, each with one running
+track on `Backcolor`, and one `Animator::step`. Every track writes its property at every step, so
+this is 10,000 colours worked out, compared with the value on the window, set through the
+property's setter and read back.
+
+| Scenario | One step or tick | |
+| --- | ---: | --- |
+| `tracks`: 10,000 tracks, linear | 0.34 ms | 34 ns a track |
+| `tracks-eased`: the same with the standard curve | 2.53 ms | 253 ns a track; the Bezier curve is searched at every step |
+| `idle`: 10,000 windows, no track, `System::tick` | 0.000002 ms | the same 2 ns with and without the animator in the library |
+
+The medians of 200 runs on the Apple M5 above, with other work on the machine (load average 6 to
+8); three runs of each agreed within 2%. A window that animates nothing pays one test in
+`System::tick`: over two million idle ticks, with the windows' setup counted in, the library
+with the animator retires under four more instructions a tick than the one before it.
+
+The property table checks each property's value type once, when it first meets the property, and
+keeps the accessor [cpp-props-nonintrusive](https://github.com/bagobor/cpp-props-nonintrusive)
+binds to it (`bind_property`): a step sets and reads back with no type test. It made the linear
+step 12% faster than the checked access before it (0.38 ms).
+
+A linear easing returns the time itself. Every other Bezier is solved by 32 halvings at each
+call, for a transition as for a track: that search is seven eighths of the eased step.
+
+A window with no render-only property draws and takes the pointer through the code it had. Each
+costs one test: a window tests one pointer when it draws, the renderer tests one when a quad is
+queued, and a hit test asks the system once whether any window has `TransformInput`. A stress
+harness kept outside this repository runs 22 scenes (still frames, text, pointer moves, clicks,
+windows moved and resized, layouts loaded) against the library before the animator and after it.
+Every scene queues the same quads, and the instructions a scene retires stay within 0.7% of the
+library before; the two pointer scenes retire 1% fewer.
+
+```sh
+cmake --build build/rel --target style_bench
+build/rel/style_bench bin/data              # or: tracks, tracks-eased, idle
+```
+
 ## Measuring it again
 
 You need the gamegui build, Git and a C compiler for LVGL; CEGUI is optional (the script skips what

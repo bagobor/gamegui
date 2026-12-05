@@ -68,6 +68,12 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
   with padding, gaps and alignment, each child fixed, fitted to its text, a percentage, or growing
   into the space left. Layouts follow resizes, shown and hidden children and changed text, and
   scripts change them at run time. The solver is [Clay](https://github.com/nicbarker/clay).
+- **Animation:** any registered property of a window animates through its own setter, from
+  [script](docs/scripting.md#animations) (`wnd:animate{ Opacity = 0, duration = 0.2 }`) or from C++:
+  keys with easings, a delay, repeats, reverse and restore. `Opacity`, `Modulate`, `Translate`,
+  `Scale` and `Pivot` change only how a window draws, so they animate with no layout solve. A
+  track ends when something else sets its property, the tracks of a hidden window wait, and a
+  screen with no track running pays one test a tick. See [docs/animation.md](docs/animation.md).
 - **Luau scripting** through [LuaBridge3](https://github.com/kunitoki/LuaBridge3). Handlers are
   compiled to bytecode once and cached.
 - **Skinning** with imagesets (texture atlases) and nine-slice frame imagery. An image can be
@@ -497,7 +503,7 @@ to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The b
 | `tests` | Headless unit tests |
 | `tools` | `benchmark.py`, which times every renderer a build has; `compare`, the comparison with LVGL and CEGUI ([performance](docs/performance.md)) |
 | `web` | The [site](https://bagobor.github.io/gamegui/): home page, playground and the script that builds them (see [the library in the browser](docs/web-playground.md)) |
-| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md), [performance](docs/performance.md) and README images |
+| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md), [animation](docs/animation.md), [performance](docs/performance.md) and README images |
 
 ## License
 

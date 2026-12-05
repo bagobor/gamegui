@@ -284,6 +284,7 @@ The global `gui` is the system (class `System`).
 | `freezeDrag()`, `unfreezeDrag()` | While frozen, `stopDrag` does nothing |
 | `log(level, message)` | Writes to the log. Levels: 0 system, 1 message, 2 warning, 3 error, 4 critical |
 | `memoryStats()` | A table of memory use: `textures`, `cachedTextures`, `fonts` and `imagesets` (each `{ count, bytes }`), `scriptBytes` and `total` |
+| `animationStats()` | A table about the animations: `tracks` (running now), then what the last step did: `paused` (tracks that stood still because their window was hidden), `writes` and `layoutWrites` (properties set, and how many of those asked for a layout). `list` holds one `{ window, property, forever }` for each running track. See [Animations](#animations) |
 
 `gui:loadWindow` is how the gallery fills the tooltip:
 
@@ -405,6 +406,9 @@ Older scripts in `bin/data` call `to_statictext` and `to_staticimage`. Neither i
 | `focusLeft`, `focusRight`, `focusUp`, `focusDown` | read/write | The name of the window a gamepad's step that way goes to from this one; empty for the nearest tab stop |
 | `enabled` | read/write | The window's own setting: `false` disables it and the windows inside it. `isEnabled()` tells whether it takes input now, which also needs every window around it enabled |
 | `backcolor`, `forecolor` | read/write | The two colours of the window, each a `Color` |
+| `opacity`, `modulate` | read/write | The [render-only](animation.md#render-only-properties) fade and tint of the window and what is in it: a number from 0 to 1, and a `Color`. `opacity` is the alpha of `modulate` |
+| `translate`, `scale`, `pivot` | read/write | The render-only move and scale of the drawing, each a `Point`; `pivot` is the point `scale` leaves in place, as a share of the size |
+| `transformInput` | read/write | `true`: the window takes the pointer where it draws |
 | `textEffects` | read/write | All text effects at once, a `TextEffects` |
 | `textOutlineColor`, `textOutlineWidth` | read/write | The outline alone |
 | `textGlowColor`, `textGlowSize` | read/write | The glow alone |
@@ -441,6 +445,10 @@ Any other key is a field of your own: `this.counter = 1` stores a value on the w
 | `setTransition(seconds)`, `getTransition()` | How long the control takes to change its look; 0 switches at once. See [Transitions](xml-reference.md#transitions) |
 | `setTransitionEasing(text)` | The curve of those changes, as `easing` in the XML; false, and no change, for text it cannot read |
 | `isTransitioning()` | True while a change of look is still showing |
+| `animate(table)` | Starts an animation of one or more properties and returns an `Animation`; see [Animations](#animations) |
+| `stopAnimations()` | Cancels every animation of the window: each property keeps the value on screen |
+| `setState(name, on)` | Sets or clears one of the states an application owns, `"User1"` to `"User4"`, in any letter case. Any other name logs a warning and changes nothing: the library sets those |
+| `hasState(name)` | Whether a state is set: `"checked"`, `"focused"`, `"hovered"`, `"pressed"`, `"open"`, `"disabled"` and the four user states. `false`, with a warning, for a name that is none |
 | `subscribe(name, sender, callback)`, `unsubscribe(name, sender)`, `send(name)` | Named events; see [Named events](#named-events) |
 | `getName()`, `setName(name)`, `getType()`, `getArea()`, `setArea(rect)`, `getVisible()`, `setVisible(bool)`, `getEnabled()`, `setEnabled(bool)`, `getBackColor()`, `setBackColor(colour)`, `getForeColor()`, `setForeColor(colour)`, `getAlwaysOnTop()`, `setAlwaysOnTop(bool)`, `getUserData()`, `setUserData(number)` | The properties above as methods (`tag` is `getUserData` and `setUserData`) |
 | `scriptState()` | The window itself as a script value |
@@ -657,6 +665,7 @@ by several events.
 | `MouseEventArgs` | `EventArgs` | `to_mouseargs` | `mbutton`, `mstate`, `mouseX`, `mouseY`, `wheelDelta` |
 | `KeyEventArgs` | `EventArgs` | `to_keyargs` | `button`, `state` |
 | `TickEventArgs` | `EventArgs` | `to_tickargs` | `delta` |
+| `AnimationEventArgs` | `EventArgs` | `to_animationargs` | `animation`, `finished` |
 | `DragEventArgs` | `EventArgs` | `to_dragargs` | `offset`, `subj` |
 | `MarkupEventArgs` | `MouseEventArgs` | `to_markupargs` | `id`, `type` |
 | `MenuEventArgs` | `MouseEventArgs` | `to_menuargs` | `id` |
@@ -679,6 +688,7 @@ An event fills only the members that concern it:
 | `On_KeyboardButton` | `KeyEventArgs` | `button` (an `EventArgs.K_*` code), `state` (`EventArgs.Down` or `Up`) |
 | `On_Char` | `KeyEventArgs` | nothing a script can read: the character is not bound |
 | `On_Tick` | `TickEventArgs` | `delta`: the time step the application passed to the system |
+| `On_AnimationEnd` | `AnimationEventArgs` | `animation`: the name the animation was given, empty when it has none; `finished`: `true` at its end, `false` when it was cancelled, restored or replaced |
 | `On_DragStarted`, `On_DragStopped`, `On_DragDropped` | `DragEventArgs` | see [Drag and drop](#drag-and-drop) |
 | `On_MarkupMouseButton` | `MarkupEventArgs` | `mbutton`, `mstate`, and `type` and `id` of the `[url]` tag |
 | `On_MarkupTooltipShow`, `On_MarkupTooltipHide` | `MarkupEventArgs` | `id` of the `[tt]` tag |
@@ -752,6 +762,74 @@ This layout is not part of the gallery. It follows the bindings above:
 	</Children>
 </root>
 ```
+
+### Animations
+
+`wnd:animate{...}` moves properties of a window from the values they have to the values given,
+over a duration. A key that is not one of the options below names a property, as the
+[PropertyList](window-types.md#propertylist) shows them: `Backcolor`, `Pos`, `Opacity`, `Scale`.
+Its value is the property's script type (a number, a boolean, `Color`, `Point`, `Size`, `Rect`)
+or its text form (`"1 0 0 1"`). One number sets both axes of `Scale`.
+[docs/animation.md](animation.md) has the rules in full, the render-only properties and the C++
+calls.
+
+```lua
+-- a press: shrink, then spring back
+local pop = this:animate{ Scale = 0.92, duration = 0.08, easing = "quad-out",
+	onDone = function(finished)
+		if finished then this:animate{ Scale = 1, duration = 0.25, easing = "back-out" } end
+	end }
+
+-- fade and slide in together; the layout does not move
+this.opacity = 0
+this.translate = Point(0, 12)
+this:animate{ Opacity = 1, Translate = Point(0, 0), duration = 0.2 }
+
+-- a pulse until told to stop
+local pulse = this:animate{ Backcolor = Color(1, 0.4, 0.3, 1), duration = 0.6,
+	repeats = "forever", reverse = true }
+pulse:restore()
+```
+
+| Option | Value | Meaning |
+| --- | --- | --- |
+| `duration` | seconds, 0 or more | How long one run takes. Without it, the duration of the scheme's [`<Transitions>`](xml-reference.md#transitions) |
+| `easing` | text | The curve, as `easing` in the XML: `"linear"`, `"ease-out"`, `"back-out"`, `"steps(4)"`, `"cubic-bezier(...)"`. Without it, the scheme's |
+| `delay` | seconds | Time before the first run |
+| `repeats` | a whole number from 1, or `"forever"` | Runs in all. 1 by default |
+| `reverse` | bool | Every second run plays backwards |
+| `repeatDelay` | seconds | Time between runs |
+| `speed` | above 0 | 2 runs twice as fast |
+| `restore` | bool | At its end the property goes back to the value it started from |
+| `whenHidden` | `"run"` or `"pause"` | Whether the animation runs while its window is hidden. `"pause"` by default: it waits and carries on when the window shows again |
+| `name` | text | `On_AnimationEnd` carries it in `eventArgs.animation` once, when the last property of the call has stopped, right after `onDone`. Its `finished` is the one `onDone` gets |
+| `onDone` | `function(finished)` | Called once, when every property of the call has stopped: `true` when each reached its end, `false` when one was cancelled, restored or replaced. `this` is the window while it runs, as in a handler |
+
+The `Animation` a call returns covers every property of the call:
+
+| Method | Description |
+| --- | --- |
+| `isRunning()` | True while one of its properties still animates |
+| `cancel()` | Stops; each property keeps the value on screen |
+| `finish()` | Jumps to the end values; an animation that repeats forever goes to the end of its run |
+| `restore()` | Stops and gives each property the value it started from |
+
+All four are safe after the animation has ended and after its window is gone.
+
+A property the window does not have, a value its property cannot take and an option that cannot
+be read each log one warning; the rest of the call runs. The animator refuses some properties,
+also with a warning: one marked as not animatable (`Name`, `Transition`, `TransformInput`), a
+read-only one, and `Pos` or `Size` of a window that a layout places. Use `Translate` and `Scale`
+there, or the layout's own inputs (`Width`, `Height`, `Gap`, `Padding`).
+
+A second animation of a property replaces the first, whose `onDone` gets `false`. Setting a
+property from a script or from code while it animates ends its animation the same way: the
+value just set stays. `Opacity` is the alpha of `Modulate`, so animate one of the two at a time.
+Neither `onDone` nor `On_AnimationEnd` runs for a window that is being destroyed.
+
+`Opacity`, `Modulate`, `Translate`, `Scale` and `Pivot` change how a window and everything in it
+draws, and nothing else: no layout runs, the area stays, and the pointer still finds the window
+in its area. They are the cheap things to animate.
 
 ### Tooltips
 

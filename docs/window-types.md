@@ -1051,6 +1051,13 @@ elements: `TextOutlineColor` and `TextOutlineWidth`, `TextGlowColor` and `TextGl
 as in XML (`hcenter | vcenter`), and `TabStop` is a bool. `Align`, `Stick` and `Area` have no
 row.
 
+Six rows have no XML element. `Modulate` (`r g b a`), `Opacity`, `Translate` (`x y`), `Scale`
+(`x y`, or one number for both), `Pivot` (`x y`, as shares of the size) and `TransformInput`
+change how the window and everything in it draws, and nothing else: the area stays, no layout
+runs, and input follows the layout rectangle unless `TransformInput` is set. They are set from
+code (`WindowBase::setTranslate` and the rest) or from script (`wnd.translate`) and are what an
+animation moves, scales and fades a window with: see [Render-only properties](animation.md#render-only-properties).
+
 | Property | Value | Meaning |
 | --- | --- | --- |
 | `LabelWidth` | number, 0 or more | Width of the name column. Initially 110 |

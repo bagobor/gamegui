@@ -25,6 +25,7 @@
 
 #include "utils.h"
 #include "scriptbinding.h"
+#include "scriptanimation.h"
 
 #include <LuaBridge/Vector.h>
 
@@ -304,6 +305,8 @@ void System::makeLuaBinding(void)
 				out["total"] = (double)stats.total();
 				return out;
 			})
+			// { tracks, paused, writes, layoutWrites, list = { { window, property, forever }, ... } }
+			.addFunction("animationStats", +[](System* self, lua_State* L) { return script::animationStats(*self, L); })
 			.addFunction("startDrag", &System::startDrag)
 			.addFunction("stopDrag", &System::stopDrag)
 			.addFunction("freezeDrag", &System::freezeDrag)
@@ -432,6 +435,13 @@ void System::makeLuaBinding(void)
 		.beginClass<ScriptObjectBase>("ScriptObject")
 			.addFunction("scriptState", &ScriptObjectBase::getScriptRepl)
 		.endClass()
+		// what wnd:animate returns
+		.beginClass<script::Animation>("Animation")
+			.addFunction("isRunning", &script::Animation::isRunning)
+			.addFunction("cancel", &script::Animation::cancel)
+			.addFunction("finish", &script::Animation::finish)
+			.addFunction("restore", &script::Animation::restore)
+		.endClass()
 		.deriveClass<WindowBase, ScriptObjectBase>("BaseWindow")
 			// Anything that is not a bound member is a script-defined field of the window.
 			.addIndexMetaMethod(+[](WindowBase& self, const luabridge::LuaRef& key, lua_State* L) {
@@ -447,6 +457,13 @@ void System::makeLuaBinding(void)
 			.addProperty("visible", &WindowBase::getVisible, &WindowBase::setVisible)
 			.addProperty("enabled", &WindowBase::getEnabled, &WindowBase::setEnabled)
 			.addProperty("backcolor", &WindowBase::getBackColor, &WindowBase::setBackColor)
+			// the render-only properties: see docs/animation.md
+			.addProperty("modulate", &WindowBase::getModulate, &WindowBase::setModulate)
+			.addProperty("opacity", &WindowBase::getOpacity, &WindowBase::setOpacity)
+			.addProperty("translate", &WindowBase::getTranslate, &WindowBase::setTranslate)
+			.addProperty("scale", &WindowBase::getScale, &WindowBase::setScale)
+			.addProperty("pivot", &WindowBase::getPivot, &WindowBase::setPivot)
+			.addProperty("transformInput", &WindowBase::getTransformInput, &WindowBase::setTransformInput)
 			.addProperty("forecolor", &WindowBase::getForeColor, &WindowBase::setForeColor)
 			.addProperty("textOutlineColor", &WindowBase::getTextOutlineColor, &WindowBase::setTextOutlineColor)
 			.addProperty("textOutlineWidth", &WindowBase::getTextOutlineWidth, &WindowBase::setTextOutlineWidth)
@@ -537,6 +554,10 @@ void System::makeLuaBinding(void)
 			.addFunction("isTransitioning", &WindowBase::isTransitioning)
 			.addFunction("transformToWndCoord", &WindowBase::transformToWndCoord)
 			.addFunction("transformToRootCoord", &WindowBase::transformToRootCoord)
+			.addFunction("animate", +[](WindowBase* self, const luabridge::LuaRef& spec) { return script::animate(*self, spec); })
+			.addFunction("stopAnimations", +[](WindowBase* self) { self->getSystem().animator().cancelAll(*self); })
+			.addFunction("setState", +[](WindowBase* self, const std::string& name, bool on) { script::setState(*self, name, on); })
+			.addFunction("hasState", +[](WindowBase* self, const std::string& name) { return script::hasState(*self, name); })
 		.endClass()
 		.addFunction("to_label", &window_caster<Label>::apply)
 		.addFunction("to_imagebox", &window_caster<ImageBox>::apply)
@@ -799,6 +820,10 @@ void System::makeLuaBinding(void)
 		.deriveClass<TickEventArgs, EventArgs>("TickEventArgs")
 			.addProperty("delta", &TickEventArgs::delta, &TickEventArgs::delta)
 		.endClass()
+		.deriveClass<AnimationEventArgs, EventArgs>("AnimationEventArgs")
+			.addProperty("animation", &AnimationEventArgs::animation, &AnimationEventArgs::animation)
+			.addProperty("finished", &AnimationEventArgs::finished, &AnimationEventArgs::finished)
+		.endClass()
 		.deriveClass<BinderEventArgs, EventArgs>("BinderEventArgs")
 			.addProperty("isMouse", &BinderEventArgs::isMouse, &BinderEventArgs::isMouse)
 			.addProperty("isKbd", &BinderEventArgs::isKbd, &BinderEventArgs::isKbd)
@@ -815,6 +840,7 @@ void System::makeLuaBinding(void)
 		.addFunction("to_markupargs", &event_caster<MarkupEventArgs>::apply)
 		.addFunction("to_menuargs", &event_caster<MenuEventArgs>::apply)
 		.addFunction("to_tickargs", &event_caster<TickEventArgs>::apply)
+		.addFunction("to_animationargs", &event_caster<AnimationEventArgs>::apply)
 		.addFunction("to_bindargs", &event_caster<BinderEventArgs>::apply);
 
 	registerConstants(state);
@@ -851,6 +877,7 @@ void System::makeLuaBinding(void)
 	script::registerEventType<KeyEventArgs>();
 	script::registerEventType<DragEventArgs>();
 	script::registerEventType<TickEventArgs>();
+	script::registerEventType<AnimationEventArgs>();
 	script::registerEventType<BinderEventArgs>();
 
 	luabridge::setGlobal(state, this, "gui");

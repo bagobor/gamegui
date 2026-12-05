@@ -7,6 +7,7 @@
 
 #include "src/window.h"
 #include "src/system.h"
+#include "src/animator.h"
 #include "src/renderer.h"
 #include "src/windowmanager.h"
 #include "src/font.h"
