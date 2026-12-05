@@ -613,8 +613,15 @@ namespace
 		fx.btn->setVisible(true);
 
 		fx.cover->setVisible(true);
+		// a movable frame window takes the mouse capture while it is pressed
+		const bool moved = fx.automation.move(forced(fx.btn)).ok;
+		fx.automation.buttonDown(gui::button_left);
+		const bool coverPressed = fx.system.getCaptureWindow() == fx.cover;
+		fx.automation.buttonUp(gui::button_left);
+		CHECK(moved && coverPressed && fx.clicks->getText() == "0",
+			"forced move covered: not refused, and a press there goes to the cover");
 		CHECK(fx.automation.click(forced(fx.btn)).ok && fx.clicks->getText() == "0",
-			"forced click covered: not refused, and the cover takes the click");
+			"forced click covered: not refused, and the button under the cover gets no click");
 		fx.cover->setVisible(false);
 
 		CHECK(fx.automation.click(forced(fx.farButton)).ok, "forced click out of view: not refused");

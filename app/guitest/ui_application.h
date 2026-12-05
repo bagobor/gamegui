@@ -40,8 +40,10 @@ public:
 	/// a click on a hidden or disabled window goes out as a host's would.
 	bool loadInputScript(const std::string& filename);
 
-	/// Number of script lines that failed: unknown commands or windows, and
-	/// 'lua' lines whose chunk raised an error.
+	/// Number of script lines that failed: unknown commands, windows or
+	/// keys (a key code is 10 to 255), input gui::Automation refused (no
+	/// GUI units on the screen yet), and 'lua' lines whose chunk raised an
+	/// error.
 	unsigned scriptFailures() const { return m_scriptFailures; }
 
 	/// Draws a swatch of every texture format over the GUI and checks the

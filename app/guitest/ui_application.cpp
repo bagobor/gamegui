@@ -417,7 +417,8 @@ bool ApplicationGUI::scriptTarget(std::istream& args, gui::Target& out, std::str
 			error = "expected y after x";
 			return false;
 		}
-		out.at = gui::point(x, y);
+		// on the unit the point falls in, as for a window below
+		out.at = gui::point(truncf(x), truncf(y));
 		return true;
 	}
 
@@ -440,10 +441,11 @@ bool ApplicationGUI::scriptTarget(std::istream& args, gui::Target& out, std::str
 		at += gui::point(dx, dy);
 	else
 		at += gui::point(floorf(box.getWidth() / 2), floorf(box.getHeight() / 2));
-	// The replay has always put the pointer on the unit the point falls in;
+	// The replay has always put the mouse on the unit the point falls in;
 	// Automation takes the nearest one. Aimed at that unit, a window at a
 	// fractional place (a scroll bar's thumb) is pressed where it was, and
-	// the screenshots show the hover looks they always showed.
+	// the screenshots show the hover looks they always showed. A finger
+	// went to the exact point before; it goes to that unit now too.
 	out.hasOffset = true;
 	out.offset = gui::point(truncf(at.x), truncf(at.y)) - box.getPosition();
 	return true;
