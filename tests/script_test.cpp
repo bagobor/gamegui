@@ -10,6 +10,7 @@
 #include "test_support.h"
 
 #include <algorithm>
+#include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1368,6 +1369,20 @@ static int checkAnimation(gui::System& system, CollectingLog& log)
 	animator.step(2.f);
 	run("assert(DoneCount == 1 and DoneAll == false, 'onDone ran ' .. tostring(DoneCount) .. ' times with ' .. tostring(DoneAll))",
 		"onDone runs once, with false, when one of its tracks was replaced");
+	// A call replaces an older track whose onDone stops every track of the
+	// window, the call's first one too, while the call is still starting
+	// its others: onDone runs once, after the last of them. The call counts
+	// a property before it starts it, so the count cannot reach 0 early.
+	run("DoneCount = 0 DoneAll = nil\n"
+		"OldRan = false this:animate{ Opacity = 0.9, duration = 5, onDone = function() OldRan = true this:stopAnimations() OldLeft = gui:animationStats().tracks end }\n"
+		"this:animate{ Opacity = 0.1, Translate = Point(3, 0), duration = 0.1,\n"
+		"	onDone = function(finished) DoneCount = DoneCount + 1 DoneAll = finished end }\n"
+		"assert(OldRan and OldLeft == " + std::to_string(tracksBefore) + ", 'the older onDone did not stop every track')\n"
+		"assert(DoneCount == 0, 'onDone ran while the call was starting its tracks')",
+		"an older track's onDone stops the call's tracks while it starts them");
+	animator.step(0.2f);
+	run("assert(DoneCount == 1 and DoneAll == false, 'onDone ran ' .. tostring(DoneCount) .. ' times with ' .. tostring(DoneAll))",
+		"onDone runs once, with false, when the call's tracks are stopped while it starts");
 
 	// onDone runs with `this` set to the window, as its handlers do: the
 	// press of docs/animation.md, as written there
@@ -1462,6 +1477,53 @@ static int checkAnimation(gui::System& system, CollectingLog& log)
 	if (log.warnings.size() != warnings + 3)
 		fail("three unreadable options give " + std::to_string(log.warnings.size() - warnings) + " warnings, not three");
 	run("this:stopAnimations()", "stopAnimations");
+	// a whole number an int cannot hold is refused, not wrapped
+	{
+		const int tab = w->getTabIndex();
+		warnings = log.warnings.size();
+		run("local a = this:animate{ TabIndex = 3e9, duration = 0.1 }\nassert(not a:isRunning(), 'TabIndex = 3e9 runs')\n"
+			"local b = this:animate{ TabIndex = -3e9, duration = 0.1 }\nassert(not b:isRunning(), 'TabIndex = -3e9 runs')",
+			"a number past the int range");
+		if (log.warnings.size() != warnings + 2)
+			fail("two numbers past the int range give " + std::to_string(log.warnings.size() - warnings) + " warnings, not two");
+		animator.step(0.2f);
+		if (w->getTabIndex() != tab)
+			fail("a number past the int range reached TabIndex: " + std::to_string(w->getTabIndex()));
+		run("this:animate{ TabIndex = 2147483647, duration = 0.1 }", "the largest int");
+		animator.step(0.2f);
+		if (w->getTabIndex() != 2147483647)
+			fail("the largest int does not reach TabIndex: " + std::to_string(w->getTabIndex()));
+		w->setTabIndex(tab);
+	}
+	// a number for a size rule reads the same whatever the C locale's
+	// point. Luau reads number text by that point too, so the chunk with
+	// 12.5 in it is compiled first, in the C locale.
+	run("function AnimWidth() return this:animate{ Width = 12.5, duration = 0.1 } end", "a function that animates Width");
+	{
+		const char* comma[] = { "de_DE.UTF-8", "de_DE", "fr_FR.UTF-8", "ru_RU.UTF-8", "German" };
+		bool set = false;
+		for (const char* name : comma)
+			if (std::setlocale(LC_NUMERIC, name) && *std::localeconv()->decimal_point == ',')
+			{
+				set = true;
+				break;
+			}
+		if (!set)
+		{
+			std::setlocale(LC_NUMERIC, "C");
+			printf("no locale with a decimal comma: the size rule check is skipped\n");
+		}
+		else
+		{
+			run("AnimWidth()", "a size rule from a number, in a comma locale");
+			animator.step(0.2f);
+			std::setlocale(LC_NUMERIC, "C");
+			const gui::SizeRule width = w->getLayoutWidth();
+			if (width.kind != gui::SizeRule::Fixed || width.value != 12.5f)
+				fail("Width = 12.5 in a comma locale ends at kind " + std::to_string(width.kind) + ", " + std::to_string(width.value));
+			w->setLayoutWidth(gui::SizeRule());
+		}
+	}
 	warnings = log.warnings.size();
 	run("local a = this:animate{ duration = 1 }\nassert(not a:isRunning())\n"
 		"local b = this:animate(5)\nassert(not b:isRunning())\nb:cancel()", "a call with nothing to animate returns an Animation");
@@ -1488,6 +1550,16 @@ static int checkAnimation(gui::System& system, CollectingLog& log)
 	run("PopEnded = 0\nthis:animate{ Scale = 1, Opacity = 1, duration = 0.1, name = 'pop' }", "a named call starts");
 	animator.step(0.2f);
 	run("assert(PopEnded == 1, 'On_AnimationEnd named pop ran ' .. tostring(PopEnded) .. ' times')", "On_AnimationEnd carries the name once");
+	// the name comes when the last property of the call stops, even when
+	// another call takes one of its properties over
+	w->addScriptEventHandler("On_AnimationEnd", "if eventArgs.animation == 'slide' then SlideEvents = (SlideEvents or 0) + 1 SlideFinished = eventArgs.finished end");
+	run("SlideEvents = 0 SlideFinished = nil\n"
+		"this:animate{ Opacity = 0.3, Translate = Point(2, 0), duration = 1, name = 'slide' }\n"
+		"this:animate{ Translate = Point(0, 0), duration = 0.1 }\n"
+		"assert(SlideEvents == 0, 'the name came with the first track to stop')", "a named call loses one property");
+	animator.step(2.f);
+	run("assert(SlideEvents == 1 and SlideFinished == false, 'On_AnimationEnd named slide ran ' .. tostring(SlideEvents) .. ' times with '"
+		" .. tostring(SlideFinished))", "On_AnimationEnd carries the name once, after the last track");
 
 	// a hidden window's track waits unless told to run
 	w->setVisible(false);

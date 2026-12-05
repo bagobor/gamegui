@@ -158,8 +158,11 @@ namespace test_support
 		void setLevel(float v) { level = v; ++levelSets; }
 		float getStubborn() const { return stubborn; }
 		void setStubborn(float) { ++stubbornSets; }
+		int getCount() const { return count; }
+		void setCount(int v) { count = v; }
 
 		bool flag = false;
+		int count = 0;
 		float level = 0.f;
 		float stubborn = 0.f;
 		int flagSets = 0;
@@ -178,7 +181,8 @@ namespace test_support
 		props::registry::class_<ProbeWindow>("ProbeWindow").base<gui::WindowBase>()
 			.reg("Flag", &ProbeWindow::getFlag, &ProbeWindow::setFlag)
 			.reg("Level", &ProbeWindow::getLevel, &ProbeWindow::setLevel)
-			.reg("Stubborn", &ProbeWindow::getStubborn, &ProbeWindow::setStubborn);
+			.reg("Stubborn", &ProbeWindow::getStubborn, &ProbeWindow::setStubborn)
+			.reg("Count", &ProbeWindow::getCount, &ProbeWindow::setCount, "min=0");
 	}
 
 	inline int g_failures = 0;

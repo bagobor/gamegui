@@ -2,6 +2,7 @@
 #include "animator.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 
 #include "input.h"
@@ -29,7 +30,14 @@ namespace gui
 			case ValueKind::Float:
 				return StyleValue::of(within(v.asFloat(), e));
 			case ValueKind::Int:
-				return StyleValue::of(static_cast<int>(within(static_cast<float>(v.asInt()), e)));
+			{
+				// in double, which holds every int: through float a value
+				// above 2^24 loses its last digits
+				double x = v.asInt();
+				if (e.hasMin && x < e.min) x = e.min;
+				if (e.hasMax && x > e.max) x = e.max;
+				return StyleValue::of(x >= INT_MAX ? INT_MAX : (x <= INT_MIN ? INT_MIN : static_cast<int>(x)));
+			}
 			case ValueKind::Point:
 			{
 				const point p = v.asPoint();

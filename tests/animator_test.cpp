@@ -907,6 +907,22 @@ namespace
 		a.cancelAll(*loose);
 	}
 
+	// an int property's limits keep every digit of a value inside them
+	void test_int_limits()
+	{
+		Fixture f;
+		ProbeWindow* w = f.probe("counted");
+		const gui::PropId count = gui::PropertyTable::instance().find(*w, "Count");
+		if (!CHECK(count != gui::InvalidProp, "the probe registers Count")) return;
+		gui::Animator& a = f.system.animator();
+		a.animateTo(*w, count, gui::StyleValue::of(16777217), 0.1f, gui::Easing::linear());
+		a.step(0.2f);
+		CHECK(w->count == 16777217, "a value above 2^24 inside the limits arrives whole");
+		a.animateTo(*w, count, gui::StyleValue::of(-5), 0.1f, gui::Easing::linear());
+		a.step(0.2f);
+		CHECK(w->count == 0, "a value below min stops at min");
+	}
+
 	void test_two_systems()
 	{
 		Fixture one;
@@ -942,6 +958,7 @@ int main(int argc, char** argv)
 	test_rules();
 	test_writers();
 	test_hidden();
+	test_int_limits();
 	test_two_systems();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);

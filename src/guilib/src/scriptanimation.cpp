@@ -8,6 +8,7 @@
 #include "states.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <memory>
 
@@ -83,9 +84,15 @@ namespace script
 				out = StyleValue::of(static_cast<float>(number));
 				return true;
 			case ValueKind::Int:
+			{
 				if (!v.isNumber()) return false;
-				out = StyleValue::of(static_cast<int>(std::lround(number)));
+				// a number an int cannot hold is refused, as PropertyTable::get
+				// refuses one
+				const double rounded = std::round(number);
+				if (rounded < INT_MIN || rounded > INT_MAX) return false;
+				out = StyleValue::of(static_cast<int>(rounded));
 				return true;
+			}
 			case ValueKind::Bool:
 				if (!v.isBool()) return false;
 				out = StyleValue::of(v.unsafe_cast<bool>());
@@ -120,14 +127,18 @@ namespace script
 			}
 		}
 
-		/// The onDone of one call, shared by its tracks: it runs when the
-		/// last of them has gone, with true when every one reached its end.
-		struct Done
+		/// What the tracks of one call share. When the last of them has
+		/// gone, onDone runs, then On_AnimationEnd with the call's name;
+		/// finished is true when every track reached its end.
+		struct Call
 		{
-			Done(const luabridge::LuaRef& f, System& s, WindowBase& w) : fn(f), system(&s), window(&w) {}
+			Call(const luabridge::LuaRef& f, bool callable, const std::string& n, System& s, WindowBase& w)
+				: fn(f), hasFn(callable), name(n), system(&s), window(&w) {}
 			luabridge::LuaRef fn;
+			bool hasFn;
+			std::string name;
 			System* system;
-			// alive whenever fn runs: no onDone runs for a window that is going
+			// alive whenever the call ends: neither runs for a window that is going
 			WindowBase* window;
 			int left = 0;
 			bool finished = true;
@@ -252,13 +263,14 @@ namespace script
 			else if (!v.isNil())
 				warn(wnd, "'name' is not text; the animation has none");
 		}
-		std::shared_ptr<Done> done;
+		std::shared_ptr<Call> call;
 		{
 			const luabridge::LuaRef v = spec["onDone"];
-			if (v.isCallable())
-				done = std::make_shared<Done>(v, system, wnd);
-			else if (!v.isNil())
+			const bool callable = v.isCallable();
+			if (!callable && !v.isNil())
 				warn(wnd, "'onDone' is not a function; nothing is called");
+			if (callable || !name.empty())
+				call = std::make_shared<Call>(v, callable, name, system, wnd);
 		}
 
 		// every other key names a property
@@ -292,41 +304,47 @@ namespace script
 		// a table has no order: the names give one
 		std::sort(wanted.begin(), wanted.end(), [](const Wanted& a, const Wanted& b) { return a.name < b.name; });
 
-		// One track for each property. The name goes to one of them, so
-		// On_AnimationEnd carries it once for the call: the last by name
-		// that starts.
+		// One track for each property. The call, not a track, carries the
+		// name: On_AnimationEnd has it once, when the last track goes.
 		Animator& animator = system.animator();
-		bool named = name.empty();
 		for (std::size_t i = wanted.size(); i-- > 0; )
 		{
 			AnimOptions o = options;
-			if (!named)
-				o.name = name;
-			if (done)
+			if (call)
 			{
-				++done->left;
-				o.onDone = [done](bool finished) {
+				// counted before it starts: a handler that runs while it does
+				// may stop the call's other tracks
+				++call->left;
+				o.onDone = [call](bool finished) {
 					if (!finished)
-						done->finished = false;
-					if (--done->left > 0)
+						call->finished = false;
+					if (--call->left > 0)
 						return;
-					// `this` is the window while the function runs, as in a handler
-					ScriptSystem& scripts = done->system->getScriptSystem();
-					scripts.pushThis(done->window);
-					const auto result = done->fn(done->finished);
-					scripts.popThis();
-					if (!result)
-						done->system->logEvent(log::error, std::string("An animation's onDone failed: ") + result.message());
+					if (call->hasFn)
+					{
+						// `this` is the window while the function runs, as in a handler
+						ScriptSystem& scripts = call->system->getScriptSystem();
+						scripts.pushThis(call->window);
+						const auto result = call->fn(call->finished);
+						scripts.popThis();
+						if (!result)
+							call->system->logEvent(log::error, std::string("An animation's onDone failed: ") + result.message());
+					}
+					if (!call->name.empty())
+					{
+						AnimationEventArgs args;
+						args.name = "On_AnimationEnd";
+						args.animation = call->name;
+						args.finished = call->finished;
+						call->window->callHandler(&args);
+					}
 				};
 			}
 			const AnimHandle h = animator.animateTo(wnd, wanted[i].id, wanted[i].value, duration, easing, o);
 			if (h)
-			{
-				named = true;
 				out.handles.push_back(h);
-			}
-			else if (done)
-				--done->left;	// the animator refused it, with its own warning
+			else if (call)
+				--call->left;	// the animator refused it, with its own warning
 		}
 		std::reverse(out.handles.begin(), out.handles.end());
 		return out;

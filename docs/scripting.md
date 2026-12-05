@@ -802,7 +802,7 @@ pulse:restore()
 | `speed` | above 0 | 2 runs twice as fast |
 | `restore` | bool | At its end the property goes back to the value it started from |
 | `whenHidden` | `"run"` or `"pause"` | Whether the animation runs while its window is hidden. `"pause"` by default: it waits and carries on when the window shows again |
-| `name` | text | `On_AnimationEnd` carries it in `eventArgs.animation`, once for the call |
+| `name` | text | `On_AnimationEnd` carries it in `eventArgs.animation` once, when the last property of the call has stopped, right after `onDone`. Its `finished` is the one `onDone` gets |
 | `onDone` | `function(finished)` | Called once, when every property of the call has stopped: `true` when each reached its end, `false` when one was cancelled, restored or replaced. `this` is the window while it runs, as in a handler |
 
 The `Animation` a call returns covers every property of the call:
