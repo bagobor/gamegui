@@ -115,81 +115,17 @@ namespace gui
 
 	void StyleValue::retainText(int n)
 	{
-		++pool().entries[n].refs;
+		if (n != 0) ++pool().entries[n].refs;
 	}
 
 	void StyleValue::releaseText(int n)
 	{
-		pool().release(n);
+		if (n != 0) pool().release(n);
 	}
 
 	size_t styleTextCount()
 	{
 		return pool().numbers.size() - 1;
-	}
-
-	StyleValue StyleValue::of(float v)
-	{
-		StyleValue s;
-		s.m_f[0] = v;
-		return s;
-	}
-
-	StyleValue StyleValue::of(int v)
-	{
-		StyleValue s;
-		s.m_kind = ValueKind::Int;
-		s.m_i = v;
-		return s;
-	}
-
-	StyleValue StyleValue::of(bool v)
-	{
-		StyleValue s;
-		s.m_kind = ValueKind::Bool;
-		s.m_i = v ? 1 : 0;
-		return s;
-	}
-
-	StyleValue StyleValue::of(const Color& v)
-	{
-		StyleValue s;
-		s.m_kind = ValueKind::Color;
-		s.m_f[0] = v.getRed(); s.m_f[1] = v.getGreen(); s.m_f[2] = v.getBlue(); s.m_f[3] = v.getAlpha();
-		return s;
-	}
-
-	StyleValue StyleValue::of(const point& v)
-	{
-		StyleValue s;
-		s.m_kind = ValueKind::Point;
-		s.m_f[0] = v.x; s.m_f[1] = v.y;
-		return s;
-	}
-
-	StyleValue StyleValue::of(const Size& v)
-	{
-		StyleValue s;
-		s.m_kind = ValueKind::Size;
-		s.m_f[0] = v.width; s.m_f[1] = v.height;
-		return s;
-	}
-
-	StyleValue StyleValue::of(const Rect& v)
-	{
-		StyleValue s;
-		s.m_kind = ValueKind::Rect;
-		s.m_f[0] = v.m_left; s.m_f[1] = v.m_top; s.m_f[2] = v.m_right; s.m_f[3] = v.m_bottom;
-		return s;
-	}
-
-	StyleValue StyleValue::of(const SizeRule& v)
-	{
-		StyleValue s;
-		s.m_kind = ValueKind::SizeRule;
-		s.m_rule = static_cast<unsigned char>(v.kind);
-		s.m_f[0] = v.value; s.m_f[1] = v.min; s.m_f[2] = v.max;
-		return s;
 	}
 
 	StyleValue StyleValue::text(ValueKind kind, const std::string& text)
@@ -200,38 +136,9 @@ namespace gui
 		return s;
 	}
 
-	float StyleValue::asFloat() const { return m_kind == ValueKind::Float ? m_f[0] : 0.f; }
-	int StyleValue::asInt() const { return m_kind == ValueKind::Int ? m_i : 0; }
-	bool StyleValue::asBool() const { return m_kind == ValueKind::Bool && m_i != 0; }
-	Color StyleValue::asColor() const { return m_kind == ValueKind::Color ? Color(m_f[0], m_f[1], m_f[2], m_f[3]) : Color(0.f, 0.f, 0.f, 0.f); }
-	point StyleValue::asPoint() const { return m_kind == ValueKind::Point ? point(m_f[0], m_f[1]) : point(0.f, 0.f); }
-	Size StyleValue::asSize() const { return m_kind == ValueKind::Size ? Size(m_f[0], m_f[1]) : Size(0.f, 0.f); }
-	Rect StyleValue::asRect() const { return m_kind == ValueKind::Rect ? Rect(m_f[0], m_f[1], m_f[2], m_f[3]) : Rect(0.f, 0.f, 0.f, 0.f); }
-
-	SizeRule StyleValue::asSizeRule() const
-	{
-		SizeRule r;
-		if (m_kind != ValueKind::SizeRule) return r;
-		r.kind = static_cast<SizeRule::Kind>(m_rule);
-		r.value = m_f[0]; r.min = m_f[1]; r.max = m_f[2];
-		return r;
-	}
-
 	const std::string& StyleValue::asText() const
 	{
 		return pool().entries[isTextKind(m_kind) ? m_i : 0].text;
-	}
-
-	bool StyleValue::finite() const
-	{
-		return std::isfinite(m_f[0]) && std::isfinite(m_f[1]) && std::isfinite(m_f[2]) && std::isfinite(m_f[3]);
-	}
-
-	bool StyleValue::operator==(const StyleValue& o) const
-	{
-		// the fields a kind does not use stay zero
-		return m_kind == o.m_kind && m_rule == o.m_rule && m_i == o.m_i
-			&& m_f[0] == o.m_f[0] && m_f[1] == o.m_f[1] && m_f[2] == o.m_f[2] && m_f[3] == o.m_f[3];
 	}
 
 	bool isContinuous(ValueKind kind)
