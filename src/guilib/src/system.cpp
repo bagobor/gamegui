@@ -445,7 +445,6 @@ bool System::handleMouseMove(int x, int y)
 						m_containsMouse->setStateBits(State::Hovered, true);
 					m_containsMouse->onMouseEnter();
 				}
-					m_containsMouse->onMouseEnter();
 			}
 		}
 
