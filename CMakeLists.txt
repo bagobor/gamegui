@@ -233,13 +233,25 @@ add_library(gamegui_harfbuzz STATIC "${harfbuzz_SOURCE_DIR}/src/harfbuzz.cc")
 target_include_directories(gamegui_harfbuzz SYSTEM PUBLIC "${harfbuzz_SOURCE_DIR}/src")
 target_compile_options(gamegui_harfbuzz PRIVATE ${GAMEGUI_QUIET_CXX}
 	$<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
-# Skribidi opens the system emoji font with hb_blob_create_from_file. Built
-# without these, HarfBuzz reads the whole file into the heap, once per font
-# that uses it: Apple Color Emoji is 192 MB. With them it maps the file and
-# the system pages in only the glyphs drawn. Windows maps files without them;
-# a web page has no system fonts.
+# Skribidi opens the system emoji font with hb_blob_create_from_file. Without
+# mmap, HarfBuzz reads the whole file into the heap, once per font that uses
+# it: Apple Color Emoji is 192 MB. With mmap it maps the file and the system
+# pages in only the glyphs drawn. Windows maps files without these defines; a
+# web page has no system fonts. A target without mmap keeps the heap copy.
+#
+# A mapped file must not shrink while it is mapped: reading a page past its new
+# end raises SIGBUS. macOS keeps system fonts on a read-only volume, and Linux
+# packages replace a font with a new file (the old one stays mapped); copying a
+# smaller font over the same file while an app runs would crash it, as it would
+# any program that maps its fonts. emoji_test checks that the font is mapped.
 if(NOT WIN32 AND NOT EMSCRIPTEN)
-	target_compile_definitions(gamegui_harfbuzz PRIVATE HAVE_MMAP=1 HAVE_SYS_MMAN_H=1 HAVE_UNISTD_H=1)
+	include(CheckIncludeFile)
+	include(CheckSymbolExists)
+	check_symbol_exists(mmap "sys/mman.h" GAMEGUI_HAVE_MMAP)
+	check_include_file(unistd.h GAMEGUI_HAVE_UNISTD_H)
+	if(GAMEGUI_HAVE_MMAP AND GAMEGUI_HAVE_UNISTD_H)
+		target_compile_definitions(gamegui_harfbuzz PRIVATE HAVE_MMAP=1 HAVE_SYS_MMAN_H=1 HAVE_UNISTD_H=1)
+	endif()
 endif()
 
 add_library(gamegui_sheenbidi STATIC "${sheenbidi_SOURCE_DIR}/Source/SheenBidi.c")
