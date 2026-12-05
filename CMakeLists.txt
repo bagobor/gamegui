@@ -185,7 +185,16 @@ FetchContent_Declare(props
 	GIT_REPOSITORY https://github.com/bagobor/cpp-props-nonintrusive.git
 	GIT_TAG        e36e7338137486b97c3477485be4bc2e7aa8c396)
 
-FetchContent_MakeAvailable(luau luabridge3 clay props)
+# UTF8-CPP (header only) converts between UTF-8 and UTF-16 and replaces bytes
+# that are not UTF-8. Its own CMake project adds install rules, so it is
+# skipped the same way as LuaBridge3's.
+FetchContent_Declare(utfcpp
+	GIT_REPOSITORY https://github.com/nemtrif/utfcpp.git
+	GIT_TAG        v5.0.0
+	GIT_SHALLOW    TRUE
+	SOURCE_SUBDIR  source/utf8)
+
+FetchContent_MakeAvailable(luau luabridge3 clay props utfcpp)
 
 # Skribidi lays text out: HarfBuzz shapes it (kerning, ligatures, marks,
 # complex scripts), SheenBidi orders mixed left-to-right and right-to-left
@@ -334,7 +343,6 @@ endfunction()
 file(GLOB GUILIB_SOURCES CONFIGURE_DEPENDS
 	src/guilib/*.cpp src/guilib/*.h
 	src/guilib/src/*.cpp src/guilib/src/*.h
-	src/guilib/src/utf8/*.h
 	src/guilib/xml/*.cpp src/guilib/xml/*.h src/guilib/xml/*.inl)
 # clay_shim.c is the only file that includes clay.h. It is C: clay.h does not
 # compile as C++ below C++20, and guilib is C++17.
@@ -344,6 +352,8 @@ gamegui_warnings(guilib)
 target_include_directories(guilib
 	PUBLIC  src
 	PRIVATE src/guilib ${clay_SOURCE_DIR})
+# utils.cpp is the only file that includes utf8.h
+target_include_directories(guilib SYSTEM PRIVATE ${utfcpp_SOURCE_DIR}/source)
 set_source_files_properties(src/guilib/src/clay_shim.c PROPERTIES
 	SKIP_PRECOMPILE_HEADERS ON
 	COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")

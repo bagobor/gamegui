@@ -221,21 +221,18 @@ namespace
 			"utf: an emoji after a bad byte is kept");
 		CHECK(gui::UTF8ToUTF16("a\xE2\x82") == L"a\xFFFD",
 			"utf: a cut sequence reads as one U+FFFD");
-		CHECK(gui::UTF8ToUTF16("\xED\xA0\x80x") == L"\xFFFD\xFFFD\xFFFDx",
-			"utf: an encoded surrogate reads as one U+FFFD per byte");
-		// bytes of the text behind its UTF-16 units: a bad byte is one unit
-		// and one byte, though U+FFFD is three bytes when written out
-		CHECK(gui::UTF8BytesForUTF16("a\xC3\xA9" "b", 0) == 0 && gui::UTF8BytesForUTF16("a\xC3\xA9" "b", 2) == 3
-			&& gui::UTF8BytesForUTF16("a\xC3\xA9" "b", 3) == 4,
-			"utf: bytes behind UTF-16 units of well-formed text");
-		CHECK(gui::UTF8BytesForUTF16("a\xFF\xFF" "b", 2) == 2 && gui::UTF8BytesForUTF16("a\xFF\xFF" "b", 4) == 4,
-			"utf: a bad byte counts as the one byte it is");
-		CHECK(gui::UTF8BytesForUTF16("a\xE2\x82", 2) == 3 && gui::UTF8BytesForUTF16("\xED\xA0\x80x", 2) == 2,
-			"utf: a cut sequence counts as the bytes it has");
-		CHECK(gui::UTF8BytesForUTF16("a" + face + "b", 3) == 5 && gui::UTF8BytesForUTF16("a" + face + "b", 2) == 5,
-			"utf: a count inside a surrogate pair takes the whole character");
-		CHECK(gui::UTF8BytesForUTF16("a\xFF", 9) == 2 && gui::UTF8BytesForUTF16("", 3) == 0,
-			"utf: a count past the end gives the size of the text");
+		CHECK(gui::UTF8ToUTF16("\xED\xA0\x80x") == L"\xFFFDx",
+			"utf: an encoded surrogate reads as one U+FFFD");
+		// the same repair as UTF-8: well-formed text is kept byte for byte
+		CHECK(gui::UTF8ReplaceInvalid("a\xC3\xA9" + face + "b") == "a\xC3\xA9" + face + "b" && gui::UTF8ReplaceInvalid("").empty(),
+			"utf: well-formed text is kept as it is");
+		CHECK(gui::UTF8ReplaceInvalid("a\xFF\xE9" "b") == "a\xEF\xBF\xBD\xEF\xBF\xBD" "b",
+			"utf: each bad byte becomes U+FFFD");
+		CHECK(gui::UTF8ReplaceInvalid("a\xE2\x82") == "a\xEF\xBF\xBD" && gui::UTF8ReplaceInvalid("\xED\xA0\x80x") == "\xEF\xBF\xBDx",
+			"utf: a cut or ill-formed sequence becomes one U+FFFD");
+		for (const char* bad : { "a\xFF" "b", "caf\xE9 d\xE9j\xE0", "\xED\xA0\x80x", "a\xE2\x82", "\xC0\xAF\xF4\x90\x80\x80" })
+			CHECK(gui::UTF8ToUTF16(gui::UTF8ReplaceInvalid(bad)) == gui::UTF8ToUTF16(bad),
+				"utf: the repaired text reads as the text itself does");
 		CHECK(gui::UTF16ToUTF8(std::wstring(L"a") + (wchar_t)0xD83D) == "a",
 			"utf: an unpaired surrogate is dropped, not thrown");
 		CHECK(gui::PointToString(gui::point(10.f, 20.f)) == "10 20"
@@ -617,11 +614,13 @@ namespace
 	void check_markup_wrap(const std::string& text, const char* what, size_t narrowLines)
 	{
 		Fixture fx;
+		// the window keeps its text as well-formed UTF-8
+		const std::string kept = gui::UTF8ReplaceInvalid(text);
 		std::string plain;	// the text without its tags
-		for (size_t i = 0; i < text.size(); ++i)
+		for (size_t i = 0; i < kept.size(); ++i)
 		{
-			if (text[i] == '[') { i = text.find(']', i); continue; }
-			plain += text[i];
+			if (kept[i] == '[') { i = kept.find(']', i); continue; }
+			plain += kept[i];
 		}
 
 		for (float width = 90.f; width <= 330.f; width += 17.f)
@@ -632,6 +631,9 @@ namespace
 			markup.setText(text);
 			const std::vector<ProbeMarkup::Line> lines = markup.lines();
 			char label[128];
+			snprintf(label, sizeof(label), "%s: the text is kept as well-formed UTF-8", what);
+			if (width == 90.f)
+				CHECK(markup.getText() == kept, label);
 			if (width == 90.f)
 			{
 				snprintf(label, sizeof(label), "%s: narrow text takes many lines", what);
@@ -665,9 +667,10 @@ namespace
 	}
 
 	// A word no line holds, with bytes that are not UTF-8 in it (Latin-1
-	// text): each reads as U+FFFD, three bytes when written out, and the cut
-	// is counted in the bytes the text has. The word ends where a tag starts,
-	// so a cut counted too long would run into the next span.
+	// text): each reads as U+FFFD, three bytes as UTF-8 where the text had
+	// one, so a cut counted in the bytes of what was measured lands too far
+	// along a text that still has the bad bytes. The word ends where a tag
+	// starts, so such a cut runs into the next span.
 	void test_markup_wrap_bad_bytes()
 	{
 		check_markup_wrap("Caf\xE9 d\xE9j\xE0 vu, then one word that no line holds: "
