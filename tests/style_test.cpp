@@ -229,6 +229,7 @@ namespace
 			f.system.updateStyles();
 			std::size_t styled = 0, all = 0;
 			std::vector<gui::WindowBase*> stack{ &f.system.getRootWindow() };
+			gui::WindowBase* row = f.system.getRootWindow().child("Styles").get();
 			while (!stack.empty())
 			{
 				gui::WindowBase* w = stack.back();
@@ -236,9 +237,12 @@ namespace
 				++all;
 				if (w->hasStyleData()) ++styled;
 				for (const gui::window_ptr& c : w->getChildren())
-					stack.push_back(c.get());
+					if (c.get() != row)	// its buttons have classes
+						stack.push_back(c.get());
 			}
-			CHECK(all > 50 && styled == 0 && f.system.styles().pending() == 0, "with no sheet no window has style data");
+			CHECK(all > 50 && styled == 0 && f.system.styles().pending() == 0, "with no sheet no window without a class has style data");
+			CHECK(row && row->child("Go")->hasStyleData() && row->child("Glow")->hasStyleData() && !row->child("Theme")->hasStyleData(),
+				"the Styles row's buttons with a class have it, the one without has none");
 		}
 		{
 			Fixture f;
@@ -492,8 +496,9 @@ namespace
 			const std::size_t marks = f.system.styles().markOwnCount();
 			CHECK(f.system.loadXml("guitest/test.xml") != nullptr, "the gallery loads");
 			f.system.updateStyles();
-			CHECK(f.system.styles().markOwnCount() == marks && !find(f.system.getRootWindow(), "Animation")->hasStyleData(),
-				"with no sheet, no class and no <Style>, the loader marks nothing");
+			// the Styles row's three buttons with a class: Text each (Area is no registered property)
+			CHECK(f.system.styles().markOwnCount() == marks + 3 && !find(f.system.getRootWindow(), "Animation")->hasStyleData(),
+				"with no sheet, the loader marks only windows with a class or a <Style>");
 		}
 	}
 }

@@ -26,6 +26,7 @@ function Gallery.onLoad()
 	Gallery.nameEffects = names
 	gui.tooltipdelay = 0.5
 	gui:loadWindow(gui.tooltip, "guitest/tooltip.xml")
+	Gallery.loadStyles()
 end
 
 -- Button and image button ----------------------------------------------------
@@ -276,6 +277,26 @@ function Gallery.onColour()
 	Gallery.tinted = not Gallery.tinted
 	sample():animate{ Backcolor = Gallery.tinted and Color(0.5, 0.75, 1, 1) or Color(1, 1, 1, 1), duration = 0.3,
 		onDone = animationDone("colour") }
+end
+
+-- Styles ----------------------------------------------------------------------
+
+-- The two values Theme swaps $accent between: the first button's colour.
+Gallery.accents = { "0.5 0.75 1 1", "0.5 1 0.5 1" }
+Gallery.accent = 1
+
+-- The row's sheet, loaded once into the app layer with its variable set. The
+-- buttons pick their colours up at the next frame.
+function Gallery.loadStyles()
+	gui:setVar("accent", Gallery.accents[Gallery.accent])
+	assert(gui:loadStyles("guitest/styles/gallery.styles", "app"), "gallery.styles did not load")
+end
+
+-- A theme switch: one variable changes, and the windows whose rules use it are
+-- styled again.
+function Gallery.onTheme()
+	Gallery.accent = 3 - Gallery.accent
+	gui:setVar("accent", Gallery.accents[Gallery.accent])
 end
 
 -- Property inspector ---------------------------------------------------------

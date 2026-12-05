@@ -287,7 +287,8 @@ A property set under the window's own `<Properties>` is the window's own value: 
 with no state leaves it alone, and a rule with a state shows over it and gives it back when the
 state goes. A `<Style>` with no `state` sets own values the same way. A template's `<Properties>`
 are defaults: every sheet beats them. Sheets that load after a layout do not know which of its
-values are its own, so load the sheets first.
+values are its own, so load the sheets first. [styles.md](styles.md) covers the sheets, the cascade and
+variables.
 
 ## Events
 

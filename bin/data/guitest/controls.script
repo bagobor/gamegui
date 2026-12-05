@@ -40,6 +40,43 @@ click Animation.Colour
 frames 30
 lua assert(gui:animationStats().tracks == 0, "an animation still runs")
 
+# Styles: gallery.styles colours the buttons by class, for hover and press
+# too. The colours fade over 0.15 s, so 12 frames pass every fade.
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.5 0.75 1 1")
+lua Gallery.expectProperty("Styles.Stop", "Backcolor", "1 0.5 0.5 1")
+move Styles.Go
+frames 2
+lua assert(gui:animationStats().tracks == 1, "the hover colour does not fade")
+frames 12
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.75 1 1 1")
+down
+frames 12
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.25 0.5 1 1")
+up
+frames 12
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.75 1 1 1")
+move Styles.Stop
+frames 12
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.5 0.75 1 1")
+lua Gallery.expectProperty("Styles.Stop", "Backcolor", "1 0.75 0.75 1")
+down
+frames 12
+lua Gallery.expectProperty("Styles.Stop", "Backcolor", "0.75 0.25 0.25 1")
+up
+move Styles.Glow
+frames 12
+lua Gallery.expectProperty("Styles.Stop", "Backcolor", "1 0.5 0.5 1")
+lua Gallery.expectProperty("Styles.Glow", "TextGlowColor", "1 0.75 0.25 1")
+lua local why = gui:explainStyle(gui:find("Styles.Go"), "Backcolor"); assert(why.origin == "styled" and why.entries[1].selector == ".primary", "explainStyle: " .. tostring(why.origin))
+# Theme swaps $accent: the first button takes the other colour, and back
+click Styles.Theme
+frames 12
+lua Gallery.expectProperty("Styles.Glow", "TextGlowColor", "0 0 0 0")
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.5 1 0.5 1")
+click Styles.Theme
+frames 12
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.5 0.75 1 1")
+
 # Check boxes
 click TestWindow.TestCheck 6 6
 lua Gallery.expect("TestWindow.CheckStatus", "checked: both")

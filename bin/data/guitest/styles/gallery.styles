@@ -1,0 +1,31 @@
+<?xml version="1.0" ?>
+<!-- The gallery's Styles row (guitest/test.xml). Gallery.onLoad sets $accent
+     and loads this sheet into the app layer. Every selector names a class,
+     so no other window of the gallery matches. See docs/styles.md. -->
+<Styles>
+	<!-- the colours below fade, in every state -->
+	<Style select=".chip">
+		<Transitions properties="Backcolor" duration="0.15" easing="standard" />
+	</Style>
+
+	<Style select=".primary">
+		<Backcolor>$accent</Backcolor>
+	</Style>
+	<Style select=".primary:hovered">
+		<Backcolor>0.75 1 1 1</Backcolor>
+	</Style>
+	<!-- :pressed outranks :hovered, whatever the order in the sheet -->
+	<Style select=".primary:pressed">
+		<Backcolor>0.25 0.5 1 1</Backcolor>
+	</Style>
+
+	<Style select=".danger">
+		<Backcolor>1 0.5 0.5 1</Backcolor>
+	</Style>
+	<Style select=".danger:hovered">
+		<Backcolor>1 0.75 0.75 1</Backcolor>
+	</Style>
+	<Style select=".danger:pressed">
+		<Backcolor>0.75 0.25 0.25 1</Backcolor>
+	</Style>
+</Styles>
