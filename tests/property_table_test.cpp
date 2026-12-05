@@ -12,6 +12,7 @@
 #include "src/tooltip.h"
 #include "test_support.h"
 
+#include <climits>
 #include <clocale>
 #include <cmath>
 #include <cstdio>
@@ -82,6 +83,11 @@ namespace
 		CHECK(gui::interpolate(a, b, 1.5f).asColor().getRed() == 1.f && gui::interpolate(a, b, -0.5f).asColor().getRed() == 0.f, "and clamps past either end");
 		CHECK(near(gui::interpolate(StyleValue::of(10.f), StyleValue::of(20.f), 1.5f).asFloat(), 25.f), "a float overshoots");
 		CHECK(gui::interpolate(StyleValue::of(1), StyleValue::of(4), 0.5f).asInt() == 3, "an int rounds to nearest");
+		CHECK(gui::interpolate(StyleValue::of(16777217), StyleValue::of(16777217), 0.5f).asInt() == 16777217
+			&& gui::interpolate(StyleValue::of(16777217), StyleValue::of(16777219), 0.5f).asInt() == 16777218, "an int keeps every digit");
+		CHECK(gui::interpolate(StyleValue::of(INT_MAX), StyleValue::of(INT_MAX), 0.f).asInt() == INT_MAX
+			&& gui::interpolate(StyleValue::of(0), StyleValue::of(INT_MAX), 2.f).asInt() == INT_MAX
+			&& gui::interpolate(StyleValue::of(0), StyleValue::of(INT_MIN), 2.f).asInt() == INT_MIN, "and stops at the ends of the int range");
 		CHECK(gui::interpolate(StyleValue::of(gui::point(0.f, 10.f)), StyleValue::of(gui::point(10.f, 0.f)), 0.5f).asPoint() == gui::point(5.f, 5.f), "a point moves by axis");
 		CHECK(gui::interpolate(StyleValue::of(gui::Rect(0.f, 0.f, 0.f, 0.f)), StyleValue::of(gui::Rect(4.f, 8.f, 4.f, 8.f)), 0.5f).asRect() == gui::Rect(2.f, 4.f, 2.f, 4.f), "a rect moves by side");
 		const StyleValue s1 = StyleValue::text(ValueKind::Font, "Default"), s2 = StyleValue::text(ValueKind::Font, "Caption");
@@ -248,12 +254,41 @@ namespace
 		const gui::BoundProp maxLen = t.bind(t.find(*e, "MaxLength"), *e);
 		CHECK(t.set(maxLen, gui::StyleValue::of(12)) && e->getMaxLength() == 12 && t.get(maxLen, got) && got.asInt() == 12, "an int");
 		CHECK(!t.set(maxLen, gui::StyleValue::of(-1)) && e->getMaxLength() == 12, "an unsigned property refuses a negative int");
+		e->setMaxLength(static_cast<size_t>(4294967295u));
+		const gui::StyleValue before = gui::StyleValue::of(7);
+		got = before;
+		CHECK(!t.get(maxLen, got) && got == before, "an unsigned value past the int range does not read, out untouched");
+		e->setMaxLength(12);
 		const gui::BoundProp font = t.bind(t.find(*b, "Font"), *b);
 		CHECK(t.get(font, got) && got.kind() == gui::ValueKind::Font, "a font reads as a font");
 
 		CHECK(!t.bind(gui::InvalidProp, *b).object && !t.get(t.bind(gui::InvalidProp, *b), got)
 			&& !t.set(t.bind(gui::InvalidProp, *b), gui::StyleValue::of(1.f)), "an invalid id binds to nothing");
 		CHECK(!t.bind(t.find(*s, "Position"), *b).object, "a property does not bind to a window of another class");
+	}
+
+	// a class of the test's own, for a value type no window property has
+	struct LongProbe
+	{
+		long v = 0;
+		long get() const { return v; }
+		void set(long x) { v = x; }
+	};
+
+	void test_long_property()
+	{
+		props::registry::class_<LongProbe>("LongProbe").reg("Offset", &LongProbe::get, &LongProbe::set);
+		const props::class_info cls = props::registry::type_of(typeid(LongProbe));
+		gui::PropertyTable& t = gui::PropertyTable::instance();
+		const gui::PropId id = t.find(cls, "Offset");
+		if (!CHECK(id != gui::InvalidProp && t.entry(id).kind == gui::ValueKind::Int, "a long property is an int"))
+			return;
+		LongProbe probe;
+		gui::BoundProp p;
+		p.id = id;
+		p.object = cls.bind(&probe);
+		gui::StyleValue got;
+		CHECK(t.set(p, gui::StyleValue::of(-5)) && probe.v == -5 && t.get(p, got) && got.asInt() == -5, "a long takes a negative int");
 	}
 
 	// What <Properties> takes and the registry did not have: the text
@@ -412,6 +447,7 @@ int main(int argc, char** argv)
 	test_style_value();
 	test_text_pool();
 	test_property_table();
+	test_long_property();
 	test_registry_additions();
 	test_parse();
 	test_number_text();

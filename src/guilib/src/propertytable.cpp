@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "propertytable.h"
 
+#include <climits>
 #include <cstdlib>
 #include <type_traits>
 #include <typeinfo>
@@ -206,14 +207,31 @@ namespace gui
 		}
 		case ValueKind::Int:
 		{
-			// exact types first: any other goes through the text form
+			// exact types first: any other goes through the text form. A
+			// value an int cannot hold does not read: set() could not put
+			// it back.
 			const std::type_info& t = prop.value_type;
-			long v = 0;
-			if (t == typeid(int)) { int x = 0; if (!read(e, p, x)) return false; v = x; }
-			else if (t == typeid(unsigned)) { unsigned x = 0; if (!read(e, p, x)) return false; v = static_cast<long>(x); }
-			else if (t == typeid(size_t)) { size_t x = 0; if (!read(e, p, x)) return false; v = static_cast<long>(x); }
-			else if (!read(e, p, v)) return false;
-			out = StyleValue::of(static_cast<int>(v));
+			int v = 0;
+			if (t == typeid(int)) { if (!read(e, p, v)) return false; }
+			else if (t == typeid(unsigned))
+			{
+				unsigned x = 0;
+				if (!read(e, p, x) || x > static_cast<unsigned>(INT_MAX)) return false;
+				v = static_cast<int>(x);
+			}
+			else if (t == typeid(size_t))
+			{
+				size_t x = 0;
+				if (!read(e, p, x) || x > static_cast<size_t>(INT_MAX)) return false;
+				v = static_cast<int>(x);
+			}
+			else
+			{
+				long x = 0;
+				if (!read(e, p, x) || x < INT_MIN || x > INT_MAX) return false;
+				v = static_cast<int>(x);
+			}
+			out = StyleValue::of(v);
 			return true;
 		}
 		case ValueKind::Bool: { bool v = false; if (!read(e, p, v)) return false; out = StyleValue::of(v); return true; }
@@ -247,10 +265,11 @@ namespace gui
 			const std::type_info& t = prop.value_type;
 			const int x = v.asInt();
 			if (t == typeid(int)) return write(e, p, x);
+			if (t == typeid(long)) return write(e, p, static_cast<long>(x));
+			// the unsigned types take no negative value
 			if (x < 0) return false;
 			if (t == typeid(unsigned)) return write(e, p, static_cast<unsigned>(x));
-			if (t == typeid(size_t)) return write(e, p, static_cast<size_t>(x));
-			return write(e, p, static_cast<long>(x));
+			return write(e, p, static_cast<size_t>(x));
 		}
 		case ValueKind::Bool: return write(e, p, v.asBool());
 		case ValueKind::Color: return write(e, p, v.asColor());
