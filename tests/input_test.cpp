@@ -1024,7 +1024,8 @@ namespace
 		fx.mouseWheel(-1);
 		CHECK(menu->getScroll() == 3, "menu scroll: a notch down moves three items");
 		CHECK(menu->getSelected() == 4, "menu scroll: the item under the cursor follows the scroll");
-		fx.mouseWheel(-10);
+		for (int i = 0; i < 10; ++i)
+			fx.mouseWheel(-120);	// a notch as Windows counts it: still three items
 		CHECK(menu->getScroll() == 15, "menu scroll: never past the last item");
 		fx.mouseWheel(1);
 		CHECK(menu->getScroll() == 12, "menu scroll: a notch up moves back");

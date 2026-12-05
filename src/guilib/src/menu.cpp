@@ -136,20 +136,26 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 		}
 	}
 
-	// A scrolled menu marks where its window onto the items is: a thin bar
-	// on the right, as long as the share shown, in the items' text colour
-	// faded (the back colour would vanish into the menu's own background).
-	const size_t count = m_items.size();
-	if (m_selImg && last - m_first < count)
+	// A scrolled menu marks the side that has more: an arrow at the top
+	// right when items lie above, at the bottom right when items lie below,
+	// in the items' text colour.
+	if (m_first > 0 || last < m_items.size())
 	{
-		const float height = finalRect.getHeight() - 4.f;
-		const float top = 2.f + height * (float)m_first / (float)count;
-		const float bottom = 2.f + height * (float)last / (float)count;
-		Rect bar(finalRect.getWidth() - 5.f, top, finalRect.getWidth() - 2.f, bottom);
-		bar.offset(finalRect.getPosition());
-		Color tint = m_items.front().col;
-		tint.setAlpha(tint.getAlpha() * 0.45f);
-		r.draw(*m_selImg, bar, 1.f, finalClip, tint, ImageOps::Stretch, ImageOps::Stretch);
+		const ColorRect colour(m_items.front().col);
+		const float width = finalRect.getWidth();
+		if (m_first > 0)
+		{
+			Rect up(width - m_itemHeight - m_margin, m_margin, width - m_margin, m_margin + m_itemHeight);
+			up.offset(left);
+			m_font->drawText("\xE2\x96\xB2", up, 1.0f, finalClip, Centred, colour, 1.f, 1.f);	// U+25B2
+		}
+		if (last < m_items.size())
+		{
+			const float y = (float)(last - m_first - 1) * step + m_margin;
+			Rect down(width - m_itemHeight - m_margin, y, width - m_margin, y + m_itemHeight);
+			down.offset(left);
+			m_font->drawText("\xE2\x96\xBC", down, 1.0f, finalClip, Centred, colour, 1.f, 1.f);	// U+25BC
+		}
 	}
 }
 
@@ -188,13 +194,13 @@ void Menu::showSelected()
 
 bool Menu::onMouseWheel(int delta)
 {
-	// three items a notch, as an edit box scrolls three lines; the wheel
-	// turned towards the user (a negative delta) goes down the list
-	const size_t notch = 3 * (size_t)(delta < 0 ? -delta : delta);
+	// three items a turn of the wheel, as an edit box scrolls three lines;
+	// only the sign counts, since hosts scale the delta differently (120 a
+	// notch on Windows). Turned towards the user (negative), it goes down.
 	if (delta < 0)
-		setScroll(m_first + notch);
+		setScroll(m_first + 3);
 	else if (delta > 0)
-		setScroll(m_first > notch ? m_first - notch : 0);
+		setScroll(m_first > 3 ? m_first - 3 : 0);
 	// the cursor now points at another item
 	onMouseMove();
 	return true;
