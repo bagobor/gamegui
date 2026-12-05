@@ -34,6 +34,7 @@
 #include "slider.h"
 #include "scrollpane.h"
 #include "list.h"
+#include "virtuallist.h"
 #include "combobox.h"
 #include "markuptext.h"
 #include "propertylist.h"
@@ -315,6 +316,12 @@ namespace gui
 			registry::class_<BaseList>("BaseList").base<Panel>();
 			registry::class_<ListBox>("ListBox").base<BaseList>();
 			registry::class_<CategorizedList>("CategorizedList").base<BaseList>();
+			registry::class_<VirtualList>("VirtualList").base<Panel>()
+				.reg("ItemTemplate", &VirtualList::getItemTemplate, &VirtualList::setItemTemplate)
+				.reg("ItemCount", &VirtualList::getItemCount, &VirtualList::setItemCount, "min=0")
+				.reg("ItemHeight", &VirtualList::getItemHeight, &VirtualList::setItemHeight, "min=0")
+				.reg("Columns", &VirtualList::getColumns, &VirtualList::setColumns, "min=1")
+				.reg("ColumnWidth", &VirtualList::getColumnWidth, &VirtualList::setColumnWidth, "min=0");
 			registry::class_<MarkupBase>("MarkupBase").base<Label>();
 			registry::class_<MarkupText>("MarkupText").base<MarkupBase>();
 

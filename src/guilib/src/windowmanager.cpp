@@ -24,6 +24,7 @@
 #include "slider.h"
 #include "scrollpane.h"
 #include "list.h"
+#include "virtuallist.h"
 #include "combobox.h"
 #include "markuptext.h"
 #include "propertylist.h"
@@ -67,6 +68,7 @@ WindowManager::WindowManager(System& sys, const std::string& scheme) :
 	m_factory->registerCreator<BaseList>();
 	m_factory->registerCreator<ListBox>();
 	m_factory->registerCreator<CategorizedList>();
+	m_factory->registerCreator<VirtualList>();
 	m_factory->registerCreator<Combobox>();
 	m_factory->registerCreator<MarkupBase>();
 	m_factory->registerCreator<MarkupText>();

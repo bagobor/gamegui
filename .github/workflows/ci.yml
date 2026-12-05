@@ -70,6 +70,7 @@ jobs:
           xvfb-run -a ./build/cmake/guitest --check-formats
           GAMEGUI_VULKAN_VALIDATION=1 xvfb-run -a ./build/cmake/guitest --renderer vulkan --script guitest/controls.script
           xvfb-run -a ./build/cmake/guitest --renderer software --script guitest/controls.script
+          xvfb-run -a ./build/cmake/guitest --layout guitest/shop_demo.xml --script guitest/shop_demo.script
           GAMEGUI_VULKAN_VALIDATION=1 xvfb-run -a ./build/cmake/guitest --renderer vulkan --check-formats
           xvfb-run -a ./build/cmake/guitest --renderer software --check-formats
 
@@ -80,6 +81,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           ./build/cmake/guitest --renderer metal --script guitest/controls.script
+          ./build/cmake/guitest --renderer metal --layout guitest/shop_demo.xml --script guitest/shop_demo.script
           ./build/cmake/guitest --renderer metal --check-formats
 
   # The tests again, built with AddressSanitizer (LeakSanitizer with it) and

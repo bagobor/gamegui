@@ -500,6 +500,11 @@ namespace gui
 		/// Reads "transition" and "easing" from a control's imagery node.
 		void initTransition(xml::node& imagery);
 
+		/// Runs at the start of draw(), before render() and the children:
+		/// the last chance to bring what is drawn up to date. A
+		/// VirtualList hands its row windows to the items in sight here.
+		virtual void prepareDraw() {}
+
 		// a child added or removed changes this window's layout
 		void onChildAdd(node_ptr& node) override;
 		void onChildRemove(node_ptr& node) override;

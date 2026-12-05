@@ -26,5 +26,6 @@
 #include "src/imagebox.h"
 #include "src/scrollpane.h"
 #include "src/list.h"
+#include "src/virtuallist.h"
 #include "src/combobox.h"
 #include "src/markuptext.h"
