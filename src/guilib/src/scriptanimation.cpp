@@ -65,19 +65,14 @@ namespace script
 		}
 
 		/// A Lua value as the property takes it: its Lua type, or its text form.
-		bool toStyleValue(const luabridge::LuaRef& v, const PropertyEntry& e, StyleValue& out)
+		bool toStyleValue(const luabridge::LuaRef& v, PropId id, StyleValue& out)
 		{
+			const PropertyTable& table = PropertyTable::instance();
+			const PropertyEntry& e = table.entry(id);
 			const bool both = (e.flags & PropScalarBoth) != 0;
+			// text as the XML gives it; an enum word the property has
 			if (v.isString())
-			{
-				const std::string text = v.unsafe_cast<std::string>();
-				if (e.kind >= ValueKind::Enum)
-				{
-					out = StyleValue::text(e.kind, text);
-					return true;
-				}
-				return parseStyleValue(e.kind, text, out, both);
-			}
+				return table.parse(id, v.unsafe_cast<std::string>(), out);
 			const double number = v.isNumber() ? v.unsafe_cast<double>() : 0.0;
 			if (v.isNumber() && !std::isfinite(number))
 				return false;
@@ -287,7 +282,7 @@ namespace script
 				warn(wnd, std::string("a ") + wnd.getType() + " has no property '" + w.name + "'; it is left out");
 				continue;
 			}
-			if (!toStyleValue(it.value(), table.entry(w.id), w.value))
+			if (!toStyleValue(it.value(), w.id, w.value))
 			{
 				warn(wnd, "the property '" + w.name + "' does not take the value given; it is left out");
 				continue;

@@ -241,5 +241,5 @@ many setters a step called and how many of those asked for a layout solve; anima
 properties when the second number should stay 0.
 
 [docs/performance.md](performance.md#styles-and-animation) has the timings: 10,000 linear colour
-tracks step in 0.38 ms on an Apple M5, and an idle tick costs the same as before the animator
+tracks step in 0.34 ms on an Apple M5, and an idle tick costs the same as before the animator
 existed.

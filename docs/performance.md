@@ -195,8 +195,8 @@ property's setter and read back.
 
 | Scenario | One step or tick | |
 | --- | ---: | --- |
-| `tracks`: 10,000 tracks, linear | 0.38 ms | 38 ns a track |
-| `tracks-eased`: the same with the standard curve | 2.63 ms | 263 ns a track; the Bezier curve is searched at every step |
+| `tracks`: 10,000 tracks, linear | 0.34 ms | 34 ns a track |
+| `tracks-eased`: the same with the standard curve | 2.53 ms | 253 ns a track; the Bezier curve is searched at every step |
 | `idle`: 10,000 windows, no track, `System::tick` | 0.000002 ms | the same 2 ns with and without the animator in the library |
 
 The medians of 200 runs on the Apple M5 above, with other work on the machine (load average 6 to
@@ -204,9 +204,10 @@ The medians of 200 runs on the Apple M5 above, with other work on the machine (l
 `System::tick`: over two million idle ticks, with the windows' setup counted in, the library
 with the animator retires under four more instructions a tick than the one before it.
 
-The numbers are for the property access gamegui has today, which finds a property's class at
-every call. [cpp-props-nonintrusive](https://github.com/bagobor/cpp-props-nonintrusive) has an
-accessor bound once to the object; gamegui moves to it when its pin does.
+The property table checks each property's value type once, when it first meets the property, and
+keeps the accessor [cpp-props-nonintrusive](https://github.com/bagobor/cpp-props-nonintrusive)
+binds to it (`bind_property`): a step sets and reads back with no type test. It made the linear
+step 12% faster than the checked access before it (0.38 ms).
 
 A linear easing returns the time itself. Every other Bezier is solved by 32 halvings at each
 call, for a transition as for a track: that search is seven eighths of the eased step.

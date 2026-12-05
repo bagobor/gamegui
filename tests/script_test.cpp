@@ -1431,6 +1431,11 @@ static int checkAnimation(gui::System& system, CollectingLog& log)
 	if (!(w->getScale() == gui::point(2.f, 2.f)) || w->getOpacity() != 0.f)
 		fail("the property beside a misfit does not animate, or the misfit did");
 	warnings = log.warnings.size();
+	run("local a = this:animate{ Layout = 'diagonal', duration = 0.1 }\nassert(not a:isRunning())",
+		"an enum word the property does not have is left out");
+	if (log.warnings.size() != warnings + 1)
+		fail("an enum word the property does not have gives " + std::to_string(log.warnings.size() - warnings) + " warnings, not one");
+	warnings = log.warnings.size();
 	run("local a = this:animate{ Opacity = 1, duration = 'soon', easing = 'no such curve', repeats = -3 }\n"
 		"assert(a:isRunning())", "options that cannot be read are left at their defaults");
 	if (log.warnings.size() != warnings + 3)
