@@ -21,7 +21,7 @@ import threading
 import time
 
 from . import websocket
-from .client import DEFAULT_TIMEOUT, GameGUI
+from .client import DEFAULT_TIMEOUT, HISTORY, GameGUI
 
 LISTENING = re.compile(r"DevTools listening on (ws://\S+)")
 # how long a host has to exit after GameGUI.exit, and then after terminate()
@@ -150,15 +150,17 @@ class App:
 
 
 def launch(argv: list[str], timeout: float = DEFAULT_TIMEOUT, env: dict | None = None,
-           references: str | None = None) -> App:
+           references: str | None = None, history: int = HISTORY) -> App:
     """Starts argv (a host started with --devtools), reads its stdout up to
     the listening line and connects. timeout bounds that wait, the
     connection and each reply; env is the host's environment (this one's by
-    default); references is the root of the screenshot references."""
+    default); references is the root of the screenshot references; history
+    is how many events and messages the GameGUI keeps."""
     app = App(list(argv), env)
     try:
         app.url = app._wait_for_url(timeout)
-        app.ui = GameGUI(websocket.connect(app.url, timeout), timeout, references, detail=app.detail)
+        app.ui = GameGUI(websocket.connect(app.url, timeout), timeout, references, detail=app.detail,
+                         history=history)
     except BaseException:
         app.close()
         raise

@@ -121,7 +121,10 @@ class FakeServer:
             fin, opcode, payload, size = frame
             del buf[:size]
             if opcode == websocket.CLOSE:
-                conn.sendall(websocket.encode_frame(websocket.CLOSE, payload[:2]))
+                try:
+                    conn.sendall(websocket.encode_frame(websocket.CLOSE, payload[:2]))
+                except OSError:
+                    pass   # a client that failed the connection dropped its socket
                 return
             if opcode == websocket.TEXT:
                 self._request(conn, json.loads(payload.decode("utf-8")))

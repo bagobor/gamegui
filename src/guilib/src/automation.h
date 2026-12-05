@@ -115,8 +115,10 @@ namespace gui
 		/// nothing. By default, nothing is done with it.
 		virtual void childMoved(WindowBase& /*parent*/, WindowBase& /*child*/, size_t /*index*/) {}
 		/// wnd is being destroyed: its derived parts are gone, and only its
-		/// address and name can still be used. A window destroyed with its
-		/// parent reports no childRemoved first.
+		/// address, its name and whether it has a parent can still be used
+		/// (a parent it still names may be half destroyed too). A window
+		/// destroyed with its parent reports no childRemoved first, and
+		/// System::reset destroys the root window, which has none.
 		virtual void destroyed(WindowBase& wnd) = 0;
 	};
 
@@ -383,8 +385,10 @@ namespace gui
 		/// and that one's release; pick mode then ends. Other events pass.
 		/// Ending, by a pick or by setPickMode(false), clears the highlight:
 		/// a picked that wants one sets it. hovered may set its own colours
-		/// with setHighlight. Either callback may be null. Ignored while
-		/// detached.
+		/// with setHighlight. Either callback may be null. Turned on again
+		/// while on, it takes the new callbacks and forgets the window
+		/// hovered, so the next move names it to the new hovered. Ignored
+		/// while detached.
 		void setPickMode(bool on, std::function<void(WindowBase*)> hovered, std::function<void(WindowBase*)> picked);
 		bool pickMode() const { return m_picking; }
 

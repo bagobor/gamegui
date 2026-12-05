@@ -5,6 +5,7 @@
 #include "socket_shim.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <climits>
 #include <cstdint>
@@ -352,13 +353,18 @@ std::string webSocketAccept(const std::string& key)
 struct WebSocketServer::Impl
 {
 	// Set by start before the thread runs and cleared by stop after it
-	// ends; the server thread only reads them.
+	// ends. The server thread reads them, and as it ends it closes
+	// listener and sets it to kNoSocket: stop() reads listener only after
+	// the join.
 	Options options;
 	std::string wsPath;
 	int port = 0;
 	Socket listener = kNoSocket;
 	std::thread thread;
 	bool netStarted = false;
+	/// set by start before the thread runs; the thread clears it as it
+	/// ends, by stop() or on its own (running())
+	std::atomic<bool> running{ false };
 
 	// The server thread's own.
 	std::vector<std::unique_ptr<Connection>> connections;
@@ -612,6 +618,7 @@ void WebSocketServer::Impl::run()
 	connections.clear();
 	closeSocket(listener);
 	listener = kNoSocket;
+	running = false;
 }
 
 void WebSocketServer::Impl::acceptAll()
@@ -1091,12 +1098,14 @@ bool WebSocketServer::start(const Options& options, std::string& error)
 		if (!m.openSockets(error))
 			return false;
 	}
+	m.running = true;
 	try
 	{
 		m.thread = std::thread([&m] { m.run(); });
 	}
 	catch (const std::system_error& e)
 	{
+		m.running = false;
 		error = std::string("cannot start the server thread: ") + e.what();
 		std::lock_guard<std::mutex> lock(m.mutex);
 		m.closeSockets();
@@ -1108,6 +1117,11 @@ bool WebSocketServer::start(const Options& options, std::string& error)
 int WebSocketServer::port() const
 {
 	return m_impl->port;
+}
+
+bool WebSocketServer::running() const
+{
+	return m_impl->running;
 }
 
 void WebSocketServer::stop()

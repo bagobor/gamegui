@@ -90,14 +90,16 @@ jobs:
         run: python3 -m unittest discover -s tools/devtools/tests -v
 
       - name: DevTools example tests
+        id: example_tests
         if: runner.os != 'Windows'
         run: GAMEGUI_GUITEST=./build/cmake/guitest python3 -m unittest discover -s tests/devtools -v
 
       # A missing screenshot reference is written in the run, and a
       # differing one leaves .actual.png and .diff.png next to it: take
-      # them from the run's artifacts to review them.
+      # them from the run's artifacts to review them. Only when the example
+      # tests failed: a failed build leaves nothing to look at.
       - name: Upload the screenshot references
-        if: failure() && runner.os != 'Windows'
+        if: failure() && steps.example_tests.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: devtools-references-${{ runner.os }}

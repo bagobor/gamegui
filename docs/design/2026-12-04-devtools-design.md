@@ -1,7 +1,8 @@
 # DevTools: inspect and drive a running GUI over the Chrome DevTools Protocol (design)
 
-Date: 2026-12-04. Status: draft, waiting for approval. A builder read it against the code; their
-five questions are settled in it (see "Decisions made here").
+Date: 2026-12-04. Status: built on 2026-12-05, after approval on 2026-12-04. The code departs
+from this text where [What changed while building](#what-changed-while-building) says.
+[docs/devtools.md](../devtools.md) describes the result for hosts and test writers.
 
 ## Intent
 
@@ -80,18 +81,18 @@ The design fails, even if it works, if:
 
 ## Prior art
 
-- **Chromium UI DevTools** (`components/ui_devtools`): Chrome exposes its own
-  native Views/Aura tree to the DevTools frontend through five domains: DOM,
-  CSS, Overlay, Page and Tracing (protocol.json version 1.3). The frontend
-  opens at
-  `devtools://devtools/bundled/devtools_app.html?uiDevTools=true&ws=127.0.0.1:<port>/<index>`
-  (from `chrome://inspect#native-ui`, "Inspect Native UI"). The server accepts
-  a WebSocket only when the Host header is localhost and the Origin header,
-  when present, has the `devtools` or `chrome-devtools` scheme or is
-  localhost. It serves no `/json` endpoints. Its DOM domain adds
-  `dispatchMouseEvent`, `dispatchKeyEvent`, `getNodeBoundsInScreen` and
-  `getDeviceScaleFactor`. gamegui copies this subset, the frontend mode and the
-  security checks.
+- **Chromium UI DevTools** (`components/ui_devtools`): Chrome exposes its
+  own native Views/Aura tree to the DevTools frontend through five domains:
+  DOM, CSS, Overlay, Page and Tracing (protocol.json version 1.3). Chrome
+  opens its frontend in UI DevTools mode (from `chrome://inspect#native-ui`,
+  "Inspect Native UI"). The server accepts a WebSocket only when the Host
+  header is localhost and the Origin header, when present, has the
+  `devtools` or `chrome-devtools` scheme or is localhost. It serves no
+  `/json` endpoints. Its DOM domain adds `dispatchMouseEvent`,
+  `dispatchKeyEvent`, `getNodeBoundsInScreen` and `getDeviceScaleFactor`.
+  gamegui copies this subset and the security checks, and uses the standard
+  frontend (`devtools_app.html?ws=`), as [Spike results](#spike-results)
+  explains.
 - **Lynx DevTool** and the **Avalonia/Uno Chrome.DevTools** packages: other
   native UI trees mapped onto the CDP DOM domain.
 - **AltTester** and **Poco**: game UI automation through an instrumented game,
@@ -431,12 +432,12 @@ Each step is one PR.
 
 1. **Spike (thrown away).** A bare server answering `DOM.getDocument`,
    `CSS.getMatchedStylesForNode`, `Overlay.highlightNode` and
-   `Runtime.evaluate` for guitest. Open both frontends, the UI DevTools one
-   (`devtools_app.html?uiDevTools=true&ws=...`) and the standard one
-   (`devtools_app.html?ws=...`). Record which panels each shows, whether the
-   Console works in UI DevTools mode, and whether `chrome://inspect` lists a
-   target from `/json/list`. The results pick the URL the listening line
-   prints and are written into this document.
+   `Runtime.evaluate` for guitest. Open both frontends, the UI DevTools
+   mode one and the standard one (`devtools_app.html?ws=...`). Record which
+   panels each shows, whether the Console works in UI DevTools mode, and
+   whether `chrome://inspect` lists a target from `/json/list`. The results
+   pick the frontend URL (the standard one, see
+   [Spike results](#spike-results)) and are written into this document.
 2. **Automation core** in guilib: node ids, tree observer, selectors, input,
    waits, virtual time, highlight, log tee. The replay script moves onto it;
    `controls.script` passes on every renderer.
@@ -454,23 +455,25 @@ Each step is one PR.
 Run on 2026-12-04 against Chrome 158.0.8127.108 (macOS), with a bare server
 in guitest on port 9223 answering `DOM.enable`, `DOM.getDocument` (the whole
 tree), `CSS.enable`, `CSS.getMatchedStylesForNode` (one inline `Text`
-property), `Overlay.highlightNode`, `Runtime.enable` (one context named
-"Luau", `auxData.frameId` "main"), `Runtime.evaluate` (`ExecuteString`, reply
-`undefined`), and -32601 for every other method. Playwright opened the
-frontend pages in Chrome; Chrome loaded `devtools://` URLs that way without
-complaint.
+property, empty for the window the spike selected), `Overlay.highlightNode`,
+`Runtime.enable` (one context named "Luau", `auxData.frameId` "main"),
+`Runtime.evaluate` (`ExecuteString`, reply `undefined`), and -32601 for every
+other method. Playwright opened the frontend pages in Chrome; Chrome loaded
+`devtools://` URLs that way without complaint.
 
 **Chosen frontend URL prefix:** `devtools://devtools/bundled/devtools_app.html?ws=`
 (followed by `127.0.0.1:<port>/0`). Both modes behaved the same in Chrome
 158, and the standard mode is the one the frontend has to keep the Console
 in, so a later Chrome that trims `uiDevTools=true` mode cannot take the
-Console away. `/json/list` reports the same URL as `devtoolsFrontendUrl`.
+Console away. The server gives this URL as `devtoolsFrontendUrl` in
+`/json/list`; the spike's own `/json/list` still gave the `uiDevTools=true`
+one.
 
 | | `?uiDevTools=true&ws=...` | `?ws=...` |
 | --- | --- | --- |
 | Panel tabs | Elements, Console, Sources, Network, Performance, Memory, Application, Security, Lighthouse, Recorder | the same |
 | Elements | the window tree (`<FrameWindow name="TestWindow">`), expandable, breadcrumbs | the same |
-| Styles | `element.style { Text: ...; }` for the selected node | the same |
+| Styles | `element.style { Text: ; }` for the selected `TestWindow`, a frame window with no text | the same |
 | Hover in the tree | `Overlay.highlightNode {nodeId}`, then `Overlay.hideHighlight` | the same |
 | Console | context picker shows "Luau"; `print("hello from devtools")` reached `ExecuteString`, which returned true; the console printed `undefined` | the same |
 | Methods on connect | the list below | the same set (one call in a different order) |
@@ -496,8 +499,9 @@ session sends the same connect list as below, plus
 `Page.getNavigationHistory` and `Page.startScreencast`.
 
 **Methods the frontend called on connect** (standard mode, first-seen order,
-before any user action; the server answered all but the six it implements
-with -32601, and the frontend carried on):
+before any user action; the spike answered four of them, `Runtime.enable`,
+`DOM.enable`, `CSS.enable` and `DOM.getDocument`, and the rest with -32601,
+and the frontend carried on):
 
 `Network.enable`, `Network.configureDurableMessages`,
 `Network.setAttachDebugStack`, `Page.enable`, `Page.getResourceTree`,
@@ -521,8 +525,8 @@ with -32601, and the frontend carried on):
 `Overlay.setShowScrollSnapOverlays`, `Overlay.setShowContainerQueryOverlays`,
 `Overlay.setShowIsolatedElements`, `Page.addScriptToEvaluateOnNewDocument`,
 `DOM.pushNodesByBackendIdsToFrontend` (`backendNodeIds: []`), and
-`CSS.getComputedStyleForNode` once per node it received (80 calls for the
-guitest tree).
+`CSS.getComputedStyleForNode` once for each node the Elements tree showed
+(13 calls: the root window and its 12 children).
 
 Selecting a node adds `DOM.setInspectedNode`, `DOM.getBoxModel`,
 `CSS.getInlineStylesForNode`, `CSS.getPlatformFontsForNode`,
@@ -602,12 +606,118 @@ an empty success.
 - Whether `getOuterHTML` output matches layout XML closely enough to paste
   back into a layout.
 
+## What changed while building
+
+[docs/devtools.md](../devtools.md) and the [protocol reference](../devtools-protocol.md) describe
+what was built.
+
+**Automation core**
+
+- One `Automation` per `System`. `DevTools` drives the one the host attached,
+  and makes its own only when there is none.
+- Selectors match the system windows (`systemdrag`, `systemtooltip`,
+  `systemmenu`) too. The root window can stand on the left of a combinator
+  but is never a result; `path:` finds windows under the root alone, and
+  `:nth` ends a selector.
+- A target takes `force`, as Playwright's actions do: it skips the
+  visible, enabled, in-view and covered checks, and still needs a live
+  window. The replay script forces its window targets, so
+  `controls.script` still tests raw input.
+- Points go from GUI units to the host's window pixels. A refused action
+  names its reason, "ignores input" and "is out of view" among them.
+- Waits hold no window pointer: each check runs the selector again, and a
+  match that went away reads "no longer exists". `hidden` holds when
+  nothing matches. A wait ends in one of three ways (`WaitOutcome`: `Held`,
+  `TimedOut`, `Failed`); `Failed` is a wait that could not start, or a Luau
+  check that raised an error.
+- Idle also waits for the fade between enabled and disabled, and an idle
+  wait holds only once a frame was drawn after it began, so a screenshot
+  taken then shows the new look.
+- In lockstep one event a client sends is one step: `Automation::StepBatch`
+  joins the calls it makes (the modifier keys around a key, the move before
+  a click).
+- A change of the highlight marks the frame changed, so the highlight shows
+  on a GUI that is otherwise still. Captured frames never contain it.
+
+**Scripts and the Console**
+
+- An evaluate with `throwOnSideEffect`, which the Console sends for its
+  previews while you type, runs nothing and answers with an `EvalError`.
+- `Runtime.consoleAPICalled` carries `print` alone. A script error in an
+  event handler reaches clients as a `Log.entryAdded` entry of level
+  `error`.
+- A host that brings its own `lua_State` keeps its own `print`, whose lines
+  reach no client.
+- A table of one entry reads "table (1 entry)", and `log:msg("")` logs
+  nothing.
+
+**DOM**
+
+- The document's child is the system root window, `systemroot`; the
+  layout's root lies below it.
+- `localName` is the type name with its case kept (`FrameWindow`). Chrome
+  shows `localName` when it is as long as `nodeName`, so a lowercase one
+  would put lowercase tags in Elements.
+- A child that moves among its siblings reports `childNodeRemoved` and then
+  `childNodeInserted`.
+- `performSearch` returns the selector's matches together with substring
+  matches on name, type and text, as Chrome's own search joins its kinds.
+
+**Transport and discovery**
+
+- The frontend URL is the standard one (Spike results).
+- An empty `Origin` counts as none. Methods the frontend calls on connect
+  whose results have required fields get results of the right shape or
+  -32601, never `{}`.
+- With a token, every HTTP route carries it (`/<token>/json/list`,
+  `/<token>/json/version`) and plain `/json` answers 404, so
+  `chrome://inspect` finds only a server with no token.
+- An open WebSocket has no idle timeout: a frontend can sit idle for hours.
+- A message with no integer `id` gets -32600 with no `id` field, as
+  Chrome's backends answer. `/json/version` names the browser
+  `gamegui/dev`.
+
+**GameGUI domain**
+
+- `waitFor`'s `state` defaults to `attached`.
+- A node id never handed out answers "no node with id N"; the id of a
+  destroyed window answers "node N no longer exists".
+- `exit {code}` is tested end to end: the example suite launches guitest
+  and reads the code it exits with.
+
+**guitest**
+
+- `--pixel-scale <s>` sets a headless run's pixel scale (default 1), so a
+  reference does not depend on the display.
+- `--headless` with nothing to end the run (`--frames`, `--script` or
+  `--devtools`) is refused.
+
+**Python client and CI**
+
+- The client enables `Runtime` and `Log` on connect and keeps the messages
+  of both in one list; `errors()` gives those of level `error`.
+- `events` and `messages` keep the last 10000 entries, and a reply that
+  comes after its request timed out is dropped.
+- CI builds Release, so the `macos-arm64` reference comes from a Release
+  build. The Python steps run on Linux and macOS. The `linux-x64`
+  reference waits for the first CI run after a push.
+
+**MCP server**
+
+- mcp 2.x renamed `FastMCP` to `MCPServer`. The server takes 2.x and falls
+  back to 1.x, and needs Python 3.10 or later.
+- The tools are `type_text` and `press_key` in place of `type` and `key`,
+  plus `set_time` and `step`.
+- It connects once and does not reconnect. A lock keeps the calls, which
+  mcp 2 runs on worker threads, one at a time on the connection. On
+  SIGTERM it waits 5 s at most for a call in flight, then closes and exits.
+
 ## Open risks
 
 - **The frontend's UI DevTools mode may hide the Console.** UI DevTools
-  implements no Runtime domain. If that mode drops the Console, gamegui uses
-  the standard frontend URL; its Sources and Network panels then show empty.
-  Step 1 settles this.
+  implements no Runtime domain. Step 1 settled it: both modes kept the
+  Console in Chrome 158, and gamegui uses the standard frontend URL, whose
+  Sources and Network panels show empty.
 - **Chrome changes its frontend.** UI DevTools ships inside Chromium, so the
   subset it uses is the one least likely to break.
 - **Readback stalls the GPU** for a frame. It happens only on request.

@@ -2335,6 +2335,26 @@ namespace
 		fx.automation.setPickMode(false, nullptr, nullptr);
 	}
 
+	// Pick mode turned on again while it is on (a second frontend enters
+	// inspect mode) forgets the window hovered: the next move names it to
+	// the new callback, even over the same window.
+	void test_pick_mode_rearmed_hovers_again()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		std::vector<gui::WindowBase*> first, second;
+		fx.automation.setPickMode(true, [&](gui::WindowBase* w) { first.push_back(w); }, nullptr);
+		fx.automation.move(on(fx.btn));
+		CHECK(first.size() == 1 && first[0] == fx.btn, "pick again: the first callback hears the button");
+		fx.automation.setPickMode(true, [&](gui::WindowBase* w) { second.push_back(w); }, nullptr);
+		fx.automation.move(on(fx.btn, 3.f, 3.f));
+		CHECK(second.size() == 1 && second[0] == fx.btn && first.size() == 1 && fx.automation.highlighted() == fx.btn,
+			"pick again: a move over the same button names it to the new callback");
+		fx.automation.move(on(fx.btn, 4.f, 4.f));
+		CHECK(second.size() == 1, "pick again: and then says nothing more over it");
+		fx.automation.setPickMode(false, nullptr, nullptr);
+	}
+
 	// A host that reports its own double clicks sends press, release,
 	// double click, release. When the press picks, none of the four reaches
 	// the GUI; a double click after a press of its own passes as before.
@@ -2691,6 +2711,7 @@ int main(int argc, char** argv)
 	test_highlight_empty_box();
 	test_highlight_cleared_on_destroy();
 	test_pick_mode_hover_and_pick();
+	test_pick_mode_rearmed_hovers_again();
 	test_pick_swallows_host_double_click();
 	test_pick_on_scaled_host();
 	test_capture_hides_highlight();

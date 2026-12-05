@@ -74,7 +74,8 @@ namespace gui::devtools
 		// it in step, and only nodes in it are named in events.
 
 		/// it asked for the document (DOM.getDocument) and has not
-		/// disabled DOM since
+		/// disabled DOM since, nor lost the document to System::reset
+		/// (DOM.documentUpdated)
 		bool document = false;
 		/// the nodes its copy holds, each with the attributes it was last
 		/// told: name and value in turn
