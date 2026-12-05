@@ -35,8 +35,9 @@ namespace
 	};
 }
 
-ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api, bool vsync, const std::string& scheme)
-	: BaseApplicationGLFW(w, h, title, api, vsync)
+ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api, bool vsync,
+	const std::string& scheme, bool headless, float pixelScale)
+	: BaseApplicationGLFW(w, h, title, api, vsync, headless, pixelScale)
 	, m_data_dir(data_dir)
 	, m_scheme(scheme)
 	, m_framecount(0)
@@ -60,6 +61,12 @@ ApplicationGUI::~ApplicationGUI()
 	// the swatches' textures must go before their render device
 	m_formatSwatches.clear();
 	m_formatImages.reset();
+	// a capture never handed back is dropped: its client hears so
+	m_captures.clear();
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	// the server drives the automation, which must outlive it
+	m_devtools.reset();
+#endif
 	// the automation must not outlive its system
 	m_automation.reset();
 	m_system.reset();
@@ -68,10 +75,45 @@ ApplicationGUI::~ApplicationGUI()
 	m_log.reset();
 }
 
-void ApplicationGUI::run(size_t max_frames)
+bool ApplicationGUI::run(size_t max_frames)
 {
 	createGUISystem();
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	if (m_devtoolsOn && !startDevTools())
+		return false;
+#endif
 	BaseApplicationGLFW::run(max_frames);
+	return true;
+}
+
+#ifdef GAMEGUI_HAS_DEVTOOLS
+bool ApplicationGUI::startDevTools()
+{
+	m_devtools = std::make_unique<gui::DevTools>(*m_system, m_devtoolsOptions);
+	std::string error;
+	if (!m_devtools->start(error))
+	{
+		fprintf(stderr, "DevTools: %s\n", error.c_str());
+		m_devtools.reset();
+		return false;
+	}
+	// a client that launches the sample reads stdout up to this line
+	printf("%s\n", m_devtools->listeningLine().c_str());
+	printf("DevTools frontend (open it in Chrome): %s\n", m_devtools->frontendUrl().c_str());
+	fflush(stdout);
+	return true;
+}
+#endif
+
+bool ApplicationGUI::exitRequested(int& code) const
+{
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	if (m_devtools)
+		return m_devtools->exitRequested(code);
+#else
+	(void)code;
+#endif
+	return false;
 }
 
 unsigned ApplicationGUI::errorCount() const
@@ -105,11 +147,16 @@ void ApplicationGUI::createGUISystem()
 	// One per system: the replay's input goes through it. Its time stays
 	// real: update() ticks the GUI by 1/60 s a frame while a script runs.
 	m_automation = std::make_unique<gui::Automation>(*m_system);
+	// The DevTools' screenshots ask for frames through it (render() and
+	// onFramePixels hand them back).
+	m_automation->setFrameCapture([this](gui::Automation::FramePixels done) {
+		m_captures.push_back(std::move(done));
+	});
 	// GLFW reports presses only: the library pairs them into double clicks
 	m_system->setDoubleClickTime(0.4f);
 	// A replay keeps the library's own clipboard: a test must not replace
-	// what the user has copied.
-	if (!m_replaying)
+	// what the user has copied. Headless, there is no system clipboard.
+	if (!m_replaying && window)
 		m_system->setClipboard(std::make_shared<GlfwClipboard>(window));
 
 	if(m_system)
@@ -149,12 +196,18 @@ void ApplicationGUI::update()
 	{
 		if (m_replaying)
 			stepScript();
-		else
+		else if (!isHeadless())
 			pollGamepad((float)frameDt());
 		moveSlider();
 
 		// A replayed script counts frames, so the GUI clock follows them.
 		m_system->tick(m_replaying ? 1.f / 60.f : (float)frameDt());
+#ifdef GAMEGUI_HAS_DEVTOOLS
+		// What the clients sent, before the frame is drawn: an edit or a
+		// screenshot asked for now shows in this frame.
+		if (m_devtools)
+			m_devtools->update();
+#endif
 		++m_drawnFrames;
 		if (!m_system->draw())
 			++m_unchangedFrames;
@@ -171,7 +224,9 @@ void ApplicationGUI::benchmarkStarted()
 
 bool ApplicationGUI::frameUnchanged() const
 {
-	return m_system && !m_system->lastDrawChanged() && !m_needReload && m_pendingShot.empty();
+	// a capture is handed a frame drawn after it was asked for, never the
+	// one on the screen
+	return m_system && !m_system->lastDrawChanged() && !m_needReload && m_pendingShot.empty() && m_captures.empty();
 }
 
 namespace
@@ -311,6 +366,9 @@ void ApplicationGUI::render()
 	// The script waits until the frame is complete and saved.
 	if (!m_pendingShot.empty())
 		requestScreenshot(m_pendingShot);
+	// Captures asked for before this frame's System::render get it.
+	if (!m_captures.empty())
+		requestFramePixels();
 }
 
 void ApplicationGUI::onScreenshot(const std::string& filename, bool ok)
@@ -324,9 +382,20 @@ void ApplicationGUI::onScreenshot(const std::string& filename, bool ok)
 		m_pendingShot.clear();
 }
 
+void ApplicationGUI::onFramePixels(const std::vector<unsigned char>& pixels, int fbWidth, int fbHeight)
+{
+	// a capture asked for from inside one of these waits for the next frame
+	std::vector<gui::Automation::FramePixels> captures;
+	captures.swap(m_captures);
+	const bool ok = !pixels.empty();
+	for (const gui::Automation::FramePixels& done : captures)
+		done(ok, pixels, ok ? fbWidth : 0, ok ? fbHeight : 0);
+}
+
 bool ApplicationGUI::isFinished()
 {
-	return m_replaying && m_scriptLine >= m_script.size() && !m_scriptWait;
+	int code = 0;
+	return (m_replaying && m_scriptLine >= m_script.size() && !m_scriptWait) || exitRequested(code);
 }
 
 bool ApplicationGUI::loadInputScript(const std::string& filename)

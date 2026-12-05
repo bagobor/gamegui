@@ -45,11 +45,35 @@ namespace
 			"                       --script is given)\n"
 			"  --check-formats      draw a swatch of every texture format and check the\n"
 			"                       colours read back (implies --frames 3)\n"
+			"  --headless           no window: the software renderer draws into memory, 60\n"
+			"                       frames a second (as fast as it can with --no-vsync),\n"
+			"                       until --frames, --script or a DevTools client ends the\n"
+			"                       run; needs --renderer software\n"
+			"  --pixel-scale <s>    with --headless: pixels per GUI unit (default 1; a window\n"
+			"                       takes the display's, 2 on a Retina display)\n"
+#ifdef GAMEGUI_HAS_DEVTOOLS
+			"  --devtools [port]    serve Chrome DevTools on 127.0.0.1 (default port 9223, 0\n"
+			"                       for any free one) and print its address; a client can\n"
+			"                       end the run, as closing the window does\n"
+			"  --devtools-token <t> with --devtools: clients must name the token in the URL\n"
+			"                       (letters, digits and - . _ ~)\n"
+#endif
 			"Exits with 1 if the GUI logged an error and --frames or --script was given,\n"
 			"if a script line failed, or if a texture format swatch came out wrong.\n"
 			"F5 reloads the layout; edits to files in the data directory reload it too.\n",
 			availableAPIs().c_str());
 	}
+
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	// "1234": a whole number of digits only, 0 to 65535
+	bool parsePort(const char* text, int& port)
+	{
+		if (!*text || strlen(text) > 5 || strspn(text, "0123456789") != strlen(text))
+			return false;
+		port = atoi(text);
+		return port <= 65535;
+	}
+#endif
 
 	struct Stat { double mean, median, p95; };
 
@@ -133,6 +157,12 @@ int main(int argc, char** argv)
 	bool still = false;
 	bool movingSlider = false;
 	bool everyFrame = false;
+	bool headless = false;
+	float pixelScale = 0.f;	// not given
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	bool devtools = false;
+	gui::DevToolsOptions devtoolsOptions;
+#endif
 
 	for (int i = 1; i < argc; ++i)
 	{
@@ -187,6 +217,30 @@ int main(int argc, char** argv)
 		else if (arg == "--every-frame") {
 			everyFrame = true;
 		}
+		else if (arg == "--headless") {
+			headless = true;
+		}
+		else if (arg == "--pixel-scale" && i + 1 < argc) {
+			char* end = nullptr;
+			pixelScale = strtof(argv[++i], &end);
+			if (!end || *end || !(pixelScale > 0.f && pixelScale <= 8.f)) {
+				fprintf(stderr, "--pixel-scale needs a number above 0 and at most 8, not '%s'.\n", argv[i]);
+				return 2;
+			}
+		}
+#ifdef GAMEGUI_HAS_DEVTOOLS
+		else if (arg == "--devtools") {
+			devtools = true;
+			// the port is optional: a number next, or the next option
+			if (i + 1 < argc && argv[i + 1][0] != '-' && !parsePort(argv[++i], devtoolsOptions.port)) {
+				fprintf(stderr, "--devtools takes a port from 0 to 65535, not '%s'.\n", argv[i]);
+				return 2;
+			}
+		}
+		else if (arg == "--devtools-token" && i + 1 < argc) {
+			devtoolsOptions.token = argv[++i];
+		}
+#endif
 		else {
 			usage();
 			return arg == "--help" || arg == "-h" ? 0 : 2;
@@ -197,6 +251,20 @@ int main(int argc, char** argv)
 		usage();
 		return 2;
 	}
+	if (headless && api != GraphicsAPI::Software) {
+		fprintf(stderr, "--headless draws with the software renderer only: add --renderer software.\n");
+		return 2;
+	}
+	if (pixelScale > 0.f && !headless) {
+		fprintf(stderr, "--pixel-scale is for --headless: a window takes the display's.\n");
+		return 2;
+	}
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	if (!devtoolsOptions.token.empty() && !devtools) {
+		fprintf(stderr, "--devtools-token needs --devtools.\n");
+		return 2;
+	}
+#endif
 	if (!screenshot.empty() && !frames && script.empty())
 		frames = 30;
 	const size_t benchWarmup = 60;
@@ -215,7 +283,8 @@ int main(int argc, char** argv)
 
 	int result = 0;
 	{
-		ApplicationGUI sample(width, height, "GUI sample", data_dir, api, vsync, scheme);
+		ApplicationGUI sample(width, height, "GUI sample", data_dir, api, vsync, scheme,
+			headless, pixelScale > 0.f ? pixelScale : 1.f);
 		if (bench)
 			sample.setBenchmark(benchWarmup);
 		if (!script.empty()
@@ -231,7 +300,14 @@ int main(int argc, char** argv)
 		if (movingSlider)
 			sample.setMovingSlider(true);
 		sample.setSkipUnchanged(!everyFrame && !frames && script.empty());
-		sample.run(frames);
+#ifdef GAMEGUI_HAS_DEVTOOLS
+		if (devtools) {
+			devtoolsOptions.title = "guitest";
+			sample.setDevTools(devtoolsOptions);
+		}
+#endif
+		if (!sample.run(frames))
+			return 1;
 		if (bench)
 			printBenchmark(api, sample);
 
@@ -262,6 +338,10 @@ int main(int argc, char** argv)
 			fprintf(stderr, "%u texture format swatch(es) came out wrong.\n", sample.formatFailures());
 			result = 1;
 		}
+		// a client's exit code, unless the run failed
+		int exitCode = 0;
+		if (result == 0 && sample.exitRequested(exitCode))
+			result = exitCode;
 	}
 
 	return result;

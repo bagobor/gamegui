@@ -7,7 +7,8 @@
 // GAMEGUI_SOFTWARE_KEEP=0 clears and repaints the whole buffer every frame. A context older
 // than OpenGL 2.0 (Windows' own 1.1 one, on a machine without a GPU driver)
 // gets the buffer through glDrawPixels instead. Screenshots copy the buffer
-// itself.
+// itself. Headless (init with no window) it only draws into the buffer:
+// nothing is shown and no OpenGL is called.
 
 #include "graphics.h"
 
@@ -53,6 +54,10 @@ namespace
 		bool init(GLFWwindow* window) override
 		{
 			m_window = window;
+			if (!window) {
+				printf("Software renderer, headless: no window, nothing shown\n");
+				return true;
+			}
 			glfwMakeContextCurrent(window);
 			glfwSwapInterval(m_vsync ? 1 : 0);
 			const char* version = (const char*)glGetString(GL_VERSION);
@@ -152,7 +157,7 @@ namespace
 				}
 			}
 
-			if (present)
+			if (present && m_window)
 				show();
 			return true;
 		}

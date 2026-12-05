@@ -2,6 +2,9 @@
 
 #include "vector.h"
 
+#include <memory>
+#include <string>
+
 
 namespace gui
 {

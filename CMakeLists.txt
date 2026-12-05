@@ -30,6 +30,9 @@ endif()
 set(GAMEGUI_RENDERER_VULKAN AUTO CACHE STRING "Build the Vulkan render device: ON, OFF or AUTO")
 set_property(CACHE GAMEGUI_RENDERER_VULKAN PROPERTY STRINGS ON OFF AUTO)
 option(GAMEGUI_RENDERER_SOFTWARE "Build the software (CPU) render device" ON)
+# guidevtools: a server on 127.0.0.1 that lets Chrome DevTools and test
+# clients inspect and drive a running GUI. A host links it on purpose.
+option(GAMEGUI_DEVTOOLS "Build the DevTools server" ON)
 # A warning in gamegui's own code fails the build when gamegui is the project
 # being built. Inside another project (add_subdirectory, FetchContent) it only
 # prints: a compiler newer than the ones CI has must not break that build.
@@ -57,6 +60,7 @@ if(EMSCRIPTEN)
 	set(GAMEGUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 	set(GAMEGUI_RENDERER_VULKAN OFF CACHE STRING "" FORCE)
 	set(GAMEGUI_RENDERER_SOFTWARE ON CACHE BOOL "" FORCE)
+	set(GAMEGUI_DEVTOOLS OFF CACHE BOOL "" FORCE)
 	# Luau reports script errors with C++ exceptions; WebAssembly's own
 	# exception handling costs nothing until one is thrown.
 	add_compile_options(-fwasm-exceptions)
@@ -148,6 +152,15 @@ if(GAMEGUI_BUILD_SAMPLE)
 		GIT_SHALLOW    TRUE)
 
 	FetchContent_MakeAvailable(glfw efsw)
+endif()
+
+# nlohmann/json (header only), for the DevTools server alone
+if(GAMEGUI_DEVTOOLS)
+	FetchContent_Declare(nlohmann_json
+		GIT_REPOSITORY https://github.com/nlohmann/json.git
+		GIT_TAG        v3.12.0
+		GIT_SHALLOW    TRUE)
+	FetchContent_MakeAvailable(nlohmann_json)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -329,7 +342,7 @@ function(gamegui_system_headers)
 	endforeach()
 endfunction()
 gamegui_system_headers(Luau.VM Luau.Compiler Luau.Common Luau.Ast Luau.Bytecode
-	freetype png_static zlibstatic glm props::props efsw glfw)
+	freetype png_static zlibstatic glm props::props efsw glfw nlohmann_json)
 
 function(gamegui_warnings target)
 	target_compile_options(${target} PRIVATE ${GAMEGUI_WARNING_FLAGS})
@@ -467,6 +480,26 @@ if(GAMEGUI_RENDERER_SOFTWARE)
 	endif()
 endif()
 
+# The DevTools server: its own WebSocket server on 127.0.0.1, on a
+# background thread, that speaks a subset of the Chrome DevTools Protocol.
+if(GAMEGUI_DEVTOOLS AND NOT EMSCRIPTEN)
+	find_package(Threads REQUIRED)
+	file(GLOB GUIDEVTOOLS_SOURCES CONFIGURE_DEPENDS
+		src/guidevtools/*.cpp src/guidevtools/*.h)
+	add_library(guidevtools STATIC ${GUIDEVTOOLS_SOURCES})
+	gamegui_warnings(guidevtools)
+	target_include_directories(guidevtools
+		PUBLIC  src
+		PRIVATE src/guidevtools)
+	target_link_libraries(guidevtools PUBLIC guilib)
+	# no public header of guidevtools includes nlohmann/json; libpng
+	# encodes Page.captureScreenshot's frames
+	target_link_libraries(guidevtools PRIVATE nlohmann_json::nlohmann_json png_static Threads::Threads)
+	if(WIN32)
+		target_link_libraries(guidevtools PRIVATE ws2_32)
+	endif()
+endif()
+
 if(GAMEGUI_BUILD_SAMPLE)
 	file(GLOB GUITEST_SOURCES CONFIGURE_DEPENDS
 		app/guitest/*.cpp app/guitest/*.h
@@ -495,6 +528,11 @@ if(GAMEGUI_BUILD_SAMPLE)
 		target_sources(guitest PRIVATE app/guitest/graphics_software.cpp)
 		target_link_libraries(guitest PRIVATE guiplatform_software)
 		target_compile_definitions(guitest PRIVATE GAMEGUI_HAS_SOFTWARE=1)
+	endif()
+	if(TARGET guidevtools)
+		# guitest --devtools
+		target_link_libraries(guitest PRIVATE guidevtools)
+		target_compile_definitions(guitest PRIVATE GAMEGUI_HAS_DEVTOOLS=1)
 	endif()
 	target_compile_definitions(guitest PRIVATE
 		_CRT_SECURE_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE STRSAFE_NO_DEPRECATE
@@ -618,6 +656,34 @@ if(GAMEGUI_BUILD_TESTS)
 	target_include_directories(resource_manager_test PRIVATE src/guilib)
 	target_link_libraries(resource_manager_test PRIVATE Threads::Threads)
 	add_test(NAME resource_manager_test COMMAND resource_manager_test)
+
+	if(TARGET guidevtools)
+		# real sockets on 127.0.0.1, port 0
+		add_executable(devtools_transport_test tests/devtools_transport_test.cpp)
+		gamegui_warnings(devtools_transport_test)
+		target_include_directories(devtools_transport_test PRIVATE src/guilib)
+		target_link_libraries(devtools_transport_test PRIVATE guidevtools Threads::Threads)
+		if(WIN32)
+			target_link_libraries(devtools_transport_test PRIVATE ws2_32)
+		endif()
+		add_test(NAME devtools_transport_test COMMAND devtools_transport_test)
+
+		# the protocol through the in-process loopback (one test over sockets)
+		add_executable(devtools_protocol_test tests/devtools_protocol_test.cpp)
+		gamegui_warnings(devtools_protocol_test)
+		target_include_directories(devtools_protocol_test PRIVATE src/guilib)
+		# libpng reads the screenshots back: png.h from png_static, whose
+		# code comes in through guidevtools (linked once, so ld names no
+		# duplicate library)
+		target_include_directories(devtools_protocol_test SYSTEM PRIVATE
+			$<TARGET_PROPERTY:png_static,INTERFACE_INCLUDE_DIRECTORIES>)
+		target_link_libraries(devtools_protocol_test PRIVATE guidevtools nlohmann_json::nlohmann_json Threads::Threads)
+		if(WIN32)
+			target_link_libraries(devtools_protocol_test PRIVATE ws2_32)
+		endif()
+		add_test(NAME devtools_protocol_test COMMAND devtools_protocol_test
+			${CMAKE_CURRENT_SOURCE_DIR}/bin/data ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
+	endif()
 
 	if(GAMEGUI_RENDERER_SOFTWARE)
 		add_executable(software_renderer_test tests/software_renderer_test.cpp)

@@ -5,8 +5,11 @@
 #include "color.h"
 #include "texteffects.h"
 #include "texture.h"
+#include <cstddef>
 #include <memory>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace xml
 {

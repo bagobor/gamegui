@@ -20,13 +20,15 @@ namespace gui
 
 		children_t& children = m_parent->getChildren();
 		if (children.size() < 2) return;
-		
-		for (child_iter it = children.begin(), end = children.end(); it != end; ++it)
-		{
-			if (it->get() != this) continue;
-			std::swap(*(--children.end()), *it);
-			return;
-		}		
+
+		// changes places with the child on top: that one moves down to
+		// the tooltip's place, then the tooltip moves to the top
+		const child_iter it = std::find(children.begin(), children.end(), ptr());
+		if (it == children.end() || it->get() == children.back().get()) return;
+		const size_t at = static_cast<size_t>(it - children.begin());
+		const window_ptr top = children.back();
+		m_parent->moveChild(*top, at);
+		m_parent->moveChild(*this, children.size() - 1);
 	}
 
 	void Tooltip::reset(void)

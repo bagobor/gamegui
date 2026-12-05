@@ -457,6 +457,7 @@ namespace gui
 		// tell the system's automation, when one is attached
 		void onChildAdded(WindowBase& child, size_t index) final;
 		void onChildRemoved(WindowBase& child) final;
+		void onChildMoved(WindowBase& child, size_t index) final;
 		// put into a disabled window, or taken out of one: a control that
 		// overrides it calls this one too
 		void onParentChange(WindowBase* old_parent) override;
