@@ -25,7 +25,7 @@ the server in the session's directory:
 
 <python with mcp> is a python3 that has the mcp package, and <repo> is
 this repository's root. With --launch the command runs in the session's
-directory too, and guitest finds bin/data only from the repository root.
+directory too: give the host's path in full.
 
 It needs the mcp package (pip install mcp; 1.x, where the server class is
 FastMCP, or 2.x, where it is MCPServer), and with it Python 3.10 or later;

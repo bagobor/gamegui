@@ -357,8 +357,9 @@ class GameGUI:
         missing reference is written, and one whose pixels differ is written
         over (one whose pixels match stays as it is, whatever its bytes). A
         reference that png.decode() cannot read differs from any screenshot.
-        On a mismatch <name>.actual.png and <name>.diff.png (the differing
-        pixels in red) go next to the reference, and the check fails.
+        On a mismatch <stem>.actual.png and <stem>.diff.png (the differing
+        pixels in red; <stem> is the reference's path less its extension)
+        go next to the reference, and the check fails.
         """
         root = self.references or os.environ.get("GAMEGUI_REFERENCES") or DEFAULT_REFERENCES
         path = os.path.join(root, platform_name(), name)

@@ -114,6 +114,8 @@ one.
 | -32000 | a selector that matches nothing | `#Nothing: matches nothing` |
 | -32000 | the automation refused the action | see [Targets](#targets) and each method |
 | -32000 | a wait ran out of frames | `timed out after 3 frames: Root.Btn: visible, enabled` |
+| -32000 | a wait, while the host has attached another automation to the system | `this automation is not attached to its system` |
+| -32000 | an action in lockstep, or a `step`, whose automation was detached before its steps ran | `the automation was detached from its system before the steps ran` |
 | -32603 | a host's frame capture threw | what it threw, or `unknown exception` |
 
 ## Nodes
@@ -230,7 +232,9 @@ Errors: the node errors, and -32000:
 ## Actions
 
 Each action replies `{}` once its input went out (in lockstep, once its step ran), or -32000 with
-the automation's reason.
+the automation's reason. In lockstep, an action whose automation the host detached
+(`System::attachAutomation` with another) before its step ran replies -32000 `the automation was
+detached from its system before the steps ran`.
 
 ### click
 
@@ -406,7 +410,8 @@ neither `nil` nor `false`. Each check may run 0.1 s at most. An expression that 
 longer, ends the wait at once with -32000 `the expression failed: <lua>: <error>`.
 
 Errors: -32602 for params that do not go together, or a selector that does not parse; -32000 for a
-timeout or a failed expression.
+timeout or a failed expression, and -32000 `this automation is not attached to its system` when the
+host has attached another automation to its system (`System::attachAutomation`).
 
 ```json
 {"id":1002,"method":"GameGUI.waitFor","params":{"equals":"9","property":"Text","selector":"#Clicks","timeoutFrames":2}}
@@ -425,7 +430,9 @@ that had drawn none when the wait began, a tick is enough.
 | --- | --- | --- |
 | `timeoutFrames` | `600` | 1 or more |
 
-Errors: -32000 for a timeout; its state names what still moves, as in `<path> is transitioning`.
+Errors: -32000 for a timeout, whose state names what still moves, as in `<path> is transitioning`;
+-32000 `this automation is not attached to its system` when the host has attached another
+automation to its system, as for `waitFor`.
 
 ```json
 {"id":1001,"method":"GameGUI.waitForIdle","params":{"timeoutFrames":2}}
@@ -468,7 +475,9 @@ Reply: `{}`, once the steps ran.
 
 Errors: -32602 for `frames` missing, not an integer, or out of range; -32000 `the automation is
 detached from its system: no steps run` when the host gave its system another automation
-(`System::attachAutomation`), as no step would run.
+(`System::attachAutomation`), as no step would run; -32000 `the automation was detached from its
+system before the steps ran` when the host does so after the step was asked for and before its
+frames ran.
 
 ```json
 {"id":1001,"method":"GameGUI.step","params":{"frames":3}}
