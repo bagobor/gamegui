@@ -762,7 +762,7 @@ namespace
 		// the handler of a replaced track starts a track on the same
 		// property: the caller's track, made last, is the one left
 		{
-			const gui::Color green(0.f, 1.f, 0.f, 1.f), blue(0.f, 0.f, 1.f, 1.f);
+			const gui::Color blue(0.f, 0.f, 1.f, 1.f);
 			p->setBackColor(black);
 			gui::AnimOptions o;
 			o.onDone = [&](bool finished) { if (!finished) a.animateTo(*p, back, value(green), 1.f, linear); };
