@@ -145,9 +145,8 @@ namespace gui
 		/// The State bits set on this window. The library keeps its own:
 		/// Focused and Disabled here (Disabled while isEnabled() is false,
 		/// so a window inside a disabled one has it too), Hovered by the
-		/// system or by a control
-		/// that draws a hovered look, Pressed, Checked and Open by the
-		/// controls that have them.
+		/// system or by a control that draws a hovered look, and Pressed,
+		/// Checked and Open by the controls that have them.
 		unsigned short getStateMask() const { return m_stateMask; }
 		/// True when every one of `bits` is set.
 		bool hasState(unsigned short bits) const { return (m_stateMask & bits) == bits; }
