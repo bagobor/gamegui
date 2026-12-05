@@ -15,15 +15,9 @@ namespace gui
 
 	void DragContainer::rise()
 	{
-		if (!m_parent) return;
-
-		children_t& children = m_parent->getChildren();
-		child_iter it = std::find(children.begin(), children.end(), ptr());
-		if (it == children.end()) return;
-
-		auto temp = *it;
-		children.erase(it);
-		children.push_back(temp);
+		// on top of every other child, always on top or not
+		if (m_parent)
+			m_parent->moveChild(*this, m_parent->getChildren().size() - 1);
 	}
 	
 	void DragContainer::update(WindowBase* target, const point& pt)

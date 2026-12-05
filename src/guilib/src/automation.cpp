@@ -464,6 +464,11 @@ void Automation::childRemoved(WindowBase& parent, WindowBase& child)
 	notify([&](TreeObserver& l) { l.childRemoved(parent, child); });
 }
 
+void Automation::childMoved(WindowBase& parent, WindowBase& child, size_t index)
+{
+	notify([&](TreeObserver& l) { l.childMoved(parent, child, index); });
+}
+
 void Automation::destroyed(WindowBase& wnd)
 {
 	notify([&](TreeObserver& l) { l.destroyed(wnd); });

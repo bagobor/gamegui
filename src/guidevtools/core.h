@@ -11,10 +11,64 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gui::devtools
 {
+	class Core;
+
+	/// The DOM domain's side of the GUI's changes (domain_dom.cpp): it
+	/// keeps each connection's copy of the tree (Session::document) in
+	/// step. A window that joins, leaves or moves under a node whose
+	/// children a copy holds is inserted or removed there
+	/// (childNodeInserted, childNodeRemoved; a move is both); under a node
+	/// it holds without its children, the count changes
+	/// (childNodeCountUpdated); elsewhere nothing is sent. Attributes are
+	/// compared with what each copy was told.
+	class DomEvents : public TreeObserver
+	{
+	public:
+		explicit DomEvents(Core& core) : m_core(core) {}
+
+		void childAdded(WindowBase& parent, WindowBase& child, size_t index) override;
+		void childRemoved(WindowBase& parent, WindowBase& child) override;
+		void childMoved(WindowBase& parent, WindowBase& child, size_t index) override;
+		void destroyed(WindowBase& wnd) override;
+
+		/// The attributes of every node a copy holds, compared with what
+		/// it was told: attributeModified and attributeRemoved for what
+		/// changed. Once per update(); the attributes of one window are
+		/// read once however many copies hold it.
+		void compareAttributes();
+		/// The same for wnd alone, at once: after a property edit made
+		/// through the protocol.
+		void compareAttributes(WindowBase& wnd);
+
+	private:
+		Core& m_core;
+	};
+
+	/// wnd's node id, after the path from the document down to it went into
+	/// session's copy of the tree (DOM.setChildNodes for each window on the
+	/// way whose children the copy lacks), so that the frontend can find
+	/// the node by its id. With no copy, or for a window out of the root
+	/// window's tree, the id alone. (domain_dom.cpp)
+	int pushNodePath(Core& core, Session& session, WindowBase& wnd);
+
+	/// Sets wnd's properties from text, in order (a property named in any
+	/// letter case): those whose text is already the value are left alone.
+	/// When one is refused, those set before it are put back and it throws
+	/// kServerError, "<Property> does not take "<value>": it stays
+	/// "<text>""; a name wnd has no property for throws before anything is
+	/// set. Once any changed, the connections hear of it: attributeModified
+	/// (DOM) and styleSheetChanged (CSS). (domain_css.cpp)
+	void setProperties(Core& core, WindowBase& wnd, const std::vector<std::pair<std::string, std::string>>& values);
+
+	/// A connection closed: the inspect mode it asked for ends unless
+	/// another asked too, and the highlight it set goes. (domain_overlay.cpp)
+	void overlayClosed(Core& core, Session& session);
+
 	class Core
 	{
 	public:
@@ -49,6 +103,8 @@ namespace gui::devtools
 
 		/// Sends message to conn; dropped when conn is closed.
 		void send(int conn, const json& message);
+		/// Sends an event to session alone, whatever it enabled.
+		void event(Session& session, const std::string& method, const json& params);
 		/// Sends the event to every connection that enabled domain.
 		void emit(const std::string& domain, const std::string& method, const json& params);
 		/// The reply a handler deferred.
@@ -67,9 +123,23 @@ namespace gui::devtools
 		void setLockstep(Session& session, float step);
 		void setRealTime();
 
-		/// The highest node id handed out (Command::nodeId notes each).
+		/// wnd's node id, noted as sent to session and as handed out
+		/// (highestNodeId). The one way an id goes into a reply or an event.
+		int nodeId(Session& session, WindowBase& wnd);
+		/// The highest node id handed out (nodeId notes each).
 		int highestNodeId() const { return m_highestNodeId; }
 		void noteNodeId(int id);
+
+		/// Calls f with each open connection's session, in the order of
+		/// their ids. f must not open or close connections.
+		template <class F>
+		void forEachSession(F f)
+		{
+			for (auto& entry : m_sessions)
+				f(*entry.second);
+		}
+
+		DomEvents& dom() { return m_dom; }
 
 		/// GameGUI.exit asks the host to quit with code;
 		/// DevTools::exitRequested reads it.
@@ -97,6 +167,9 @@ namespace gui::devtools
 		int m_exitCode = 0;
 
 		std::map<int, std::unique_ptr<Session>> m_sessions;
+		// a tree listener of the automation's from the constructor to the
+		// destructor
+		DomEvents m_dom{ *this };
 		std::vector<WebSocketServer::Incoming> m_loopbackIn;
 		std::map<int, std::vector<std::string>> m_loopbackOut;
 		int m_nextLoopback = -1;

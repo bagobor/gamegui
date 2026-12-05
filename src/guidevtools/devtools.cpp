@@ -57,10 +57,12 @@ Core::Core(System& sys, const DevToolsOptions& opts)
 		m_automation = m_ownAutomation.get();
 	}
 	m_logListener = m_automation->addLogListener([this](log::level level, const std::string& text) { logged(level, text); });
+	m_automation->addTreeListener(&m_dom);
 }
 
 Core::~Core()
 {
+	m_automation->removeTreeListener(&m_dom);
 	// no more GETs on the server's thread, no more connections
 	m_server.stop();
 	// each session's waits dropped and its lockstep given back
@@ -72,6 +74,17 @@ Core::~Core()
 bool Core::attached() const
 {
 	return m_system.automation() == m_automation;
+}
+
+int Core::nodeId(Session& session, WindowBase& wnd)
+{
+	const int id = m_automation->nodeId(wnd);
+	if (id > 0)
+	{
+		session.nodesSent.insert(id);
+		noteNodeId(id);
+	}
+	return id;
 }
 
 void Core::noteNodeId(int id)
@@ -166,6 +179,9 @@ void Core::update()
 			break;
 		}
 	}
+
+	// what changed since the last frame, the commands' changes included
+	m_dom.compareAttributes();
 }
 
 void Core::open(int conn)
@@ -248,6 +264,7 @@ void Core::close(int conn)
 
 	for (int id : session->waits)
 		m_automation->cancelWait(id);
+	overlayClosed(*this, *session);
 
 	// Review Focus 2: a client that froze time and went leaves the GUI
 	// running, unless another connection still holds lockstep
@@ -306,6 +323,11 @@ void Core::closeLoopback(int conn)
 void Core::send(int conn, const json& message)
 {
 	sendText(conn, toText(message));
+}
+
+void Core::event(Session& session, const std::string& method, const json& params)
+{
+	send(session.conn, json{ { "method", method }, { "params", params } });
 }
 
 void Core::sendText(int conn, const std::string& text)

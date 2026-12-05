@@ -87,7 +87,8 @@ namespace gui
 	/// ran out or it could not run. detail is the state the wait saw last.
 	using WaitDone = std::function<void(bool ok, const std::string& detail)>;
 
-	/// Told when a window joins or leaves a parent, or is destroyed.
+	/// Told when a window joins or leaves a parent, changes its place among
+	/// its siblings, or is destroyed.
 	class TreeObserver
 	{
 	public:
@@ -97,6 +98,13 @@ namespace gui
 		virtual void childAdded(WindowBase& parent, WindowBase& child, size_t index) = 0;
 		/// child has left parent; it may join another or be destroyed next.
 		virtual void childRemoved(WindowBase& parent, WindowBase& child) = 0;
+		/// child, still parent's, changed its place among the children and
+		/// is now child number index, the others keeping their order: a
+		/// window brought to the front or sent to the back. A reorder that
+		/// moves two (the tooltip's rise, a swap) reports two moves, each
+		/// as it is made. One that leaves a child where it was reports
+		/// nothing. By default, nothing is done with it.
+		virtual void childMoved(WindowBase& /*parent*/, WindowBase& /*child*/, size_t /*index*/) {}
 		/// wnd is being destroyed: its derived parts are gone, and only its
 		/// address and name can still be used. A window destroyed with its
 		/// parent reports no childRemoved first.
@@ -389,6 +397,7 @@ namespace gui
 		// after the listeners heard it, so they can still look the id up.
 		void childAdded(WindowBase& parent, WindowBase& child, size_t index) override;
 		void childRemoved(WindowBase& parent, WindowBase& child) override;
+		void childMoved(WindowBase& parent, WindowBase& child, size_t index) override;
 		void destroyed(WindowBase& wnd) override;
 
 	private:

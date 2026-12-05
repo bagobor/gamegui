@@ -26,10 +26,13 @@
 #include "src/automation.h"
 #include "src/button.h"
 #include "src/checkbox.h"
+#include "src/dragcontainer.h"
 #include "src/editbox.h"
 #include "src/keynames.h"
 #include "src/label.h"
+#include "src/menu.h"
 #include "src/scrollpane.h"
+#include "src/tooltip.h"
 #include "test_support.h"
 
 #include <algorithm>
@@ -114,6 +117,11 @@ namespace
 		void destroyed(gui::WindowBase& wnd) override
 		{
 			events.push_back("destroyed " + wnd.getName());
+		}
+
+		void childMoved(gui::WindowBase& parent, gui::WindowBase& child, size_t index) override
+		{
+			events.push_back("moved " + parent.getName() + " " + child.getName() + " " + std::to_string(index));
 		}
 	};
 
@@ -254,6 +262,100 @@ namespace
 		const std::vector<std::string> expected = { "Edit" };
 		CHECK(probe.focusedWhenDestroyed == expected, "focus: a listener sees the destroyed window still focused");
 		CHECK(fx.system.getWindowWithFocus() == nullptr, "focus: and the system drops it afterwards");
+	}
+
+	// The names of wnd's children, in order.
+	std::vector<std::string> childNames(const gui::WindowBase& wnd)
+	{
+		std::vector<std::string> names;
+		for (const gui::window_ptr& child : wnd.getChildren())
+			names.push_back(child->getName());
+		return names;
+	}
+
+	// R7: a child that changes its place among its siblings, with no add
+	// or remove (bringToBack, moveToFront, a frame window's rise, the drag
+	// container's, the menu's and the tooltip's), is reported with its new
+	// index; one left where it was reports nothing.
+	void test_observer_sees_child_moved()
+	{
+		Fixture fx;
+		if (!fx.load()) return;
+		gui::Automation automation(fx.system);
+		gui::WindowBase* a = fx.system.createWindow(fx.panel, "A", "Label");
+		gui::WindowBase* b = fx.system.createWindow(fx.panel, "B", "Label");
+		gui::WindowBase* c = fx.system.createWindow(fx.panel, "C", "Label");
+		if (!CHECK(a && b && c && childNames(*fx.panel) == std::vector<std::string>({ "Edit", "A", "B", "C" }),
+				"moved: the panel holds Edit, A, B, C"))
+			return;
+		RecordingObserver rec;
+		automation.addTreeListener(&rec);
+
+		auto expect = [&](const std::vector<std::string>& events, const std::vector<std::string>& order, const char* what) {
+			if (!CHECK(rec.events == events && childNames(*fx.panel) == order, what))
+				print_events(rec.events);
+			rec.events.clear();
+		};
+
+		fx.panel->bringToBack(c);
+		expect({ "moved Panel C 0" }, { "C", "Edit", "A", "B" }, "moved: bringToBack puts C first");
+		fx.panel->bringToBack(c);
+		expect({}, { "C", "Edit", "A", "B" }, "moved: bringToBack of the first child reports nothing");
+		fx.panel->moveToFront(fx.edit);
+		expect({ "moved Panel Edit 3" }, { "C", "A", "B", "Edit" }, "moved: moveToFront puts Edit last");
+		fx.panel->moveToFront(fx.edit);
+		expect({}, { "C", "A", "B", "Edit" }, "moved: moveToFront of the last child reports nothing");
+		a->setAlwaysOnTop(true);
+		expect({ "moved Panel A 3" }, { "C", "B", "Edit", "A" }, "moved: always on top moves A to the front");
+		fx.panel->moveToFront(c);
+		expect({ "moved Panel C 2" }, { "B", "Edit", "C", "A" }, "moved: moveToFront stops below a window always on top");
+		fx.panel->bringToBack(a);
+		expect({}, { "B", "Edit", "C", "A" }, "moved: a window always on top is not sent back");
+
+		// a frame window's rise is its parent's moveToFront
+		gui::WindowBase* frame = fx.system.createWindow(fx.panel, "F", "FrameWindow");
+		if (!CHECK(frame != nullptr, "moved: a frame window is created")) return;
+		fx.panel->bringToBack(frame);
+		rec.events.clear();
+		frame->rise();
+		if (!CHECK(std::find(rec.events.begin(), rec.events.end(), "moved Panel F 3") != rec.events.end() &&
+					childNames(*fx.panel) == std::vector<std::string>({ "B", "Edit", "C", "F", "A" }),
+				"moved: a frame window's rise moves it below the window always on top"))
+			print_events(rec.events);
+		rec.events.clear();
+
+		// the system's own windows rise to the top of the root window
+		const std::string root = fx.root.getName();
+		gui::WindowBase* drag = fx.system.getDragContainer();
+		gui::WindowBase* menu = fx.system.getMenu();
+		gui::WindowBase* tooltip = fx.system.getTooltip();
+		if (!CHECK(drag && menu && tooltip, "moved: the system has a drag container, a menu and a tooltip")) return;
+		auto riseCheck = [&](gui::WindowBase* wnd, const char* what) {
+			rec.events.clear();
+			const bool last = fx.root.getChildren().back().get() == wnd;
+			wnd->rise();
+			const size_t end = fx.root.getChildren().size() - 1;
+			const std::vector<std::string> expected = last ? std::vector<std::string>()
+				: std::vector<std::string>({ "moved " + root + " " + wnd->getName() + " " + std::to_string(end) });
+			if (!CHECK(rec.events == expected && fx.root.getChildren().back().get() == wnd, what))
+				print_events(rec.events);
+		};
+		riseCheck(drag, "moved: the drag container rises to the top");
+		riseCheck(drag, "moved: and again reports nothing");
+		riseCheck(menu, "moved: the menu rises to the top");
+
+		// the tooltip changes places with the window on top: two moves
+		std::vector<std::string> before = childNames(fx.root);
+		const size_t at = static_cast<size_t>(std::find(before.begin(), before.end(), tooltip->getName()) - before.begin());
+		const size_t end = before.size() - 1;
+		if (!CHECK(at < end, "moved: the tooltip is not on top")) return;
+		rec.events.clear();
+		tooltip->rise();
+		const std::vector<std::string> swapped = { "moved " + root + " " + before[end] + " " + std::to_string(at),
+			"moved " + root + " " + tooltip->getName() + " " + std::to_string(end) };
+		std::swap(before[at], before[end]);
+		if (!CHECK(rec.events == swapped && childNames(fx.root) == before, "moved: the tooltip's rise is two moves, a swap"))
+			print_events(rec.events);
 	}
 
 	void test_second_automation_stays_detached()
@@ -2407,6 +2509,7 @@ int main(int argc, char** argv)
 	test_observer_sees_add_remove_destroy();
 	test_destroying_a_subtree();
 	test_focus_seen_while_destroyed();
+	test_observer_sees_child_moved();
 	test_second_automation_stays_detached();
 	test_detaching_forgets_ids();
 	test_detached_system_calls_nothing();

@@ -155,6 +155,9 @@ namespace
 
 		// Each domain's methods: m[name] = handler. They may come before
 		// or after the stubs below, which go in only where no handler is.
+		addDomMethods(m);
+		addCssMethods(m);
+		addOverlayMethods(m);
 		m["GameGUI.setTimePolicy"] = &setTimePolicy;
 		m["GameGUI.step"] = &step;
 		m["GameGUI.waitFor"] = &waitFor;
@@ -163,9 +166,10 @@ namespace
 		// window, Page.startScreencast), whose results have no required
 		// field. Those whose results have one (Page.getResourceTree,
 		// Debugger.enable, Runtime.getIsolateId,
-		// DOM.pushNodesByBackendIdsToFrontend, CSS.takeComputedStyleUpdates,
 		// Page.addScriptToEvaluateOnNewDocument and others) are not here:
-		// -32601 is an answer the frontend takes, {} is not.
+		// -32601 is an answer the frontend takes, {} is not. The DOM's and
+		// the CSS' (DOM.pushNodesByBackendIdsToFrontend,
+		// CSS.takeComputedStyleUpdates) have their domain's handlers.
 		static const char* const kEmpty[] = {
 			"Network.configureDurableMessages", "Network.setAttachDebugStack",
 			"Network.setBlockedURLs", "Network.overrideNetworkState",
@@ -323,6 +327,38 @@ long long Command::integer(const char* key, long long fallback, long long min, l
 	return value ? checkedInteger(key, *value, min, max) : fallback;
 }
 
+bool Command::boolean(const char* key, bool fallback) const
+{
+	const json* value = find(key);
+	if (!value)
+		return fallback;
+	if (!value->is_boolean())
+		throw invalid(key, "must be a boolean");
+	return value->get<bool>();
+}
+
+const json& Command::object(const char* key) const
+{
+	static const json none = json::object();
+	const json* value = find(key);
+	if (!value)
+		return none;
+	if (!value->is_object())
+		throw invalid(key, "must be an object");
+	return *value;
+}
+
+const json& Command::array(const char* key) const
+{
+	static const json none = json::array();
+	const json* value = find(key);
+	if (!value)
+		return none;
+	if (!value->is_array())
+		throw invalid(key, "must be an array");
+	return *value;
+}
+
 double Command::number(const char* key, double fallback, double min, double max) const
 {
 	const json* value = find(key);
@@ -348,15 +384,18 @@ WindowBase& Command::window(const char* key) const
 	throw ProtocolError{ kServerError, "no node with id " + std::to_string(id) };
 }
 
+WindowBase& Command::node() const
+{
+	if (has("nodeId"))
+		return window("nodeId");
+	if (has("backendNodeId"))
+		return window("backendNodeId");
+	throw ProtocolError{ kServerError, "Either nodeId or backendNodeId must be specified" };
+}
+
 int Command::nodeId(WindowBase& wnd)
 {
-	const int id = core.automation().nodeId(wnd);
-	if (id > 0)
-	{
-		session.nodesSent.insert(id);
-		core.noteNodeId(id);
-	}
-	return id;
+	return core.nodeId(session, wnd);
 }
 
 Later Command::defer()

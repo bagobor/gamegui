@@ -3,6 +3,7 @@
 #include <string>
 #include <iostream>
 #include <sstream>
+#include <cstddef>
 #include <deque>
 #include <algorithm> // std::remove, std::find in TreeNode
 #include <memory>
@@ -89,6 +90,28 @@ public:
 			node->setParent(nullptr);
 			onChildRemoved(*node);
 		}
+	}
+
+	/// Moves child, one of the children, to index among them (the last
+	/// place when index is past it), the others keeping their order, and
+	/// calls onChildMoved when its place changed. Reorders go through
+	/// here. False when child is not a child.
+	bool moveChild(T& child, size_t index)
+	{
+		const child_iter found = std::find_if(m_children.begin(), m_children.end(),
+			[&child](const node_ptr& c) { return c.get() == &child; });
+		if (found == m_children.end())
+			return false;
+		const size_t last = m_children.size() - 1;
+		const size_t to = index < last ? index : last;
+		if (static_cast<size_t>(found - m_children.begin()) == to)
+			return true;
+		// held here: erase() drops the children's reference
+		const node_ptr held = *found;
+		m_children.erase(found);
+		m_children.insert(m_children.begin() + static_cast<std::ptrdiff_t>(to), held);
+		onChildMoved(child, to);
+		return true;
 	}
 
 	child_iter getOrder(node_ptr node)
@@ -208,6 +231,8 @@ protected:
 	/// parent. Not called when remove() changed nothing, nor for the
 	/// children a destroyed node drops.
 	virtual void onChildRemoved(T& /*child*/) {}
+	/// After moveChild() moved child to index among the children.
+	virtual void onChildMoved(T& /*child*/, size_t /*index*/) {}
 
 protected:
 	std::string m_name;

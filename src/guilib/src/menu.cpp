@@ -49,13 +49,9 @@ Menu::~Menu(void)
 
 void Menu::rise()
 {
+	// on top of every other child, always on top or not
 	if (getDisableRise() || !m_parent) return;
-	children_t& children = m_parent->getChildren();
-	auto temp = ptr();
-	child_iter it = std::find(children.begin(), children.end(), temp);
-	if (it == children.end()) return;	
-	children.erase(it);
-	children.push_back(temp);
+	m_parent->moveChild(*this, m_parent->getChildren().size() - 1);
 }
 
 void Menu::setFont(const std::string& font)

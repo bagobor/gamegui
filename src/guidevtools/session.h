@@ -7,10 +7,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace gui
 {
@@ -57,12 +60,38 @@ namespace gui::devtools
 		const int conn;
 		/// the domains it enabled ("Log", "DOM"): their events reach it
 		std::set<std::string> domains;
-		/// the node ids it was given (Command::nodeId)
+		/// the node ids it was given (Core::nodeId)
 		std::unordered_set<int> nodesSent;
 		/// the automation's ids of the waits it started (Core::wait)
 		std::set<int> waits;
 		/// it asked for lockstep, and nobody asked for real time since
 		bool lockstep = false;
+
+		// DOM (domain_dom.cpp). The connection's copy of the tree, as
+		// Chrome's frontend keeps one: the tree and attribute events keep
+		// it in step, and only nodes in it are named in events.
+
+		/// it asked for the document (DOM.getDocument) and has not
+		/// disabled DOM since
+		bool document = false;
+		/// the nodes its copy holds, each with the attributes it was last
+		/// told: name and value in turn
+		std::unordered_map<int, std::vector<std::string>> domNodes;
+		/// the nodes whose children its copy holds; 1, the document, once
+		/// it holds the root window
+		std::unordered_set<int> domChildren;
+		/// DOM.performSearch's results, node ids by search id
+		std::map<std::string, std::vector<int>> searches;
+		int nextSearch = 1;
+
+		// Overlay (domain_overlay.cpp)
+
+		/// it asked for inspect mode (Overlay.setInspectMode searchForNode)
+		/// and no node was picked since
+		bool inspecting = false;
+		/// the node it highlighted last (Overlay.highlightNode), 0 for none
+		/// or once hidden
+		int highlighted = 0;
 
 		/// messages not run yet, and their bytes
 		std::deque<std::string> queue;
@@ -124,6 +153,11 @@ namespace gui::devtools
 		long long integer(const char* key, long long min, long long max) const;
 		long long integer(const char* key, long long fallback, long long min, long long max) const;
 		double number(const char* key, double fallback, double min, double max) const;
+		bool boolean(const char* key, bool fallback) const;
+		/// An object or an array: a key that is absent or null gives an
+		/// empty one.
+		const json& object(const char* key) const;
+		const json& array(const char* key) const;
 
 		/// The live window the node id params[key] names. Throws
 		/// kInvalidParams when it is not an int, and kServerError "node <id>
@@ -133,6 +167,10 @@ namespace gui::devtools
 		/// method that takes the document checks for it first. Input never
 		/// goes to a Target built from anything else.
 		WindowBase& window(const char* key = "nodeId") const;
+		/// window() of "nodeId", else of "backendNodeId" (the same ids), as
+		/// the methods that take either read them; kServerError when
+		/// neither is given.
+		WindowBase& node() const;
 		/// wnd's node id, noted as sent to this connection. The one way an
 		/// id goes into a reply.
 		int nodeId(WindowBase& wnd);
@@ -155,6 +193,11 @@ namespace gui::devtools
 	/// of a stub of the same name whatever the order (the stubs go in
 	/// only where no handler is).
 	const Methods& methods();
+
+	/// Each domain puts its methods in the table (domain_<name>.cpp).
+	void addDomMethods(Methods& m);
+	void addCssMethods(Methods& m);
+	void addOverlayMethods(Methods& m);
 
 	/// Runs one message a connection sent: the reply to send, or null when
 	/// the handler answers later. Never throws for anything the client
