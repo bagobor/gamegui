@@ -220,18 +220,21 @@ void Menu::showSelected()
 
 int Menu::arrowAt(const point& pt) const
 {
-	// the arrow's cell: the right end of the first or last row shown
+	// the arrow's cell: the right end of the first or last row shown, a
+	// margin wider than the arrow drawn
+	const float step = getRowHeight();
 	const float downLeft = m_area.getWidth() - m_itemHeight - 2 * m_margin;
-	if (pt.x < downLeft - m_itemHeight || pt.y < 0.f)
+	if (step <= 0.f || pt.x < downLeft - m_itemHeight || pt.y < 0.f)
 		return 0;
-	const size_t row = (size_t)(pt.y / getRowHeight());
+	const size_t row = (size_t)(pt.y / step);
 	const size_t rows = getVisibleRows();
 	const size_t first = firstShown();
 	const bool up = row == 0 && first > 0;
 	const bool down = row + 1 == rows && first + rows < m_items.size();
 	// one row with both arrows has them side by side, the up one on the left
+	// (split where render draws them)
 	if (up && down)
-		return pt.x < downLeft ? -1 : 1;
+		return pt.x < downLeft + m_margin ? -1 : 1;
 	if (pt.x < downLeft)
 		return 0;
 	return up ? -1 : (down ? 1 : 0);
