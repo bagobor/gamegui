@@ -5,7 +5,8 @@
 // system with no automation attached calls nothing, and takes one only.
 // Input: clicks, keys, text and touches at a window or a point; a window
 // target that is hidden, disabled or under another window gets nothing and
-// an error that names it.
+// an error that names it, unless it is forced; a forced one still needs its
+// window.
 // Time: in lockstep the clock moves only by steps, so the same calls give
 // the same state however fast the host runs. Waits: a condition checked
 // after each tick until it holds or its frames run out, with the state last
@@ -444,6 +445,13 @@ namespace
 		return t;
 	}
 
+	gui::Target forced(gui::WindowBase* wnd)
+	{
+		gui::Target t = on(wnd);
+		t.force = true;
+		return t;
+	}
+
 	bool expectError(const gui::ActionResult& result, const std::string& expected, const char* name)
 	{
 		const bool ok = CHECK(!result.ok && result.error == expected, name);
@@ -576,6 +584,70 @@ namespace
 		const gui::ActionResult shown = fx.automation.click(on(fx.farButton));
 		if (!CHECK(shown.ok && fx.system.getWindowWithFocus() == fx.farButton, "click out of view: scrolled to, it is clicked"))
 			printf("  error: %s\n", shown.error.c_str());
+	}
+
+	// A forced target skips the checks: the input goes out as a host's
+	// would, and the GUI does with it what it does with a host's. A disabled
+	// button takes the press and runs no handler; a hidden or covered one is
+	// not refused either.
+	void test_forced_click_skips_checks()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		fx.btn->setEnabled(false);
+		// a press, wherever it goes, puts the focus mark away
+		fx.system.showFocusMark(true);
+		const gui::ActionResult disabled = fx.automation.click(forced(fx.btn));
+		const gui::point pointer = fx.system.getCursor().getPosition();
+		if (!CHECK(disabled.ok && pointer == gui::point(80.f, 44.f) && !fx.system.isFocusMarkShown(),
+				"forced click disabled: the move and the press go out"))
+			printf("  ok: %s; error: %s; pointer at %g %g\n", disabled.ok ? "yes" : "no", disabled.error.c_str(),
+				static_cast<double>(pointer.x), static_cast<double>(pointer.y));
+		CHECK(fx.clicks->getText() == "0", "forced click disabled: the button ignores it");
+		fx.btn->setEnabled(true);
+
+		fx.btn->setVisible(false);
+		CHECK(fx.automation.click(forced(fx.btn)).ok && fx.clicks->getText() == "0",
+			"forced click hidden: not refused, and a hidden button takes no click");
+		fx.btn->setVisible(true);
+
+		fx.cover->setVisible(true);
+		CHECK(fx.automation.click(forced(fx.btn)).ok && fx.clicks->getText() == "0",
+			"forced click covered: not refused, and the cover takes the click");
+		fx.cover->setVisible(false);
+
+		CHECK(fx.automation.click(forced(fx.farButton)).ok, "forced click out of view: not refused");
+		CHECK(fx.automation.click(forced(fx.btn)).ok && fx.clicks->getText() == "1", "forced click: a free button is clicked");
+	}
+
+	// A forced target still needs its window: none (what a destroyed
+	// window's id gives), or one out of the root window's tree, is refused
+	// and sends nothing.
+	void test_forced_click_needs_window()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		const int id = fx.automation.nodeId(*fx.check);
+		destroy(fx.check);
+		fx.check = nullptr;
+		gui::Target gone;
+		gone.window = fx.automation.window(id);
+		gone.force = true;
+		CHECK(!gone.window, "forced, destroyed: its id gives no window");
+		const gui::point before = fx.system.getCursor().getPosition();
+		expectError(fx.automation.click(gone), "a forced target has no window", "forced, destroyed: a click is refused");
+		expectError(fx.automation.touch(1, gui::touch_moved, gone), "a forced target has no window",
+			"forced, destroyed: so is a finger that moves");
+		CHECK(fx.system.getCursor().getPosition() == before, "forced, destroyed: the pointer stays where it was");
+
+		// out of the tree, kept alive here
+		const gui::window_ptr kept = fx.btn->ptr();
+		fx.root->remove(kept);
+		expectError(fx.automation.click(forced(fx.btn)), "Btn is not in the root window's tree",
+			"forced, out of the tree: a click is refused");
+		CHECK(fx.clicks->getText() == "0", "forced, out of the tree: nothing was clicked");
 	}
 
 	// A host whose viewport is not the size the GUI is laid out in: the
@@ -2300,6 +2372,8 @@ int main(int argc, char** argv)
 	test_click_offset();
 	test_click_ignored_fails();
 	test_click_out_of_view_fails();
+	test_forced_click_skips_checks();
+	test_forced_click_needs_window();
 	test_scaled_host();
 	test_non_dyadic_scale();
 	test_touch_ends_on_hidden_window();

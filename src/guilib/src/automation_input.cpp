@@ -192,6 +192,9 @@ ActionResult Automation::actionable(const Target& target, const point& pt) const
 	const WindowBase* top = &wnd;
 	while (top->getParent())
 		top = top->getParent();
+	// forced, the window need only be in the GUI
+	if (target.force)
+		return top == root ? ActionResult() : refused(pathOf(wnd) + " is not in the root window's tree");
 	if (!isShown(wnd) || top != root)
 		return refused(pathOf(wnd) + " is hidden");
 	if (!wnd.isEnabled())
@@ -232,6 +235,9 @@ ActionResult Automation::actionable(const Target& target, const point& pt) const
 
 ActionResult Automation::hostPoint(const Target& target, point& host, point& landed) const
 {
+	// a forced target names a window; none is one destroyed, not a point
+	if (target.force && !target.window)
+		return refused("a forced target has no window");
 	point scale;
 	if (!hostScale(m_system, scale))
 		return refused("no GUI units on the screen yet: the renderer's original size or viewport is empty");

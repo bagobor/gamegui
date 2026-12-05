@@ -29,12 +29,22 @@ namespace gui
 	/// left of the screen (at) when window is null. A window target is the
 	/// middle of its screenBox(), each half size rounded down, or offset
 	/// from its top left corner when hasOffset is set.
+	///
+	/// force, as Playwright's: the input goes to the window's point with
+	/// none of the checks (Automation::move lists them), whether the window
+	/// is hidden, disabled, covered or out of view, and the GUI does with it
+	/// what it does with a host's. A forced target still needs its window:
+	/// a null one (what Automation::window gives for a window since
+	/// destroyed) is refused with "a forced target has no window", and one
+	/// out of the root window's tree with "<path> is not in the root
+	/// window's tree" (but for a finger already down: see touch).
 	struct Target
 	{
 		WindowBase* window = nullptr;
 		point at;
 		bool hasOffset = false;
 		point offset;
+		bool force = false;
 	};
 
 	/// How the GUI's clock moves (Automation::setTimeMode).
@@ -170,10 +180,12 @@ namespace gui
 		//                            holding the mouse capture takes a
 		//                            press wherever it lands; the check
 		//                            does not look at the capture.
-		// A point target is not checked. A call with an argument out of
-		// range (a mouse button, a click count, a touch phase or a pad
-		// code), or made while the renderer has no original size or
-		// viewport, is refused and sends nothing.
+		// A point target is not checked, nor is a forced one
+		// (Target::force) beyond having a window in the root window's
+		// tree. A call with an argument out of range (a mouse button, a
+		// click count, a touch phase or a pad code), or made while the
+		// renderer has no original size or viewport, is refused and sends
+		// nothing.
 
 		/// Moves the pointer to the target.
 		ActionResult move(const Target& target);
@@ -391,11 +403,13 @@ namespace gui
 		// Where a target points, before the pointer is put on whole units.
 		point targetPoint(const Target& target) const;
 		// The checks a window target must pass for input at pt, in GUI
-		// units; a point target passes.
+		// units; a point target passes, and a forced one needs only to be
+		// in the root window's tree.
 		ActionResult actionable(const Target& target, const point& pt) const;
 		// The target's point in the host's units (host), on the host unit
 		// nearest to it, and where the system's pointer lands from there in
-		// GUI units (landed). Unchecked.
+		// GUI units (landed). Unchecked, but a forced target needs a
+		// window.
 		ActionResult hostPoint(const Target& target, point& host, point& landed) const;
 		// hostPoint, checked where the pointer lands.
 		ActionResult aim(const Target& target, point& host) const;
