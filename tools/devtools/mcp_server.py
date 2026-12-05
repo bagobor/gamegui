@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""An MCP server over gamegui's DevTools: an agent such as Claude Code
+inspects and drives a running GUI with the calls a test makes.
+
+    python3 tools/devtools/mcp_server.py --url ws://127.0.0.1:9223/0
+    python3 tools/devtools/mcp_server.py --launch -- build/dbg/guitest --headless --renderer software --devtools 0
+
+--url connects to a host that runs (guitest --devtools 9223 prints its
+address). --launch starts the command after -- with launch(), in the
+current directory, and asks it to exit when the server exits (stdin closed,
+or SIGTERM). The tools are gamegui_devtools/mcp_tools.py's: snapshot,
+click, type_text, press_key, wait_for, get_property, set_property,
+evaluate, screenshot (a PNG image), set_time and step. A call that fails
+comes back as a tool error with the server's message.
+
+To add it to Claude Code, with a python3 that has mcp installed:
+
+    claude mcp add gamegui -- python3 tools/devtools/mcp_server.py --url ws://127.0.0.1:9223/0
+
+It needs the mcp package (pip install mcp; 1.x, where the server class is
+FastMCP, or 2.x, where it is MCPServer), and with it Python 3.10 or later;
+the rest of gamegui_devtools needs Python 3.9 and the standard library.
+MCP runs on stdin and stdout, so nothing else goes to stdout: this
+server's own messages go to stderr, and launch() reads the host's output.
+"""
+
+import argparse
+import inspect
+import signal
+import sys
+import threading
+
+from gamegui_devtools import GameGUIError, connect, launch, mcp_tools
+
+try:
+    from mcp.server.mcpserver import Image, MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
+except ModuleNotFoundError as e:
+    if e.name == "mcp":
+        sys.exit("mcp_server.py needs the mcp package (pip install mcp), on Python 3.10 or later")
+    # mcp 1.x
+    from mcp.server.fastmcp import FastMCP as MCPServer, Image
+    from mcp.server.fastmcp.exceptions import ToolError
+
+
+def main(args: list) -> None:
+    options, command = parse(args)
+    # SIGTERM ends the server as a closed stdin does, so a launched host exits too
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(0))
+    try:
+        if options.launch:
+            app = launch(command)
+            ui, close = app.ui, app.close
+            print("mcp_server.py: launched %s, DevTools at %s" % (command[0], app.url), file=sys.stderr)
+        else:
+            ui = connect(options.url)
+            close = ui.close
+    except (OSError, RuntimeError, ValueError, GameGUIError) as e:
+        sys.exit("mcp_server.py: %s%s" % ("" if options.launch else options.url + ": ", e))
+    try:
+        server = MCPServer("gamegui", instructions=mcp_tools.INSTRUCTIONS)
+        # mcp 2 runs each call on a worker thread: one at a time on the connection
+        lock = threading.Lock()
+        for tool in mcp_tools.TOOLS:
+            server.add_tool(bind(tool, ui, lock), name=tool.__name__, description=inspect.getdoc(tool))
+        server.run("stdio")
+    finally:
+        close()
+
+
+def parse(args: list):
+    """The options, and the command after -- (None without one)."""
+    command = None
+    if "--" in args:
+        command = args[args.index("--") + 1:]
+        args = args[:args.index("--")]
+    parser = argparse.ArgumentParser(
+        prog="mcp_server.py", usage="%(prog)s (--url ws://127.0.0.1:PORT/0 | --launch -- COMMAND...)",
+        description="An MCP server (stdio) that drives a gamegui host through its DevTools server.")
+    how = parser.add_mutually_exclusive_group(required=True)
+    how.add_argument("--url", help="the DevTools address of a host that runs")
+    how.add_argument("--launch", action="store_true",
+                     help="start the command after -- (a host with --devtools 0) and stop it on exit")
+    options = parser.parse_args(args)
+    if options.launch and not command:
+        parser.error("--launch takes the host's command after --")
+    if not options.launch and command is not None:
+        parser.error("a command after -- goes with --launch")
+    return options, command
+
+
+def bind(tool, ui, lock):
+    """tool as the mcp package takes it: without its ui parameter or a
+    return annotation (the result is text or an image, not structured),
+    raising mcp's ToolError, and PNG bytes made an Image."""
+    def call(**kwargs):
+        with lock:
+            try:
+                result = tool(ui, **kwargs)
+            except mcp_tools.ToolError as e:
+                raise ToolError(str(e)) from None
+        return Image(data=result, format="png") if isinstance(result, bytes) else result
+
+    signature = inspect.signature(tool)
+    call.__signature__ = signature.replace(parameters=list(signature.parameters.values())[1:],
+                                           return_annotation=inspect.Signature.empty)
+    call.__name__ = tool.__name__
+    return call
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

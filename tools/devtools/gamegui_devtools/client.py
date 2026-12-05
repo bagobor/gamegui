@@ -155,6 +155,9 @@ class GameGUI:
     top); detail, if given, returns text that a lost connection's or a
     timeout's error adds to its message; history is how many events and
     messages it keeps.
+
+    Calls from more than one thread need a lock around them: each call
+    reads the connection for its own reply and drops the others'.
     """
 
     def __init__(self, ws: websocket.WebSocket, timeout: float = DEFAULT_TIMEOUT,
