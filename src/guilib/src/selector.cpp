@@ -263,9 +263,12 @@ namespace
 			size_t n = 0;
 			while (!atEnd() && std::isdigit(static_cast<unsigned char>(m_text[m_pos])))
 			{
-				n = n * 10 + static_cast<size_t>(m_text[m_pos] - '0');
-				if (n > static_cast<size_t>(std::numeric_limits<int>::max()))
+				// tested before it grows, so n * 10 never wraps a 32-bit size_t
+				const size_t digit = static_cast<size_t>(m_text[m_pos] - '0');
+				const size_t largest = static_cast<size_t>(std::numeric_limits<int>::max());
+				if (n > (largest - digit) / 10)
 					return fail(start, "the number in ':nth()' is too large");
+				n = n * 10 + digit;
 				++m_pos;
 			}
 			if (m_pos == start)
@@ -340,7 +343,7 @@ namespace
 
 	// Whether compounds 0..last match, with wnd matching compounds[last]:
 	// right to left, each one on an ancestor of the window the next one
-	// matched. The system's root window is no ancestor that can match.
+	// matched. The system's root window is one of those ancestors.
 	bool matchesUpTo(System& sys, const Selector& sel, size_t last, WindowBase& wnd)
 	{
 		const Selector::Compound& compound = sel.compounds[last];
@@ -348,8 +351,7 @@ namespace
 			return false;
 		if (last == 0)
 			return true;
-		const WindowBase* top = &sys.getRootWindow();
-		for (WindowBase* a = wnd.getParentConst(); a && a != top; a = a->getParentConst())
+		for (WindowBase* a = wnd.getParentConst(); a; a = a->getParentConst())
 		{
 			if (matchesUpTo(sys, sel, last - 1, *a))
 				return true;
@@ -419,8 +421,6 @@ std::vector<WindowBase*> matchSelector(System& sys, const Selector& sel, WindowB
 		else
 			found.clear();
 	}
-	else if (!all && found.size() > 1)
-		found.resize(1);
 	return found;
 }
 

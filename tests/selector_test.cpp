@@ -173,6 +173,41 @@ namespace
 		fx.expect("Button:nth(1)", { fx.rightCancel }, fx.right);
 	}
 
+	void test_system_windows()
+	{
+		Fixture fx;
+		if (!fx.load()) return;
+
+		// the system's own windows under the root are results like any other
+		std::string error;
+		const std::vector<gui::WindowBase*> menu = fx.automation.query("#systemmenu", nullptr, true, error);
+		CHECK(error.empty() && menu.size() == 1 && menu[0]->getName() == "systemmenu"
+				&& menu[0]->getParent() == &fx.system.getRootWindow(),
+			"system windows: #systemmenu finds the context menu");
+
+		// the root window matches left of a combinator, as CSS's html does,
+		// and never as a result
+		const std::string rootName = fx.system.getRootWindow().getName();
+		fx.expect(("#" + rootName + " > Panel").c_str(), { fx.left, fx.right });
+		fx.expect(("#" + rootName + " #Ok").c_str(), { fx.leftOk, fx.rightOk });
+		fx.expect(("#" + rootName).c_str(), {});
+	}
+
+	void test_quoted_values()
+	{
+		// a backslash takes the next character as it is, a quote included
+		gui::Selector parsed;
+		std::string error;
+		const bool ok = gui::parseSelector("[Text=\"a\\\"b\\\\c\"]", parsed, error);
+		CHECK(ok && parsed.compounds.size() == 1 && parsed.compounds[0].properties.size() == 1
+				&& parsed.compounds[0].properties[0].value == "a\"b\\c",
+			"quoted values: \\\" and \\\\ read as a quote and a backslash");
+
+		Fixture fx;
+		if (!fx.load()) return;
+		fx.expect("[Text='Sa\\ve changes']", { fx.hint });
+	}
+
 	void test_parse_errors()
 	{
 		struct Case { const char* selector; const char* column; };
@@ -183,6 +218,14 @@ namespace
 			{ ":nth(x)", "column 6:" },
 			{ ":bogus", "column 2:" },
 			{ "path:Left.Ok > Button", "column 14:" },
+			// :nth must end the selector, a state after it included
+			{ "Button:nth(1):visible", "column 14:" },
+			// a string with no closing quote names its opening quote
+			{ "[Text=\"OK]", "column 7:" },
+			{ "[Text='OK\\']", "column 7:" },
+			// past the largest int, whatever the width of size_t
+			{ ":nth(2147483648)", "column 6:" },
+			{ ":nth(99999999999999999999)", "column 6:" },
 		};
 		for (const Case& c : cases)
 		{
@@ -202,6 +245,11 @@ namespace
 		CHECK(found.empty() && !error.empty(), "parse error: query returns nothing and the message");
 		fx.automation.query("Button", nullptr, true, error);
 		CHECK(error.empty(), "parse error: a good query clears the message");
+
+		// the largest int is still a number
+		gui::Selector parsed;
+		CHECK(gui::parseSelector(":nth(2147483647)", parsed, error) && parsed.nth == 2147483647u,
+			"parse error: :nth(2147483647) parses");
 	}
 }
 
@@ -221,6 +269,8 @@ int main(int argc, char** argv)
 	test_selector_table();
 	test_more_forms();
 	test_first_and_scope();
+	test_system_windows();
+	test_quoted_values();
 	test_parse_errors();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);

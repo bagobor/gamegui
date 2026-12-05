@@ -67,17 +67,19 @@ namespace gui
 	};
 
 	/// Parses text into out. False when text is not a selector, with error
-	/// set to "column N: ..." naming the 1-based column where it went wrong
-	/// (one past the end when the text stopped short); out is then partly
-	/// filled and of no use.
+	/// set to "column N: ..." naming the 1-based column where it went wrong:
+	/// one past the end when the text stopped short, and the opening quote
+	/// of a string that has no closing one. out is then partly filled and of
+	/// no use.
 	bool parseSelector(const std::string& text, Selector& out, std::string& error);
 
 	/// The windows inside root that sel matches, in document order (a
-	/// window before its children, children in order). root itself never
-	/// matches, and neither does the system's root window, but the parts of
-	/// a selector left of a combinator may match windows above root, as in
-	/// CSS's querySelectorAll. A path: selector's window counts when it is
-	/// inside root. Every match when all, else the first; with :nth(n), the
-	/// nth match alone either way.
+	/// window before its children, children in order). root itself is never
+	/// a result, and neither is the system's root window. The parts of a
+	/// selector left of a combinator may match windows above root, as in
+	/// CSS's querySelectorAll, the system's root window included (as CSS's
+	/// html is): "#systemroot > Panel" finds the panels at the top. A path:
+	/// selector's window counts when it is inside root. Every match when
+	/// all, else the first; with :nth(n), the nth match alone either way.
 	std::vector<WindowBase*> matchSelector(System& sys, const Selector& sel, WindowBase& root, bool all);
 }
