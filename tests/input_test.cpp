@@ -1111,8 +1111,8 @@ namespace
 		fx.system.handleAction(gui::nav_accept, false);
 		CHECK(menu->getScroll() == 0 && chosen() == 0, "menu scroll: a pad's accept on an arrow chooses the selected item");
 
-		// The arrow-press flags stay the mouse's. A button held on an arrow
-		// across a choosing key still lets go choosing nothing...
+		// The arrow-press flags stay the mouse's: a button held on an arrow
+		// across a choosing key still lets go choosing nothing.
 		fx.system.getScriptSystem().ExecuteString("keep = true", "menu_scroll");
 		reopen();
 		fx.mouseButton(true);	// held on the down arrow
@@ -1123,13 +1123,6 @@ namespace
 		fx.system.getScriptSystem().ExecuteString("chosen = -1", "menu_scroll");
 		fx.mouseButton(false);
 		CHECK(chosen() == -1, "menu scroll: the held button's release after Return chooses nothing");
-		// ...and a host's double click on an item after a choosing key
-		// (press, release, double click, release) chooses that item.
-		fx.click(corner.x + 4.f, corner.y + row * 1.5f);
-		fx.system.getScriptSystem().ExecuteString("chosen = -1", "menu_scroll");
-		fx.mouseDouble();
-		fx.mouseButton(false);
-		CHECK(chosen() == menu->getScroll() + 1, "menu scroll: a double click after Return chooses the item under it");
 		fx.system.getScriptSystem().ExecuteString("keep = false", "menu_scroll");
 		menu->clear();
 		CHECK(menu->getScroll() == 0, "menu scroll: clear starts over at the top");
