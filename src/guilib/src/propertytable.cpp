@@ -42,7 +42,7 @@ namespace gui
 			std::string text;
 			if (!attributeText(attribs, key, text)) return false;
 			char* stop = nullptr;
-			const float v = std::strtof(text.c_str(), &stop);
+			const float v = static_cast<float>(readNumber(text.c_str(), &stop));
 			if (stop == text.c_str() || *stop) return false;
 			out = v;
 			return true;

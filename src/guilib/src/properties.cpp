@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <clocale>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <mutex>
 #include <ostream>
@@ -49,6 +51,13 @@ namespace gui
 
 		/// Reads between `least` and `most` finite numbers separated by
 		/// spaces, and nothing else. Returns how many, or 0 on bad text.
+		// the C locale's decimal point, when it is not '.'
+		const char* localePoint()
+		{
+			const char* point = std::localeconv()->decimal_point;
+			return (point && std::strcmp(point, ".") != 0) ? point : nullptr;
+		}
+
 		size_t parseNumbers(const std::string& s, float* out, size_t least, size_t most)
 		{
 			size_t count = 0;
@@ -59,7 +68,7 @@ namespace gui
 				if (!*p) break;
 				if (count == most) return 0;
 				char* end = nullptr;
-				const float v = std::strtof(p, &end);
+				const float v = static_cast<float>(readNumber(p, &end));
 				if (end == p || !std::isfinite(v)) return 0;
 				if (*end && *end != ' ' && *end != '\t') return 0;
 				out[count++] = v;
@@ -74,9 +83,17 @@ namespace gui
 		{
 			char buff[32];
 			snprintf(buff, sizeof(buff), "%g", v);
-			if (std::strtof(buff, nullptr) != v)
+			if (static_cast<float>(std::strtod(buff, nullptr)) != v)
 				snprintf(buff, sizeof(buff), "%.9g", v);
-			return buff;
+			std::string text(buff);
+			// snprintf writes the C locale's point
+			if (const char* point = localePoint())
+			{
+				const size_t at = text.find(point);
+				if (at != std::string::npos)
+					text.replace(at, std::strlen(point), ".");
+			}
+			return text;
 		}
 
 		std::ostream& writeNumbers(std::ostream& os, std::initializer_list<float> values)
@@ -304,6 +321,45 @@ namespace gui
 		return shortNumber(v);
 	}
 
+	double readNumber(const char* text, char** end)
+	{
+		const char* point = localePoint();
+		if (!point)
+			return std::strtod(text, end);
+		// the characters a number may have, its '.' given as the locale's
+		// point; the locale's own point is not one of them
+		const size_t pointLen = std::strlen(point);
+		std::string copy;
+		const char* p = text;
+		for (; *p; ++p)
+		{
+			const char c = *p;
+			if (c == '.')
+				copy += point;
+			else if (std::isalnum(static_cast<unsigned char>(c)) || c == '+' || c == '-' || c == ' ' || c == '\t'
+				|| c == '\n' || c == '\r' || c == '\f' || c == '\v')
+				copy += c;
+			else
+				break;
+		}
+		char* stop = nullptr;
+		const double v = std::strtod(copy.c_str(), &stop);
+		if (end)
+		{
+			// back from the copy to the text: each point stood for one '.'
+			const size_t used = static_cast<size_t>(stop - copy.c_str());
+			size_t i = 0, j = 0;
+			while (j < used)
+			{
+				if (text[i] == '.') j += pointLen;
+				else ++j;
+				++i;
+			}
+			*end = const_cast<char*>(text + i);
+		}
+		return v;
+	}
+
 	props::object_ref windowProperties(WindowBase& wnd)
 	{
 		const props::class_info own = props::registry::type_of(typeid(wnd));
@@ -340,7 +396,7 @@ namespace gui
 				{
 					const std::string value = attribs.substr(pos + want.size(), end - pos - want.size());
 					char* stop = nullptr;
-					out = std::strtod(value.c_str(), &stop);
+					out = readNumber(value.c_str(), &stop);
 					return stop != value.c_str() && !*stop;
 				}
 				pos = end + 1;
@@ -393,7 +449,7 @@ namespace gui
 		{
 			const char* start = value.c_str();
 			char* stop = nullptr;
-			const double v = std::strtod(start, &stop);
+			const double v = readNumber(start, &stop);
 			double limit = 0.0;
 			if (stop != start && !*stop)
 			{

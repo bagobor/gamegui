@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "stylevalue.h"
 
+#include <cerrno>
 #include <climits>
 #include <cmath>
 #include <cstdlib>
@@ -255,7 +256,7 @@ namespace gui
 		{
 			const std::string t = trimmed(text);
 			char* end = nullptr;
-			const float v = std::strtof(t.c_str(), &end);
+			const float v = static_cast<float>(readNumber(t.c_str(), &end));
 			if (t.empty() || *end || !std::isfinite(v)) return false;
 			out = StyleValue::of(v);
 			return true;
@@ -264,8 +265,10 @@ namespace gui
 		{
 			const std::string t = trimmed(text);
 			char* end = nullptr;
+			errno = 0;
 			const long v = std::strtol(t.c_str(), &end, 10);
-			if (t.empty() || *end || v < INT_MIN || v > INT_MAX) return false;
+			// a long of 32 bits stops at INT_MAX: ERANGE says it went past
+			if (t.empty() || *end || errno == ERANGE || v < INT_MIN || v > INT_MAX) return false;
 			out = StyleValue::of(static_cast<int>(v));
 			return true;
 		}

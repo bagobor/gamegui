@@ -55,8 +55,13 @@ namespace gui
 	void registerWindowProperties();
 
 	/// A number as short text: "0.5", "12", "-3.25", with as many digits as
-	/// reading it back to the same float takes.
+	/// reading it back to the same float takes. The point is '.' whatever
+	/// the C locale's is.
 	std::string numberText(float v);
+
+	/// strtod as it reads in the "C" locale: the point is '.', and the
+	/// locale's own one (a comma in many) ends the number.
+	double readNumber(const char* text, char** end);
 
 	/// The properties of `wnd`'s own class, or those of WindowBase when its
 	/// class has none registered.
