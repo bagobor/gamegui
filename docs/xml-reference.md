@@ -482,10 +482,20 @@ given the focus) instead of switching at once. The scheme sets how long that tak
 <Transitions duration="0.15" easing="standard" />
 ```
 
-`duration` is in seconds; 0, or no `<Transitions>`, switches at once. `easing` is a name
-(`linear`, `standard`, `ease`, `ease-in`, `ease-out`, `ease-in-out`), `cubic-bezier(x1, y1, x2,
-y2)` as in CSS, or the four numbers alone; `standard` is Material's curve, quick to start and slow
-to settle. A control overrides both with `transition` and `easing` attributes on its imagery
+`duration` is in seconds; 0, or no `<Transitions>`, switches at once. `easing` is one of:
+
+- a name: `linear`, `standard`, `ease`, `ease-in`, `ease-out`, `ease-in-out`. `standard` is
+  Material's curve, quick to start and slow to settle.
+- `cubic-bezier(x1, y1, x2, y2)` as in CSS, or the four numbers alone.
+- a shape and a direction, `quad-out` or `elastic-in-out`. The shapes are `sine`, `quad`, `cubic`,
+  `quart`, `quint`, `expo`, `circ`, `back`, `elastic`, `bounce` and `spring`; the directions are
+  `in` (slow start), `out` (slow end), `in-out` and `out-in`. `overshoot` is `back-out`.
+- `steps(n)`: n equal jumps, n from 1 to 1000.
+
+`back`, `elastic` and `spring` pass the end and come back. A look blends by a weight kept in
+[0, 1], so on a state transition they stop at the end where they would pass it.
+
+A control overrides both with `transition` and `easing` attributes on its imagery
 node (`<States>`, `<StateImagery>` or `<FrameImagery>`), and a script with `setTransition` and
 `setTransitionEasing`. A value it cannot read is logged and the scheme's is kept.
 

@@ -221,8 +221,19 @@ namespace
 			"utf: an emoji after a bad byte is kept");
 		CHECK(gui::UTF8ToUTF16("a\xE2\x82") == L"a\xFFFD",
 			"utf: a cut sequence reads as one U+FFFD");
-		CHECK(gui::UTF8ToUTF16("\xED\xA0\x80x") == L"\xFFFD\xFFFD\xFFFDx",
-			"utf: an encoded surrogate reads as one U+FFFD per byte");
+		CHECK(gui::UTF8ToUTF16("\xED\xA0\x80x") == L"\xFFFDx",
+			"utf: an encoded surrogate reads as one U+FFFD");
+		// the same repair as UTF-8: well-formed text is kept byte for byte
+		CHECK(gui::UTF8ReplaceInvalid("a\xC3\xA9" + face + "b") == "a\xC3\xA9" + face + "b" && gui::UTF8ReplaceInvalid("").empty(),
+			"utf: well-formed text is kept as it is");
+		CHECK(gui::UTF8ReplaceInvalid("a\xFF\xE9" "b") == "a\xEF\xBF\xBD\xEF\xBF\xBD" "b",
+			"utf: each bad byte becomes U+FFFD");
+		CHECK(gui::UTF8ReplaceInvalid("a\xE2\x82") == "a\xEF\xBF\xBD" && gui::UTF8ReplaceInvalid("\xED\xA0\x80x") == "\xEF\xBF\xBDx",
+			"utf: a cut or ill-formed sequence becomes one U+FFFD");
+		CHECK(gui::UTF8ToUTF16("caf\xE9 d\xE9j\xE0") == L"caf\xFFFD d\xFFFDj\xFFFD",
+			"utf: Latin-1 bytes read as one U+FFFD each");
+		CHECK(gui::UTF8ToUTF16("\xC0\xAF\xF4\x90\x80\x80") == L"\xFFFD\xFFFD",
+			"utf: an overlong form and a code point past U+10FFFF read as one U+FFFD each");
 		CHECK(gui::UTF16ToUTF8(std::wstring(L"a") + (wchar_t)0xD83D) == "a",
 			"utf: an unpaired surrogate is dropped, not thrown");
 		CHECK(gui::PointToString(gui::point(10.f, 20.f)) == "10 20"
@@ -599,18 +610,18 @@ namespace
 		CHECK(fx.device.drawn.size() >= 14, "styles: styled chunks are drawn");
 	}
 
-	void test_markup_wrap()
+	/// Lays 'text' out at a range of widths: no line runs past the right
+	/// edge, and the lines hold the text with nothing lost or said twice.
+	void check_markup_wrap(const std::string& text, const char* what, size_t narrowLines)
 	{
 		Fixture fx;
-		const std::string text = "The quick brown fox jumps over a lazy dog and I saw a cat sit on a mat by a "
-			"river in May, then a [color=FF2040C0]coloured span of several words[/color] and a few more "
-			"words to fill a line or two, i o u a e, x y z. Then one word that no line holds: "
-			"Pneumonoultramicroscopicsilicovolcanoconiosis\xC3\xA9\xCC\x81 and the end.";
+		// the window keeps its text as well-formed UTF-8
+		const std::string kept = gui::UTF8ReplaceInvalid(text);
 		std::string plain;	// the text without its tags
-		for (size_t i = 0; i < text.size(); ++i)
+		for (size_t i = 0; i < kept.size(); ++i)
 		{
-			if (text[i] == '[') { i = text.find(']', i); continue; }
-			plain += text[i];
+			if (kept[i] == '[') { i = kept.find(']', i); continue; }
+			plain += kept[i];
 		}
 
 		for (float width = 90.f; width <= 330.f; width += 17.f)
@@ -620,8 +631,14 @@ namespace
 			markup.setArea(gui::Rect(gui::point(10.f, 10.f), gui::Size(width, 20.f)));
 			markup.setText(text);
 			const std::vector<ProbeMarkup::Line> lines = markup.lines();
+			char label[128];
 			if (width == 90.f)
-				CHECK(lines.size() > 12, "markup: narrow text takes many lines");
+			{
+				snprintf(label, sizeof(label), "%s: the text is kept as well-formed UTF-8", what);
+				CHECK(markup.getText() == kept, label);
+				snprintf(label, sizeof(label), "%s: narrow text takes many lines", what);
+				CHECK(lines.size() > narrowLines, label);
+			}
 			float worst = 0.f;
 			std::string joined;
 			for (const ProbeMarkup::Line& line : lines)
@@ -629,17 +646,36 @@ namespace
 				worst = (std::max)(worst, line.right - markup.width());
 				joined += line.text;
 			}
-			char label[96];
-			snprintf(label, sizeof(label), "markup: no line runs past the right edge at width %g (by %g)", width, worst);
+			snprintf(label, sizeof(label), "%s: no line runs past the right edge at width %g (by %g)", what, width, worst);
 			CHECK(worst <= 0.01f, label);
-			// every word is on some line: only the spaces lines broke at are gone
+			// every word is on some line, once: only the spaces lines broke at are gone
 			std::string a, b;
 			for (char c : joined) if (c != ' ') a += c;
 			for (char c : plain) if (c != ' ') b += c;
-			snprintf(label, sizeof(label), "markup: no word is lost at width %g", width);
+			snprintf(label, sizeof(label), "%s: no word is lost or repeated at width %g", what, width);
 			if (!CHECK(a == b, label))
 				printf("  got: %s\n", joined.c_str());
 		}
+	}
+
+	void test_markup_wrap()
+	{
+		check_markup_wrap("The quick brown fox jumps over a lazy dog and I saw a cat sit on a mat by a "
+			"river in May, then a [color=FF2040C0]coloured span of several words[/color] and a few more "
+			"words to fill a line or two, i o u a e, x y z. Then one word that no line holds: "
+			"Pneumonoultramicroscopicsilicovolcanoconiosis\xC3\xA9\xCC\x81 and the end.", "markup", 12);
+	}
+
+	// A word no line holds, with bytes that are not UTF-8 in it (Latin-1
+	// text): each reads as U+FFFD, three bytes as UTF-8 where the text had
+	// one, so a cut counted in the bytes of what was measured lands too far
+	// along a text that still has the bad bytes. The word ends where a tag
+	// starts, so such a cut runs into the next span.
+	void test_markup_wrap_bad_bytes()
+	{
+		check_markup_wrap("Caf\xE9 d\xE9j\xE0 vu, then one word that no line holds: "
+			"\xE9\xE9\xE9\xE9Pneumono\xE9\xE9ultramicro\xFFscopicsilico\xE9\xE9\xE9volcanoconiosis\xE9\xE9\xE9\xE9\xE9\xE9"
+			"[color=FF2040C0]coloured[/color] and the end.", "markup bad bytes", 6);
 	}
 }
 
@@ -667,6 +703,7 @@ int main(int argc, char** argv)
 	test_label_ellipsis();
 	test_editbox_placeholder();
 	test_markup_wrap();
+	test_markup_wrap_bad_bytes();
 	test_markup_styles();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
