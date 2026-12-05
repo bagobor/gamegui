@@ -58,10 +58,11 @@ class GalleryTest(unittest.TestCase):
         cls.ui = cls.app.ui
 
     def setUp(self):
-        self.errors_before = len(self.ui.errors())
+        # the messages are capped, so an index into them shifts: start empty
+        self.ui.messages.clear()
 
     def tearDown(self):
-        self.assertEqual(self.ui.errors()[self.errors_before:], [])
+        self.assertEqual(self.ui.errors(), [])
 
 
 class ControlsTest(GalleryTest):

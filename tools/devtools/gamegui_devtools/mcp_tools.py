@@ -8,7 +8,9 @@ import it.
 
 A call that fails raises ToolError with the text the agent reads: the
 server's message and code for a refused request (GameGUIError), the
-detail of a failed assertion, a timeout's or a lost connection's message.
+detail of a failed assertion, a timeout's message, a refused argument's
+(ValueError: text over the 16 MiB a message takes, say), or a lost
+connection's, with LOST after it: the server does not reconnect.
 
     ui = connect("ws://127.0.0.1:9223/0")
     print(snapshot(ui, "path:TestWindow", depth=1))
@@ -36,7 +38,11 @@ units from the screen's top left. In lockstep time (set_time) the GUI
 moves only on actions and step, so what you see stays put between calls."""
 
 # what a failed call raises, as the GameGUI's methods raise them
-FAILURES = (GameGUIError, AssertionError, TimeoutError, ConnectionError)
+FAILURES = (GameGUIError, AssertionError, TimeoutError, ConnectionError, ValueError)
+
+# a lost connection's ToolError ends with this
+LOST = ("\nThe connection to the GUI is lost. Once the GUI runs again, restart this MCP server "
+        "(in Claude Code: /mcp) to reach it.")
 
 
 class ToolError(Exception):
@@ -50,7 +56,7 @@ def _tool(fn):
         try:
             return fn(*args, **kwargs)
         except FAILURES as e:
-            raise ToolError(str(e)) from e
+            raise ToolError(str(e) + (LOST if isinstance(e, ConnectionError) else "")) from e
     return tool
 
 

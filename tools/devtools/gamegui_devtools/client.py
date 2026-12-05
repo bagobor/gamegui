@@ -28,6 +28,8 @@ Log, so check ui.errors(), the messages of level "error". ui.events keeps
 the events the server sent, as {"method", "params"}, in order. Both keep
 the last HISTORY (10000) entries, or as many as the history argument of
 connect() or launch() says, so a long-lived client does not grow for ever.
+Once full, each new entry pushes the oldest out and an index into them
+shifts: to check what comes after a point, clear() them there.
 
 Screenshot references: expect_screenshot(name) compares with
 <root>/<platform>/<name>, where root is the references argument of

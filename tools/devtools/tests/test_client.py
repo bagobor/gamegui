@@ -302,15 +302,16 @@ class ClientTest(unittest.TestCase):
         self.assertNotIn("late", repr(vars(self.ui)))
 
     def test_frames_that_are_no_number_keep_the_flat_timeout(self):
-        # as in test_waits_allow_for_their_frames, but 60 frames' second
-        # is not added for a boolean, a string or a null
-        self.server.delay["GameGUI.waitFor"] = 0.4
-        self.server.delay["GameGUI.step"] = 0.4
-        self.ui.timeout = 0.15
-        for method, name, frames in (("GameGUI.waitFor", "timeoutFrames", True), ("GameGUI.step", "frames", True),
-                                     ("GameGUI.waitFor", "timeoutFrames", "60"), ("GameGUI.step", "frames", None)):
-            with self.subTest(method=method, frames=frames), self.assertRaises(TimeoutError):
-                self.ui.send(method, **{name: frames})
+        # send() gives frames / 60 s more than the connection's timeout to a
+        # number of frames only: a boolean (True is no 1), a string or a null
+        # leaves the reply timeout None, which _request reads as the flat one
+        with mock.patch.object(self.ui, "_request", wraps=self.ui._request) as request:
+            for frames in (True, False, "60", None, 60):
+                for method, name in (("GameGUI.waitFor", "timeoutFrames"), ("GameGUI.step", "frames")):
+                    self.ui.send(method, **{name: frames})
+        timeouts = [(params, timeout) for (method, params, timeout), _ in request.call_args_list]
+        flat = [({name: frames}, None) for frames in (True, False, "60", None) for name in ("timeoutFrames", "frames")]
+        self.assertEqual(timeouts, flat + [({"timeoutFrames": 60}, 6.0), ({"frames": 60}, 6.0)])
 
     def test_a_message_that_is_no_json_object_fails_the_connection(self):
         self.server.events["GameGUI.click"] = ["<html>not json"]

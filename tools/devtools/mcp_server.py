@@ -11,11 +11,18 @@ current directory, and asks it to exit when the server exits (stdin closed,
 or SIGTERM). The tools are gamegui_devtools/mcp_tools.py's: snapshot,
 click, type_text, press_key, wait_for, get_property, set_property,
 evaluate, screenshot (a PNG image), set_time and step. A call that fails
-comes back as a tool error with the server's message.
+comes back as a tool error with the server's message. The server does not
+reconnect: once the host is gone, each call's error says to restart the
+server.
 
-To add it to Claude Code, with a python3 that has mcp installed:
+To add it to Claude Code, give absolute paths, since Claude Code starts
+the server in the session's directory:
 
-    claude mcp add gamegui -- python3 tools/devtools/mcp_server.py --url ws://127.0.0.1:9223/0
+    claude mcp add gamegui -- <python with mcp> <repo>/tools/devtools/mcp_server.py --url ws://127.0.0.1:9223/0
+
+<python with mcp> is a python3 that has the mcp package, and <repo> is
+this repository's root. With --launch the command runs in the session's
+directory too, and guitest finds bin/data only from the repository root.
 
 It needs the mcp package (pip install mcp; 1.x, where the server class is
 FastMCP, or 2.x, where it is MCPServer), and with it Python 3.10 or later;
@@ -57,15 +64,17 @@ def main(args: list) -> None:
             close = ui.close
     except (OSError, RuntimeError, ValueError, GameGUIError) as e:
         sys.exit("mcp_server.py: %s%s" % ("" if options.launch else options.url + ": ", e))
+    # mcp 2 runs each call on a worker thread: one at a time on the
+    # connection, and close() too, since SIGTERM can come during a call
+    lock = threading.Lock()
     try:
         server = MCPServer("gamegui", instructions=mcp_tools.INSTRUCTIONS)
-        # mcp 2 runs each call on a worker thread: one at a time on the connection
-        lock = threading.Lock()
         for tool in mcp_tools.TOOLS:
             server.add_tool(bind(tool, ui, lock), name=tool.__name__, description=inspect.getdoc(tool))
         server.run("stdio")
     finally:
-        close()
+        with lock:
+            close()
 
 
 def parse(args: list):

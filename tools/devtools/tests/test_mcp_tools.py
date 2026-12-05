@@ -1,8 +1,11 @@
+import asyncio
 import base64
+import importlib.util
 import inspect
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -13,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 from support import FakeServer  # noqa: E402
 
-from gamegui_devtools import connect, mcp_tools, png  # noqa: E402
+from gamegui_devtools import connect, mcp_tools, png, websocket  # noqa: E402
 from gamegui_devtools.mcp_tools import ToolError  # noqa: E402
 from gamegui_devtools.png import Image  # noqa: E402
 
@@ -211,9 +214,96 @@ class McpToolsTest(unittest.TestCase):
         with self.assertRaises(ToolError) as caught:
             mcp_tools.step(self.ui)
         self.assertIn("GameGUI.step: the server sent a message that is no JSON object", str(caught.exception))
+        self.assertTrue(str(caught.exception).endswith(mcp_tools.LOST))
+        # the next call fails at once, and says what to do
         with self.assertRaises(ToolError) as caught:
             mcp_tools.step(self.ui)
-        self.assertEqual(str(caught.exception), "GameGUI.step: the connection is closed")
+        self.assertEqual(str(caught.exception), "GameGUI.step: the connection is closed" + mcp_tools.LOST)
+        self.assertIn("restart this MCP server", mcp_tools.LOST)
+
+    def test_a_refused_argument(self):
+        # more than a message takes: the client refuses it before sending
+        with mock.patch.object(websocket, "MAX_MESSAGE", 100):
+            with self.assertRaises(ToolError) as caught:
+                mcp_tools.type_text(self.ui, "x" * 200)
+        self.assertRegex(str(caught.exception), r"^a message of \d+ bytes: the server takes 100 at most$")
+        self.assertNotIn("GameGUI.type", [method for method, _ in self.server.calls])
+
+
+SERVER_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(support.HERE)), "mcp_server.py")
+REQUIRED = "required"
+
+# each tool's parameters as the server lists them: name, JSON type, default
+PARAMETERS = {
+    "snapshot": [("selector", "string", ""), ("depth", "integer", -1)],
+    "click": [("target", "string", REQUIRED), ("count", "integer", 1)],
+    "type_text": [("text", "string", REQUIRED)],
+    "press_key": [("name", "string", REQUIRED)],
+    "wait_for": [("selector", "string", REQUIRED), ("state", "string", "visible"), ("timeout_frames", "integer", 600)],
+    "get_property": [("target", "string", REQUIRED), ("name", "string", REQUIRED)],
+    "set_property": [("target", "string", REQUIRED), ("name", "string", REQUIRED), ("value", "string", REQUIRED)],
+    "evaluate": [("lua", "string", REQUIRED)],
+    "screenshot": [("target", "string", "")],
+    "set_time": [("mode", "string", REQUIRED), ("step", "number", 1 / 60)],
+    "step": [("frames", "integer", 1)],
+}
+
+
+def field(obj, snake, camel):
+    """A result's field: mcp 2 names it in snake case, mcp 1 in camel case."""
+    return getattr(obj, snake) if hasattr(obj, snake) else getattr(obj, camel)
+
+
+@unittest.skipUnless(importlib.util.find_spec("mcp"), "needs the mcp package (pip install mcp, Python 3.10+)")
+class McpServerTest(unittest.TestCase):
+    """mcp_server.py over stdio, attached to a FakeServer, as the mcp
+    package's own client sees it: what bind() makes of the tools."""
+
+    def test_over_stdio(self):
+        server = FakeServer().start()
+        self.addCleanup(server.stop)
+        data = png.encode(Image(1, 1, b"\x01\x02\x03\x04"))
+        server.results["GameGUI.screenshot"] = {"data": base64.b64encode(data).decode(), "width": 1, "height": 1}
+        server.errors["GameGUI.click"] = (-32000, "#Nothing: matches nothing")
+        # the server's log, out of the test's output; shown if the session fails
+        errlog = tempfile.TemporaryFile("w+")
+        self.addCleanup(errlog.close)
+        try:
+            # debug off under -X dev too: the client's process spawn is a slow callback
+            tools, click, shot = asyncio.run(self.session(server.url, errlog), debug=False)
+        except Exception as e:
+            errlog.seek(0)
+            self.fail("%r\nthe server's stderr:\n%s" % (e, errlog.read()))
+
+        listed = {}
+        for tool in tools:
+            schema = field(tool, "input_schema", "inputSchema")
+            listed[tool.name] = [(name, p["type"], p.get("default", REQUIRED)) for name, p in schema["properties"].items()]
+            self.assertEqual(schema.get("required", []), [n for n, _, d in listed[tool.name] if d is REQUIRED], tool.name)
+            self.assertEqual(tool.description, inspect.getdoc(getattr(mcp_tools, tool.name)))
+        self.assertEqual(listed, PARAMETERS)
+
+        self.assertTrue(field(click, "is_error", "isError"))
+        self.assertIn("#Nothing: matches nothing (-32000)", click.content[0].text)
+
+        self.assertFalse(field(shot, "is_error", "isError"))
+        self.assertEqual([c.type for c in shot.content], ["image"])
+        self.assertEqual(field(shot.content[0], "mime_type", "mimeType"), "image/png")
+        self.assertEqual(base64.b64decode(shot.content[0].data), data)
+        self.assertEqual(server.calls[2:], [("GameGUI.click", {"selector": "#Nothing"}), ("GameGUI.screenshot", {})])
+
+    async def session(self, url, errlog):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        params = StdioServerParameters(command=sys.executable, args=[SERVER_SCRIPT, "--url", url])
+        async with stdio_client(params, errlog=errlog) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                tools = (await session.list_tools()).tools
+                click = await session.call_tool("click", {"target": "#Nothing"})
+                shot = await session.call_tool("screenshot", {})
+        return tools, click, shot
 
 
 if __name__ == "__main__":
