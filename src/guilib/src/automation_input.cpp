@@ -136,8 +136,10 @@ ActionResult Automation::actionable(const Target& target, const point& pt) const
 			return refused(pathOf(wnd) + " is out of view");
 	}
 
-	// the point reaches the target unless a window on top takes it first;
-	// with no window there a press goes to the root window
+	// The point reaches the target unless a window on top takes it first;
+	// with no window there a press goes to the root window. A window that
+	// holds the mouse capture would take a press wherever it lands
+	// (System::routeMouseButton): that is not checked here.
 	WindowBase* hit = m_system.getTargetWindow(pt);
 	if (!hit)
 		hit = &m_system.getRootWindow();
@@ -146,18 +148,27 @@ ActionResult Automation::actionable(const Target& target, const point& pt) const
 	return ActionResult();
 }
 
-ActionResult Automation::aim(const Target& target, point& host) const
+ActionResult Automation::hostPoint(const Target& target, point& host, point& landed) const
 {
 	const point scale = hostScale(m_system);
 	if (!(scale.x > 0.f && scale.y > 0.f && std::isfinite(scale.x) && std::isfinite(scale.y)))
 		return refused("no GUI units on the screen yet: the renderer's original size or viewport is empty");
 
-	const point inGui = targetPoint(target);
-	host = point(inGui.x / scale.x, inGui.y / scale.y);
 	// A host's mouse is on whole units of its own, and so is the pointer a
-	// finger works; System scales that back. The check looks there.
-	const point landed(static_cast<float>(static_cast<int>(host.x)) * scale.x,
-		static_cast<float>(static_cast<int>(host.y)) * scale.y);
+	// finger works: the nearest one to the point, which System scales back.
+	const point inGui = targetPoint(target);
+	host = point(roundf(inGui.x / scale.x), roundf(inGui.y / scale.y));
+	landed = point(host.x * scale.x, host.y * scale.y);
+	return ActionResult();
+}
+
+ActionResult Automation::aim(const Target& target, point& host) const
+{
+	point landed;
+	const ActionResult converted = hostPoint(target, host, landed);
+	if (!converted.ok)
+		return converted;
+	// the check looks where the pointer lands
 	return actionable(target, landed);
 }
 
@@ -242,13 +253,13 @@ ActionResult Automation::text(const std::string& utf8)
 {
 	// UTF8ToUTF16 turns a byte that is not UTF-8 into U+FFFD; a character
 	// past U+FFFF comes out of it as a pair of surrogates, made one here
-	const std::wstring units = UTF8ToUTF16(utf8);
-	for (size_t i = 0; i < units.size(); ++i)
+	const std::wstring utf16 = UTF8ToUTF16(utf8);
+	for (size_t i = 0; i < utf16.size(); ++i)
 	{
-		unsigned int code = static_cast<unsigned int>(units[i]);
-		if (code >= 0xD800 && code <= 0xDBFF && i + 1 < units.size())
+		unsigned int code = static_cast<unsigned int>(utf16[i]);
+		if (code >= 0xD800 && code <= 0xDBFF && i + 1 < utf16.size())
 		{
-			const unsigned int low = static_cast<unsigned int>(units[i + 1]);
+			const unsigned int low = static_cast<unsigned int>(utf16[i + 1]);
 			if (low >= 0xDC00 && low <= 0xDFFF)
 			{
 				code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
@@ -274,8 +285,12 @@ ActionResult Automation::touch(int id, touch_phase phase, const Target& target)
 	if (code < touch_began || code > touch_cancelled)
 		return refused("unknown touch phase " + std::to_string(code));
 
-	point host;
-	const ActionResult checked = aim(target, host);
+	// Only a finger going down is checked. One that is down already moves,
+	// lifts or is taken away wherever its window went, hidden or covered
+	// meanwhile: the system must hear it end, or it ignores every finger
+	// after it.
+	point host, landed;
+	const ActionResult checked = phase == touch_began ? aim(target, host) : hostPoint(target, host, landed);
 	if (!checked.ok)
 		return checked;
 

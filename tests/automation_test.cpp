@@ -551,10 +551,75 @@ namespace
 				printf("  clicks: %s\n", fx.clicks->getText().c_str());
 
 			// a point target is in GUI units as well
-			fx.automation.move(at(36.f, 126.f));
+			const gui::ActionResult pointed = fx.automation.move(at(36.f, 126.f));
 			const gui::point moved = fx.system.getCursor().getPosition();
-			CHECK(moved.x == 36.f && moved.y == 126.f, (name + "a point target lands on that point").c_str());
+			CHECK(pointed.ok && moved.x == 36.f && moved.y == 126.f, (name + "a point target lands on that point").c_str());
 		}
+	}
+
+	// A host whose units are not a power of two of the GUI's: 800 GUI units
+	// across a 1920 pixel viewport. The pointer goes to the host pixel
+	// nearest the point aimed at, never a whole one short of it.
+	void test_non_dyadic_scale()
+	{
+		InputFixture fx(800.f / 1920.f);
+		if (!fx.load()) return;
+		const gui::Size original = fx.renderer.getOriginalSize();
+		const float half = original.width / 1024.f / 2.f + 1e-3f;
+
+		int misses = 0;
+		for (int i = 0; i < 100; ++i)
+		{
+			const gui::point aim(1.f + 3.7f * static_cast<float>(i), 2.f + 2.9f * static_cast<float>(i));
+			const gui::ActionResult moved = fx.automation.move(at(aim.x, aim.y));
+			const gui::point pointer = fx.system.getCursor().getPosition();
+			if (!moved.ok || fabsf(pointer.x - aim.x) > half || fabsf(pointer.y - aim.y) > half)
+			{
+				if (++misses == 1)
+					printf("  aimed at %g %g, pointer at %g %g\n", static_cast<double>(aim.x), static_cast<double>(aim.y),
+						static_cast<double>(pointer.x), static_cast<double>(pointer.y));
+			}
+		}
+		CHECK(misses == 0, "non-dyadic scale: the pointer is within half a host pixel of each point");
+
+		const gui::ActionResult clicked = fx.automation.click(on(fx.btn));
+		const gui::point pointer = fx.system.getCursor().getPosition();
+		CHECK(clicked.ok && fabsf(pointer.x - 80.f) <= half && fabsf(pointer.y - 44.f) <= half
+				&& fx.clicks->getText() == "1",
+			"non-dyadic scale: a click lands on the button's centre");
+	}
+
+	// A finger that went down on a window lifts whatever became of it: the
+	// window may be hidden by then, and the next finger must still work.
+	void test_touch_ends_on_hidden_window()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		CHECK(fx.automation.touch(1, gui::touch_began, on(fx.btn)).ok, "touch end: a finger goes down on the button");
+		fx.btn->setVisible(false);
+		const gui::ActionResult moved = fx.automation.touch(1, gui::touch_moved, on(fx.btn));
+		const gui::ActionResult ended = fx.automation.touch(1, gui::touch_ended, on(fx.btn));
+		if (!CHECK(moved.ok && ended.ok, "touch end: it moves and lifts though the button is hidden now"))
+			printf("  moved: %s; ended: %s\n", moved.error.c_str(), ended.error.c_str());
+
+		// the system let go of the first finger: a new one taps the check box
+		CHECK(fx.automation.touch(2, gui::touch_began, on(fx.check)).ok
+				&& fx.automation.touch(2, gui::touch_ended, on(fx.check)).ok && fx.check->isChecked(),
+			"touch end: the next finger taps the check box");
+
+		// a finger taken away from a hidden window is let go as well
+		fx.btn->setVisible(true);
+		CHECK(fx.automation.touch(3, gui::touch_began, on(fx.btn)).ok, "touch cancel: a finger goes down on the button");
+		fx.btn->setVisible(false);
+		CHECK(fx.automation.touch(3, gui::touch_cancelled, on(fx.btn)).ok, "touch cancel: and is taken away");
+		CHECK(fx.automation.touch(4, gui::touch_began, on(fx.check)).ok
+				&& fx.automation.touch(4, gui::touch_ended, on(fx.check)).ok && !fx.check->isChecked(),
+			"touch cancel: the next finger taps the check box again");
+
+		// a finger only goes down on a window it can reach
+		expectError(fx.automation.touch(5, gui::touch_began, on(fx.btn)), "Root.Btn is hidden",
+			"touch: a finger does not go down on a hidden window");
 	}
 
 	void test_root_window_target()
@@ -745,6 +810,8 @@ int main(int argc, char** argv)
 	test_click_ignored_fails();
 	test_click_out_of_view_fails();
 	test_scaled_host();
+	test_non_dyadic_scale();
+	test_touch_ends_on_hidden_window();
 	test_no_screen_size();
 	test_root_window_target();
 	test_keys_and_text();

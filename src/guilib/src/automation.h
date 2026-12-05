@@ -119,8 +119,10 @@ namespace gui
 		//                            scrolled or clipped out of sight
 		//   "<path> is covered by <path>"
 		//                            another window on top takes the point
-		//                            (System::getTargetWindow, as a mouse
-		//                            press goes)
+		//                            (System::getTargetWindow). A window
+		//                            holding the mouse capture takes a
+		//                            press wherever it lands; the check
+		//                            does not look at the capture.
 		// A point target is not checked. A call with an argument out of
 		// range (a mouse button, a click count, a touch phase or a pad
 		// code), or made while the renderer has no original size or
@@ -152,7 +154,9 @@ namespace gui
 		/// composing.
 		ActionResult compose(const std::string& utf8);
 		/// A finger going down, moving, lifting or taken away at the
-		/// target (System::handleTouch). id tells fingers apart.
+		/// target (System::handleTouch). id tells fingers apart. Only a
+		/// finger going down is checked: one already down moves, lifts or
+		/// is taken away at the target's point whatever became of it.
 		ActionResult touch(int id, touch_phase phase, const Target& target);
 		/// A pad's step one way, or its accept or cancel button pressed and
 		/// released.
@@ -184,8 +188,11 @@ namespace gui
 		// The checks a window target must pass for input at pt, in GUI
 		// units; a point target passes.
 		ActionResult actionable(const Target& target, const point& pt) const;
-		// The target's point in the host's units (host), checked where
-		// the system's pointer lands from there.
+		// The target's point in the host's units (host), on the host unit
+		// nearest to it, and where the system's pointer lands from there in
+		// GUI units (landed). Unchecked.
+		ActionResult hostPoint(const Target& target, point& host, point& landed) const;
+		// hostPoint, checked where the pointer lands.
 		ActionResult aim(const Target& target, point& host) const;
 
 		System& m_system;
