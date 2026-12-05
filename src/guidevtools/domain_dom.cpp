@@ -79,7 +79,9 @@ namespace
 			{ "backendNodeId", id },
 			{ "nodeType", 1 },
 			{ "nodeName", type },
-			{ "localName", lower(type) },
+			// the case kept, as in an XML document: Elements then shows
+			// <FrameWindow>, which a type selector matches, not <framewindow>
+			{ "localName", type },
 			{ "nodeValue", "" },
 			{ "attributes", attributes },
 			{ "childNodeCount", wnd.getChildren().size() },
@@ -98,7 +100,8 @@ namespace
 		return node;
 	}
 
-	// The document node, its child the root window, to depth.
+	// The document node, its child the root window, to depth. An XML
+	// document, as Chromium describes one: names are case-sensitive.
 	json documentJson(Core& core, Session& session, int depth)
 	{
 		json doc = {
@@ -108,6 +111,7 @@ namespace
 			{ "nodeName", "#document" },
 			{ "localName", "" },
 			{ "nodeValue", "" },
+			{ "xmlVersion", "1.0" },
 			{ "childNodeCount", 1 },
 		};
 		if (depth != 0)

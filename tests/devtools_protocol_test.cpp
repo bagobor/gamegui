@@ -1097,12 +1097,14 @@ namespace
 				doc.value("nodeValue", "x").empty() && doc.value("childNodeCount", 0) == 1 &&
 				at(doc, "/children").size() == 1,
 			"document: node 1, #document, one child");
+		// an XML document, as Chromium sends one: type names are case-sensitive
+		CHECK(doc.value("xmlVersion", "") == "1.0", "document: xmlVersion 1.0");
 
 		const json el = objectAt(doc, "/children/0");
 		const int rootId = a.nodeId(root);
 		const json rootAttributes = { "name", root.getName() };
 		if (!CHECK(el.value("nodeId", 0) == rootId && el.value("backendNodeId", 0) == rootId && el.value("nodeType", 0) == 1 &&
-					el.value("nodeName", "") == std::string(root.getType()) && el.value("localName", "") == "windowbase" &&
+					el.value("nodeName", "") == std::string(root.getType()) && el.value("localName", "") == "WindowBase" &&
 					el.value("nodeValue", "x").empty() && at(el, "/attributes") == rootAttributes &&
 					el.value("childNodeCount", 0) == static_cast<int>(root.getChildren().size()) &&
 					at(el, "/children").size() == root.getChildren().size(),
@@ -1119,7 +1121,9 @@ namespace
 		}
 		CHECK(shallow, "document: depth 2 stops at the root window's children, which have their counts");
 		const json frameAttributes = { "name", "Frame" };
-		CHECK(frameNode.value("nodeName", "") == "FrameWindow" && frameNode.value("localName", "") == "framewindow" &&
+		// localName keeps the case, as in an XML document: the frontend
+		// shows <FrameWindow>, which a type selector matches
+		CHECK(frameNode.value("nodeName", "") == "FrameWindow" && frameNode.value("localName", "") == "FrameWindow" &&
 				frameNode["attributes"] == frameAttributes &&
 				frameNode.value("childNodeCount", 0) == static_cast<int>(frame->getChildren().size()),
 			"document: the frame window, its name and no text (it has no Text property)");
