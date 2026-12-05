@@ -366,11 +366,19 @@ namespace gui
 	bool setPropertyText(const props::property& p, const props::object_ref& owner, const std::string& text)
 	{
 		if (p.is_read_only()) return false;
+		// space around the text is not part of a value, except a string's:
+		// props reads none in front of one
 		std::string value = text;
+		if (p.value_type != typeid(std::string))
+		{
+			const char* const space = " \t\r\n";
+			const size_t first = value.find_first_not_of(space);
+			value = first == std::string::npos ? std::string() : value.substr(first, value.find_last_not_of(space) - first + 1);
+		}
 		if (p.value_type == typeid(bool))
 		{
-			if (text == "true") value = "1";
-			else if (text == "false") value = "0";
+			if (value == "true") value = "1";
+			else if (value == "false") value = "0";
 		}
 		if (isNumberType(p.value_type))
 		{

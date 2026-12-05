@@ -286,6 +286,31 @@ namespace
 		CHECK(gui::windowProperties(*f.system.getDragContainer()).type().name() == "DragContainer", "and DragContainer");
 		CHECK(t.find(*f.system.getMenu(), "Backcolor") == t.find(*l, "Backcolor"), "a Menu reaches the base's properties through Panel");
 	}
+
+	// Text read once with no window, as a style sheet reads it at load: an
+	// enum word is checked against the property's own type.
+	void test_parse()
+	{
+		using gui::StyleValue;
+		using gui::ValueKind;
+
+		Fixture f;
+		gui::Label* l = f.make<gui::Label>("Label", "l");
+		if (!l) return;
+		gui::PropertyTable& t = gui::PropertyTable::instance();
+		StyleValue v;
+
+		const gui::PropId layout = t.find(*l, "Layout");
+		CHECK(t.parse(layout, " column\n", v) && v == StyleValue::text(ValueKind::Enum, "column"), "an enum word the property has, spaces trimmed");
+		const StyleValue kept = v;
+		CHECK(!t.parse(layout, "diagonal", v) && v == kept, "refuses a word it does not have, value untouched");
+		CHECK(t.parse(t.find(*l, "ChildAlign"), "hcenter | vcenter", v) && !t.parse(t.find(*l, "ChildAlign"), "sideways", v), "ChildAlign's words");
+		CHECK(t.parse(t.find(*l, "Formatting"), "Centred", v) && !t.parse(t.find(*l, "Formatting"), "Sideways", v), "Formatting's words");
+
+		CHECK(t.parse(t.find(*l, "Backcolor"), "1 0 0 1", v) && v == StyleValue::of(gui::Color(1.f, 0.f, 0.f, 1.f))
+			&& !t.parse(t.find(*l, "Backcolor"), "red", v), "the kinds StyleValue reads, as parseStyleValue reads them");
+		CHECK(!t.parse(gui::InvalidProp, "1", v), "an invalid id reads nothing");
+	}
 }
 
 int main(int argc, char** argv)
@@ -303,6 +328,7 @@ int main(int argc, char** argv)
 	test_style_value();
 	test_property_table();
 	test_registry_additions();
+	test_parse();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
