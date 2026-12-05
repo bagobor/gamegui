@@ -760,7 +760,10 @@ void System::makeLuaBinding(void)
 			.addProperty("selected", &Menu::getSelected)
 			.addProperty("itemCount", &Menu::getItemCount)
 			.addProperty("rowHeight", &Menu::getRowHeight)
-			.addProperty("scroll", &Menu::getScroll, &Menu::setScroll)
+			// any number: below 0 is the top, past the end the end
+			.addProperty("scroll", &Menu::getScroll, +[](Menu* menu, double first) {
+				menu->setScroll(first > 0.0 ? (first < 1e9 ? (size_t)first : (size_t)1e9) : 0);
+			})
 			.addProperty("visibleRows", &Menu::getVisibleRows)
 			.addProperty("fadein", &Menu::getFadeIn, &Menu::setFadeIn)
 			.addProperty("fadeout", &Menu::getFadeOut, &Menu::setFadeOut)

@@ -617,7 +617,7 @@ end
 | | `selected` | read-only | The index of the item the cursor or the arrows are on, -1 for none |
 | | `itemCount` | read-only | How many items there are |
 | | `rowHeight` | read-only | One item's height, margins included |
-| | `scroll` | read/write | The first item shown, in a menu whose area is shorter than its items |
+| | `scroll` | read/write | The first item shown, in a menu whose area is shorter than its items; kept between 0 and the last row |
 | | `visibleRows` | read-only | How many items the area shows |
 | | `show(point)` | method | Shows the menu at the cursor, moved up and left by the point |
 | | `hide()` | method | Hides the menu |

@@ -1033,6 +1033,13 @@ namespace
 		CHECK(menu->getSelected() == -1, "menu scroll: the gap under the last whole item selects nothing");
 		menu->setScroll(100);
 		CHECK(menu->getScroll() == 15, "menu scroll: setScroll stops at the end");
+		area.setHeight(row * 10.f);
+		menu->setArea(area);
+		CHECK(menu->getScroll() == 10, "menu scroll: a taller area shows the items above the end");
+		area.setHeight(row * 20.f);
+		menu->setArea(area);
+		CHECK(menu->getScroll() == 0, "menu scroll: an area for every item shows them from the top");
+		CHECK(!menu->onMouseWheel(-1), "menu scroll: a menu that shows every item leaves the wheel to others");
 		menu->clear();
 		CHECK(menu->getScroll() == 0, "menu scroll: clear starts over at the top");
 		menu->reset();

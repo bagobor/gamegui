@@ -53,7 +53,7 @@ namespace gui
 		/// scrolls through the rest: wheel, arrows, Home and End.
 		float		getRowHeight() const { return 2 * m_margin + m_itemHeight; }
 		/// The first item shown.
-		size_t		getScroll() const { return m_first; }
+		size_t		getScroll() const { return firstShown(); }
 		void		setScroll(size_t first);
 		/// How many items the area shows at once.
 		size_t		getVisibleRows() const;
@@ -90,5 +90,9 @@ namespace gui
 	private:
 		/// Scrolls just enough to show the selected item.
 		void showSelected();
+		/// The first item shown when scrolled to the end.
+		size_t lastScroll() const;
+		/// m_first, kept within the area as it is now.
+		size_t firstShown() const;
 	};
 }
