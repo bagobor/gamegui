@@ -1067,6 +1067,22 @@ namespace
 		menu->setArea(area);
 		CHECK(menu->getScroll() == 0, "menu scroll: an area for every item shows them from the top");
 		CHECK(!menu->onMouseWheel(-1), "menu scroll: a menu that shows every item leaves the wheel to others");
+
+		// Return chooses the item the keys selected, wherever the cursor
+		// rests: on a scroll arrow too
+		area.setHeight(row * 5.f + row * 0.5f);
+		menu->setArea(area);
+		menu->setScroll(0);
+		fx.system.getScriptSystem().ExecuteString("chosen = -1 function onMenu() local a = to_menuargs(eventArgs) "
+			"if a.mstate == EventArgs.Up then chosen = a.id gui.menu:hide() end a.handled = true end", "menu_scroll");
+		menu->addScriptEventHandler("On_MenuClicked", "onMenu()");
+		fx.mouseMove(right, corner.y + row * 4.5f);
+		fx.key(K::K_DOWN);
+		fx.key(K::K_DOWN);
+		CHECK(menu->getSelected() == 1, "menu scroll: Down selects with the cursor on the down arrow");
+		fx.key(K::K_RETURN);
+		CHECK(menu->getScroll() == 0, "menu scroll: Return on an arrow scrolls nothing");
+		CHECK(!menu->getVisible(), "menu scroll: Return on an arrow chooses the selected item");
 		menu->clear();
 		CHECK(menu->getScroll() == 0, "menu scroll: clear starts over at the top");
 		menu->reset();

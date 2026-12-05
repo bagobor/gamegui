@@ -102,5 +102,7 @@ namespace gui
 		int arrowAt(const point& pt) const;
 		/// Scrolls when the cursor is on an arrow; false when it is not.
 		bool pressArrow();
+		/// Sends On_MenuClicked for the selected item, if any.
+		bool choose(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
 	};
 }
