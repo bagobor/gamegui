@@ -1,22 +1,16 @@
 #pragma once
 // Private to guidevtools: a connection's state, what a method's handler is
-// given, the table of methods, and the DevTools' insides (Core).
-
-#include "devtools.h"
-#include "websocket_server.h"
+// given, and the table of methods. The DevTools' insides are in core.h.
 
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <map>
-#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
-#include <vector>
 
 namespace gui
 {
@@ -100,19 +94,29 @@ namespace gui::devtools
 	/// The params helpers read params checked: one of another type, or
 	/// out of range, throws kInvalidParams naming the key. A key that is
 	/// absent or null takes the fallback, or is an error where there is
-	/// none.
+	/// none. Read params through them: a json exception a handler lets
+	/// out is taken for a bug of its own, -32603.
+	///
+	/// A Command keeps the method's name and the id; params, which may be
+	/// large, it reads where they lie, so they must outlive it.
 	class Command
 	{
 	public:
-		Command(Core& c, Session& s, const std::string& name, const json& id, const json& p);
+		Command(Core& c, Session& s, std::string name, json id, const json& p);
+		Command(Core& c, Session& s, std::string name, json id, const json&& p) = delete;
 
 		Core& core;
 		Session& session;
-		const std::string& method;
+		const std::string method;
 		const json& params;
 
 		/// The domain of the method: "Log" for "Log.enable".
 		std::string domain() const;
+		/// The method's domain's events reach this connection from now on,
+		/// or no more: what every <Domain>.enable and .disable does, besides
+		/// what else it sends.
+		void enableDomain();
+		void disableDomain();
 
 		bool has(const char* key) const;
 		std::string string(const char* key) const;
@@ -125,8 +129,8 @@ namespace gui::devtools
 		/// kInvalidParams when it is not an int, and kServerError "node <id>
 		/// no longer exists" for a window since destroyed, "no node with id
 		/// <id>" for an id never handed out, and "node 1 is the document,
-		/// not a window" for the document: a method that takes the document
-		/// checks for it first. Input never goes to a Target built from
+		/// not a window" for the document (Automation::kDocumentId): a
+		/// method that takes the document checks for it first. Input never goes to a Target built from
 		/// anything else.
 		WindowBase& window(const char* key = "nodeId") const;
 		/// wnd's node id, noted as sent to this connection. The one way an
@@ -140,13 +144,16 @@ namespace gui::devtools
 	private:
 		const json* find(const char* key) const;
 
-		const json& m_id;
+		const json m_id;
 		bool m_deferred = false;
 	};
 
 	using Handler = json (*)(Command&);
 	using Methods = std::unordered_map<std::string, Handler>;
-	/// Every method gamegui answers, by its name ("Domain.method").
+	/// Every method gamegui answers, by its name ("Domain.method"). A
+	/// domain's methods go in with m[name] = handler, and take the place
+	/// of a stub of the same name whatever the order (the stubs go in
+	/// only where no handler is).
 	const Methods& methods();
 
 	/// Runs one message a connection sent: the reply to send, or null when
@@ -154,87 +161,4 @@ namespace gui::devtools
 	/// sent: a message that does not parse gets -32700, one that is not a
 	/// command -32600, an unknown method -32601.
 	json execute(Core& core, Session& session, const std::string& text);
-
-	/// The DevTools' insides. The handlers of every domain reach the GUI and
-	/// the other connections through it.
-	class Core
-	{
-	public:
-		/// A connection's commands that wait while one it sent before is
-		/// held may add up to this many bytes; more are refused at once.
-		static constexpr size_t kMaxQueuedBytes = 64u * 1024u * 1024u;
-
-		Core(System& sys, const DevToolsOptions& opts);
-		~Core();
-		Core(const Core&) = delete;
-		Core& operator=(const Core&) = delete;
-
-		System& system() { return m_system; }
-		Automation& automation() { return *m_automation; }
-		const DevToolsOptions& options() const { return m_options; }
-
-		bool start(std::string& error);
-		int port() const;
-		/// "127.0.0.1:<port>/0", or "127.0.0.1:<port>/<token>/0"
-		std::string socketAddress() const;
-		std::string frontendUrl() const;
-		std::string httpGet(const std::string& path) const;
-		void update();
-
-		int openLoopback();
-		void sendLoopback(int conn, const std::string& message);
-		std::vector<std::string> takeLoopback(int conn);
-		void closeLoopback(int conn);
-
-		/// Sends message to conn; dropped when conn is closed.
-		void send(int conn, const json& message);
-		/// Sends the event to every connection that enabled domain.
-		void emit(const std::string& domain, const std::string& method, const json& params);
-		/// The reply a handler deferred.
-		void answer(const Later& later, const json& result);
-		void answerError(const Later& later, int code, const std::string& message);
-
-		/// Starts a wait the session owns: it is dropped, done uncalled,
-		/// when the session closes. done is called once, when the wait
-		/// ends. Returns the wait's id; 0, with the reason in why and done
-		/// never called, for a wait the automation refuses (detached).
-		int wait(Session& session, const WaitCondition& cond, unsigned timeoutFrames, WaitDone done, std::string& why);
-
-		/// Lockstep, asked for by session: it holds the time until it closes
-		/// or anyone asks for real time. Lockstep that the host set before
-		/// is the host's, and stays when the session closes.
-		void setLockstep(Session& session, float step);
-		void setRealTime();
-
-		/// The highest node id handed out (Command::nodeId).
-		int highestNodeId = 0;
-		/// GameGUI.exit
-		bool exitRequested = false;
-		int exitCode = 0;
-
-	private:
-		void open(int conn);
-		void receive(int conn, std::string text);
-		void close(int conn);
-		void pump(Session& session);
-		void sendText(int conn, const std::string& text);
-		void logged(log::level level, const std::string& message);
-
-		System& m_system;
-		const DevToolsOptions m_options;
-		std::unique_ptr<Automation> m_ownAutomation;
-		Automation* m_automation = nullptr;
-		int m_logListener = 0;
-		// a connection switched the time from real to lockstep, and it
-		// has not been put back since
-		bool m_lockstepBySessions = false;
-
-		std::map<int, std::unique_ptr<Session>> m_sessions;
-		std::vector<WebSocketServer::Incoming> m_loopbackIn;
-		std::map<int, std::vector<std::string>> m_loopbackOut;
-		int m_nextLoopback = -1;
-
-		// last: stopped first, before what its httpGet reads goes
-		WebSocketServer m_server;
-	};
 }

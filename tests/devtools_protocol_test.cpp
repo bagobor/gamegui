@@ -13,6 +13,7 @@
 #include "guilib.h"
 #include "guilib/src/automation.h"
 #include "guidevtools/devtools.h"
+#include "guidevtools/core.h"
 #include "guidevtools/session.h"
 #include "guidevtools/socket_shim.h"
 #include "test_support.h"
@@ -199,7 +200,8 @@ namespace
 		CHECK(isEmptyResult(replyTo(got, 20)), "malformed: and after all that, a command still runs");
 	}
 
-	// What Chrome's frontend sends on connect (the spike's list): {} where
+	// What Chrome's frontend sends on connect (the spike's list, and
+	// Page.startScreencast from the chrome://inspect window): {} where
 	// CDP's result has no required field, -32601 where it has one and
 	// gamegui does not answer it (yet).
 	void test_connect_methods()
@@ -223,6 +225,7 @@ namespace
 			"Emulation.setFocusEmulationEnabled", "Overlay.setShowGridOverlays",
 			"Overlay.setShowFlexOverlays", "Overlay.setShowScrollSnapOverlays",
 			"Overlay.setShowContainerQueryOverlays", "Overlay.setShowIsolatedElements",
+			"Page.startScreencast",
 		};
 		const char* missing[] = {
 			// their results have required fields
@@ -589,6 +592,38 @@ namespace
 		CHECK(a.timeMode() == gui::TimeMode::Real && f.take(c).empty(), "steps: closed while held, its queue is dropped");
 	}
 
+	// An automation the host took off its system runs no steps: a command
+	// held for steps gets an error when that happens, rather than {}, and a
+	// step asked for then is refused.
+	void test_detached_automation()
+	{
+		Fixture f;
+		const int c = f.devtools.openLoopback();
+		f.send(c, R"({"id":1,"method":"GameGUI.setTimePolicy","params":{"mode":"lockstep"}})");
+		f.devtools.sendLoopback(c, R"({"id":2,"method":"GameGUI.step","params":{"frames":3}})");
+		f.devtools.sendLoopback(c, R"({"id":3,"method":"Foo.bar"})");
+		f.devtools.update();
+		CHECK(f.take(c).empty(), "detached: the step command is held");
+
+		f.system.attachAutomation(nullptr);
+		f.devtools.update();
+		std::vector<json> got = f.take(c);
+		const json held = replyTo(got, 2);
+		if (!CHECK(got.size() == 2 && isError(held, -32000) &&
+					held["error"].value("message", "") == "the automation was detached from its system before the steps ran" &&
+					isError(replyTo(got, 3), -32601),
+				"detached: the held command fails, and the next one runs"))
+			dump(got);
+
+		got = f.send(c, R"({"id":4,"method":"GameGUI.step","params":{"frames":1}})");
+		const json refused = replyTo(got, 4);
+		CHECK(got.size() == 1 && isError(refused, -32000) &&
+				refused["error"].value("message", "") == "the automation is detached from its system: no steps run",
+			"detached: a step asked for now is refused");
+		CHECK(isError(replyTo(f.send(c, R"({"id":5,"method":"GameGUI.step","params":{"frames":0}})"), 5), -32000),
+			"detached: 0 frames too");
+	}
+
 	// A wait that holds replies {}.
 	void test_wait_for_holds()
 	{
@@ -838,8 +873,9 @@ namespace
 			"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
 		if (!CHECK(ws.connectTo(port) && ws.sendAll(upgrade), "server: the upgrade goes out"))
 			return;
-		while (ws.buffer.find("\r\n\r\n") == std::string::npos)
-			if (!ws.readFor(5000))
+		const auto upgrading = std::chrono::steady_clock::now();
+		while (ws.buffer.find("\r\n\r\n") == std::string::npos && std::chrono::steady_clock::now() - upgrading < std::chrono::seconds(5))
+			if (!ws.readFor(100))
 				break;
 		const size_t end = ws.buffer.find("\r\n\r\n");
 		if (!CHECK(end != std::string::npos && ws.buffer.compare(0, 12, "HTTP/1.1 101") == 0, "server: the upgrade is taken"))
@@ -901,6 +937,7 @@ int main(int argc, char** argv)
 	test_disconnect_restores_real_time();
 	test_two_connections_independent();
 	test_steps_block_own_queue();
+	test_detached_automation();
 	test_wait_for_holds();
 	test_queue_limit();
 	test_invalid_utf8_reply();

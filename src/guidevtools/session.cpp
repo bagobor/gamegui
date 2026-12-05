@@ -1,5 +1,7 @@
 #include "session.h"
 
+#include "core.h"
+
 #include "guilib/src/selector.h"
 
 #include <climits>
@@ -66,13 +68,13 @@ namespace
 	// connection from now on, or no more.
 	json enableDomain(Command& cmd)
 	{
-		cmd.session.domains.insert(cmd.domain());
+		cmd.enableDomain();
 		return json::object();
 	}
 
 	json disableDomain(Command& cmd)
 	{
-		cmd.session.domains.erase(cmd.domain());
+		cmd.disableDomain();
 		return json::object();
 	}
 
@@ -92,7 +94,11 @@ namespace
 	// GameGUI.step {frames}: {} once the frames ran (Core::pump holds it)
 	json step(Command& cmd)
 	{
-		cmd.core.automation().step(static_cast<unsigned>(cmd.integer("frames", 0, UINT_MAX)));
+		const unsigned frames = static_cast<unsigned>(cmd.integer("frames", 0, UINT_MAX));
+		// a detached automation would take the steps and never run them
+		if (!cmd.core.attached())
+			throw ProtocolError{ kServerError, "the automation is detached from its system: no steps run" };
+		cmd.core.automation().step(frames);
 		return json::object();
 	}
 
@@ -147,8 +153,15 @@ namespace
 	{
 		Methods m;
 
-		// What Chrome's frontend calls on connect, whose results have no
-		// required field. Those whose results have one (Page.getResourceTree,
+		// Each domain's methods: m[name] = handler. They may come before
+		// or after the stubs below, which go in only where no handler is.
+		m["GameGUI.setTimePolicy"] = &setTimePolicy;
+		m["GameGUI.step"] = &step;
+		m["GameGUI.waitFor"] = &waitFor;
+
+		// What Chrome's frontend calls on connect (and the chrome://inspect
+		// window, Page.startScreencast), whose results have no required
+		// field. Those whose results have one (Page.getResourceTree,
 		// Debugger.enable, Runtime.getIsolateId,
 		// DOM.pushNodesByBackendIdsToFrontend, CSS.takeComputedStyleUpdates,
 		// Page.addScriptToEvaluateOnNewDocument and others) are not here:
@@ -168,10 +181,10 @@ namespace
 			"Target.setAutoAttach", "Target.setDiscoverTargets", "Target.setRemoteLocations",
 			"Runtime.addBinding", "Runtime.runIfWaitingForDebugger",
 			"CSS.trackComputedStyleUpdates",
-			"Page.setAdBlockingEnabled",
+			"Page.setAdBlockingEnabled", "Page.startScreencast",
 		};
 		for (const char* name : kEmpty)
-			m[name] = &answerEmpty;
+			m.emplace(name, &answerEmpty);
 
 		// the domains whose enable the frontend calls (Debugger's has a
 		// required result field), with their disable
@@ -181,13 +194,9 @@ namespace
 		};
 		for (const char* domain : kDomains)
 		{
-			m[std::string(domain) + ".enable"] = &enableDomain;
-			m[std::string(domain) + ".disable"] = &disableDomain;
+			m.emplace(std::string(domain) + ".enable", &enableDomain);
+			m.emplace(std::string(domain) + ".disable", &disableDomain);
 		}
-
-		m["GameGUI.setTimePolicy"] = &setTimePolicy;
-		m["GameGUI.step"] = &step;
-		m["GameGUI.waitFor"] = &waitFor;
 		return m;
 	}
 }
@@ -239,7 +248,8 @@ json execute(Core& core, Session& session, const std::string& text)
 	}
 	catch (const json::exception& e)
 	{
-		return errorReply(*id, kInvalidParams, e.what());
+		// the params helpers throw ProtocolError: this is the handler's bug
+		return errorReply(*id, kInternalError, e.what());
 	}
 	catch (const std::exception& e)
 	{
@@ -247,18 +257,28 @@ json execute(Core& core, Session& session, const std::string& text)
 	}
 }
 
-Command::Command(Core& c, Session& s, const std::string& name, const json& id, const json& p)
+Command::Command(Core& c, Session& s, std::string name, json id, const json& p)
 	: core(c)
 	, session(s)
-	, method(name)
+	, method(std::move(name))
 	, params(p)
-	, m_id(id)
+	, m_id(std::move(id))
 {
 }
 
 std::string Command::domain() const
 {
 	return method.substr(0, method.find('.'));
+}
+
+void Command::enableDomain()
+{
+	session.domains.insert(domain());
+}
+
+void Command::disableDomain()
+{
+	session.domains.erase(domain());
 }
 
 const json* Command::find(const char* key) const
@@ -320,10 +340,10 @@ WindowBase& Command::window(const char* key) const
 {
 	const long long id = integer(key, INT_MIN, INT_MAX);
 	if (id == Automation::kDocumentId)
-		throw ProtocolError{ kServerError, "node 1 is the document, not a window" };
+		throw ProtocolError{ kServerError, "node " + std::to_string(id) + " is the document, not a window" };
 	if (WindowBase* wnd = core.automation().window(static_cast<int>(id)))
 		return *wnd;
-	if (id > Automation::kDocumentId && id <= core.highestNodeId)
+	if (id > Automation::kDocumentId && id <= core.highestNodeId())
 		throw ProtocolError{ kServerError, "node " + std::to_string(id) + " no longer exists" };
 	throw ProtocolError{ kServerError, "no node with id " + std::to_string(id) };
 }
@@ -334,8 +354,7 @@ int Command::nodeId(WindowBase& wnd)
 	if (id > 0)
 	{
 		session.nodesSent.insert(id);
-		if (id > core.highestNodeId)
-			core.highestNodeId = id;
+		core.noteNodeId(id);
 	}
 	return id;
 }

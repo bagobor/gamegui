@@ -1,6 +1,6 @@
 #include "devtools.h"
 
-#include "session.h"
+#include "core.h"
 
 #include "guilib/src/system.h"
 
@@ -67,6 +67,31 @@ Core::~Core()
 	while (!m_sessions.empty())
 		close(m_sessions.begin()->first);
 	m_automation->removeLogListener(m_logListener);
+}
+
+bool Core::attached() const
+{
+	return m_system.automation() == m_automation;
+}
+
+void Core::noteNodeId(int id)
+{
+	if (id > m_highestNodeId)
+		m_highestNodeId = id;
+}
+
+void Core::requestExit(int code)
+{
+	m_exitRequested = true;
+	m_exitCode = code;
+}
+
+bool Core::exitRequested(int& code) const
+{
+	if (!m_exitRequested)
+		return false;
+	code = m_exitCode;
+	return true;
 }
 
 bool Core::start(std::string& error)
@@ -178,13 +203,16 @@ void Core::pump(Session& session)
 {
 	if (session.blocked)
 	{
-		// the steps a detached automation was asked for never run
-		const bool attached = m_system.automation() == m_automation;
-		if (attached && m_automation->stepsRun() < session.stepsTarget)
+		const bool detached = !attached();
+		if (!detached && m_automation->stepsRun() < session.stepsTarget)
 			return;
 		session.blocked = false;
 		json held = std::move(session.held);
 		session.held = json();
+		// the steps a detached automation was asked for never run: the
+		// command did not do what it said
+		if (detached && held.is_object() && held.contains("result"))
+			held = errorReply(held["id"], kServerError, "the automation was detached from its system before the steps ran");
 		if (!held.is_null())
 			send(session.conn, held);
 	}
@@ -411,10 +439,7 @@ void DevTools::update()
 
 bool DevTools::exitRequested(int& code) const
 {
-	if (!m_core->exitRequested)
-		return false;
-	code = m_core->exitCode;
-	return true;
+	return m_core->exitRequested(code);
 }
 
 Automation& DevTools::automation()
