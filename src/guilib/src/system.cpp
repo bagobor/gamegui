@@ -98,6 +98,17 @@ System::~System(void)
 	m_menuWindow.reset();
 }
 
+void System::setMouseHover(WindowBase* wnd, bool on)
+{
+	if (!wnd) return;
+	if (!wnd->ownsHover())
+		wnd->setStateBits(State::Hovered, on);
+	if (on)
+		wnd->onMouseEnter();
+	else
+		wnd->onMouseLeave();
+}
+
 void System::onWindowDestroyed(WindowBase* wnd)
 {
 	if (!wnd) return;
@@ -424,9 +435,7 @@ bool System::handleMouseMove(int x, int y)
 				hideTooltip(m_containsMouse);
 
 				// a control that draws a hovered look sets the bit itself
-				if(!m_containsMouse->ownsHover())
-					m_containsMouse->setStateBits(State::Hovered, false);
-				m_containsMouse->onMouseLeave();
+				setMouseHover(m_containsMouse, false);
 			}
 			
 			m_containsMouse = mouseWnd;
@@ -440,11 +449,7 @@ bool System::handleMouseMove(int x, int y)
 				}
 				// a disabled window shows its tooltip and no hover
 				if (m_containsMouse->isEnabled())
-				{
-					if(!m_containsMouse->ownsHover())
-						m_containsMouse->setStateBits(State::Hovered, true);
-					m_containsMouse->onMouseEnter();
-				}
+					setMouseHover(m_containsMouse, true);
 			}
 		}
 

@@ -12,6 +12,7 @@
 #include "src/tooltip.h"
 #include "test_support.h"
 
+#include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -107,6 +108,39 @@ namespace
 		CHECK(StyleValue::of(1.f) != StyleValue::of(1) && StyleValue::of(1.f) == StyleValue::of(1.f), "equal means the same kind and the same value");
 		CHECK(StyleValue::text(ValueKind::Font, "Default") != StyleValue::text(ValueKind::String, "Default"), "text of two kinds differs");
 		CHECK(sizeof(StyleValue) <= 24, "stays small");
+	}
+
+	// a text no value holds any more leaves the pool: an animation through
+	// many strings does not keep each one for the life of the program
+	void test_text_pool()
+	{
+		using gui::StyleValue;
+		using gui::ValueKind;
+		const size_t before = gui::styleTextCount();
+		{
+			const StyleValue kept = StyleValue::text(ValueKind::String, "pool-kept");
+			CHECK(gui::styleTextCount() == before + 1, "a new text is held");
+			for (int i = 0; i < 1000; ++i)
+			{
+				const StyleValue passing = StyleValue::text(ValueKind::String, "pool-" + std::to_string(i));
+				if (passing.asText() != "pool-" + std::to_string(i))
+					CHECK(false, "a value reads its own text");
+			}
+			CHECK(gui::styleTextCount() == before + 1, "texts made and dropped are not kept");
+
+			StyleValue copy = kept;
+			StyleValue moved = StyleValue::text(ValueKind::String, "pool-moved");
+			StyleValue target = std::move(moved);
+			CHECK(copy == kept && copy.asText() == "pool-kept" && target.asText() == "pool-moved", "copies and moves keep their text");
+			copy = StyleValue::of(2.f);
+			CHECK(kept.asText() == "pool-kept" && gui::styleTextCount() == before + 2, "overwriting a copy leaves the text with the other");
+			target = kept;
+			CHECK(gui::styleTextCount() == before + 1 && target == kept, "assigning drops the text the value held");
+			const StyleValue again = StyleValue::text(ValueKind::String, "pool-again");
+			CHECK(again.asText() == "pool-again" && kept.asText() == "pool-kept", "a freed place takes a new text");
+		}
+		CHECK(gui::styleTextCount() == before, "all gone when no value holds them");
+		CHECK(StyleValue::text(ValueKind::String, "").asText().empty() && gui::styleTextCount() == before, "the empty text is not counted");
 	}
 
 	struct Fixture
@@ -311,6 +345,56 @@ namespace
 			&& !t.parse(t.find(*l, "Backcolor"), "red", v), "the kinds StyleValue reads, as parseStyleValue reads them");
 		CHECK(!t.parse(gui::InvalidProp, "1", v), "an invalid id reads nothing");
 	}
+	// numbers in style and property text have a '.' point whatever the C
+	// locale of the program is; an int out of range is refused
+	void test_number_text()
+	{
+		using gui::StyleValue;
+		using gui::ValueKind;
+
+		StyleValue v;
+		CHECK(!gui::parseStyleValue(ValueKind::Int, "3000000000", v) && !gui::parseStyleValue(ValueKind::Int, "-3000000000", v)
+			&& !gui::parseStyleValue(ValueKind::Int, "99999999999999999999", v), "an int past 32 bits is refused");
+		CHECK(gui::parseStyleValue(ValueKind::Int, "2147483647", v) && v.asInt() == 2147483647, "the largest int is read");
+
+		const char* comma[] = { "de_DE.UTF-8", "de_DE", "fr_FR.UTF-8", "ru_RU.UTF-8", "German" };
+		bool set = false;
+		for (const char* name : comma)
+			if (std::setlocale(LC_NUMERIC, name) && *std::localeconv()->decimal_point == ',')
+			{
+				set = true;
+				break;
+			}
+		if (!set)
+		{
+			std::setlocale(LC_NUMERIC, "C");
+			printf("no locale with a decimal comma: number text checks skipped\n");
+			return;
+		}
+		CHECK(gui::parseStyleValue(ValueKind::Float, "0.5", v) && v.asFloat() == 0.5f, "a comma locale: a float with a point");
+		CHECK(!gui::parseStyleValue(ValueKind::Float, "0,5", v), "and not with a comma");
+		CHECK(gui::parseStyleValue(ValueKind::Point, "1.5 2.25", v) && v.asPoint() == gui::point(1.5f, 2.25f), "a point's numbers");
+		CHECK(gui::parseStyleValue(ValueKind::Color, "0.5 0.25 1 1", v) && sameColor(v.asColor(), 0.5f, 0.25f, 1.f, 1.f), "a colour's");
+		CHECK(gui::formatStyleValue(StyleValue::of(0.5f)) == "0.5" && gui::formatStyleValue(StyleValue::of(gui::point(1.5f, 2.f))) == "1.5 2",
+			"written with a point too");
+
+		Fixture f;
+		gui::Label* l = f.make<gui::Label>("Label", "l");
+		if (l)
+		{
+			gui::PropertyTable& t = gui::PropertyTable::instance();
+			const gui::PropId width = t.find(*l, "TextOutlineWidth");
+			CHECK(t.parse(width, "1.5", v) && v.asFloat() == 1.5f, "the table reads a float with a point");
+			const props::object_ref owner = gui::windowProperties(*l);
+			const props::property* p = t.entry(width).prop;
+			if (CHECK(p != nullptr, "finds the property"))
+			{
+				CHECK(gui::setPropertyText(*p, owner, "2.5") && l->getTextOutlineWidth() == 2.5f, "a property set from text with a point");
+				CHECK(gui::propertyText(*p, owner) == "2.5", "and read back with one");
+			}
+		}
+		std::setlocale(LC_NUMERIC, "C");
+	}
 }
 
 int main(int argc, char** argv)
@@ -326,9 +410,11 @@ int main(int argc, char** argv)
 		g_root += '/';
 
 	test_style_value();
+	test_text_pool();
 	test_property_table();
 	test_registry_additions();
 	test_parse();
+	test_number_text();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

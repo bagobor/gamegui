@@ -378,6 +378,12 @@ namespace gui
 		/// a host with an on-screen keyboard shows it then.
 		bool			wantsTextInput() const;
 		WindowBase*	getCaptureWindow() const { return m_captureWindow; }
+		/// The window the cursor is on, if any.
+		WindowBase*	getMouseWindow() const { return m_containsMouse; }
+		/// Tells `wnd` the cursor came onto it (on) or left it: sets its
+		/// Hovered bit, unless the control keeps that bit itself, and calls
+		/// its handler.
+		void		setMouseHover(WindowBase* wnd, bool on);
 		bool			queryInputFocus(WindowBase* wnd);
 		void			queryCaptureInput(WindowBase* wnd);
 

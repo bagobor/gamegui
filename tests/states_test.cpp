@@ -286,6 +286,67 @@ namespace
 		p->setStateBits(State::User4, false);
 	}
 
+	// enabling changes what the cursor is on: a window disabled under it
+	// leaves hover, and one enabled again under it is hovered once more;
+	// Disabled is set on every window that takes no input, the ones inside a
+	// disabled window too
+	void test_enable()
+	{
+		Fixture f;
+		gui::Button* b = f.make<gui::Button>("Button", "b", gui::Rect(100.f, 100.f, 200.f, 140.f));
+		gui::Panel* p = f.make<gui::Panel>("Panel", "p", gui::Rect(300.f, 100.f, 500.f, 300.f));
+		if (!b || !p) return;
+		f.frame();
+
+		f.system.handle_event(mouseMove(150.f, 120.f));
+		CHECK(b->getState() == gui::Button::Hovered && b->hasState(State::Hovered), "move in: hovered");
+		b->setEnabled(false);
+		CHECK(b->getState() == gui::Button::Normal && !b->hasState(State::Hovered) && b->hasState(State::Disabled),
+			"disabled under the cursor: hovered no more");
+		b->setEnabled(true);
+		CHECK(b->getState() == gui::Button::Hovered && b->hasState(State::Hovered) && !b->hasState(State::Disabled),
+			"enabled again under the cursor: hovered");
+
+		f.system.handle_event(mouseMove(350.f, 150.f));
+		CHECK(p->hasState(State::Hovered) && !b->hasState(State::Hovered), "a plain window under the cursor is hovered");
+		p->setEnabled(false);
+		CHECK(!p->hasState(State::Hovered) && p->hasState(State::Disabled), "disabled, it is hovered no more");
+		p->setEnabled(true);
+		CHECK(p->hasState(State::Hovered), "enabled, it is hovered again");
+
+		gui::Button* inner = dynamic_cast<gui::Button*>(f.system.createWindow(p, "inner", "Button"));
+		if (!CHECK(inner != nullptr, "makes a button inside the panel"))
+			return;
+		inner->setArea(gui::Rect(10.f, 10.f, 100.f, 50.f));
+		f.frame();
+		f.system.handle_event(mouseMove(350.f, 130.f));
+		CHECK(inner->getState() == gui::Button::Hovered, "the button inside is hovered");
+		p->setEnabled(false);
+		CHECK(inner->hasState(State::Disabled) && !inner->isEnabled(), "a button inside a disabled panel is Disabled");
+		CHECK(inner->getState() == gui::Button::Normal && !inner->hasState(State::Hovered), "and hovered no more");
+		gui::WindowBase* later = f.system.createWindow(p, "later", "Panel");
+		CHECK(later && later->hasState(State::Disabled), "a window put in a disabled panel is Disabled");
+		p->setEnabled(true);
+		CHECK(!inner->hasState(State::Disabled) && later && !later->hasState(State::Disabled), "enabling the panel clears the bit inside");
+		CHECK(inner->getState() == gui::Button::Hovered && inner->hasState(State::Hovered), "and the button under the cursor is hovered again");
+
+		inner->setEnabled(false);
+		p->setEnabled(false);
+		p->setEnabled(true);
+		CHECK(inner->hasState(State::Disabled), "a window disabled itself stays Disabled when its parent comes back");
+		inner->setEnabled(true);
+		CHECK(!inner->hasState(State::Disabled), "until it is enabled itself");
+
+		// a window taken out of a disabled panel takes input again
+		p->setEnabled(false);
+		if (later)
+		{
+			f.system.getRootWindow().add(later->ptr());
+			CHECK(!later->hasState(State::Disabled), "moved out of a disabled panel: not Disabled");
+		}
+		p->setEnabled(true);
+	}
+
 	void test_open()
 	{
 		Fixture f;
@@ -349,6 +410,7 @@ int main(int argc, char** argv)
 	test_button();
 	test_checkbox();
 	test_window_bits();
+	test_enable();
 	test_open();
 	test_unchanged_frame();
 
