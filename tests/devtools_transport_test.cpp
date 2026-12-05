@@ -7,25 +7,9 @@
 
 #include "guidevtools/base64.h"
 #include "guidevtools/sha1.h"
+#include "guidevtools/socket_shim.h"
 #include "guidevtools/websocket_server.h"
 #include "test_support.h"
-
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#else
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
-#endif
 
 #include <algorithm>
 #include <chrono>
@@ -33,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -42,25 +27,10 @@
 using namespace test_support;
 using gui::devtools::WebSocketServer;
 using Incoming = WebSocketServer::Incoming;
+namespace net = gui::devtools::net;
 
 namespace
 {
-#ifdef _WIN32
-	using Socket = SOCKET;
-	const Socket kNoSocket = INVALID_SOCKET;
-	const int kSendFlags = 0;
-	void closeSocket(Socket s) { closesocket(s); }
-#else
-	using Socket = int;
-	const Socket kNoSocket = -1;
-#if defined(MSG_NOSIGNAL)
-	const int kSendFlags = MSG_NOSIGNAL;
-#else
-	const int kSendFlags = 0;
-#endif
-	void closeSocket(Socket s) { close(s); }
-#endif
-
 	const int kTimeoutMs = 5000;
 	const char* kKey = "dGhlIHNhbXBsZSBub25jZQ==";
 
@@ -119,7 +89,7 @@ namespace
 	/// A blocking test client with a timeout on every read and write.
 	struct Client
 	{
-		Socket fd = kNoSocket;
+		net::Socket fd = net::kNoSocket;
 		std::string buffer;		// read and not used yet
 
 		Client() = default;
@@ -127,33 +97,18 @@ namespace
 		Client& operator=(const Client&) = delete;
 		~Client()
 		{
-			if (fd != kNoSocket)
-				closeSocket(fd);
+			if (fd != net::kNoSocket)
+				net::closeSocket(fd);
 		}
 
 		bool connectTo(int port)
 		{
 			fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-			if (fd == kNoSocket)
+			if (fd == net::kNoSocket)
 				return false;
-#ifdef _WIN32
-			DWORD ms = kTimeoutMs;
-			setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&ms), static_cast<int>(sizeof(ms)));
-			setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&ms), static_cast<int>(sizeof(ms)));
-#else
-			timeval tv{};
-			tv.tv_sec = kTimeoutMs / 1000;
-			setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, static_cast<socklen_t>(sizeof(tv)));
-			setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, static_cast<socklen_t>(sizeof(tv)));
-#if defined(SO_NOSIGPIPE)
-			int one = 1;
-			setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, static_cast<socklen_t>(sizeof(one)));
-#endif
-#endif
-			sockaddr_in addr{};
-			addr.sin_family = AF_INET;
-			addr.sin_port = htons(static_cast<uint16_t>(port));
-			addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			net::setTimeouts(fd, kTimeoutMs);
+			net::noSigPipe(fd);
+			const sockaddr_in addr = net::loopback(port);
 			return connect(fd, reinterpret_cast<const sockaddr*>(&addr), static_cast<socklen_t>(sizeof(addr))) == 0;
 		}
 
@@ -162,8 +117,7 @@ namespace
 			size_t sent = 0;
 			while (sent < data.size())
 			{
-				const size_t chunk = std::min<size_t>(data.size() - sent, 1 << 20);
-				const auto n = ::send(fd, data.data() + sent, static_cast<int>(chunk), kSendFlags);
+				const long long n = net::sendSome(fd, data.data() + sent, std::min<size_t>(data.size() - sent, 1 << 20));
 				if (n <= 0)
 					return false;
 				sent += static_cast<size_t>(n);
@@ -176,7 +130,7 @@ namespace
 		bool readMore()
 		{
 			char chunk[65536];
-			const auto n = recv(fd, chunk, static_cast<int>(sizeof(chunk)), 0);
+			const long long n = net::recvSome(fd, chunk, sizeof(chunk));
 			if (n <= 0)
 				return false;
 			buffer.append(chunk, static_cast<size_t>(n));
@@ -198,12 +152,24 @@ namespace
 			for (;;)
 			{
 				char chunk[65536];
-				const auto n = recv(fd, chunk, static_cast<int>(sizeof(chunk)), 0);
+				const long long n = net::recvSome(fd, chunk, sizeof(chunk));
 				if (n == 0)
 					return true;
 				if (n < 0)
 					return false;
 			}
+		}
+
+		/// True when the server ends the stream, or resets it, well before
+		/// the read timeout. What arrives before the end is dropped.
+		bool endsSoon()
+		{
+			const auto start = std::chrono::steady_clock::now();
+			char chunk[65536];
+			while (net::recvSome(fd, chunk, sizeof(chunk)) > 0)
+			{
+			}
+			return std::chrono::steady_clock::now() - start < std::chrono::milliseconds(kTimeoutMs / 2);
 		}
 
 		/// Reads an HTTP response head, and for anything but 101 the body up
@@ -500,6 +466,7 @@ namespace
 
 		Client bare;
 		const int conn2 = s.open(bare);
+		CHECK(conn2 > 0, "a second client opens");
 		CHECK(bare.sendAll(frame(8, "")), "close with no body sent");
 		CHECK(bare.readCloseCode() == 1005, "answered with a close with no body");
 		CHECK(s.nextIs(Incoming::Closed, conn2), "Closed");
@@ -860,13 +827,161 @@ namespace
 		Server s;
 		Client client;	// never reads
 		const int conn = s.open(client);
+		// send() counts what it queued and what the thread has not written,
+		// so it refuses after kMaxBacklog bytes however far the thread got;
+		// only what the kernel took (a few MiB) lets more through
 		const std::string mb(1 << 20, 'z');
+		const int limit = static_cast<int>(WebSocketServer::kMaxBacklog >> 20);
 		int sent = 0;
-		while (sent < 400 && s.server.send(conn, mb))
+		while (sent < 4 * limit && s.server.send(conn, mb))
 			++sent;
-		CHECK(sent < 400, "send turns false once the peer leaves too much unread");
-		CHECK(sent >= static_cast<int>(WebSocketServer::kMaxBacklog >> 20) - 8, "but not before the backlog limit");
-		CHECK(s.nextIs(Incoming::Closed, conn), "the host hears Closed");
+		CHECK(sent >= limit, "send takes kMaxBacklog bytes");
+		CHECK(sent < 2 * limit, "then turns false");
+		CHECK(!s.server.send(conn, "x"), "and stays false");
+		CHECK(s.nextIs(Incoming::Closed, conn), "the server drops the peer and the host hears Closed");
+	}
+
+	void test_pong_flood_dropped()
+	{
+		printf("pong_flood_dropped\n");
+		// a client that pings and never reads: once the kernel's buffers
+		// are full, the pongs pile up until kMaxControlBacklog
+		Server s;
+		Client client;
+		const int conn = s.open(client);
+		std::string batch;
+		for (int i = 0; i < 1000; ++i)
+			batch += frame(9, std::string(125, 'p'));
+		// 400 batches are about 50 MB of pings, far more than the kernel
+		// and the cap hold; the server's close ends the loop sooner
+		bool dropped = false;
+		for (int i = 0; i < 400 && !dropped; ++i)
+		{
+			if (!client.sendAll(batch))
+				break;
+			for (Incoming& e : s.server.poll())
+			{
+				dropped = dropped || (e.kind == Incoming::Closed && e.conn == conn);
+				s.pending.push_back(std::move(e));
+			}
+		}
+		CHECK(s.nextIs(Incoming::Closed, conn), "the server drops a peer that only pings");
+		CHECK(!s.server.send(conn, "x"), "send to it is false");
+
+		Client polite;
+		const int conn2 = s.open(polite);
+		std::string pings;
+		for (int i = 0; i < 1000; ++i)
+			pings += frame(9, std::string(125, 'q'));
+		CHECK(polite.sendAll(pings), "a client that reads its pongs pings as much");
+		int pongs = 0;
+		int opcode = 0;
+		std::string payload;
+		while (pongs < 1000 && polite.readFrame(opcode, payload) && opcode == 10)
+			++pongs;
+		CHECK(pongs == 1000, "and gets every pong");
+		CHECK(s.server.send(conn2, "open"), "and stays open");
+	}
+
+	void test_close_codes()
+	{
+		printf("close_codes\n");
+		struct Case
+		{
+			const char* name;
+			std::string body;
+			int answer;
+		};
+		const Case cases[] = {
+			{ "1000 echoed", closeBody(1000), 1000 },
+			{ "1001 echoed", closeBody(1001), 1001 },
+			{ "1003 echoed", closeBody(1003), 1003 },
+			{ "1007 echoed", closeBody(1007), 1007 },
+			{ "1014 echoed", closeBody(1014), 1014 },
+			{ "3000 echoed", closeBody(3000), 3000 },
+			{ "4999 echoed", closeBody(4999), 4999 },
+			{ "a UTF-8 reason", closeBody(1000, "ok \xe2\x82\xac"), 1000 },
+			{ "code 0", closeBody(0), 1002 },
+			{ "code 999", closeBody(999), 1002 },
+			{ "code 1004", closeBody(1004), 1002 },
+			{ "code 1005", closeBody(1005), 1002 },
+			{ "code 1006", closeBody(1006), 1002 },
+			{ "code 1015", closeBody(1015), 1002 },
+			{ "code 1016", closeBody(1016), 1002 },
+			{ "code 2999", closeBody(2999), 1002 },
+			{ "code 5000", closeBody(5000), 1002 },
+			{ "a reason that is not UTF-8", closeBody(1000, "\xff"), 1007 },
+		};
+		Server s;
+		for (const Case& c : cases)
+		{
+			Client client;
+			const int conn = s.open(client);
+			CHECK(conn > 0 && client.sendAll(frame(8, c.body)), c.name);
+			CHECK(client.readCloseCode() == c.answer, c.name);
+			CHECK(s.nextIs(Incoming::Closed, conn), c.name);
+		}
+	}
+
+	void test_head_timeout()
+	{
+		printf("head_timeout\n");
+		WebSocketServer::Options options;
+		options.headTimeoutMs = 300;
+		Server s(options);
+		// a slowloris: one byte of the head at a time, never the end
+		Client slow;
+		CHECK(slow.connectTo(s.server.port()) && slow.sendAll("GET /0 HTTP/1.1\r\nHost: "), "half a head sent");
+		const auto start = std::chrono::steady_clock::now();
+		for (int i = 0; i < 40 && slow.sendAll("x"); ++i)
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		CHECK(slow.endsSoon(), "the server closes it");
+		CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(kTimeoutMs / 2),
+			"soon after headTimeoutMs, however it trickles");
+		Client ok;
+		CHECK(s.open(ok) > 0, "a client that sends its head in time still opens");
+	}
+
+	void test_connection_cap()
+	{
+		printf("connection_cap\n");
+		Server s;
+		std::vector<std::unique_ptr<Client>> clients;
+		std::vector<int> conns;
+		for (size_t i = 0; i < WebSocketServer::kMaxConnections; ++i)
+		{
+			clients.push_back(std::make_unique<Client>());
+			conns.push_back(s.open(*clients.back()));
+		}
+		CHECK(std::find(conns.begin(), conns.end(), 0) == conns.end(), "kMaxConnections clients open");
+
+		Client extra;
+		CHECK(extra.connectTo(s.server.port()), "one more connects at the TCP level");
+		// the server may have closed it already, so the send may fail
+		static_cast<void>(extra.sendAll(upgradeRequest("/0", s.host())));
+		CHECK(extra.endsSoon(), "and the server closes it at once");
+		CHECK(s.quiet(), "without an Opened");
+
+		clients.front().reset();
+		CHECK(s.nextIs(Incoming::Closed, conns.front()), "one client leaves");
+		Client next;
+		CHECK(s.open(next) > 0, "and a new one takes its place");
+	}
+
+	void test_header_names_ignore_case()
+	{
+		printf("header_names_ignore_case\n");
+		Server s;
+		const std::string port = std::to_string(s.server.port());
+		Client client;
+		CHECK(client.connectTo(s.server.port()) && client.sendAll(
+			"GET /0 HTTP/1.1\r\nHOST: 127.0.0.1:" + port + "\r\nUPGRADE: WebSocket\r\nCONNECTION: UPGRADE\r\n"
+			"SEC-WEBSOCKET-KEY: " + std::string(kKey) + "\r\nsec-websocket-version: 13\r\n\r\n"), "upgrade sent");
+		CHECK(client.readResponse() == 101, "header names and the Upgrade tokens in any case upgrade");
+		CHECK(s.status("GET /json/list HTTP/1.1\r\nhOsT: evil.com:" + port + "\r\n\r\n") == 403,
+			"hOsT is still checked");
+		CHECK(s.status("GET /json/list HTTP/1.1\r\nHOST: 127.0.0.1:" + port + "\r\nORIGIN: http://example.com\r\n\r\n") == 403,
+			"ORIGIN is still checked");
 	}
 
 	void test_start_and_stop()
@@ -908,20 +1023,24 @@ namespace
 		CHECK(s.server.port() == port, "on that port");
 		Client again;
 		CHECK(s.open(again) > 0, "and takes connections");
+
+		// events of a run that poll() never took do not reach the next one
+		Client stale;
+		CHECK(s.open(stale) > 0, "another client opens");
+		s.server.stop();
+		CHECK(s.server.start(same, error), "starts again");
+		CHECK(s.server.poll().empty(), "with nothing left from the last run");
 	}
 }
 
 int main()
 {
 	setvbuf(stdout, nullptr, _IONBF, 0);
-#ifdef _WIN32
-	WSADATA wsa;
-	if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+	if (!net::startup())
 	{
-		printf("WSAStartup failed\n");
+		printf("cannot start the socket library\n");
 		return 1;
 	}
-#endif
 
 	test_accept_key_rfc6455();
 	test_echo_text();
@@ -945,11 +1064,14 @@ int main()
 	test_send_to_closed_or_unknown();
 	test_many_messages_in_order();
 	test_slow_reader_dropped();
+	test_pong_flood_dropped();
+	test_close_codes();
+	test_head_timeout();
+	test_connection_cap();
+	test_header_names_ignore_case();
 	test_start_and_stop();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
-#ifdef _WIN32
-	WSACleanup();
-#endif
+	net::cleanup();
 	return g_failures ? 1 : 0;
 }

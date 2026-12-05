@@ -2,27 +2,7 @@
 
 #include "base64.h"
 #include "sha1.h"
-
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
-#include <cerrno>
-#endif
+#include "socket_shim.h"
 
 #include <algorithm>
 #include <chrono>
@@ -30,7 +10,6 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
-#include <set>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -40,147 +19,14 @@ namespace gui::devtools
 
 namespace
 {
+	using namespace net;
 	using Clock = std::chrono::steady_clock;
-
-	// The few socket calls that differ between Winsock and POSIX.
-#ifdef _WIN32
-	using Socket = SOCKET;
-	using PollFd = WSAPOLLFD;
-	const Socket kNoSocket = INVALID_SOCKET;
-
-	int pollSockets(PollFd* fds, size_t count, int timeoutMs)
-	{
-		return WSAPoll(fds, static_cast<ULONG>(count), timeoutMs);
-	}
-
-	void closeSocket(Socket s)
-	{
-		closesocket(s);
-	}
-
-	int lastError()
-	{
-		return WSAGetLastError();
-	}
-
-	/// The call would block, or a signal broke it: try again later.
-	bool transient(int error)
-	{
-		return error == WSAEWOULDBLOCK || error == WSAEINTR;
-	}
-
-	bool setNonBlocking(Socket s)
-	{
-		u_long on = 1;
-		return ioctlsocket(s, static_cast<long>(FIONBIO), &on) == 0;
-	}
-
-	long long sendSome(Socket s, const char* data, size_t size)
-	{
-		return ::send(s, data, static_cast<int>(std::min<size_t>(size, INT_MAX)), 0);
-	}
-
-	long long recvSome(Socket s, char* data, size_t size)
-	{
-		return ::recv(s, data, static_cast<int>(std::min<size_t>(size, INT_MAX)), 0);
-	}
-
-	void shutdownWrite(Socket s)
-	{
-		shutdown(s, SD_SEND);
-	}
-
-	bool setOption(Socket s, int level, int name, int value)
-	{
-		return setsockopt(s, level, name, reinterpret_cast<const char*>(&value), static_cast<int>(sizeof(value))) == 0;
-	}
-#else
-	using Socket = int;
-	using PollFd = pollfd;
-	const Socket kNoSocket = -1;
-
-	int pollSockets(PollFd* fds, size_t count, int timeoutMs)
-	{
-		return ::poll(fds, static_cast<nfds_t>(count), timeoutMs);
-	}
-
-	void closeSocket(Socket s)
-	{
-		::close(s);
-	}
-
-	int lastError()
-	{
-		return errno;
-	}
-
-	/// The call would block, or a signal broke it: try again later.
-	bool transient(int error)
-	{
-#if EAGAIN != EWOULDBLOCK
-		if (error == EWOULDBLOCK)
-			return true;
-#endif
-		return error == EAGAIN || error == EINTR;
-	}
-
-	bool setNonBlocking(Socket s)
-	{
-		const int flags = fcntl(s, F_GETFL, 0);
-		return flags >= 0 && fcntl(s, F_SETFL, flags | O_NONBLOCK) == 0;
-	}
-
-	// A write to a peer that went away fails with EPIPE instead of raising
-	// SIGPIPE, which would end the host: MSG_NOSIGNAL on Linux, the
-	// SO_NOSIGPIPE socket option (configureConnection) on Apple platforms.
-#if defined(MSG_NOSIGNAL)
-	const int kSendFlags = MSG_NOSIGNAL;
-#else
-	const int kSendFlags = 0;
-#endif
-
-	long long sendSome(Socket s, const char* data, size_t size)
-	{
-		return ::send(s, data, size, kSendFlags);
-	}
-
-	long long recvSome(Socket s, char* data, size_t size)
-	{
-		return ::recv(s, data, size, 0);
-	}
-
-	void shutdownWrite(Socket s)
-	{
-		shutdown(s, SHUT_WR);
-	}
-
-	bool setOption(Socket s, int level, int name, int value)
-	{
-		return setsockopt(s, level, name, &value, static_cast<socklen_t>(sizeof(value))) == 0;
-	}
-#endif
-
-	std::string errorText(int error)
-	{
-		return std::system_category().message(error);
-	}
-
-	sockaddr_in loopback(int port)
-	{
-		sockaddr_in addr{};
-		addr.sin_family = AF_INET;
-		addr.sin_port = htons(static_cast<uint16_t>(port));
-		addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		return addr;
-	}
 
 	bool configureConnection(Socket s)
 	{
 		if (!setNonBlocking(s))
 			return false;
-#if defined(SO_NOSIGPIPE)
-		setOption(s, SOL_SOCKET, SO_NOSIGPIPE, 1);
-#endif
+		noSigPipe(s);
 		// replies are small and come one by one: no waiting to fill a segment
 		setOption(s, IPPROTO_TCP, TCP_NODELAY, 1);
 		return true;
@@ -395,6 +241,13 @@ namespace
 		return frame;
 	}
 
+	/// A close code a peer may send (RFC 6455, section 7.4, and the codes
+	/// IANA registered since): 1000-1003, 1007-1014, 3000-4999.
+	bool validCloseCode(int code)
+	{
+		return (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1014) || (code >= 3000 && code <= 4999);
+	}
+
 	std::string closeCode(int code)
 	{
 		std::string body;
@@ -475,6 +328,8 @@ namespace
 		/// to write, from outSent on
 		std::string out;
 		size_t outSent = 0;
+		/// pong bytes queued since out was last empty
+		size_t controlQueued = 0;
 		/// a fragmented text message so far
 		std::string message;
 		bool inMessage = false;
@@ -503,9 +358,7 @@ struct WebSocketServer::Impl
 	int port = 0;
 	Socket listener = kNoSocket;
 	std::thread thread;
-#ifdef _WIN32
-	bool wsaStarted = false;
-#endif
+	bool netStarted = false;
 
 	// The server thread's own.
 	std::vector<std::unique_ptr<Connection>> connections;
@@ -518,7 +371,11 @@ struct WebSocketServer::Impl
 	std::mutex mutex;
 	Socket wakeSocket = kNoSocket;
 	bool stopping = false;
-	std::set<int> openConns;
+	/// the conns send() may use, each with the bytes it holds unsent: the
+	/// thread's backlog at its last round and what send added since
+	std::map<int, size_t> openConns;
+	/// conns send() gave up on; the thread drops them
+	std::vector<int> dropping;
 	/// framed bytes the host sent, per conn, not yet taken by the thread
 	std::map<int, std::string> outgoing;
 	std::vector<Incoming> incoming;
@@ -544,7 +401,7 @@ struct WebSocketServer::Impl
 	void finishMessage(Connection& c);
 	void closeWith(Connection& c, const std::string& body);
 	void enterClosing(Connection& c);
-	bool queueOut(Connection& c, std::string& bytes);
+	void queueOut(Connection& c, std::string& bytes);
 	void die(Connection& c);
 	void takeOutgoingLocked();
 	void pushLocked(Incoming::Kind kind, int conn, std::string text);
@@ -562,25 +419,16 @@ bool WebSocketServer::Impl::failed(std::string& error, const char* what)
 
 bool WebSocketServer::Impl::openSockets(std::string& error)
 {
-#ifdef _WIN32
-	WSADATA wsa;
-	if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+	if (!startup())
 	{
-		error = "WSAStartup failed";
+		error = "cannot start the socket library";
 		return false;
 	}
-	wsaStarted = true;
-#endif
+	netStarted = true;
 	listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 	if (listener == kNoSocket)
 		return failed(error, "cannot make a socket");
-#ifdef _WIN32
-	// Winsock's SO_REUSEADDR would let another socket take the port
-	setOption(listener, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1);
-#else
-	// listen again at once on a port whose old connections linger
-	setOption(listener, SOL_SOCKET, SO_REUSEADDR, 1);
-#endif
+	reuseListenAddress(listener);
 	sockaddr_in addr = loopback(options.port);
 	if (::bind(listener, reinterpret_cast<const sockaddr*>(&addr), static_cast<socklen_t>(sizeof(addr))) != 0)
 		return failed(error, "cannot listen");
@@ -613,11 +461,9 @@ void WebSocketServer::Impl::closeSockets()
 		closeSocket(wakeSocket);
 	wakeSocket = kNoSocket;
 	port = 0;
-#ifdef _WIN32
-	if (wsaStarted)
-		WSACleanup();
-	wsaStarted = false;
-#endif
+	if (netStarted)
+		cleanup();
+	netStarted = false;
 }
 
 void WebSocketServer::Impl::wakeLocked()
@@ -689,6 +535,12 @@ void WebSocketServer::Impl::run()
 			continue;
 		}
 
+		// A broken wake-up or listening socket would report itself on
+		// every poll and spin a core; nothing could reach the thread or
+		// connect any more. The thread ends as stop() would end it.
+		const int broken = POLLERR | POLLHUP | POLLNVAL;
+		if ((fds[0].revents & broken) || (accepting && (fds[1].revents & broken)))
+			break;
 		if (fds[0].revents & POLLIN)
 			drainWake();
 		const size_t first = accepting ? 2 : 1;
@@ -729,16 +581,21 @@ void WebSocketServer::Impl::run()
 		}
 	}
 
-	// stopping: every connection the host knows open is Closed
+	// stopping, or broken: every connection the host knows open is
+	// Closed, and nothing waits in the listener's queue for no one
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		for (const auto& c : connections)
 			leaveOpenLocked(*c, false);
+		openConns.clear();
 		outgoing.clear();
+		dropping.clear();
 	}
 	for (const auto& c : connections)
 		closeSocket(c->fd);
 	connections.clear();
+	closeSocket(listener);
+	listener = kNoSocket;
 }
 
 void WebSocketServer::Impl::acceptAll()
@@ -761,7 +618,7 @@ void WebSocketServer::Impl::acceptAll()
 			closeSocket(s);
 			continue;
 		}
-		connections.push_back(std::make_unique<Connection>(s, Clock::now() + std::chrono::milliseconds(kHeadTimeoutMs)));
+		connections.push_back(std::make_unique<Connection>(s, Clock::now() + std::chrono::milliseconds(options.headTimeoutMs)));
 	}
 }
 
@@ -779,6 +636,7 @@ void WebSocketServer::Impl::writeSome(Connection& c)
 	{
 		c.out.clear();
 		c.outSent = 0;
+		c.controlQueued = 0;
 		shrink(c.out);
 	}
 	else if (c.outSent >= kReadChunk && c.outSent >= c.backlog())
@@ -897,7 +755,7 @@ void WebSocketServer::Impl::handleHandshake(Connection& c, size_t got)
 		c.conn = nextConn;
 		nextConn = nextConn == INT_MAX ? 1 : nextConn + 1;
 	} while (openConns.count(c.conn));
-	openConns.insert(c.conn);
+	openConns.emplace(c.conn, c.backlog());
 	pushLocked(Incoming::Opened, c.conn, std::string());
 }
 
@@ -1018,16 +876,27 @@ void WebSocketServer::Impl::handleFrames(Connection& c)
 			payload[i] = static_cast<char>(data[i] ^ mask[i & 3]);
 		if (opcode == 9)
 		{
+			// a peer that pings and reads nothing is dropped
 			std::string pong = serverFrame(10, payload);
-			if (!queueOut(c, pong))
+			c.controlQueued += pong.size();
+			if (c.controlQueued > kMaxControlBacklog)
 				die(c);
+			else
+				queueOut(c, pong);
 		}
 		else if (opcode == 8)
 		{
-			if (size == 1)
+			// echo a valid code (none for an empty body); 1002 for a code
+			// a peer may not send, 1007 for a reason that is not UTF-8
+			const int code = size >= 2 ? ((payload[0] & 0xff) << 8) | (payload[1] & 0xff) : 0;
+			if (size == 0)
+				closeWith(c, std::string());
+			else if (size == 1 || !validCloseCode(code))
 				closeWith(c, closeCode(1002));
+			else if (!validUtf8(payload.substr(2)))
+				closeWith(c, closeCode(1007));
 			else
-				closeWith(c, payload.substr(0, 2));	// echo the code, if any
+				closeWith(c, payload.substr(0, 2));
 		}
 		// a pong (10) answers nothing
 	}
@@ -1071,10 +940,8 @@ void WebSocketServer::Impl::enterClosing(Connection& c)
 	c.deadline = Clock::now() + std::chrono::milliseconds(kCloseTimeoutMs);
 }
 
-bool WebSocketServer::Impl::queueOut(Connection& c, std::string& bytes)
+void WebSocketServer::Impl::queueOut(Connection& c, std::string& bytes)
 {
-	if (c.backlog() > kMaxBacklog)
-		return false;
 	if (c.out.empty())
 	{
 		c.out.swap(bytes);
@@ -1082,7 +949,6 @@ bool WebSocketServer::Impl::queueOut(Connection& c, std::string& bytes)
 	}
 	else
 		c.out += bytes;
-	return true;
 }
 
 void WebSocketServer::Impl::die(Connection& c)
@@ -1096,18 +962,31 @@ void WebSocketServer::Impl::die(Connection& c)
 
 void WebSocketServer::Impl::takeOutgoingLocked()
 {
-	std::map<int, std::string> taken;
-	taken.swap(outgoing);
-	for (auto& entry : taken)
-	{
-		Connection* c = findOpen(entry.first);
-		if (c && !queueOut(*c, entry.second))
+	// send() found these holding too much the peer has not read
+	for (int conn : dropping)
+		if (Connection* c = findOpen(conn))
 		{
-			// the peer reads nothing: drop it rather than hold its backlog
 			leaveOpenLocked(*c, false);
 			c->dead = true;
 		}
+	dropping.clear();
+
+	for (const auto& c : connections)
+	{
+		if (c->dead || !c->conn)
+			continue;
+		const auto pending = outgoing.find(c->conn);
+		if (pending != outgoing.end())
+		{
+			queueOut(*c, pending->second);
+			outgoing.erase(pending);
+		}
+		// what send() counts against kMaxBacklog from now on
+		const auto account = openConns.find(c->conn);
+		if (account != openConns.end())
+			account->second = c->backlog();
 	}
+	outgoing.clear();	// none of it has an open connection left
 }
 
 void WebSocketServer::Impl::pushLocked(Incoming::Kind kind, int conn, std::string text)
@@ -1168,9 +1047,9 @@ bool WebSocketServer::start(const Options& options, std::string& error)
 		error = "port " + std::to_string(options.port) + " is out of range";
 		return false;
 	}
-	if (options.maxMessage == 0)
+	if (options.maxMessage == 0 || options.headTimeoutMs <= 0)
 	{
-		error = "maxMessage must be at least 1";
+		error = "maxMessage and headTimeoutMs must be at least 1";
 		return false;
 	}
 	if (!validToken(options.token))
@@ -1184,10 +1063,15 @@ bool WebSocketServer::start(const Options& options, std::string& error)
 	m.acceptResumes = Clock::time_point();
 	m.readBuffer.resize(kReadChunk);
 	{
+		// a new run: nothing of the last one is left to poll
 		std::lock_guard<std::mutex> lock(m.mutex);
 		m.stopping = false;
+		m.incoming.clear();
 		m.incomingBytes = 0;
 		m.readPaused = false;
+		m.openConns.clear();
+		m.outgoing.clear();
+		m.dropping.clear();
 		if (!m.openSockets(error))
 			return false;
 	}
@@ -1235,10 +1119,41 @@ bool WebSocketServer::send(int conn, const std::string& text)
 	}
 	std::string bytes = serverFrame(1, text);	// outside the lock
 	std::lock_guard<std::mutex> lock(m.mutex);
-	if (!m.openConns.count(conn))
+	auto account = m.openConns.find(conn);
+	if (account == m.openConns.end())
 		return false;
+
+	// A peer that reads nothing is dropped, rather than held in memory:
+	// this conn past kMaxBacklog, or whichever conn holds the most when
+	// all of them together pass kMaxTotalBacklog.
+	auto drop = m.openConns.end();
+	if (account->second > kMaxBacklog)
+		drop = account;
+	else
+	{
+		size_t total = 0;
+		for (auto it = m.openConns.begin(); it != m.openConns.end(); ++it)
+		{
+			total += it->second;
+			if (drop == m.openConns.end() || it->second > drop->second)
+				drop = it;
+		}
+		if (total <= kMaxTotalBacklog)
+			drop = m.openConns.end();
+	}
+	if (drop != m.openConns.end())
+	{
+		const bool self = drop == account;
+		m.dropping.push_back(drop->first);
+		m.openConns.erase(drop);
+		m.wakeLocked();
+		if (self)
+			return false;
+	}
+
 	// the thread takes every conn's bytes at once: one wake is enough
 	const bool wake = m.outgoing.empty();
+	account->second += bytes.size();
 	std::string& queued = m.outgoing[conn];
 	if (queued.empty())
 		queued.swap(bytes);

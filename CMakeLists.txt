@@ -481,8 +481,9 @@ if(GAMEGUI_DEVTOOLS AND NOT EMSCRIPTEN)
 	target_include_directories(guidevtools
 		PUBLIC  src
 		PRIVATE src/guidevtools)
-	target_link_libraries(guidevtools PUBLIC guilib nlohmann_json::nlohmann_json)
-	target_link_libraries(guidevtools PRIVATE Threads::Threads)
+	target_link_libraries(guidevtools PUBLIC guilib)
+	# no public header of guidevtools includes nlohmann/json
+	target_link_libraries(guidevtools PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
 	if(WIN32)
 		target_link_libraries(guidevtools PRIVATE ws2_32)
 	endif()

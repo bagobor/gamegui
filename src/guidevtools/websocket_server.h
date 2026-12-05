@@ -38,15 +38,17 @@ namespace gui::devtools
 	/// 13; 431 a request head over kMaxRequestHead; 500 httpGet threw.
 	///
 	/// WebSocket: text messages, fragmented or not, ping (answered with
-	/// pong) and close (answered with close). The server closes the
-	/// connection with
+	/// pong) and close. A client's close gets a close back with the same
+	/// code, or with no body when the client's had none. The server closes
+	/// the connection with
 	/// - 1002 for a frame the client did not mask, RSV bits set, an unknown
 	///   opcode, a control frame over 125 bytes or fragmented, a
 	///   continuation with no message begun, a new message inside a
-	///   fragmented one, a 64-bit length with its top bit set, or a close
-	///   frame with a 1-byte body;
+	///   fragmented one, a 64-bit length with its top bit set, a close
+	///   frame with a 1-byte body, or a close code a peer may not send
+	///   (only 1000-1003, 1007-1014 and 3000-4999 may come);
 	/// - 1003 for a binary message;
-	/// - 1007 for a text message that is not valid UTF-8;
+	/// - 1007 for a text message or a close reason that is not valid UTF-8;
 	/// - 1009 for a message over Options::maxMessage, fragments counted
 	///   together, found from the frame header before the payload is read.
 	/// After its close frame or an HTTP response the server sends nothing
@@ -54,13 +56,21 @@ namespace gui::devtools
 	/// kCloseTimeoutMs passes, then closes the socket.
 	///
 	/// Limits against broken or hostile peers, besides maxMessage: request
-	/// heads of kMaxRequestHead bytes, sent within kHeadTimeoutMs; at most
-	/// kMaxConnections connections (more are closed as they come); a peer
-	/// that leaves over kMaxBacklog bytes unread (replies, events, pongs)
-	/// is dropped without a close frame, and the host hears Closed. While
-	/// the messages poll() has not taken add up to maxMessage bytes or
-	/// more, the server stops reading WebSocket connections, so TCP holds
-	/// the peers back until the host catches up.
+	/// heads of kMaxRequestHead bytes, sent within Options::headTimeoutMs
+	/// of connecting; at most kMaxConnections connections (more are closed
+	/// as they come). A peer that reads nothing is dropped without a close
+	/// frame, and the host hears Closed: once it holds over kMaxBacklog
+	/// bytes unsent (send() then returns false), once it holds the most and
+	/// all peers together hold over kMaxTotalBacklog, or once the pongs to
+	/// its pings pass kMaxControlBacklog while its output waits. While the
+	/// messages poll() has not taken add up to maxMessage bytes or more,
+	/// the server stops reading WebSocket connections, so TCP holds the
+	/// peers back until the host catches up. An open WebSocket may stay
+	/// idle as long as it likes: a DevTools frontend does.
+	///
+	/// Should the listening or the wake-up socket fail, the server thread
+	/// ends as stop() would end it: every open connection gets Closed and
+	/// send() returns false. stop() still has to be called.
 	///
 	/// start, stop and poll belong to one thread (the host's); send may be
 	/// called from any thread.
@@ -72,6 +82,8 @@ namespace gui::devtools
 		static constexpr int kCloseTimeoutMs = 5000;
 		static constexpr size_t kMaxConnections = 64;
 		static constexpr size_t kMaxBacklog = 64 * 1024 * 1024;
+		static constexpr size_t kMaxTotalBacklog = 256 * 1024 * 1024;
+		static constexpr size_t kMaxControlBacklog = 1024 * 1024;
 
 		struct Options
 		{
@@ -83,6 +95,8 @@ namespace gui::devtools
 			size_t maxMessage = 16777216;
 			/// the body for GET <path> (see above)
 			std::function<std::string(const std::string& path)> httpGet;
+			/// how long a new connection has for its request head
+			int headTimeoutMs = kHeadTimeoutMs;
 		};
 
 		/// What happened on a WebSocket connection. Every Opened is followed
@@ -101,8 +115,9 @@ namespace gui::devtools
 		WebSocketServer& operator=(const WebSocketServer&) = delete;
 
 		/// Binds 127.0.0.1:<port> and starts the server thread. False, with
-		/// the reason in error, when the port is taken or out of range or
-		/// the server already runs.
+		/// the reason in error, when the port is taken or out of range, an
+		/// option is out of range, or the server already runs. Events of an
+		/// earlier run that poll() did not take are dropped.
 		bool start(const Options& options, std::string& error);
 		/// The port it listens on while it runs, else 0.
 		int port() const;
@@ -110,7 +125,9 @@ namespace gui::devtools
 		/// thread. The destructor calls it.
 		void stop();
 		/// Queues text as one text message to conn. False when conn is not
-		/// an open WebSocket connection (closed, closing or never opened).
+		/// an open WebSocket connection (closed, closing or never opened),
+		/// or holds over kMaxBacklog bytes its peer has not read: then the
+		/// server drops it and poll() reports Closed.
 		bool send(int conn, const std::string& text);
 		/// Takes what arrived since the last call, in order.
 		std::vector<Incoming> poll();
