@@ -2365,6 +2365,71 @@ namespace
 		CHECK(tabs->getTabCount() == 5 && tabs->getSelectedPage() == one, "tabs: a page added later does not take the selection");
 	}
 
+	void test_tab_container_disabled_and_ctrl_tab()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::TabContainer* tabs = make<gui::TabContainer>(fx, root, "base\\tabcontainer.xml", "Tabs", 10.f, 10.f, 300.f, 200.f);
+		if (!CHECK(tabs != nullptr, "tabs2: makes one")) return;
+		gui::WindowBase* pages[4] = {};
+		const char* names[4] = { "A", "B", "C", "D" };
+		for (int i = 0; i < 4; ++i)
+			pages[i] = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", names[i], 0.f, 0.f, 10.f, 10.f);
+		if (!CHECK(pages[0] && pages[3], "tabs2: makes the pages")) return;
+		gui::Button* inA = make<gui::Button>(fx, *pages[0], "base\\button.xml", "InA", 10.f, 10.f, 80.f, 24.f);
+		if (!CHECK(inA != nullptr, "tabs2: makes a button on a page")) return;
+		ChangeCounter counter;
+		counter.watchTabs(tabs);
+
+		// B and D are disabled
+		tabs->setTabDisabled(1, true);
+		tabs->setTabDisabled(3, true);
+		CHECK(tabs->isTabDisabled(1) && !tabs->isTabDisabled(2) && !tabs->isTabDisabled(9), "tabs2: isTabDisabled");
+
+		// a click on a disabled tab does nothing
+		const float y = 10.f + tabs->getHeaderHeight() / 2.f;
+		const gui::Rect rb = tabs->getTabRect(1);
+		fx.click(10.f + rb.m_left + 4.f, y);
+		CHECK(tabs->getSelected() == 0 && counter.tabs == 0, "tabs2: a click on a disabled tab selects nothing");
+
+		// the keys step over disabled tabs
+		tabs->setInputFocus(true);
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 2, "tabs2: Right skips a disabled tab");
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 2, "tabs2: and stops before a disabled last tab");
+		fx.key(K::K_END);
+		CHECK(tabs->getSelected() == 2, "tabs2: End takes the last tab that is enabled");
+		fx.key(K::K_HOME);
+		CHECK(tabs->getSelected() == 0 && counter.tabs == 2, "tabs2: Home the first");
+
+		// Ctrl+Tab from inside a page goes round, past disabled tabs
+		inA->setInputFocus(true);
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(tabs->getSelected() == 2 && counter.tabs == 3, "tabs2: Ctrl+Tab from a page selects the next enabled tab");
+		CHECK(fx.system.getWindowWithFocus() == tabs, "tabs2: the focus leaves the hidden page for the container");
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(tabs->getSelected() == 0, "tabs2: Ctrl+Tab goes round to the first");
+		fx.chord(K::K_CONTROL, K::K_SHIFT, K::K_TAB);
+		CHECK(tabs->getSelected() == 2 && counter.tabs == 5, "tabs2: Ctrl+Shift+Tab goes back round");
+
+		// code may still select a disabled tab, and enabling one restores it
+		tabs->setSelected(3);
+		CHECK(tabs->getSelected() == 3, "tabs2: setSelected picks a disabled tab");
+		tabs->setTabDisabled(1, false);
+		fx.key(K::K_HOME);
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 1, "tabs2: an enabled tab takes keys again");
+
+		// with no tab container around it, Ctrl+Tab still moves the focus
+		gui::Button* b1 = make<gui::Button>(fx, root, "base\\button.xml", "B1", 400.f, 10.f, 80.f, 24.f);
+		gui::Button* b2 = make<gui::Button>(fx, root, "base\\button.xml", "B2", 400.f, 40.f, 80.f, 24.f);
+		if (!CHECK(b1 && b2, "tabs2: makes two buttons")) return;
+		b1->setInputFocus(true);
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(fx.system.getWindowWithFocus() != b1, "tabs2: an unused Ctrl+Tab moves the focus as Tab does");
+	}
+
 }
 
 int main(int argc, char** argv)
@@ -2400,6 +2465,7 @@ int main(int argc, char** argv)
 	test_tab_order();
 	test_radio_buttons();
 	test_tab_container();
+	test_tab_container_disabled_and_ctrl_tab();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

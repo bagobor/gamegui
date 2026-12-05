@@ -373,8 +373,9 @@ A button takes every mouse button event that reaches it, so a click on it never 
 </root>
 ```
 
-`base\tab.xml` is another `Button` template. Its `<FrameImagery>` section with `<State Type="...">`
-children is not something `Button` reads, so a button loaded from it has no background images.
+`base\tab.xml` is the button of the older tab control that `bin/data/base/common.lua` builds in
+script (`Tab.Register`): a `Button` with a grey `Backcolor`, which `Tab.Activate` turns white. New
+layouts should use a [`TabContainer`](#tabcontainer).
 
 ## ImageButton
 
@@ -944,6 +945,7 @@ and `TabPadding` on both sides. A tab shows its page's name, or the title a `<Ta
 | --- | --- | --- |
 | `Selected` | whole number | The tab shown at start, from 0. The template shows the first |
 | `TabTitle` | text, with a `page` attribute | The text on the tab of the page of that name, in place of the name. One per page |
+| `TabDisabled` | a `page` attribute, and optionally `true` or `false` as text | Disables the tab of the page of that name. One per page |
 | `Font` | font name | The font of the tabs |
 | `HeaderHeight` | number | Height of the row of tabs. The template sets `28` |
 | `TabPadding` | number | Space on each side of a tab's text. The template sets `12` |
@@ -958,10 +960,20 @@ image's own height. Any of them may be left out. The material skin has a state l
 cursor and a primary line under the selected tab; the classic skin draws tabs as buttons, the
 selected one pushed.
 
+The row eases from one look to the next as a button does: the state layer fades in and out, the
+selected tab's background and text colour cross-fade, and the indicator slides to the new tab. The
+scheme's `<Transitions>` sets how long that takes; `transition` and `easing` attributes on
+`<TabImagery>` override it, and `0` switches at once.
+
 A click on a tab selects it; a press that ends on another tab selects nothing. With the keyboard
 focus on the container (a press on a tab gives it), Left and Right select the tab before or after,
-and Home and End the first and the last. When the page that had the focus is hidden, the container
-takes the focus.
+and Home and End the first and the last. Ctrl+Tab and Ctrl+Shift+Tab select the next and the
+previous tab, going round from the last to the first, wherever in the container the focus is. A
+Ctrl+Tab that no tab container uses moves the focus as Tab does. When the page that had the focus
+is hidden, the container takes the focus.
+
+A disabled tab (`<TabDisabled>`, or `setTabDisabled` from a script) has faded text and no state
+layer, and clicks and keys pass over it. Its page stays as it was, and code can still select it.
 
 | Event | Raised when |
 | --- | --- |

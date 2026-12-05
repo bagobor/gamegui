@@ -547,6 +547,7 @@ unchecks the others of the group as well.
 | | `getPage(index)` | method | The page of a tab, from 0, or `nil` |
 | | `selectPage(name)` | method | Shows the page of that name; `false` when there is none |
 | | `getTabTitle(index)`, `setTabTitle(index, text)` | methods | The text on a tab: its title, or the page's name |
+| | `isTabDisabled(index)`, `setTabDisabled(index, bool)` | methods | Whether clicks and keys pass over a tab |
 | `Tooltip` | `fadein`, `fadeout` | read/write | Fade times of the tooltip window |
 | `DragContainer` | | | No members of its own |
 

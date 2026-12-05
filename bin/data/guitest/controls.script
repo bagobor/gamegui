@@ -312,7 +312,8 @@ lua assert(not gui:find("TestWindow5").visible, "the Text and states window did 
 # Tabs and radio buttons: the button opens the window. A radio button checks
 # itself and unchecks the others of its group; a click on a checked one keeps
 # it; the arrows move through the group. A tab shows its page and hides the
-# others; with the focus on the tabs, Right, Home and End pick a tab
+# others; with the focus on the tabs, Right, Home and End pick a tab, and
+# Ctrl+Tab does from anywhere in the container. The Network tab is disabled
 click TestWindow.TabsButton
 frames 2
 lua assert(gui:find("TabsWindow").visible, "the Tabs window did not open")
@@ -335,6 +336,24 @@ key HOME
 lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
 key END
 lua Gallery.expect("TabsWindow.TabStatus", "tab: Video, difficulty: Normal")
+lua assert(to_tabcontainer(gui:find("TabsWindow.Tabs")):isTabDisabled(3), "Network is not disabled")
+# Ctrl+Tab goes round past the disabled Network tab, from the page too
+keydown CONTROL
+key TAB
+keyup CONTROL
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
+click TabsWindow.Tabs.General.Hard 8 9
+keydown CONTROL
+key TAB
+keyup CONTROL
+lua Gallery.expect("TabsWindow.TabStatus", "tab: Audio, difficulty: Hard")
+keydown CONTROL
+keydown SHIFT
+key TAB
+keyup SHIFT
+keyup CONTROL
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Hard")
+click TabsWindow.Tabs.General.Normal 8 9
 lua to_tabcontainer(gui:find("TabsWindow.Tabs")).selected = 0 Gallery.tabStatus()
 lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
 click TestWindow.TabsButton

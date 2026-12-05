@@ -41,6 +41,8 @@ with the control in [Window types](window-types.md).
 
 Tab and Shift+Tab move the focus between tab stops when a window has it, and `handle_event`
 returns true for a Tab that moved it. With no focused window Tab is the game's.
+Ctrl+Tab goes to the focused window first, so a tab container around it switches tabs; when no
+window uses it, it moves the focus as Tab does.
 
 A key press also turns the [focus mark](window-types.md#keyboard-focus) on and a mouse press turns
 it off. A game played with a gamepad alone calls `System::showFocusMark(true)` once it knows.

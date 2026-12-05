@@ -687,6 +687,16 @@ bool System::handleKeyboard(EventArgs::Keys key, EventArgs::ButtonState state)
 	// a Tab that moved the focus is a key the interface used, whatever
 	// the window it arrived at makes of it
 	const WindowBase* before = m_focusWindow;
+	// Ctrl+Tab goes to the windows first (a tab container switches tabs);
+	// unused, it moves the focus as Tab does
+	if (key == EventArgs::K_TAB && (m_systemkeys & (CONTROL | RCONTROL)))
+	{
+		if (routeKey(key, state))
+			return true;
+		if (m_focusWindow && state == EventArgs::Down)
+			focusNext((m_systemkeys & (SHIFT | RSHIFT)) != 0);
+		return m_focusWindow != before;
+	}
 	proceedSystemKey(key, state);
 	const bool moved = key == EventArgs::K_TAB && m_focusWindow != before;
 	return routeKey(key, state) || moved;
