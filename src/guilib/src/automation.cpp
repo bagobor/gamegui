@@ -539,6 +539,10 @@ void Automation::setPickMode(bool on, std::function<void(WindowBase*)> hovered, 
 	if (!attached())
 		return;
 	m_picking = true;
+	// turned on again while on (another frontend's inspect mode): the
+	// next move names the window under the pointer to the new hovered,
+	// whether or not it is the one the last hovered heard of
+	m_pickHover = nullptr;
 	m_onHovered = std::move(hovered);
 	m_onPicked = std::move(picked);
 }

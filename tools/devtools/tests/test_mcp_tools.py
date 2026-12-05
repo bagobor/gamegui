@@ -133,7 +133,8 @@ class McpToolsTest(unittest.TestCase):
             ({"type": "boolean", "value": True}, "true"),
             ({"type": "boolean", "value": False}, "false"),
             ({"type": "undefined"}, "nil"),
-            ({"type": "object", "description": "table: 0x1"}, "table: 0x1"),
+            ({"type": "object", "description": "table (2 entries)"}, "table (2 entries)"),
+            ({"type": "object", "description": "Button Frame.Button"}, "Button Frame.Button"),
         ]
         for remote, text in cases:
             with self.subTest(remote=remote):

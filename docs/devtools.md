@@ -5,7 +5,8 @@ on a WebSocket on 127.0.0.1, and Chrome's own DevTools inspects the running GUI 
 would a web page:
 
 - **Elements** shows the live window tree. Windows created or destroyed while it is open come and
-  go.
+  go, and after `System::reset` (guitest's F5, or its reload when a data file changes) it reads
+  the new tree.
 - **Styles** lists every registered property of the selected window. An edit there sets the
   property.
 - **Pick and highlight:** the inspect button picks a window on the screen, and hovering a row of
@@ -59,7 +60,8 @@ if (devtools.exitRequested(code))
 `listeningLine()` is `DevTools listening on ws://127.0.0.1:<port>/0`, the line Chrome prints for
 its own debugging port. The Python client's `launch()` reads the port from it on stdout.
 `frontendUrl()` is the address to open in Chrome. `update()` runs what the clients sent: call it
-before you draw, and an edit a client makes shows in the same frame.
+before you draw, and an edit a client makes shows in the same frame. If the server's socket breaks,
+the server takes no more connections, and `update()` logs one error through the system's log.
 
 The `gui::DevTools` must not outlive the system. It drives the system's `gui::Automation` when the
 host made one, and makes its own otherwise. A host that makes its own automation makes it before

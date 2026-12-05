@@ -126,8 +126,10 @@ def set_property(ui: GameGUI, target: str, name: str, value: str) -> str:
 def evaluate(ui: GameGUI, lua: str) -> str:
     """Evaluates Luau as the GUI's console does (an expression, else a
     chunk of statements; the gui global is the GUI) and returns its value:
-    a number, a quoted string, true, false, nil, or a description such as
-    "table: 0x...". A script error fails the call with its message."""
+    a number, a quoted string, true, false, nil, or a description: "table
+    (3 entries)" for a table, "<Type> <path>" for a window ("Button
+    Frame.Button"), and Luau's own text for anything else ("function:
+    0x..."). A script error fails the call with its message."""
     value = ui.evaluate(lua)
     if value is None:
         return "nil"

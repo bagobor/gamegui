@@ -106,7 +106,8 @@ bool Core::start(std::string& error)
 	serverOptions.port = m_options.port;
 	serverOptions.token = m_options.token;
 	serverOptions.httpGet = [this](const std::string& path) { return httpGet(path); };
-	return m_server.start(serverOptions, error);
+	m_serverRunning = m_server.start(serverOptions, error);
+	return m_serverRunning;
 }
 
 int Core::port() const
@@ -179,6 +180,16 @@ void Core::update()
 			close(in.conn);
 			break;
 		}
+	}
+
+	// A server thread that ended on its own (its listening or wake-up
+	// socket broke) takes no connection any more, and the host would not
+	// know: port() still tells the old port. Said once.
+	if (m_serverRunning && !m_server.running())
+	{
+		m_serverRunning = false;
+		m_system.logEvent(log::error, "DevTools: the server on port " + std::to_string(m_server.port()) +
+			" stopped: its socket broke, and no client can connect any more");
 	}
 
 	// what the commands changed

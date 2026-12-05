@@ -120,8 +120,14 @@ namespace gui::devtools
 		/// option is out of range, or the server already runs. Events of an
 		/// earlier run that poll() did not take are dropped.
 		bool start(const Options& options, std::string& error);
-		/// The port it listens on while it runs, else 0.
+		/// The port it listens on while it runs, else 0. A thread that
+		/// ended on its own leaves it set until stop().
 		int port() const;
+		/// Whether the server thread runs: from a start() that succeeded
+		/// until stop(), or until the thread ended on its own because its
+		/// listening or wake-up socket broke. Then nobody can connect, and
+		/// the connections it had are Closed.
+		bool running() const;
 		/// Stops taking connections, writes what the host queued (send)
 		/// before the call, for kStopFlushMs at most in all, then closes
 		/// every connection and the listening socket and joins the thread.

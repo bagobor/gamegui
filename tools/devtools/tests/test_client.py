@@ -144,7 +144,7 @@ class ClientTest(unittest.TestCase):
                 self.assertEqual(result, value)
                 self.assertIs(type(result), type(value))
         self.assertEqual(self.last_call(), ("Runtime.evaluate", {"expression": "x"}))
-        table = {"type": "object", "description": "table: 0x1"}
+        table = {"type": "object", "description": "table (0 entries)"}
         self.server.results["Runtime.evaluate"] = {"result": table}
         self.assertEqual(self.ui.evaluate("{}"), table)
         self.server.results["Runtime.evaluate"] = {"result": {"type": "number", "unserializableValue": "NaN"}}

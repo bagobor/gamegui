@@ -287,8 +287,9 @@ class GameGUI:
 
     def evaluate(self, lua: str):
         """Evaluates Luau as the console does. Returns a number, string or
-        boolean as such, None for nil, and for other values (tables, windows,
-        functions) the server's RemoteObject, whose description names them.
+        boolean as such, None for nil, and for other values the server's
+        RemoteObject, whose description names them: "table (3 entries)",
+        "<Type> <path>" for a window, Luau's own text for a function.
         A script error raises GameGUIError with code -32000."""
         result = self._request("Runtime.evaluate", {"expression": lua})
         if "exceptionDetails" in result:
