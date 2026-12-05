@@ -66,6 +66,10 @@ namespace gui
 		size_t nth = 0;
 	};
 
+	/// Whether the window is visible and so is every window it is in: what
+	/// :visible tests.
+	bool isShown(const WindowBase& wnd);
+
 	/// Parses text into out. False when text is not a selector, with error
 	/// set to "column N: ..." naming the 1-based column where it went wrong:
 	/// one past the end when the text stopped short, and the opening quote

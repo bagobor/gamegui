@@ -69,6 +69,24 @@ std::vector<WindowBase*> Automation::query(const std::string& selector, WindowBa
 	return matchSelector(m_system, parsed, root ? *root : m_system.getRootWindow(), all);
 }
 
+std::string Automation::pathOf(const WindowBase& wnd) const
+{
+	const WindowBase* top = &m_system.getRootWindow();
+	std::string path = wnd.getName();
+	if (&wnd == top)
+		return path;
+	for (const WindowBase* a = wnd.getParent(); a && a != top; a = a->getParent())
+		path = a->getName() + "." + path;
+	return path;
+}
+
+Rect Automation::screenBox(const WindowBase& wnd) const
+{
+	// transformToRootCoord only reads, though it is not declared const
+	const Rect& area = wnd.getArea();
+	return Rect(const_cast<WindowBase&>(wnd).transformToRootCoord(area.getPosition()), area.getSize());
+}
+
 void Automation::addTreeListener(TreeObserver* listener)
 {
 	if (!listener || std::find(m_listeners.begin(), m_listeners.end(), listener) != m_listeners.end())

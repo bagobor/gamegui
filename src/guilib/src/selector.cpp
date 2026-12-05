@@ -287,17 +287,6 @@ namespace
 		std::string m_error;
 	};
 
-	// visible, and so is every window it is in
-	bool shown(const WindowBase& wnd)
-	{
-		for (const WindowBase* w = &wnd; w; w = w->getParent())
-		{
-			if (!w->getVisible())
-				return false;
-		}
-		return true;
-	}
-
 	bool hasProperty(WindowBase& wnd, const Selector::Property& want)
 	{
 		const props::object_ref obj = windowProperties(wnd);
@@ -312,7 +301,7 @@ namespace
 	{
 		switch (state)
 		{
-		case Selector::State::Visible: return shown(wnd);
+		case Selector::State::Visible: return isShown(wnd);
 		case Selector::State::Enabled: return wnd.isEnabled();
 		case Selector::State::Focused: return sys.getWindowWithFocus() == &wnd;
 		}
@@ -383,6 +372,16 @@ namespace
 		}
 		return false;
 	}
+}
+
+bool isShown(const WindowBase& wnd)
+{
+	for (const WindowBase* w = &wnd; w; w = w->getParent())
+	{
+		if (!w->getVisible())
+			return false;
+	}
+	return true;
 }
 
 bool parseSelector(const std::string& text, Selector& out, std::string& error)

@@ -3,13 +3,22 @@
 // reused; a destroyed window's id resolves to nothing. Tree listeners hear
 // every window joining or leaving a parent and every window destroyed. A
 // system with no automation attached calls nothing, and takes one only.
+// Input: clicks, keys, text and touches at a window or a point; a window
+// target that is hidden, disabled or under another window gets nothing and
+// an error that names it.
 // Arguments: the bin/data directory, then the tests/data directory.
 
 #include "guilib.h"
 #include "src/automation.h"
+#include "src/checkbox.h"
+#include "src/editbox.h"
+#include "src/keynames.h"
+#include "src/label.h"
+#include "src/scrollpane.h"
 #include "test_support.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -296,6 +305,316 @@ namespace
 		destroy(fx.edit);
 		CHECK(fx.system.automation() == nullptr, "detached: destroying a window after the automation went is safe");
 	}
+
+	// automation/input.xml: a panel Root at 20 20 with a button Btn that
+	// counts its clicks in Clicks and its double clicks in Doubles, an edit
+	// box, a check box, a scroll pane and a hidden frame window Cover over
+	// the button.
+	struct InputFixture
+	{
+		CollectingLog log;
+		NullDevice device;
+		gui::filesystem_ptr fs;
+		gui::Renderer renderer;
+		gui::System system;
+		gui::Automation automation;
+		gui::WindowBase* root = nullptr;
+		gui::WindowBase* btn = nullptr;
+		gui::Label* clicks = nullptr;
+		gui::Label* doubles = nullptr;
+		gui::Editbox* edit = nullptr;
+		gui::Checkbox* check = nullptr;
+		gui::ScrollPane* pane = nullptr;
+		gui::WindowBase* cover = nullptr;
+
+		InputFixture()
+			: fs(std::make_shared<TestDataFilesystem>(g_root, g_testRoot, "automation/"))
+			, renderer(device, fs)
+			, system(renderer, "default", nullptr, log)
+			, automation(system)
+		{
+			// as a host does: the pointer's positions are in GUI units
+			renderer.setOriginalSize(renderer.getViewportSize());
+			gui::event resized = {};
+			resized.type = gui::event_viewport_resize;
+			system.handle_event(resized);
+		}
+
+		~InputFixture()
+		{
+			if (!log.errors.empty())
+				CHECK(false, "no errors logged");
+		}
+
+		bool load()
+		{
+			if (!CHECK(system.loadXml("automation/input.xml") != nullptr, "loads automation/input.xml"))
+				return false;
+			root = system.find("Root");
+			btn = system.find("Root.Btn");
+			clicks = dynamic_cast<gui::Label*>(system.find("Root.Clicks"));
+			doubles = dynamic_cast<gui::Label*>(system.find("Root.Doubles"));
+			edit = dynamic_cast<gui::Editbox*>(system.find("Root.Edit"));
+			check = dynamic_cast<gui::Checkbox*>(system.find("Root.Check"));
+			pane = dynamic_cast<gui::ScrollPane*>(system.find("Root.Pane"));
+			cover = system.find("Root.Cover");
+			return CHECK(root && btn && clicks && doubles && edit && check && pane && cover,
+				"the input layout has its windows");
+		}
+	};
+
+	gui::Target on(gui::WindowBase* wnd)
+	{
+		gui::Target t;
+		t.window = wnd;
+		return t;
+	}
+
+	gui::Target on(gui::WindowBase* wnd, float dx, float dy)
+	{
+		gui::Target t = on(wnd);
+		t.hasOffset = true;
+		t.offset = gui::point(dx, dy);
+		return t;
+	}
+
+	gui::Target at(float x, float y)
+	{
+		gui::Target t;
+		t.at = gui::point(x, y);
+		return t;
+	}
+
+	bool expectError(const gui::ActionResult& result, const std::string& expected, const char* name)
+	{
+		const bool ok = CHECK(!result.ok && result.error == expected, name);
+		if (!ok)
+			printf("  ok: %s; error: %s\n", result.ok ? "yes" : "no", result.error.c_str());
+		return ok;
+	}
+
+	void test_screen_box_and_path()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		CHECK(fx.automation.screenBox(*fx.btn) == gui::Rect(30.f, 30.f, 130.f, 58.f),
+			"screen box: the button's area moved by its panel's");
+		CHECK(fx.automation.screenBox(*fx.root) == gui::Rect(20.f, 20.f, 580.f, 420.f),
+			"screen box: a window at the top keeps its area");
+		CHECK(fx.automation.pathOf(*fx.btn) == "Root.Btn", "path: names from the top down");
+		CHECK(fx.automation.pathOf(*fx.root) == "Root", "path: a window at the top is its name");
+		gui::WindowBase& top = fx.system.getRootWindow();
+		CHECK(fx.automation.pathOf(top) == top.getName(), "path: the root window is its own name");
+	}
+
+	void test_click_counts()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		const gui::ActionResult first = fx.automation.click(on(fx.btn));
+		const gui::ActionResult second = fx.automation.click(on(fx.btn));
+		CHECK(first.ok && second.ok && first.error.empty() && second.error.empty(),
+			"click counts: both clicks reach the button");
+		if (!CHECK(fx.clicks->getText() == "2", "click counts: the button counted two clicks"))
+			printf("  clicks: %s\n", fx.clicks->getText().c_str());
+		CHECK(fx.doubles->getText() == "0", "click counts: two single clicks make no double click");
+	}
+
+	void test_click_hidden_fails()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		fx.btn->setVisible(false);
+		expectError(fx.automation.click(on(fx.btn)), "Root.Btn is hidden", "click hidden: the error names the button");
+		fx.btn->setVisible(true);
+		fx.root->setVisible(false);
+		expectError(fx.automation.click(on(fx.btn)), "Root.Btn is hidden", "click hidden: a hidden panel hides its button");
+		CHECK(fx.clicks->getText() == "0", "click hidden: nothing was clicked");
+	}
+
+	void test_click_disabled_fails()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		fx.btn->setEnabled(false);
+		expectError(fx.automation.click(on(fx.btn)), "Root.Btn is disabled", "click disabled: the error names the button");
+		fx.btn->setEnabled(true);
+		fx.root->setEnabled(false);
+		expectError(fx.automation.click(on(fx.btn)), "Root.Btn is disabled",
+			"click disabled: a disabled panel disables its button");
+		CHECK(fx.clicks->getText() == "0", "click disabled: nothing was clicked");
+	}
+
+	void test_click_covered_names_cover()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		fx.cover->setVisible(true);
+		const gui::ActionResult covered = fx.automation.click(on(fx.btn));
+		if (!CHECK(!covered.ok && covered.error.compare(0, 9, "Root.Btn ") == 0
+				&& covered.error.find("covered by Root.Cover") != std::string::npos,
+				"click covered: the error names the button and the window over it"))
+			printf("  error: %s\n", covered.error.c_str());
+		CHECK(fx.clicks->getText() == "0", "click covered: nothing was clicked");
+
+		// a point is not checked: the click lands on the cover
+		const gui::ActionResult blind = fx.automation.click(at(80.f, 44.f));
+		CHECK(blind.ok && fx.clicks->getText() == "0", "click covered: a click at a point goes to what is there");
+
+		// the cover hides every part of it
+		expectError(fx.automation.click(on(fx.btn, 1.f, 1.f)), covered.error, "click covered: its corner is covered too");
+		fx.cover->setVisible(false);
+		CHECK(fx.automation.click(on(fx.btn)).ok && fx.clicks->getText() == "1", "click covered: uncovered, it clicks");
+	}
+
+	void test_click_offset()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		if (!CHECK(!fx.check->isChecked(), "click offset: the check box starts unticked")) return;
+		const gui::ActionResult result = fx.automation.click(on(fx.check, 6.f, 6.f));
+		CHECK(result.ok && fx.check->isChecked(), "click offset: a click 6 6 into the check box ticks it");
+
+		// an offset outside the window lands on another one
+		const gui::ActionResult outside = fx.automation.click(on(fx.check, 6.f, -50.f));
+		if (!CHECK(!outside.ok && outside.error.find("Root.Check is covered by ") == 0,
+				"click offset: an offset outside the window is refused"))
+			printf("  error: %s\n", outside.error.c_str());
+		CHECK(fx.check->isChecked(), "click offset: and changes nothing");
+	}
+
+	void test_keys_and_text()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		CHECK(fx.automation.click(on(fx.edit)).ok && fx.system.getWindowWithFocus() == fx.edit,
+			"keys and text: a click focuses the edit box");
+		CHECK(fx.automation.text("ab").ok, "keys and text: text is typed");
+		CHECK(fx.automation.key(gui::EventArgs::K_BACK).ok, "keys and text: a key is pressed");
+		if (!CHECK(fx.edit->getText() == "a", "keys and text: ab, then Backspace, leaves a"))
+			printf("  text: %s\n", fx.edit->getText().c_str());
+
+		// UTF-8 goes in as characters, not as bytes
+		fx.automation.text("\xC3\xA9\xF0\x9F\x98\x80");
+		if (!CHECK(fx.edit->getText() == "a\xC3\xA9\xF0\x9F\x98\x80", "keys and text: UTF-8 text is typed as characters"))
+			printf("  text: %s\n", fx.edit->getText().c_str());
+
+		// a key held down and let go: Shift+Left selects, typing replaces
+		fx.automation.keyDown(gui::EventArgs::K_SHIFT);
+		fx.automation.key(gui::EventArgs::K_LEFT);
+		fx.automation.keyUp(gui::EventArgs::K_SHIFT);
+		fx.automation.text("x");
+		if (!CHECK(fx.edit->getText() == "a\xC3\xA9x", "keys and text: Shift held over Left selects one character"))
+			printf("  text: %s\n", fx.edit->getText().c_str());
+
+		// composed text shows until it ends
+		fx.automation.compose("k");
+		CHECK(fx.edit->getText() == "a\xC3\xA9x", "keys and text: composed text is not the box's text");
+		CHECK(fx.automation.compose("").ok, "keys and text: no text ends the composing");
+	}
+
+	void test_double_click_count_2()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		const gui::ActionResult result = fx.automation.click(on(fx.btn), gui::button_left, 2);
+		if (!CHECK(result.ok && fx.doubles->getText() == "1", "double click: onMouseDouble fired once"))
+			printf("  ok: %s; doubles: %s\n", result.ok ? "yes" : "no", fx.doubles->getText().c_str());
+	}
+
+	void test_touch_scrolls()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		gui::WindowBase* page = fx.pane->getTarget();
+		if (!CHECK(page != nullptr, "touch scrolls: the pane shows its page")) return;
+		const float before = page->getArea().m_top;
+		const gui::Rect box = fx.automation.screenBox(*fx.pane);
+		const float x = box.m_left + floorf(box.getWidth() / 2);
+		const float y = box.m_top + floorf(box.getHeight() / 2);
+
+		CHECK(fx.automation.touch(0, gui::touch_began, on(fx.pane)).ok, "touch scrolls: a finger goes down on the pane");
+		for (int step = 1; step <= 10; ++step)
+			fx.automation.touch(0, gui::touch_moved, at(x, y - 10.f * static_cast<float>(step)));
+		CHECK(fx.automation.touch(0, gui::touch_ended, at(x, y - 100.f)).ok, "touch scrolls: and lifts");
+		// the first 10 units take the finger past the slop; the page follows the other 90
+		const float after = page->getArea().m_top;
+		if (!CHECK(fabsf(after - (before - 90.f)) < 0.5f, "touch scrolls: the page went up with the finger"))
+			printf("  page top: %g before, %g after\n", static_cast<double>(before), static_cast<double>(after));
+	}
+
+	void test_buttons_wheel_navigate()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+
+		// a press and a release of their own, where the pointer is
+		CHECK(fx.automation.move(on(fx.btn)).ok, "buttons: the pointer moves onto the button");
+		CHECK(fx.automation.buttonDown(gui::button_left).ok && fx.automation.buttonUp(gui::button_left).ok
+				&& fx.clicks->getText() == "1",
+			"buttons: down and up click the button");
+		expectError(fx.automation.buttonDown(3), "unknown mouse button 3", "buttons: there are three buttons");
+		expectError(fx.automation.click(on(fx.btn), gui::button_left, 3), "a click is 1 or 2 presses, not 3",
+			"buttons: a click is single or double");
+
+		// the wheel scrolls the pane under the pointer
+		gui::WindowBase* page = fx.pane->getTarget();
+		if (!CHECK(page != nullptr, "wheel: the pane shows its page")) return;
+		const float before = page->getArea().m_top;
+		fx.automation.move(on(fx.pane));
+		CHECK(fx.automation.wheel(-1).ok && page->getArea().m_top < before, "wheel: turned down, the page goes up");
+
+		// accept works the focused check box as Space does
+		fx.check->setInputFocus(true);
+		CHECK(fx.automation.navigate(gui::nav_accept).ok && fx.check->isChecked(), "navigate: accept ticks the check box");
+	}
+
+	void test_key_names()
+	{
+		gui::EventArgs::Keys key = gui::EventArgs::K_CANCEL;
+		CHECK(gui::keyFromName("RETURN", key) && key == gui::EventArgs::K_RETURN, "key names: RETURN");
+		CHECK(gui::keyFromName("PAGEDOWN", key) && key == gui::EventArgs::K_NEXT, "key names: PAGEDOWN");
+		CHECK(gui::keyFromName("a", key) && key == gui::EventArgs::K_A, "key names: a lower-case letter");
+		CHECK(gui::keyFromName("Z", key) && key == gui::EventArgs::K_Z, "key names: an upper-case letter");
+		CHECK(gui::keyFromName("7", key) && key == gui::EventArgs::K_7, "key names: a digit is its key");
+		CHECK(gui::keyFromName("13", key) && key == gui::EventArgs::K_RETURN, "key names: a decimal key code");
+
+#ifdef __APPLE__
+		const gui::EventArgs::Keys command = gui::EventArgs::K_LWIN, word = gui::EventArgs::K_MENU;
+#else
+		const gui::EventArgs::Keys command = gui::EventArgs::K_CONTROL, word = gui::EventArgs::K_CONTROL;
+#endif
+		CHECK(gui::keyFromName("COMMAND", key) && key == command, "key names: COMMAND is this platform's");
+		CHECK(gui::keyFromName("WORD", key) && key == word, "key names: WORD is this platform's");
+
+		// a system's own shortcut keys, as a browser on a Mac sets them
+		{
+			InputFixture fx;
+			fx.system.setShortcutKeys(gui::WIN, gui::MENU);
+			CHECK(gui::keyFromName("COMMAND", key, &fx.system) && key == gui::EventArgs::K_LWIN, "key names: COMMAND follows the system");
+			CHECK(gui::keyFromName("WORD", key, &fx.system) && key == gui::EventArgs::K_MENU, "key names: WORD follows the system");
+			fx.system.setShortcutKeys(gui::CONTROL, gui::CONTROL);
+			CHECK(gui::keyFromName("COMMAND", key, &fx.system) && key == gui::EventArgs::K_CONTROL,
+				"key names: COMMAND is Control elsewhere");
+		}
+
+		const char* const bad[] = { "NOPE", "", "return", "256", "00", "-5", "1x", "ab" };
+		for (const char* name : bad)
+		{
+			key = gui::EventArgs::K_CANCEL;
+			const std::string what = std::string("key names: '") + name + "' is no key";
+			CHECK(!gui::keyFromName(name, key) && key == gui::EventArgs::K_CANCEL, what.c_str());
+		}
+	}
 }
 
 int main(int argc, char** argv)
@@ -321,6 +640,17 @@ int main(int argc, char** argv)
 	test_second_automation_stays_detached();
 	test_detaching_forgets_ids();
 	test_detached_system_calls_nothing();
+	test_screen_box_and_path();
+	test_click_counts();
+	test_click_hidden_fails();
+	test_click_disabled_fails();
+	test_click_covered_names_cover();
+	test_click_offset();
+	test_keys_and_text();
+	test_double_click_count_2();
+	test_touch_scrolls();
+	test_buttons_wheel_navigate();
+	test_key_names();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

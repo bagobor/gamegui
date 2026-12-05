@@ -1,5 +1,8 @@
 #pragma once
 
+#include "rect.h"
+#include "system.h"	// EventArgs, touch_phase, nav_code, button_left
+
 #include <cstddef>
 #include <string>
 #include <unordered_map>
@@ -7,8 +10,26 @@
 
 namespace gui
 {
-	class System;
 	class WindowBase;
+
+	/// What an input call did: ok, or refused with the reason.
+	struct ActionResult
+	{
+		bool ok = true;
+		std::string error;
+	};
+
+	/// Where input goes: a window, or a point in GUI units from the top
+	/// left of the screen (at) when window is null. A window target is the
+	/// middle of its screenBox(), each half size rounded down, or offset
+	/// from its top left corner when hasOffset is set.
+	struct Target
+	{
+		WindowBase* window = nullptr;
+		point at;
+		bool hasOffset = false;
+		point offset;
+	};
 
 	/// Told when a window joins or leaves a parent, or is destroyed.
 	class TreeObserver
@@ -68,6 +89,62 @@ namespace gui
 		/// parses clears it.
 		std::vector<WindowBase*> query(const std::string& selector, WindowBase* root, bool all, std::string& error);
 
+		/// The window's path as System::find takes it: the names from the
+		/// window at the top (a child of the root window) down to it,
+		/// joined by dots, as in "Root.Btn". The root window's path is its
+		/// own name.
+		std::string pathOf(const WindowBase& wnd) const;
+		/// The window's area in GUI units from the top left of the screen.
+		Rect screenBox(const WindowBase& wnd) const;
+
+		// Input, sent through System::handle_event as a host sends it. A
+		// window target is checked first: it must be in the root window's
+		// tree and visible, as must every window it is in; enabled; and the
+		// window a mouse press at the point would go to
+		// (System::getTargetWindow) must be it or one inside it. If not,
+		// nothing is sent and the result says why: "<path> is hidden",
+		// "<path> is disabled", "<path> is covered by <path of the window
+		// there>", or "<path> is not under the point <x> <y>" with no
+		// window there. A point target is not checked. The pointer goes to
+		// whole units, as a host's mouse does, and the check looks there.
+		// Positions go into the events unscaled: GUI units are the units a
+		// host's events use while the renderer's original size equals its
+		// viewport, as the hosts here set them. A call with an argument out
+		// of range (a mouse button, a click count, a touch phase or a pad
+		// code) is refused and sends nothing.
+
+		/// Moves the pointer to the target.
+		ActionResult move(const Target& target);
+		/// Moves the pointer to the target and presses and releases button
+		/// (button_left, button_middle or button_right) there. count 2 is
+		/// a double click as a host that reports its own sends it: press,
+		/// release, mouse_dbclick, release.
+		ActionResult click(const Target& target, int button = button_left, int count = 1);
+		/// A mouse button going down, or up, where the pointer is.
+		ActionResult buttonDown(int button);
+		ActionResult buttonUp(int button);
+		/// The wheel turning where the pointer is: delta as mouse_wheel
+		/// takes it, below 0 to scroll down.
+		ActionResult wheel(int delta);
+		/// A key pressed and released.
+		ActionResult key(EventArgs::Keys k);
+		/// A key going down, or up: a modifier held across other input.
+		ActionResult keyDown(EventArgs::Keys k);
+		ActionResult keyUp(EventArgs::Keys k);
+		/// Types text, one event_char per character. A byte that is not
+		/// UTF-8 types U+FFFD.
+		ActionResult text(const std::string& utf8);
+		/// Text an input method is composing at the caret, replacing what
+		/// it composed before (System::handleComposition); empty ends the
+		/// composing.
+		ActionResult compose(const std::string& utf8);
+		/// A finger going down, moving, lifting or taken away at the
+		/// target (System::handleTouch). id tells fingers apart.
+		ActionResult touch(int id, touch_phase phase, const Target& target);
+		/// A pad's step one way, or its accept or cancel button pressed and
+		/// released.
+		ActionResult navigate(nav_code code);
+
 		/// listener hears every hook until removed. Adding one twice adds
 		/// it once; either call may come from inside a hook.
 		void addTreeListener(TreeObserver* listener);
@@ -88,6 +165,12 @@ namespace gui
 		void detached();
 
 		template <class Call> void notify(Call call);
+
+		// Where a target points, before the pointer is put on whole units.
+		point targetPoint(const Target& target) const;
+		// The checks a window target must pass for input at pt; a point
+		// target passes.
+		ActionResult actionable(const Target& target, const point& pt) const;
 
 		System& m_system;
 
