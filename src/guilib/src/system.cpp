@@ -979,6 +979,119 @@ bool System::wantsTextInput() const
 	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->wantsTextInput();
 }
 
+bool System::getTextInputState(TextInputState& out)
+{
+	out = TextInputState();
+	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->getTextInputState(out);
+}
+
+bool System::replaceTextInput(size_t start, size_t end, const std::string& text)
+{
+	if (!m_focusWindow || !m_focusWindow->isEnabled())
+		return false;
+	return m_focusWindow->replaceTextInput(start, end, UTF8ToUTF16(text));
+}
+
+bool System::setTextInputSelection(size_t anchor, size_t caret)
+{
+	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->setTextInputSelection(anchor, caret);
+}
+
+namespace
+{
+	struct AreaWalk
+	{
+		std::vector<System::TextInputArea>& out;
+		std::vector<WindowBase*> boxes;	// the window of each box entry in out
+		WindowBase* focus;
+
+		bool inside(const WindowBase* wnd, const WindowBase* box) const
+		{
+			for (; wnd; wnd = wnd->getParent())
+				if (wnd == box)
+					return true;
+			return false;
+		}
+
+		// draw order, which is also tap order: a later window takes taps
+		// over an earlier one (GetTargetWindow)
+		void visit(WindowBase& wnd, const Rect& clip, bool enabled, bool top)
+		{
+			if (!wnd.getVisible() || wnd.getIgnoreInputEvents())
+				return;
+			enabled = enabled && wnd.getEnabled();
+			const Rect area = wnd.getArea();
+			const Rect onScreen(wnd.transformToRootCoord(area.getPosition()), area.getSize());
+			const Rect shown = onScreen.getIntersection(clip);
+			if (shown.getWidth() <= 0.f || shown.getHeight() <= 0.f)
+				return;
+			TextInputState kind;
+			if (enabled && wnd.wantsTextInput() && wnd.getTextInputKind(kind))
+			{
+				System::TextInputArea a;
+				a.rect = shown;
+				a.multiLine = kind.multiLine;
+				a.numeric = kind.numeric;
+				a.password = kind.password;
+				a.focused = &wnd == focus;
+				out.push_back(a);
+				boxes.push_back(&wnd);
+			}
+			else if (!top)
+			{
+				// what this window hides of the boxes before it; a part of
+				// a box (its scroll bar) leaves the tap to the box
+				const size_t count = boxes.size();
+				for (size_t i = 0; i < count; ++i)
+				{
+					if (!boxes[i] || inside(&wnd, boxes[i]))
+						continue;
+					const Rect hidden = shown.getIntersection(out[i].rect);
+					if (hidden.getWidth() <= 0.f || hidden.getHeight() <= 0.f)
+						continue;
+					System::TextInputArea c;
+					c.rect = hidden;
+					c.cover = true;
+					out.push_back(c);
+					boxes.push_back(nullptr);
+				}
+			}
+			for (const auto& child : wnd.getChildren())
+				if (child)
+					visit(*child, shown, enabled, false);
+		}
+	};
+}
+
+void System::getTextInputAreas(std::vector<TextInputArea>& out)
+{
+	out.clear();
+	WindowBase& root = getRootWindow();
+	AreaWalk walk{ out, {}, m_focusWindow };
+	walk.visit(root, Rect(point(0.f, 0.f), root.getArea().getSize()), true, true);
+}
+
+float System::revealTextInput(float visibleBottom)
+{
+	Rect caret;
+	if (!getTextInputRect(caret))
+		return 0.f;
+	// inner panes first; the caret's top stays inside each pane
+	for (WindowBase* outer = m_focusWindow->getParentConst(); outer && caret.m_bottom > visibleBottom; outer = outer->getParentConst())
+	{
+		if (!outer->scrollsByTouch())
+			continue;
+		const float top = outer->transformToRootCoord(outer->getArea().getPosition()).y;
+		const float by = (std::min)(caret.m_bottom - visibleBottom, caret.m_top - top);
+		if (by <= 0.f)
+			continue;
+		outer->onTouchScroll(0.f, -by);
+		if (!getTextInputRect(caret))
+			return 0.f;
+	}
+	return (std::max)(0.f, caret.m_bottom - visibleBottom);
+}
+
 void System::handleViewportChange()
 {
 	Size viewport = m_render.getViewportSize();

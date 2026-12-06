@@ -13,6 +13,7 @@
 namespace gui
 {
 	class WindowBase;
+	struct TextInputState;
 	typedef std::shared_ptr<WindowBase> window_ptr;
 	class RenderHelper;
 	class DragContainer;
@@ -377,6 +378,33 @@ namespace gui
 		/// True while the focus is on a window the user types text into:
 		/// a host with an on-screen keyboard shows it then.
 		bool			wantsTextInput() const;
+
+		/// Focused box's text and selection, for a host that mirrors it in a
+		/// native text field. UTF-16 offsets; password boxes give masks.
+		bool			getTextInputState(TextInputState& out);
+		/// Replaces units [start, end) with UTF-8 text, caret after. False if the
+		/// box refuses it: resync the field from getTextInputState.
+		bool			replaceTextInput(size_t start, size_t end, const std::string& text);
+		/// Selects anchor..caret in the focused box (UTF-16 units).
+		bool			setTextInputSelection(size_t anchor, size_t caret);
+
+		struct TextInputArea
+		{
+			Rect rect;		// in GUI units from the top left of the screen, clipped by what holds it
+			bool multiLine = false;
+			bool numeric = false;
+			bool password = false;
+			bool focused = false;	// the box with the input focus
+			bool cover = false;		// no box: a window over one that takes taps there
+		};
+		/// Visible, enabled text boxes, then the parts of later windows that
+		/// cover them, in the order taps reach them (the last entry under a
+		/// point wins). A web page hit-tests a tap against them and focuses
+		/// its field inside the tap handler, as the keyboard requires.
+		void			getTextInputAreas(std::vector<TextInputArea>& out);
+		/// Keyboard covers the screen below visibleBottom: scroll panes lift
+		/// the caret above it. Returns how far it stays covered, for the host to pan.
+		float			revealTextInput(float visibleBottom);
 		WindowBase*	getCaptureWindow() const { return m_captureWindow; }
 		/// The window the cursor is on, if any.
 		WindowBase*	getMouseWindow() const { return m_containsMouse; }

@@ -1517,6 +1517,192 @@ namespace
 		CHECK(composing > fx.device.drawn.size(), "ime: composed text draws as typed text does, with a line under it");
 	}
 
+	// A host with an on-screen keyboard mirrors the focused box in a text
+	// field of the platform's own and passes the field's edits back.
+	void test_editbox_text_field()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+		gui::System& sys = fx.system;
+
+		edit.setText("hello wrld");
+		gui::TextInputState st;
+		CHECK(sys.getTextInputState(st), "field: a focused box has a state");
+		CHECK(st.text == "hello wrld" && st.selectionStart == 10 && st.selectionEnd == 10 && st.caret == 10, "field: its text and caret");
+		CHECK(!st.multiLine && !st.numeric && !st.password, "field: a plain box of one line");
+
+		// single-character inserts count as typing
+		CHECK(sys.replaceTextInput(10, 10, "s"), "field: an insert is taken");
+		CHECK(edit.getText() == "hello wrlds" && edit.caret() == 11, "field: the caret follows what was put in");
+		sys.replaceTextInput(11, 11, "!");
+		const size_t typed = edit.undoDepth();
+		// autocorrect puts a word in place of another
+		CHECK(sys.replaceTextInput(6, 11, "worlds"), "field: a replaced word is taken");
+		CHECK(edit.getText() == "hello worlds!" && edit.caret() == 12, "field: the word is replaced and the caret stands after it");
+		CHECK(edit.undoDepth() == typed + 1, "field: a replacement is an undo step of its own");
+		edit.undo();
+		CHECK(edit.getText() == "hello wrlds!", "field: undo takes the correction back");
+		edit.undo();
+		CHECK(edit.getText() == "hello wrld", "field: and typing goes back as typing");
+
+		// a deleted range, as Android's backspace sends it
+		CHECK(sys.replaceTextInput(9, 10, ""), "field: a deletion is taken");
+		CHECK(edit.getText() == "hello wrl" && edit.caret() == 9, "field: the range is gone");
+
+		// a suggested word inserted whole is an undo step of its own
+		edit.setText("he");
+		sys.replaceTextInput(2, 2, "l");
+		const size_t letters = edit.undoDepth();
+		sys.replaceTextInput(3, 3, "lo world");
+		CHECK(edit.undoDepth() == letters + 1, "field: a longer insert does not join the typing");
+		edit.undo();
+		CHECK(edit.getText() == "hel", "field: undo takes the suggestion back alone");
+		edit.setText("hello wrl");
+		sys.setTextInputSelection(9, 9);
+
+		// the field moves the caret and selects
+		CHECK(sys.setTextInputSelection(2, 5), "field: a selection is taken");
+		CHECK(edit.selStart() == 2 && edit.selEnd() == 5 && edit.caret() == 5, "field: from anchor to caret");
+		sys.setTextInputSelection(5, 2);
+		CHECK(edit.selStart() == 2 && edit.selEnd() == 5 && edit.caret() == 2, "field: a backward selection keeps its caret at the start");
+		sys.getTextInputState(st);
+		CHECK(st.selectionStart == 2 && st.selectionEnd == 5 && st.caret == 2, "field: the state says so");
+		sys.setTextInputSelection(3, 3);
+		CHECK(edit.selStart() == edit.selEnd() && edit.caret() == 3, "field: a caret alone");
+
+		// offsets count UTF-16 units and never split a character
+		edit.setText("a\xF0\x9F\x98\x80" "b");
+		sys.getTextInputState(st);
+		CHECK(st.caret == 4, "field: an emoji is two units");
+		sys.replaceTextInput(2, 2, "x");
+		CHECK(edit.getText() == "ax\xF0\x9F\x98\x80" "b", "field: an offset inside a pair goes to the pair's start");
+
+		// edits the box rejects
+		edit.setText("abc");
+		CHECK(sys.replaceTextInput(3, 3, "d\ne\tf") && edit.getText() == "abcd e f", "field: one line takes no line breaks or tabs");
+		edit.setMaxLength(9);
+		CHECK(!sys.replaceTextInput(8, 8, "xy") && edit.getText() == "abcd e f", "field: text past MaxLength is refused whole");
+		CHECK(sys.replaceTextInput(8, 8, "x") && edit.getText() == "abcd e fx", "field: what fits is taken");
+		edit.setMaxLength(100);
+		edit.setNumeric(true);
+		edit.setText("12");
+		CHECK(!sys.replaceTextInput(2, 2, "a") && edit.getText() == "12", "field: a numeric box refuses letters");
+		CHECK(sys.replaceTextInput(2, 2, "3") && edit.getText() == "123", "field: and takes digits");
+		sys.getTextInputState(st);
+		CHECK(st.numeric, "field: the state says the box is numeric");
+		edit.setNumeric(false);
+
+		// a password box gives masks and still takes edits
+		edit.setPassword(true);
+		edit.setText("s\xF0\x9F\x98\x80");
+		sys.getTextInputState(st);
+		CHECK(st.password && st.text == "***", "field: a password box never hands out its text");
+		sys.replaceTextInput(3, 3, "t");
+		sys.replaceTextInput(0, 1, "");
+		CHECK(edit.getText() == "\xF0\x9F\x98\x80t", "field: edits reach the password itself");
+		edit.setPassword(false);
+
+		// a field edit drops composed text
+		edit.setText("ab");
+		sys.handleComposition("zz");
+		sys.replaceTextInput(2, 2, "c");
+		CHECK(edit.shown() == "abc", "field: an edit ends what was composed");
+
+		// a box of lines takes line breaks
+		edit.setMultiLine(true);
+		edit.setText("one");
+		sys.getTextInputState(st);
+		CHECK(st.multiLine, "field: the state says the box has lines");
+		CHECK(sys.replaceTextInput(3, 3, "\ntwo") && edit.getText() == "one\ntwo", "field: a line break is kept");
+		edit.setMultiLine(false);
+
+		// a read-only box has nothing to mirror
+		edit.setReadOnly(true);
+		CHECK(!sys.getTextInputState(st) && !sys.replaceTextInput(0, 0, "x") && !sys.setTextInputSelection(0, 1), "field: a read-only box takes nothing");
+		edit.setReadOnly(false);
+		sys.queryInputFocus(nullptr);
+		CHECK(!sys.getTextInputState(st) && !sys.replaceTextInput(0, 0, "x"), "field: no focus, no state");
+	}
+
+	// Text box areas for tap hit-testing, and lifting the caret above a
+	// keyboard.
+	void test_text_input_areas()
+	{
+		Fixture fx;
+		gui::System& sys = fx.system;
+		gui::WindowBase& root = sys.getRootWindow();
+
+		gui::Editbox* name = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Name", 10.f, 10.f, 200.f, 24.f);
+		gui::Editbox* code = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Code", 10.f, 40.f, 200.f, 24.f);
+		gui::Editbox* shown = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Shown", 10.f, 70.f, 200.f, 24.f);
+		gui::Editbox* hidden = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Hidden", 10.f, 100.f, 200.f, 24.f);
+		if (!CHECK(name && code && shown && hidden, "areas: loads the boxes")) return;
+		code->setPassword(true);
+		code->setNumeric(true);
+		shown->setReadOnly(true);
+		hidden->setVisible(false);
+
+		std::vector<gui::System::TextInputArea> areas;
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 2, "areas: shown boxes the user can type into, and no others");
+		if (areas.size() == 2)
+		{
+			CHECK(near(areas[0].rect.m_left, 10.f) && near(areas[0].rect.m_top, 10.f) && near(areas[0].rect.getWidth(), 200.f), "areas: where the first box is");
+			CHECK(!areas[0].password && areas[1].password && areas[1].numeric, "areas: what kind of keyboard each needs");
+			CHECK(!areas[0].focused && !areas[0].cover, "areas: no box has the focus yet");
+		}
+		sys.queryInputFocus(code);
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 2 && areas[1].focused && !areas[0].focused, "areas: the focused box is marked");
+
+		// a button drawn over part of a box takes taps there
+		gui::Button* over = make<gui::Button>(fx, root, "base\\button.xml", "Over", 150.f, 0.f, 100.f, 30.f);
+		if (!CHECK(over != nullptr, "areas: loads a button")) return;
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 3 && areas[2].cover, "areas: a window over a box is listed after it");
+		if (areas.size() == 3)
+			CHECK(near(areas[2].rect.m_left, 150.f) && near(areas[2].rect.m_top, 10.f) && near(areas[2].rect.getWidth(), 60.f)
+				&& near(areas[2].rect.getHeight(), 20.f), "areas: only the part it hides");
+		over->setIgnoreInputEvents(true);
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 2, "areas: a window that takes no input covers nothing");
+		over->setVisible(false);
+		sys.queryInputFocus(nullptr);
+		code->setVisible(false);
+		name->setVisible(false);
+
+		// a box at the bottom of a pane, under the keyboard
+		gui::ScrollPane* pane = make<gui::ScrollPane>(fx, root, "base\\scrollpane.xml", "Pane", 300.f, 100.f, 200.f, 300.f);
+		if (!CHECK(pane != nullptr, "reveal: makes a scroll pane")) return;
+		auto page = std::make_shared<gui::WindowBase>(sys, "Page");
+		page->setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(180.f, 1000.f)));
+		page->setVisible(true);
+		root.add(page);
+		pane->setTarget(page.get());
+		gui::Editbox* low = make<gui::Editbox>(fx, *page, "base\\editbox.xml", "Low", 10.f, 250.f, 150.f, 24.f);
+		if (!CHECK(low != nullptr, "reveal: puts a box in the pane")) return;
+
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 1 && near(areas[0].rect.m_top, 350.f), "areas: a box in a pane is where the pane shows it");
+
+		sys.queryInputFocus(low);
+		gui::Rect caret;
+		sys.getTextInputRect(caret);
+		CHECK(near(sys.revealTextInput(500.f), 0.f), "reveal: a caret above the keyboard needs nothing");
+		sys.getTextInputRect(caret);
+		const float before = caret.m_bottom;
+		CHECK(near(sys.revealTextInput(300.f), 0.f), "reveal: the pane scrolls the caret above the keyboard");
+		sys.getTextInputRect(caret);
+		CHECK(near(caret.m_bottom, 300.f, 0.5f) && caret.m_bottom < before, "reveal: right to its edge");
+		// the pane stops at its own top; the host pans the remainder
+		const float rest = sys.revealTextInput(50.f);
+		sys.getTextInputRect(caret);
+		CHECK(near(caret.m_top, 100.f, 0.5f), "reveal: the caret stays inside the pane");
+		CHECK(near(rest, caret.m_bottom - 50.f, 0.5f) && rest > 0.f, "reveal: what is still covered is reported");
+		sys.queryInputFocus(nullptr);
+		CHECK(near(sys.revealTextInput(0.f), 0.f), "reveal: nothing to show without a focused box");
+	}
+
 	void test_editbox_multiline()
 	{
 		EditFixture fx;
@@ -2531,6 +2717,8 @@ int main(int argc, char** argv)
 	test_editbox_clipboard();
 	test_editbox_undo();
 	test_editbox_composition();
+	test_editbox_text_field();
+	test_text_input_areas();
 	test_editbox_multiline();
 	test_touch();
 	test_navigation();

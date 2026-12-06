@@ -36,6 +36,18 @@ namespace gui
 	class ScriptSystem;
 	struct LayoutAccess;
 
+	/// A text box as a host mirrors it in a native text field. UTF-16 offsets.
+	struct TextInputState
+	{
+		std::string text;			// UTF-8; a password box gives one '*' per unit instead
+		size_t selectionStart = 0;	// equal to selectionEnd when nothing is selected
+		size_t selectionEnd = 0;
+		size_t caret = 0;			// selectionStart or selectionEnd
+		bool multiLine = false;		// Return breaks the line
+		bool numeric = false;		// digits only
+		bool password = false;
+	};
+
 	namespace events
 	{
 		struct NamedEvent;
@@ -345,6 +357,14 @@ namespace gui
 		virtual bool getTextInputRect(Rect& /*out*/) { return false; }
 		/// True from a window the user types text into.
 		virtual bool wantsTextInput() const { return false; }
+		/// Text and selection; false from a window with none.
+		virtual bool getTextInputState(TextInputState& /*out*/) { return false; }
+		/// getTextInputState without the text: only the kind flags.
+		virtual bool getTextInputKind(TextInputState& /*out*/) { return false; }
+		/// Replaces units [start, end), caret after. False if the window refuses it.
+		virtual bool replaceTextInput(size_t /*start*/, size_t /*end*/, const std::wstring& /*units*/) { return false; }
+		/// Selects anchor..caret (UTF-16 units).
+		virtual bool setTextInputSelection(size_t /*anchor*/, size_t /*caret*/) { return false; }
 		/// True from a window that scrolls what it shows when a finger
 		/// drags over it or over a window inside it.
 		virtual bool scrollsByTouch() const { return false; }
