@@ -64,11 +64,8 @@ export class GameGuiView {
 		this.nextId = 1;
 		this.frameWaiters = [];
 
-		// An on-screen keyboard comes up only for a text field of the page's
-		// own, focused inside the tap's own handler. While a finger works a
-		// text box, a hidden field over its caret mirrors the box: the
-		// keyboard types and corrects words in the field, and its edits go
-		// to the box.
+		// Phone keyboards need a real field focused in the tap handler: a
+		// hidden field over the caret mirrors the box and sends edits back.
 		this.textState = null;	// the engine's last word on its text boxes
 		this.field = null;		// the hidden field, while it has the keyboard
 		this.fieldKind = "";
@@ -414,7 +411,7 @@ export class GameGuiView {
 		c.addEventListener("pointerdown", (e) => {
 			this.touch();
 			const p = this.point(e);
-			// a finger on a text box keeps the keyboard up, if it is
+			// keep the keyboard up for a finger on a text box
 			if (!(e.pointerType === "touch" && this.field && this.areaAt(p)))
 				c.focus({ preventScroll: true });
 			c.setPointerCapture(e.pointerId);
@@ -434,8 +431,7 @@ export class GameGuiView {
 				// takes the pointer away itself.
 				finger(e, TOUCH_UP);
 				this.hovered = false;
-				// A tap on a text box brings the keyboard up: the field must
-				// have the focus before this handler returns.
+				// focus the field before returning, or iOS shows no keyboard
 				const p = this.point(e);
 				const tap = this.tap;
 				this.tap = null;
@@ -517,8 +513,7 @@ export class GameGuiView {
 		// does; from then on it drags what is under it. Pinching still zooms.
 		c.addEventListener("focus", () => { c.style.touchAction = "pinch-zoom"; });
 		c.addEventListener("blur", (e) => {
-			// the hidden field took the keyboard for the GUI: the finger
-			// still works the GUI
+			// focus moved to the field: keep GUI focus and touch-action
 			if (this.field && e.relatedTarget === this.field)
 				return;
 			c.style.touchAction = "";
@@ -544,16 +539,14 @@ export class GameGuiView {
 		return null;
 	}
 
-	/// Focuses a hidden field made for the kind of box given; on a phone
-	/// the keyboard comes up. Called inside a tap's own handler.
+	/// Focuses a field for the box; call inside the tap handler.
 	openField(kind) {
 		const state = this.textState;
 		const caret = state && state.wants && state.rect;
 		const sameBox = this.field && caret && caret[0] >= kind.x && caret[0] <= kind.x + kind.w
 			&& caret[1] >= kind.y && caret[1] < kind.y + kind.h;
 		const field = this.makeField(kind);
-		// another box: its text comes with the engine's next word, and what
-		// is typed before then waits for it
+		// another box: wait for its text, hold typing until then
 		if (!sameBox) {
 			field.value = "";
 			this.fieldValue = "";
@@ -562,13 +555,11 @@ export class GameGuiView {
 		this.placeField([kind.x, kind.y, kind.w, kind.h]);
 		if (document.activeElement !== field)
 			field.focus();
-		// What the engine says before it has seen this tap is old news: a
-		// marker after the tap tells its answers apart.
+		// marker: ignore states from before this tap
 		this.send({ op: "textSelect", anchor: -1, caret: -1, seq: ++this.fieldSent });
 	}
 
-	/// The field for a kind of box: a text area for lines, an input
-	/// otherwise. The same element is kept while the kind allows.
+	/// Textarea for lines, input otherwise; reused while the kind matches.
 	makeField(kind) {
 		const tag = kind.multi ? "textarea" : "input";
 		const name = tag + (kind.password ? ":password" : "") + (kind.numeric ? ":numeric" : "");
@@ -588,8 +579,7 @@ export class GameGuiView {
 		field.setAttribute("autocorrect", kind.password || kind.numeric ? "off" : "on");
 		field.setAttribute("autocapitalize", kind.password || kind.numeric ? "off" : "sentences");
 		field.setAttribute("aria-label", "Text box of the GUI preview");
-		// Unseen, but where the caret is: the browser scrolls the page to
-		// show it above the keyboard. 16px keeps iOS from zooming in.
+		// invisible, at the caret so the page scrolls it into view; 16px stops iOS zoom
 		Object.assign(field.style, {
 			position: "absolute", margin: "0", padding: "0", border: "0",
 			outline: "none", resize: "none", overflow: "hidden", opacity: "0",
@@ -608,8 +598,7 @@ export class GameGuiView {
 			if (field !== this.field)
 				return;
 			this.dropField();
-			// the keyboard was put away, or the page took it: the GUI
-			// loses it too, unless the canvas has it now
+			// keyboard dismissed: the GUI loses focus unless the canvas took it
 			if (e.relatedTarget !== this.canvas) {
 				this.canvas.style.touchAction = "";
 				this.send({ op: "blur" });
@@ -621,7 +610,7 @@ export class GameGuiView {
 		this.fieldValue = "";
 		field.value = "";
 		this.composing = false;
-		// focus goes over from the old field without a word to the GUI
+		// hand focus over silently
 		if (old) {
 			if (document.activeElement === old)
 				field.focus();
@@ -630,7 +619,7 @@ export class GameGuiView {
 		return field;
 	}
 
-	/// Puts the field over a rectangle of the view, in GUI units.
+	/// Moves the field over a GUI-unit rect.
 	placeField(rect) {
 		if (!this.field || !rect)
 			return;
@@ -644,7 +633,6 @@ export class GameGuiView {
 		});
 	}
 
-	/// Takes the field away; the canvas keeps or gets the keyboard.
 	dropField() {
 		const field = this.field;
 		if (!field)
@@ -656,32 +644,29 @@ export class GameGuiView {
 		field.remove();
 	}
 
-	/// The engine said what its focused box holds: the field follows,
-	/// unless it has edits the engine has not seen yet, or an input
-	/// method is composing in it.
+	/// Copies engine state into the field unless edits are in flight or an IME composes.
 	syncField() {
 		const state = this.textState;
 		if (!this.field || !state)
 			return;
-		// the engine has not seen all that came from the field yet
+		// edits in flight
 		if (state.seq < this.fieldSent)
 			return;
 		if (!state.wants) {
-			// the focus went to something that is no text box
 			const hadFocus = document.activeElement === this.field;
 			this.dropField();
 			if (hadFocus)
 				this.canvas.focus({ preventScroll: true });
 			return;
 		}
-		// focus moved to a box of another kind (with Tab)
+		// Tab may move to a box of another kind
 		this.makeField({ multi: state.multi, numeric: state.numeric, password: state.password });
 		this.placeField(state.rect);
 		if (this.composing)
 			return;
 		const field = this.field;
 		if (this.fieldPending) {
-			// typed before the box's text came: it goes in at the box's caret
+			// insert early typing at the box's caret
 			this.fieldPending = false;
 			const typed = field.value;
 			if (typed) {
@@ -704,7 +689,6 @@ export class GameGuiView {
 			field.setSelectionRange(state.start, state.end, backward ? "backward" : "forward");
 	}
 
-	/// The field's selection as anchor and caret.
 	fieldSelection() {
 		const f = this.field;
 		const backward = f.selectionDirection === "backward";
@@ -713,8 +697,7 @@ export class GameGuiView {
 			: { anchor: f.selectionStart, caret: f.selectionEnd };
 	}
 
-	/// The field's text changed: the change goes to the box as the range
-	/// it replaced, so the box's undo and caret follow it.
+	/// Sends a field change to the box as the range it replaced.
 	fieldInput() {
 		const field = this.field;
 		if (!field || this.fieldPending)
@@ -731,7 +714,7 @@ export class GameGuiView {
 		let tail = 0;
 		while (tail < most - head && now.charCodeAt(now.length - 1 - tail) === before.charCodeAt(before.length - 1 - tail))
 			++tail;
-		// never half of a surrogate pair on either side
+		// don't split surrogate pairs
 		const lead = (c) => c >= 0xD800 && c <= 0xDBFF;
 		const trail = (c) => c >= 0xDC00 && c <= 0xDFFF;
 		if (head > 0 && lead(now.charCodeAt(head - 1)))
@@ -761,9 +744,7 @@ export class GameGuiView {
 		this.send({ op: "textSelect", anchor, caret, seq: ++this.fieldSent });
 	}
 
-	/// Keys the field has no use for go to the GUI: Return in a box of one
-	/// line accepts the text and puts the keyboard away, Escape puts it
-	/// away, Tab moves the focus. The rest edit the field.
+	/// Return (one-line box), Escape and Tab go to the GUI; Return and Escape close the keyboard.
 	fieldKey(e, down) {
 		const lines = this.field && this.field.tagName === "TEXTAREA";
 		const key = e.key === "Enter" && !lines ? 13 : e.key === "Escape" ? 27 : e.key === "Tab" ? 9 : 0;
@@ -778,8 +759,7 @@ export class GameGuiView {
 		}
 	}
 
-	/// The keyboard took part of the window: what scrolls in the GUI shows
-	/// the caret above it, and the page scrolls by what is left.
+	/// Keyboard resized the viewport: GUI panes, then the page, scroll to the caret.
 	async revealField() {
 		if (!this.field || !window.visualViewport || !this.height)
 			return;

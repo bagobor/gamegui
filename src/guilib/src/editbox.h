@@ -61,11 +61,9 @@ namespace gui
 		bool onComposition(const std::wstring& text, size_t caret) override;
 		bool getTextInputRect(Rect& out) override;
 		bool wantsTextInput() const override { return !m_readOnly; }
-		/// A read-only box has none: the user cannot type into it.
+		/// False for a read-only box.
 		bool getTextInputState(TextInputState& out) override;
-		/// Takes what the box would take typed or pasted: line breaks only
-		/// in a multi-line box, digits only in a numeric one, as much as
-		/// MaxLength leaves room for.
+		/// Filters like typing: lines, numeric and MaxLength rules apply.
 		bool replaceTextInput(size_t start, size_t end, const std::wstring& units) override;
 		bool setTextInputSelection(size_t anchor, size_t caret) override;
 		/// A drag over a box selects its text.

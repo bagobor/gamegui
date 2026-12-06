@@ -1004,8 +1004,7 @@ namespace
 			a.password = state.password;
 			out.push_back(a);
 		}
-		// windows draw over the ones before them: the last box under a
-		// point is the one on top
+		// later boxes draw on top
 		for (const auto& child : wnd.getChildren())
 			if (child)
 				collectTextInputAreas(*child, shown, out);
@@ -1024,8 +1023,7 @@ float System::revealTextInput(float visibleBottom)
 	Rect caret;
 	if (!getTextInputRect(caret))
 		return 0.f;
-	// the panes around the box, from the inside out, scroll the caret up
-	// as far as they can without its top leaving them
+	// inner panes first; the caret's top stays inside each pane
 	for (WindowBase* outer = m_focusWindow->getParentConst(); outer && caret.m_bottom > visibleBottom; outer = outer->getParentConst())
 	{
 		if (!outer->scrollsByTouch())
@@ -1034,7 +1032,6 @@ float System::revealTextInput(float visibleBottom)
 		const float by = (std::min)(caret.m_bottom - visibleBottom, caret.m_top - top);
 		if (by <= 0.f)
 			continue;
-		// a finger dragged up shows what is further down
 		outer->onTouchScroll(0.f, -by);
 		if (!getTextInputRect(caret))
 			return 0.f;

@@ -57,8 +57,7 @@ async function start(engine) {
 	self.postMessage({ op: "ready" });
 }
 
-/// Tells the page what the text field it holds over the canvas should
-/// mirror, when that changed.
+/// Posts the text input state when it changed.
 function textInput() {
 	const json = api.textInput();
 	if (json)

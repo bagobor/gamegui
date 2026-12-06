@@ -188,8 +188,7 @@ namespace
 		out += buf;
 	}
 
-	/// The focused box and every box the user could type into, as JSON,
-	/// for the page's text field.
+	/// Text input state as JSON for the page's hidden field.
 	std::string textInputJson()
 	{
 		gui::System& sys = *g.system;
@@ -530,10 +529,7 @@ EMSCRIPTEN_KEEPALIVE const char* gg_take_clipboard()
 	return g.clipboard->text.c_str();
 }
 
-/// The text input state as JSON when it changed since the last call, or
-/// null: the focused box's text, selection (UTF-16 units) and caret
-/// rectangle, the boxes on screen the user could type into, and the
-/// sequence number of the last edit from the page that was applied.
+/// Text input state as JSON if it changed since the last call, else null.
 EMSCRIPTEN_KEEPALIVE const char* gg_text_input()
 {
 	if (!g.system)
@@ -549,9 +545,7 @@ EMSCRIPTEN_KEEPALIVE const char* gg_text_input()
 	return result;
 }
 
-/// The page's text field changed: text takes the place of the UTF-16 units
-/// [start, end) of the focused box, then the field's selection runs from
-/// anchor to caret. seq numbers the page's edits.
+/// Field edit: text replaces UTF-16 units [start, end), then selects anchor..caret.
 EMSCRIPTEN_KEEPALIVE void gg_text_edit(int start, int end, const char* text, int anchor, int caret, int seq)
 {
 	if (!g.system)
@@ -560,7 +554,7 @@ EMSCRIPTEN_KEEPALIVE void gg_text_edit(int start, int end, const char* text, int
 		g.textSeq = seq;
 		if (start < 0 || end < start || anchor < 0 || caret < 0)
 			return;
-		// a box that refused the edit sends its own text back to the field
+		// a refused edit: the next state resets the field
 		if (g.system->replaceTextInput((size_t)start, (size_t)end, text ? text : ""))
 			g.system->setTextInputSelection((size_t)anchor, (size_t)caret);
 	});
@@ -578,8 +572,7 @@ EMSCRIPTEN_KEEPALIVE void gg_text_select(int anchor, int caret, int seq)
 	});
 }
 
-/// The on-screen keyboard covers the view below this line (GUI units from
-/// its top). Returns how far the focused caret is still below it.
+/// Keyboard covers the view below visibleBottom; returns how far the caret stays covered.
 EMSCRIPTEN_KEEPALIVE float gg_text_reveal(float visibleBottom)
 {
 	float rest = 0.f;

@@ -36,9 +36,7 @@ namespace gui
 	class ScriptSystem;
 	struct LayoutAccess;
 
-	/// The text of a box the user types into, as a host mirrors it in the
-	/// platform's own text field (an on-screen keyboard reads and edits that
-	/// field). Offsets count UTF-16 units, as browsers, Android and iOS do.
+	/// A text box as a host mirrors it in a native text field. UTF-16 offsets.
 	struct TextInputState
 	{
 		std::string text;			// UTF-8; a password box gives one '*' per unit instead
@@ -359,13 +357,11 @@ namespace gui
 		virtual bool getTextInputRect(Rect& /*out*/) { return false; }
 		/// True from a window the user types text into.
 		virtual bool wantsTextInput() const { return false; }
-		/// The text the user types into and its selection. False from a
-		/// window with no such text.
+		/// Text and selection; false from a window with none.
 		virtual bool getTextInputState(TextInputState& /*out*/) { return false; }
-		/// Puts text in place of the UTF-16 units [start, end) and the caret
-		/// after it, as an edit the user made. False if the window refused it.
+		/// Replaces units [start, end), caret after. False if refused.
 		virtual bool replaceTextInput(size_t /*start*/, size_t /*end*/, const std::wstring& /*units*/) { return false; }
-		/// Selects from anchor to caret (UTF-16 units; equal for no selection).
+		/// Selects anchor..caret (UTF-16 units).
 		virtual bool setTextInputSelection(size_t /*anchor*/, size_t /*caret*/) { return false; }
 		/// True from a window that scrolls what it shows when a finger
 		/// drags over it or over a window inside it.

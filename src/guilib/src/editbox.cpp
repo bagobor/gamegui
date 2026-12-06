@@ -1130,8 +1130,7 @@ namespace gui
 	{
 		if (m_readOnly)
 			return false;
-		// the text field holds the box's text as it is; an input method's
-		// unfinished text is the field's own
+		// composed text stays in the host's field
 		out.text = m_password ? std::string(m_editText.length(), '*') : UTF16ToUTF8(m_editText);
 		const bool selected = m_selectionStart != m_selectionEnd;
 		out.selectionStart = selected ? m_selectionStart : m_caretPos;
@@ -1149,11 +1148,11 @@ namespace gui
 			return false;
 		start = (std::min)(start, m_editText.length());
 		end = (std::min)((std::max)(start, end), m_editText.length());
-		// an empty range stays empty; a range takes in every character it touches
+		// keep an empty range empty; widen others to whole characters
 		end = start == end ? snapPos(m_editText, start) : ceilPos(m_editText, end);
 		start = snapPos(m_editText, start);
 
-		// what typing or a paste would put in the box
+		// filter as typing or paste would
 		const bool inLines = multi();
 		std::wstring units;
 		for (wchar_t c : feedLines(text))
@@ -1174,9 +1173,7 @@ namespace gui
 			return true;
 
 		m_composition.clear();
-		// typing joins the typing before it in one undo step, erasing the
-		// erasing; a word put in place of another (autocorrect) is a step
-		// of its own
+		// inserts and deletes join undo steps; replacements (autocorrect) stand alone
 		const EditKind kind = start == end ? EditType : units.empty() ? EditErase : EditOther;
 		if (start != end)
 		{
@@ -1218,7 +1215,7 @@ namespace gui
 		clearSelection();
 		if (anchor != caret)
 			setSelection(anchor, caret);
-		// the caret at the end the field has it at, snapped as the selection was
+		// caret at the field's end of the snapped selection
 		const size_t at = caret < anchor ? m_selectionStart : (anchor == caret ? caret : m_selectionEnd);
 		setCaretPos(at);
 		invalidate();
