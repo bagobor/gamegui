@@ -18,7 +18,24 @@
 #include <string>
 #include <vector>
 
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#elif defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
+#if defined(__SANITIZE_ADDRESS__)
+#define EMOJI_TEST_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define EMOJI_TEST_ASAN 1
+#endif
+#endif
+
 using namespace test_support;
+
+// test_system_font_mapped's probe block escapes through it
+char* volatile g_heapProbe = nullptr;
 using gui::software_platform::RenderDeviceSoftware;
 
 namespace
@@ -44,6 +61,24 @@ namespace
 	bool isBlue(const uint8_t* p) { return p[0] < 60 && p[1] < 60 && p[2] > 200; }
 
 	const uint32_t kBase = 50000;
+
+	// The heap's bytes in use, or 0 where this test can't tell: ASan keeps a
+	// heap of its own, and only macOS and glibc report it.
+	size_t heapInUse()
+	{
+#if defined(EMOJI_TEST_ASAN)
+		return 0;
+#elif defined(__APPLE__)
+		malloc_statistics_t stats;
+		malloc_zone_statistics(nullptr, &stats);
+		return stats.size_in_use;
+#elif defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
+		const struct mallinfo2 info = mallinfo2();
+		return info.uordblks + info.hblkhd;
+#else
+		return 0;
+#endif
+	}
 
 	// The shaper sends emoji to the emoji font and draws their pictures.
 	void test_shaper(const std::string& root, const char* emoji_file, bool by_name)
@@ -249,6 +284,67 @@ namespace
 		}
 	}
 
+	// The system emoji font, opened by its file name, is mapped (see
+	// gamegui_harfbuzz in CMakeLists.txt). Read into the heap instead, it
+	// would cost its whole size for every font that uses it.
+	void test_system_font_mapped(const std::string& root)
+	{
+		const std::vector<char> font = readFile(root + "font/DejaVuSans.ttf");
+		gui::TextShaper shaper;
+		if (font.empty() || !shaper.setFont(font.data(), font.size(), 32.f))
+			return;
+		if (!heapInUse())
+		{
+			printf("the heap can't be measured here: mapping not checked\n");
+			return;
+		}
+		// the first file that loads, as Font takes it
+		std::string file;
+		size_t grown = 0;
+		for (const std::string& name : gui::Font::systemEmojiFonts())
+		{
+			const size_t before = heapInUse();
+			if (!shaper.setEmojiFont(nullptr, 0, name.c_str(), kBase))
+				continue;
+			const size_t after = heapInUse();
+			grown = after > before ? after - before : 0;
+			file = name;
+			break;
+		}
+		if (file.empty())
+		{
+			printf("no system emoji font: mapping not checked\n");
+			return;
+		}
+		long fileSize = 0;
+		if (FILE* f = fopen(file.c_str(), "rb"))
+		{
+			fseek(f, 0, SEEK_END);
+			fileSize = ftell(f);
+			fclose(f);
+		}
+		if (fileSize <= 0)
+			return;
+		const size_t limit = (size_t)fileSize / 4 * 3;
+		printf("%s: %ld bytes, the heap grew by %zu\n", file.c_str(), fileSize, grown);
+
+		// The measure must see a block as big as the file, as HarfBuzz would
+		// allocate to read it, or a small growth proves nothing.
+		const size_t before = heapInUse();
+		std::vector<char> block((size_t)fileSize, 1);
+		// the block escapes, so the compiler can't leave the allocation out
+		g_heapProbe = block.data();
+		const size_t after = heapInUse();
+		const size_t seen = after > before ? after - before : 0;
+		if (seen < limit)
+		{
+			printf("the heap measure missed a %ld-byte block (saw %zu): mapping not checked\n", fileSize, seen);
+			return;
+		}
+		// a copy grows the heap by the file's size at least
+		check(grown < limit, "the font file is mapped, not read into the heap");
+	}
+
 	// The sbix test font has a second, smaller size without the emoji, as
 	// Apple Color Emoji leaves glyphs out of some sizes: small text takes
 	// the picture of the size that has it.
@@ -441,6 +537,7 @@ int main(int argc, char** argv)
 	test_plain_glyph(root);
 	test_fallback(root);
 	test_system_sequences(root);
+	test_system_font_mapped(root);
 	test_missing_size(root);
 	test_missing_file(root);
 	test_drawn(root, 1.f);
