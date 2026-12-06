@@ -1406,7 +1406,6 @@ void WindowBase::draw(const point& offset, const Rect& clip)
 {
 	if (!m_visible || m_area.getWidth() < 1.f)
 		return;
-	prepareDraw();
 
 	if (m_renderProps)
 	{

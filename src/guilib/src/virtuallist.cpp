@@ -18,6 +18,7 @@ namespace gui
 		: Panel(sys, name)
 		, m_borders(0.f, 0.f, 0.f, 0.f)
 	{
+		m_system.subscribeDraw(this);
 	}
 
 	VirtualList::~VirtualList()
@@ -184,6 +185,17 @@ namespace gui
 		return view;
 	}
 
+	// Whether `wnd` is `row` or a window inside it.
+	static bool rowHolds(const WindowBase& row, const WindowBase* wnd)
+	{
+		for (; wnd; wnd = wnd->getParent())
+		{
+			if (wnd == &row)
+				return true;
+		}
+		return false;
+	}
+
 	window_ptr VirtualList::makeRow()
 	{
 		if (m_template.empty())
@@ -263,7 +275,9 @@ namespace gui
 		if (content != m_area.getHeight())
 		{
 			m_updating = true;
+			m_ownResize = true;
 			setSize(Size(m_area.getWidth(), content));
+			m_ownResize = false;
 			m_updating = false;
 		}
 		updateRows(rebind);
@@ -297,7 +311,9 @@ namespace gui
 
 	void VirtualList::updateRows(bool rebind)
 	{
-		if (m_updating)
+		// while the rows are being filled, or while nobody sees the list,
+		// the work waits for the next pass
+		if (m_updating || !isShown())
 		{
 			m_placeRows = true;
 			if (rebind)
@@ -347,6 +363,22 @@ namespace gui
 			else
 				spare.push_back((int)r);
 		}
+		// the rows in `spare` start showing other items or hide: the focus
+		// in one would stay with a window that no longer shows its item
+		if (const WindowBase* focus = m_system.getWindowWithFocus())
+		{
+			for (int r : spare)
+			{
+				if (rowHolds(*m_rows[(size_t)r], focus))
+				{
+					m_system.queryInputFocus(this);
+					break;
+				}
+			}
+			if (stale())
+				return;
+		}
+
 		for (int k = 0; k < need; ++k)
 		{
 			if (rowFor[(size_t)k] >= 0)
@@ -463,12 +495,17 @@ namespace gui
 		const int index = itemAt(pt);
 		if (state == EventArgs::Down)
 		{
+			m_pressed = index;
 			if (index >= 0)
 				setSelectedIndex(index);
 		}
-		else if (index >= 0 && index == m_selected)
+		else
 		{
-			clickItem(index, btn);
+			// a click is a press and a release on the same item
+			const int pressed = m_pressed;
+			m_pressed = -1;
+			if (index >= 0 && index == pressed && index == m_selected)
+				clickItem(index, btn);
 		}
 		WindowBase::onMouseButton(btn, state);
 		return true;
@@ -651,11 +688,11 @@ namespace gui
 	bool VirtualList::onSized(bool update)
 	{
 		Panel::onSized(update);
-		if (!m_updating)
-		{
-			// a new width makes the rows of a one-column list as wide
-			updateContent();
-		}
+		if (m_ownResize)
+			return true;
+		// a new width makes the rows of a one-column list as wide; while
+		// the rows are being filled that waits for the next updateRows()
+		updateContent();
 		return true;
 	}
 
@@ -670,5 +707,18 @@ namespace gui
 	void VirtualList::prepareDraw()
 	{
 		updateRows(false);
+	}
+
+	bool VirtualList::isShown() const
+	{
+		const WindowBase* wnd = this;
+		for (; wnd->getParent(); wnd = wnd->getParent())
+		{
+			if (!wnd->getVisible())
+				return false;
+		}
+		// no root while the system is made or torn down: nothing shows
+		const WindowBase* root = m_system.findRootWindow();
+		return root && wnd == root && wnd->getVisible();
 	}
 }

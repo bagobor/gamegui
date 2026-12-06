@@ -6,6 +6,7 @@
 // Argument: the bin/data directory.
 
 #include "guilib.h"
+#include "src/eventtypes.h"
 #include "src/label.h"
 #include "src/properties.h"
 #include "src/propertytable.h"
@@ -117,6 +118,21 @@ namespace
 			e.mouse.button = gui::button_left;
 			system.handle_event(e);
 			e.type = gui::event_mouse | gui::mouse_button | gui::event_key_up;
+			system.handle_event(e);
+		}
+
+		void mouse(float x, float y, int button_state = -1)
+		{
+			gui::event e = { 0 };
+			e.type = gui::event_mouse | gui::mouse_move;
+			e.mouse.x = (int)x;
+			e.mouse.y = (int)y;
+			system.handle_event(e);
+			if (button_state < 0)
+				return;
+			e = gui::event{};
+			e.type = gui::event_mouse | gui::mouse_button | (button_state ? gui::event_key_down : gui::event_key_up);
+			e.mouse.button = gui::button_left;
 			system.handle_event(e);
 		}
 
@@ -385,6 +401,116 @@ namespace
 		}
 	}
 
+	// The focus in a row that starts showing another item, or hides, goes
+	// back to the list: a key must not work a Buy button for another good.
+	void test_focus_leaves_reused_rows()
+	{
+		Fixture fx;
+		fx.useBinder();
+		fx.list->setItemCount(100);
+		fx.system.draw();
+		gui::WindowBase* row = fx.list->getItemWindow(0);
+		gui::WindowBase* buy = row ? row->child("Buy").get() : nullptr;
+		if (!CHECK(buy != nullptr, "item 0's row has a Buy button"))
+			return;
+		fx.system.queryInputFocus(buy);
+		CHECK(fx.system.getWindowWithFocus() == buy, "the Buy button of item 0 has the focus");
+		// item 1 is in sight before and after: its row keeps the focus
+		gui::WindowBase* row1 = fx.list->getItemWindow(1);
+		gui::WindowBase* buy1 = row1 ? row1->child("Buy").get() : nullptr;
+		fx.system.queryInputFocus(buy1);
+		fx.scrollTo(H * 0.5f);
+		CHECK(buy1 && fx.system.getWindowWithFocus() == buy1, "a row that keeps its item keeps the focus");
+		// two rows down, item 1's row goes to another item
+		fx.scrollTo(H * 2.f);
+		CHECK(fx.list->getItemWindow(1) == nullptr, "item 1 is out of sight");
+		CHECK(fx.system.getWindowWithFocus() == fx.list, "the focus goes back to the list");
+		fx.system.draw();
+	}
+
+	// The rows are filled before the window tree is drawn: a binder may add
+	// windows anywhere, and a list nobody sees fills nothing.
+	void test_fill_before_draw()
+	{
+		Fixture fx;
+		fx.useBinder();
+		fx.list->setItemCount(100);
+		fx.system.draw();
+		gui::WindowBase& root = fx.system.getRootWindow();
+		int added = 0;
+		fx.list->setBinder([&](gui::WindowBase&, int)
+		{
+			if (fx.system.loadXml(root, "guitest/tooltip.xml"))
+				++added;
+		});
+		// setBinder filled the rows in sight already
+		const size_t before = root.getChildren().size();
+		added = 0;
+		for (int i = 1; i <= 20; ++i)
+		{
+			fx.scrollTo(H * (float)i * 3.f);
+			fx.system.draw();
+		}
+		CHECK(added > 0 && root.getChildren().size() == before + (size_t)added, "windows a binder adds to the root are all there");
+
+		std::vector<int> seen;
+		fx.list->setBinder([&](gui::WindowBase&, int index) { seen.push_back(index); });
+		fx.pane->setVisible(false);
+		seen.clear();
+		fx.list->setItemHeight(40.f);
+		fx.system.draw();
+		CHECK(seen.empty(), "a hidden list fills no row as frames are drawn");
+		fx.pane->setVisible(true);
+		fx.system.draw();
+		CHECK(!seen.empty(), "shown again, it fills the rows in sight");
+	}
+
+	// A click is a press and a release on the same item.
+	void test_press_and_release()
+	{
+		Fixture fx;
+		fx.useBinder();
+		fx.list->setColumns(3);
+		fx.list->setColumnWidth(120.f);
+		fx.list->setItemCount(100);
+		fx.system.draw();
+		int clicks = 0;
+		struct : gui::events::listener {} l;
+		l.subscribe<gui::events::ClickEvent>([&](gui::events::ClickEvent) { ++clicks; }, fx.list);
+		fx.list->setSelectedIndex(1);
+		// the strip right of the third column is the list's, and no item
+		fx.mouse(370.f, 30.f, 1);
+		fx.mouse(180.f, 30.f, 0);
+		CHECK(fx.list->getSelectedIndex() == 1, "a press by no item keeps the selection");
+		CHECK(clicks == 0, "a release on the selected item after a press elsewhere is no click");
+		fx.mouse(180.f, 30.f, 1);
+		fx.mouse(180.f, 30.f, 0);
+		CHECK(clicks == 1, "a press and release on it is");
+	}
+
+	// A binder that resizes the list: the rows take the new width on the
+	// next pass, not when the list is next resized.
+	void test_resize_during_fill()
+	{
+		Fixture fx;
+		fx.list->setItemCount(100);
+		fx.system.draw();
+		bool once = false;
+		fx.list->setBinder([&](gui::WindowBase&, int)
+		{
+			if (!once)
+			{
+				once = true;
+				fx.list->setSize(gui::Size(300.f, fx.list->getSize().height));
+			}
+		});
+		fx.system.draw();
+		gui::WindowBase* first = fx.list->getItemWindow(0);
+		gui::WindowBase* last = fx.list->getItemWindow(3);
+		CHECK(first && first->getSize().width == 300.f && last && last->getSize().width == 300.f,
+			"rows take the width the binder gave the list");
+	}
+
 	void test_property_registry()
 	{
 		Fixture fx;
@@ -416,6 +542,10 @@ int main(int argc, char** argv)
 	test_selection_and_keys();
 	test_resize();
 	test_binder_changes_list();
+	test_focus_leaves_reused_rows();
+	test_fill_before_draw();
+	test_press_and_release();
+	test_resize_during_fill();
 	test_mouse();
 	test_grid();
 	test_script_binding();

@@ -1383,7 +1383,7 @@ Return and Space do whichever applies. A click on a heading makes it the current
 
 ## VirtualList
 
-A list of any number of rich rows that keeps windows only for the rows in sight. Use it for a
+A list of many rich rows that keeps windows only for the rows in sight. Use it for a
 shop, an inventory or a friends list: 10 000 goods cost what the five or six rows in the pane do.
 Template: `base\virtuallist.xml`, which makes the list a tab stop and draws `ListSelection`
 under the selected row.
@@ -1395,7 +1395,13 @@ windows that leave the view to the items that come in, and fills only those. Eve
 made from one layout file, `ItemTemplate`, holding a single window (not a `<root>`).
 
 Put it in a `ScrollPane` as the pane's target. The list makes itself as tall as all of its rows,
-and the pane scrolls it.
+and the pane scrolls it. Window coordinates are floats: past 2^24 units of list height (about
+200 000 rows of 84) rows land a unit or more off their place, so keep a list shorter than that.
+
+The list fills the rows that came into sight before the window tree is drawn, when it scrolls or
+resizes, and when you call `refresh()`. Your binder and `On_BindItem` may change the list (its
+count, its template) or other windows: a fill under way then stops, and the next one starts again
+from what the list is now.
 
 | Property | Value | Meaning |
 | --- | --- | --- |
@@ -1421,7 +1427,9 @@ row's window, so a style or the binder can mark it.
 
 A control inside a row takes its own input: a Buy button clicks without selecting the row, and
 `getItemIndex(window)` tells its handler which item it belongs to. A press anywhere else in a row
-selects its item.
+selects its item. When a row whose control has the input focus starts showing another item or
+hides, the focus goes back to the list, so a key never works a control for an item it no longer
+shows.
 
 **Keys.** The same as a `ListBox`: Up and Down, Home and End, Page Up and Page Down move the
 selection and scroll it into sight, Left and Right go along a grid's row, Return and Space click

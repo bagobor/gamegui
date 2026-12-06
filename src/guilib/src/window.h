@@ -142,6 +142,11 @@ namespace gui
 		void setSize(const Size& sz);
 		const Size getSize(void) const { return m_area.getSize(); }
 
+		/// Called by System::draw() before the window tree is walked, for a
+		/// window that System::subscribeDraw() was given: the last chance
+		/// to bring what it shows up to date. A VirtualList hands its row
+		/// windows to the items in sight here.
+		virtual void prepareDraw() {}
 		void setVisible(bool visible);
 		bool getVisible() const { return m_visible; }
 
@@ -499,11 +504,6 @@ namespace gui
 		float shownWeight() const { return m_transition.weight(); }
 		/// Reads "transition" and "easing" from a control's imagery node.
 		void initTransition(xml::node& imagery);
-
-		/// Runs at the start of draw(), before render() and the children:
-		/// the last chance to bring what is drawn up to date. A
-		/// VirtualList hands its row windows to the items in sight here.
-		virtual void prepareDraw() {}
 
 		// a child added or removed changes this window's layout
 		void onChildAdd(node_ptr& node) override;

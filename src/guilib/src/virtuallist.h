@@ -30,6 +30,14 @@ namespace gui
 	/// On_BindItem script event, with eventArgs.index and eventArgs.item.
 	/// Scrolling hands the windows that leave the view to the items that
 	/// come in, so 10 000 items cost what the twenty or so rows in sight do.
+	/// Rows are placed in float coordinates, as every window is: past
+	/// 2^24 units of list height (about 200 000 rows of 84) rows land a
+	/// unit or more off their place, so keep a list shorter than that.
+	///
+	/// The rows are filled before the window tree is drawn (prepareDraw),
+	/// when the list scrolls or resizes, and when the application asks.
+	/// A row that starts showing another item, or hides, gives the input
+	/// focus back to the list when the focus is in it.
 	///
 	/// Put it in a ScrollPane as its target, as a ListBox: the list makes
 	/// itself as tall as all of its rows, and the pane scrolls it. Every row
@@ -103,6 +111,9 @@ namespace gui
 		/// The area of an item, in the list's own coordinates.
 		Rect getItemArea(int index) const;
 
+		/// Fills the rows that came into sight; System::draw() calls it.
+		void prepareDraw() override;
+
 		void render(const Rect& finalRect, const Rect& finalClip) override;
 		/// Around the selected item, or the part of the list in sight.
 		Rect focusMarkArea(const Rect& dest) const override;
@@ -123,10 +134,12 @@ namespace gui
 		bool canBeLayoutContainer() const override { return false; }
 
 	protected:
-		void prepareDraw() override;
 		/// The part of the list its ancestors leave in sight, in its own
 		/// coordinates; empty when none of it shows.
 		Rect visibleArea() const;
+		/// Whether the list and every window around it up to the root are
+		/// visible: only then does it fill rows.
+		bool isShown() const;
 		/// Makes the list as tall as its rows and shows the ones in sight;
 		/// `rebind` as for updateRows().
 		void updateContent(bool rebind = false);
@@ -172,6 +185,8 @@ namespace gui
 		// when it moves
 		unsigned int m_generation = 0;
 		bool m_drawpanel = false;
+		bool m_ownResize = false;	// updateContent() sizing the list
+		int m_pressed = -1;			// the item a mouse button went down on
 
 		ImagesetPtr m_listImgset;
 		const Image* m_selection = nullptr;
