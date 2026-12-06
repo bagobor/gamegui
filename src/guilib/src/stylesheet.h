@@ -11,7 +11,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "selector.h"
+#include "styleselector.h"
 #include "transition.h"
 
 namespace xml
@@ -40,7 +40,7 @@ namespace gui
 
 	struct StyleRule
 	{
-		Selector selector;
+		StyleSelector selector;
 		std::string text;		// the selector as written
 		std::vector<StyleDeclaration> declarations;
 		std::vector<TransitionSpec> transitions;

@@ -1,5 +1,5 @@
 #include "stdafx.h"
-#include "selector.h"
+#include "styleselector.h"
 
 #include <algorithm>
 #include <cctype>
@@ -30,7 +30,7 @@ namespace gui
 		}
 	}
 
-	bool Selector::parse(const std::string& text, Selector& out, std::string& error)
+	bool StyleSelector::parse(const std::string& text, StyleSelector& out, std::string& error)
 	{
 		std::size_t begin = 0, end = text.size();
 		while (begin < end && isSpace(text[begin])) ++begin;
@@ -42,7 +42,7 @@ namespace gui
 		}
 		const std::string s = text.substr(begin, end - begin);
 
-		Selector sel;
+		StyleSelector sel;
 		std::size_t pos = 0;
 		if (isWordChar(s[0]))
 			sel.type = word(s, pos);
@@ -128,12 +128,12 @@ namespace gui
 		return true;
 	}
 
-	unsigned Selector::weight() const
+	unsigned StyleSelector::weight() const
 	{
 		return (name.empty() ? 0u : 0x10000u) + 0x100u * (unsigned)classes.size() + (type.empty() ? 0u : 1u);
 	}
 
-	bool Selector::matches(const std::vector<std::string>& typeChain, const std::vector<std::string>& windowClasses, const std::string& windowName) const
+	bool StyleSelector::matches(const std::vector<std::string>& typeChain, const std::vector<std::string>& windowClasses, const std::string& windowName) const
 	{
 		if (!name.empty() && name != windowName)
 			return false;

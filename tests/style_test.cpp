@@ -3,7 +3,7 @@
 // Argument: the bin/data directory.
 
 #include "guilib.h"
-#include "src/selector.h"
+#include "src/styleselector.h"
 #include "src/eventtypes.h"
 #include "src/propertytable.h"
 #include "src/styleengine.h"
@@ -99,51 +99,51 @@ namespace
 
 	void test_selectors()
 	{
-		using gui::Selector;
+		using gui::StyleSelector;
 		namespace State = gui::State;
-		Selector s;
+		StyleSelector s;
 		std::string error;
 
-		CHECK(Selector::parse("Button.danger:hovered", s, error), "a compound with type, class and state parses");
+		CHECK(StyleSelector::parse("Button.danger:hovered", s, error), "a compound with type, class and state parses");
 		CHECK(s.type == "Button" && s.classes == std::vector<std::string>{ "danger" } && s.states == State::Hovered
 			&& s.name.empty() && s.part.empty(), "its parts");
 		CHECK(s.weight() == 0x101, "type and one class weigh 0x101");
 
-		CHECK(Selector::parse("#OkButton", s, error) && s.name == "OkButton" && s.type.empty(), "a name parses");
+		CHECK(StyleSelector::parse("#OkButton", s, error) && s.name == "OkButton" && s.type.empty(), "a name parses");
 		CHECK(s.weight() == 0x10000, "a name weighs 0x10000");
-		CHECK(Selector::parse(".b.a.b", s, error) && s.classes == (std::vector<std::string>{ "a", "b" }), "classes come sorted, once each");
-		CHECK(Selector::parse(".a.b", s, error) && s.weight() == 0x200, "two classes weigh 0x200");
-		CHECK(Selector::parse("Button:pressed:focused", s, error) && s.states == (State::Pressed | State::Focused), "several states");
-		CHECK(Selector::parse("Button:Hovered", s, error) && s.states == State::Hovered, "a state name in any case");
-		CHECK(Selector::parse("Slider::track", s, error) && s.type == "Slider" && s.part == "track", "a part");
-		CHECK(Selector::parse(" Button ", s, error) && s.type == "Button", "space around the compound");
+		CHECK(StyleSelector::parse(".b.a.b", s, error) && s.classes == (std::vector<std::string>{ "a", "b" }), "classes come sorted, once each");
+		CHECK(StyleSelector::parse(".a.b", s, error) && s.weight() == 0x200, "two classes weigh 0x200");
+		CHECK(StyleSelector::parse("Button:pressed:focused", s, error) && s.states == (State::Pressed | State::Focused), "several states");
+		CHECK(StyleSelector::parse("Button:Hovered", s, error) && s.states == State::Hovered, "a state name in any case");
+		CHECK(StyleSelector::parse("Slider::track", s, error) && s.type == "Slider" && s.part == "track", "a part");
+		CHECK(StyleSelector::parse(" Button ", s, error) && s.type == "Button", "space around the compound");
 
 		const char* bad[] = { "", "   ", "Button Label", "Panel > Button", "Button:glowing", "..a", "#", "Button::",
 			"#a#b", "Slider::track:hovered", "Button!", ".", ":" };
 		for (const char* text : bad)
 		{
 			error.clear();
-			const bool ok = Selector::parse(text, s, error);
+			const bool ok = StyleSelector::parse(text, s, error);
 			if (!CHECK(!ok && !error.empty(), "a broken selector is refused with a message"))
 				printf("    selector '%s'\n", text);
 		}
-		Selector::parse("Button Label", s, error);
+		StyleSelector::parse("Button Label", s, error);
 		CHECK(error.find("combinators are not supported") != std::string::npos, "a space names combinators");
-		Selector::parse("Panel > Button", s, error);
+		StyleSelector::parse("Panel > Button", s, error);
 		CHECK(error.find("combinators are not supported") != std::string::npos, "so does '>'");
 
 		const std::vector<std::string> imageButton{ "ImageButton", "Button", "Label", "WindowBase" };
 		const std::vector<std::string> label{ "Label", "WindowBase" };
 		const std::vector<std::string> none;
-		Selector::parse("Button", s, error);
+		StyleSelector::parse("Button", s, error);
 		CHECK(s.matches(imageButton, none, "x"), "a type matches a derived class");
 		CHECK(!s.matches(label, none, "x"), "and not a base");
-		Selector::parse(".a.b", s, error);
+		StyleSelector::parse(".a.b", s, error);
 		CHECK(s.matches(label, { "a", "b", "c" }, ""), "classes match a superset");
 		CHECK(!s.matches(label, { "a" }, ""), "and not a subset");
-		Selector::parse("#Ok", s, error);
+		StyleSelector::parse("#Ok", s, error);
 		CHECK(s.matches(label, none, "Ok") && !s.matches(label, none, "Cancel"), "a name matches exactly");
-		Selector::parse("Button:hovered", s, error);
+		StyleSelector::parse("Button:hovered", s, error);
 		CHECK(s.matches(imageButton, none, ""), "states are not looked at");
 	}
 }

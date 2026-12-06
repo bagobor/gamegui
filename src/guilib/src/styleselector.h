@@ -10,7 +10,7 @@
 
 namespace gui
 {
-	struct Selector
+	struct StyleSelector
 	{
 		std::string type;					// empty: any
 		std::vector<std::string> classes;	// sorted, no repeats
@@ -20,7 +20,7 @@ namespace gui
 
 		/// One compound. False, with a message in error, for anything else:
 		/// a space or '>' between parts gets "combinators are not supported".
-		static bool parse(const std::string& text, Selector& out, std::string& error);
+		static bool parse(const std::string& text, StyleSelector& out, std::string& error);
 		/// The selector's weight in the cascade: name 0x10000, each class
 		/// 0x100, type 1.
 		unsigned weight() const;

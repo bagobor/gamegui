@@ -588,7 +588,7 @@ namespace gui
 		std::vector<std::pair<Key, MatchedRules::Transitions> > transitions;
 		for (const Found& f : found)
 		{
-			const Selector& sel = f.rule->selector;
+			const StyleSelector& sel = f.rule->selector;
 			m->mentioned = (unsigned short)(m->mentioned | sel.states);
 			Key k{ sel.states, f.layer, f.sheetIndex, sel.weight(), f.rule->order, 0 };
 			if (!f.rule->transitions.empty())
@@ -1096,7 +1096,7 @@ namespace gui
 		std::vector<std::pair<Key, StyleExplanation::Entry> > entries;
 		for (const Found& f : found)
 		{
-			const Selector& sel = f.rule->selector;
+			const StyleSelector& sel = f.rule->selector;
 			if ((sel.states & ~mask) != 0)
 				continue;
 			for (unsigned i = 0; i < f.rule->declarations.size(); ++i)

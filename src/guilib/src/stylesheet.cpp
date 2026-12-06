@@ -106,7 +106,7 @@ namespace gui
 			StyleRule rule;
 			rule.text = node["select"].value();
 			std::string error;
-			if (!Selector::parse(rule.text, rule.selector, error))
+			if (!StyleSelector::parse(rule.text, rule.selector, error))
 			{
 				warn(rule.text, error + "; the rule is left out");
 				continue;
@@ -176,7 +176,7 @@ namespace gui
 	{
 		for (const StyleRule& r : m_rules)
 		{
-			const Selector& s = r.selector;
+			const StyleSelector& s = r.selector;
 			if (!s.part.empty())
 				continue;	// parts are reached through their window, not matched as one
 			if (!s.name.empty())
