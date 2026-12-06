@@ -274,18 +274,22 @@ namespace gui
 		if(m_decBtn)
 			dbtnsize = m_decBtn->getArea().getSize();
 
+		// A long document would make the thumb too short to see or to
+		// take hold of: it is at least as long as the bar is thick.
 		Size s(m_thumb->getArea().getSize());
 		if(m_horiz)
 		{
 			thumbArea.m_left += dbtnsize.width;
 			thumbArea.m_right -= ibtnsize.width;
 			s.width = thumbArea.getWidth() * m_area.getWidth() / m_doc;
+			s.width = (std::max)(s.width, (std::min)(m_area.getHeight(), thumbArea.getWidth()));
 		}
 		else
 		{
 			thumbArea.m_top += dbtnsize.height;
 			thumbArea.m_bottom -= ibtnsize.height;
 			s.height = thumbArea.getHeight() * m_area.getHeight() / m_doc;
+			s.height = (std::max)(s.height, (std::min)(m_area.getWidth(), thumbArea.getHeight()));
 		}
 		m_thumb->setSize(s);
 		m_thumb->setTrackarea(thumbArea);	

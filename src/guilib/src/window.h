@@ -142,6 +142,11 @@ namespace gui
 		void setSize(const Size& sz);
 		const Size getSize(void) const { return m_area.getSize(); }
 
+		/// Called by System::draw() before the window tree is walked, for a
+		/// window that System::subscribeDraw() was given: the last chance
+		/// to bring what it shows up to date. A VirtualList hands its row
+		/// windows to the items in sight here.
+		virtual void prepareDraw() {}
 		void setVisible(bool visible);
 		bool getVisible() const { return m_visible; }
 

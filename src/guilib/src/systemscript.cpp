@@ -21,6 +21,7 @@
 #include "slider.h"
 #include "scrollpane.h"
 #include "list.h"
+#include "virtuallist.h"
 #include "combobox.h"
 #include "markuptext.h"
 #include "propertylist.h"
@@ -578,6 +579,7 @@ void System::makeLuaBinding(void)
 		.addFunction("to_scrollpane", &window_caster<ScrollPane>::apply)
 		.addFunction("to_list", &window_caster<BaseList>::apply)
 		.addFunction("to_listbox", &window_caster<ListBox>::apply)
+		.addFunction("to_virtuallist", &window_caster<VirtualList>::apply)
 		.addFunction("to_combobox", &window_caster<Combobox>::apply)
 		.addFunction("to_propertylist", &window_caster<PropertyList>::apply)
 		.addFunction("to_markup", &window_caster<MarkupBase>::apply)
@@ -762,6 +764,21 @@ void System::makeLuaBinding(void)
 			.addProperty("selectedIndex", &ListBox::getSelectedIndex, &ListBox::setSelectedIndex)
 			.addProperty("itemCount", &ListBox::getItemCount)
 		.endClass()
+		.deriveClass<VirtualList, Panel>("VirtualList")
+			.addProperty("itemTemplate", &VirtualList::getItemTemplate, &VirtualList::setItemTemplate)
+			.addProperty("itemCount", &VirtualList::getItemCount, &VirtualList::setItemCount)
+			.addProperty("itemHeight", &VirtualList::getItemHeight, &VirtualList::setItemHeight)
+			.addProperty("columns", &VirtualList::getColumns, &VirtualList::setColumns)
+			.addProperty("columnwidth", &VirtualList::getColumnWidth, &VirtualList::setColumnWidth)
+			.addProperty("selectedIndex", &VirtualList::getSelectedIndex, &VirtualList::setSelectedIndex)
+			.addProperty("firstShown", &VirtualList::getFirstShown)
+			.addProperty("shownCount", &VirtualList::getShownCount)
+			.addFunction("refresh", &VirtualList::refresh)
+			.addFunction("refreshItem", &VirtualList::refreshItem)
+			.addFunction("scrollToItem", &VirtualList::scrollToItem)
+			.addFunction("getItemIndex", &VirtualList::getItemIndex)
+			.addFunction("getItemWindow", &VirtualList::getItemWindow)
+		.endClass()
 		.deriveClass<CategorizedList, BaseList>("CategorizedList")
 			.addFunction("addCategory", &CategorizedList::addCategory)
 			.addFunction("getCategoryByIndex", &CategorizedList::getCategoryByIndex)
@@ -843,6 +860,10 @@ void System::makeLuaBinding(void)
 			.addProperty("animation", &AnimationEventArgs::animation, &AnimationEventArgs::animation)
 			.addProperty("finished", &AnimationEventArgs::finished, &AnimationEventArgs::finished)
 		.endClass()
+		.deriveClass<ItemEventArgs, EventArgs>("ItemEventArgs")
+			.addProperty("index", &ItemEventArgs::index, &ItemEventArgs::index)
+			.addProperty("item", &ItemEventArgs::item, &ItemEventArgs::item)
+		.endClass()
 		.deriveClass<BinderEventArgs, EventArgs>("BinderEventArgs")
 			.addProperty("isMouse", &BinderEventArgs::isMouse, &BinderEventArgs::isMouse)
 			.addProperty("isKbd", &BinderEventArgs::isKbd, &BinderEventArgs::isKbd)
@@ -860,6 +881,7 @@ void System::makeLuaBinding(void)
 		.addFunction("to_menuargs", &event_caster<MenuEventArgs>::apply)
 		.addFunction("to_tickargs", &event_caster<TickEventArgs>::apply)
 		.addFunction("to_animationargs", &event_caster<AnimationEventArgs>::apply)
+		.addFunction("to_itemargs", &event_caster<ItemEventArgs>::apply)
 		.addFunction("to_bindargs", &event_caster<BinderEventArgs>::apply);
 
 	registerConstants(state);
@@ -888,6 +910,7 @@ void System::makeLuaBinding(void)
 	script::registerWindowType<BaseList>();
 	script::registerWindowType<ListBox>();
 	script::registerWindowType<CategorizedList>();
+	script::registerWindowType<VirtualList>();
 	script::registerWindowType<MarkupBase>();
 	script::registerWindowType<MarkupText>();
 	script::registerWindowType<Menu>();
@@ -899,6 +922,7 @@ void System::makeLuaBinding(void)
 	script::registerEventType<DragEventArgs>();
 	script::registerEventType<TickEventArgs>();
 	script::registerEventType<AnimationEventArgs>();
+	script::registerEventType<ItemEventArgs>();
 	script::registerEventType<BinderEventArgs>();
 
 	luabridge::setGlobal(state, this, "gui");

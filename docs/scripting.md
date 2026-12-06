@@ -381,6 +381,7 @@ Every window is a `BaseWindow`. The other classes add members to it or to the cl
 | `BaseList` | `BaseWindow` | `to_list` | `BaseList` |
 | `ListBox` | `BaseList` | `to_listbox` | `ListBox` |
 | `CategorizedList` | `BaseList` | `to_catlist` | `CategorizedList` |
+| `VirtualList` | `Panel` | `to_virtuallist` | `VirtualList` |
 | `MarkupBase` | `StaticText` | `to_markup` | `MarkupBase` |
 | `MarkupText` | `MarkupBase` | | `MarkupText` |
 | `Tooltip` | `BaseWindow` | `to_tooltip` | the system tooltip |
@@ -606,6 +607,13 @@ raises `On_Tracked`, just as dragging does.
 | | `getCategoryByIndex(index)` | method | A `Category` |
 | | `getCategoryCount()`, `removeCategory(index)` | methods | Counts and removes categories |
 | | `currentCategory` | read/write | The category the keys act on, from 0, -1 for none |
+| `VirtualList` | `itemTemplate`, `itemCount`, `itemHeight`, `columns`, `columnwidth` | read/write | The layout properties of the same names |
+| | `selectedIndex` | read/write | The selected item from 0, -1 for none. Setting it scrolls the item into sight |
+| | `firstShown`, `shownCount` | read-only | The first item in sight and how many rows show items |
+| | `refresh()`, `refreshItem(index)` | methods | Fill every row in sight, or one item's row, again (`On_BindItem`) |
+| | `scrollToItem(index)` | method | Scrolls the pane around the list as little as it takes to show an item |
+| | `getItemIndex(window)` | method | The item of the row that holds a window, -1 for none |
+| | `getItemWindow(index)` | method | The row window showing an item, `nil` when it is out of sight |
 | `Category` | `add(window)` | method | Adds a window as an item and returns its index |
 | | `remove(index)`, `getWndByIndex(index)`, `getChildrenCount()` | methods | Removes, reads and counts items |
 | | `rename(name)` | method | Changes the heading |
@@ -678,6 +686,7 @@ by several events.
 | `KeyEventArgs` | `EventArgs` | `to_keyargs` | `button`, `state` |
 | `TickEventArgs` | `EventArgs` | `to_tickargs` | `delta` |
 | `AnimationEventArgs` | `EventArgs` | `to_animationargs` | `animation`, `finished` |
+| `ItemEventArgs` | `EventArgs` | `to_itemargs` | `index`, `item` |
 | `DragEventArgs` | `EventArgs` | `to_dragargs` | `offset`, `subj` |
 | `MarkupEventArgs` | `MouseEventArgs` | `to_markupargs` | `id`, `type` |
 | `MenuEventArgs` | `MouseEventArgs` | `to_menuargs` | `id` |
@@ -705,6 +714,7 @@ An event fills only the members that concern it:
 | `On_MarkupMouseButton` | `MarkupEventArgs` | `mbutton`, `mstate`, and `type` and `id` of the `[url]` tag |
 | `On_MarkupTooltipShow`, `On_MarkupTooltipHide` | `MarkupEventArgs` | `id` of the `[tt]` tag |
 | `On_MenuClicked` | `MenuEventArgs` | `mbutton`, `mstate`, `id`: the index of the item |
+| `On_BindItem`, `On_ItemClicked`, `On_SelectionChanged` | `ItemEventArgs` | `index`: the item of a `VirtualList`, from 0; `item`: the row window showing it |
 | `On_KeyBind` | `BinderEventArgs` | `isKbd` and `kbutton` for a key, `isWheel` and `mwheel` for the wheel, otherwise `isMouse`, `mbutton` and `doubleClick`; `systemkey` holds the modifier flags listed under `gui:isSysKeyPressed` |
 | every other event | `EventArgs` | `name` only |
 

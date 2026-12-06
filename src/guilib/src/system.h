@@ -234,6 +234,13 @@ namespace gui
 		size_t getDrawCount() const { return m_drawCount; }
 		void subscribeTick(WindowBase* wnd);
 		void unsubscribeTick(WindowBase* wnd);
+		/// A window that keeps what it shows up to date itself (a
+		/// VirtualList fills its rows) gets WindowBase::prepareDraw() at the
+		/// start of every draw(), before the window tree is walked: the
+		/// handlers it runs may add, remove and move windows. A destroyed
+		/// window is unsubscribed on its own.
+		void subscribeDraw(WindowBase* wnd);
+		void unsubscribeDraw(WindowBase* wnd);
 		void setTickClear() { m_tickClear = true; }
 
 		/// Called by a window that is being destroyed, so the system drops
@@ -300,6 +307,8 @@ namespace gui
 		void countInputTransform(bool on) { if (on) ++m_inputTransforms; else if (m_inputTransforms) --m_inputTransforms; }
 
 		WindowBase&	getRootWindow() const { return *(m_rootWindow.get()); }
+		/// The root window, or null while the system is made or torn down.
+		WindowBase*	findRootWindow() const { return m_rootWindow.get(); }
 		window_ptr		getRootPtr();
 
 		WindowBase*	getWindowWithFocus() const { return m_focusWindow; }
@@ -559,6 +568,11 @@ namespace gui
 
 		std::vector<WindowBase*>	m_tickedWnd;
 		std::vector<WindowBase*>	m_subscribeTickWnd;
+		// subscribeDraw(); while m_inPrepareDraw a destroyed window blanks
+		// its slot instead of erasing it
+		std::vector<WindowBase*>	m_drawPreparedWnd;
+		bool						m_inPrepareDraw = false;
+		void prepareWindows();
 		bool						m_inTick;
 		bool						m_tickClear;
 		size_t						m_drawCount = 0;

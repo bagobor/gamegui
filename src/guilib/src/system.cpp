@@ -167,6 +167,7 @@ void System::onWindowDestroyed(WindowBase* wnd)
 		m_tickedWnd.erase(std::remove(m_tickedWnd.begin(), m_tickedWnd.end(), wnd), m_tickedWnd.end());
 	}
 	m_subscribeTickWnd.erase(std::remove(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), wnd), m_subscribeTickWnd.end());
+	unsubscribeDraw(wnd);
 	if (m_dirtyLayoutSet.erase(wnd))
 		m_dirtyLayouts.erase(std::remove(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), wnd), m_dirtyLayouts.end());
 	if (wnd->hasTracks())
@@ -1636,9 +1637,44 @@ void System::tick(float delta)
 	}
 }
 
+void System::subscribeDraw(WindowBase* wnd)
+{
+	if (wnd && std::find(m_drawPreparedWnd.begin(), m_drawPreparedWnd.end(), wnd) == m_drawPreparedWnd.end())
+		m_drawPreparedWnd.push_back(wnd);
+}
+
+void System::unsubscribeDraw(WindowBase* wnd)
+{
+	if (m_inPrepareDraw)
+		std::replace(m_drawPreparedWnd.begin(), m_drawPreparedWnd.end(), wnd, (WindowBase*)nullptr);
+	else
+		m_drawPreparedWnd.erase(std::remove(m_drawPreparedWnd.begin(), m_drawPreparedWnd.end(), wnd), m_drawPreparedWnd.end());
+}
+
+// Index-based, as tick() is: a window subscribed on the way is prepared
+// too, and one destroyed on the way leaves an empty slot.
+void System::prepareWindows()
+{
+	if (m_drawPreparedWnd.empty())
+		return;
+	m_inPrepareDraw = true;
+	for (std::vector<WindowBase*>::size_type n = 0; n < m_drawPreparedWnd.size(); ++n)
+	{
+		if (WindowBase* wnd = m_drawPreparedWnd[n])
+			wnd->prepareDraw();
+	}
+	m_inPrepareDraw = false;
+	m_drawPreparedWnd.erase(std::remove(m_drawPreparedWnd.begin(), m_drawPreparedWnd.end(), (WindowBase*)nullptr), m_drawPreparedWnd.end());
+}
+
 bool System::draw()
 {
 	++m_drawCount;
+	updateLayouts();
+	// Before the walk: what these windows run may change the tree, which
+	// the walk below must not see change under it. What they change is
+	// laid out again here.
+	prepareWindows();
 	updateLayouts();
 	m_render.clearRenderList();
 

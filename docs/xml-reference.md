@@ -39,7 +39,7 @@ script `name.lua` next to it, if there is one, before its handlers fire.
 `WindowBase` (draws nothing; groups children), `Label`, `ImageBox`, `Button`, `ImageButton`,
 `Checkbox`, `RadioButton`, `Editbox`, `KeyBinder`, `Combobox`, `Thumb`, `ScrollThumb`, `Slider`, `ScrollBar`,
 `ScrollPane`, `PropertyList`, `Progress`, `ProgressBar`, `ImageBar`, `Panel`, `FrameWindow`, `TabContainer`, `BaseList`, `ListBox`,
-`CategorizedList`, `MarkupBase`, `MarkupText`. The system also owns a tooltip window and a context
+`CategorizedList`, `VirtualList`, `MarkupBase`, `MarkupText`. The system also owns a tooltip window and a context
 menu (`gui.tooltip`, `gui.menu`).
 
 ## Common properties
@@ -233,7 +233,7 @@ resizes itself to its content on that axis instead, the way `setSize` would: it 
 or, with `Align` right or bottom or with `Stick`, the margin to that edge of its parent. Containers
 inside it take part in the same solve.
 
-**Lists.** `BaseList`, `ListBox` and `CategorizedList` place their own items: `Layout` on them is
+**Lists.** `BaseList`, `ListBox`, `CategorizedList` and `VirtualList` place their own items: `Layout` on them is
 ignored with a warning. Inside a layout they work as ordinary children, and when a list resizes
 itself to its items the layout around it follows.
 
