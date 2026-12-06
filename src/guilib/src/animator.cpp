@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "animator.h"
+#include "styleengine.h"
 
 #include <algorithm>
 #include <climits>
@@ -218,6 +219,8 @@ namespace gui
 		StyleValue now;
 		if (!table.get(bound, now))
 			return refuse(target, prop, "its value cannot be read");
+		if (target.hasStyleData())
+			m_system.styles().trackStarting(target, prop, now);
 		if (sorted.front().time > 0.f)
 		{
 			AnimKey first;
@@ -270,6 +273,58 @@ namespace gui
 		return h;
 	}
 
+	AnimHandle Animator::transition(WindowBase& target, PropId prop, const StyleValue& to, const TransitionSpec& spec)
+	{
+		PropertyTable& table = PropertyTable::instance();
+		const PropertyEntry& entry = table.entry(prop);
+		// what start() would refuse with a warning is set at once instead
+		if (!entry.prop || (entry.flags & PropReadOnly) || !(entry.flags & PropAnimatable) || !isContinuous(entry.kind)
+			|| to.kind() != entry.kind || !to.finite() || !(spec.duration > 0.f) || !std::isfinite(spec.duration))
+			return AnimHandle();
+		if (!m_placeKnown)
+		{
+			const props::class_info window = props::registry::type_of<WindowBase>();
+			m_pos = table.find(window, "Pos");
+			m_size = table.find(window, "Size");
+			m_visible = table.find(window, "Visible");
+			m_placeKnown = true;
+		}
+		if ((prop == m_pos || prop == m_size) && target.isLaidOutByParent())
+			return AnimHandle();
+
+		const int current = indexOf(target, prop);
+		if (current >= 0 && m_tracks[current].style)
+		{
+			Track& t = m_tracks[current];
+			const Place place = locate(t);
+			// going back where it came from: the same way, as long as it took
+			if (to == t.start && t.keys.size() == 2 && t.options.repeats == 1 && !t.options.reverse
+				&& t.keys[0].easing.monotonic() && !place.before && !place.ended)
+			{
+				const double spent = t.time - t.options.delay;
+				t.options.reverse = true;
+				t.options.repeats = 2;
+				t.options.repeatDelay = 0.f;
+				t.time = t.options.delay + 2.0 * t.duration - spent;
+				t.start = t.keys[1].value;	// where a retrace of this would go
+				AnimHandle h;
+				h.index = static_cast<unsigned>(current);
+				h.generation = t.generation;
+				return h;
+			}
+		}
+
+		AnimOptions options;
+		options.delay = spec.delay > 0.f && std::isfinite(spec.delay) ? spec.delay : 0.f;
+		std::vector<AnimKey> keys(1);
+		keys[0].time = spec.duration;
+		keys[0].value = to;
+		const AnimHandle h = start(target, prop, keys, options, spec.easing);
+		if (running(h))
+			m_tracks[h.index].style = true;
+		return h;
+	}
+
 	bool Animator::isRunning(AnimHandle h) const
 	{
 		return running(h);
@@ -319,7 +374,10 @@ namespace gui
 
 		const StyleValue v = m_tracks[h.index].start;
 		if (write(h.index, v, true) && running(h))
+		{
+			m_tracks[h.index].restored = true;
 			end(h.index, false);
+		}
 	}
 
 	void Animator::cancelAll(WindowBase& target)
@@ -335,8 +393,17 @@ namespace gui
 			h.generation = m_tracks[h.index].generation;
 			mine.push_back(h);
 		}
+		std::vector<PropId> styled;
+		for (std::size_t i = 0; i < mine.size(); ++i)
+			if (m_tracks[mine[i].index].style)
+				styled.push_back(m_tracks[mine[i].index].prop.id);
+		// the handlers of the other tracks may remove the window
+		const std::weak_ptr<WindowBase> alive = held(target);
 		for (std::size_t i = 0; i < mine.size(); ++i)
 			cancel(mine[i]);
+		if (!styled.empty() && !alive.expired())
+			for (PropId p : styled)
+				m_system.styles().styleTrackDropped(target, p);
 	}
 
 	void Animator::forget(WindowBase& target)
@@ -346,13 +413,20 @@ namespace gui
 			release(it->second, false);
 	}
 
-	void Animator::clear()
+	void Animator::clear(bool toStyles)
 	{
+		std::vector<std::pair<window_ptr, PropId> > styled;
 		for (unsigned i = 0; i < m_tracks.size(); ++i)
 		{
-			if (m_tracks[i].live)
-				release(i, true);
+			if (!m_tracks[i].live)
+				continue;
+			if (toStyles && m_tracks[i].style)
+				if (window_ptr w = held(*m_tracks[i].target))
+					styled.push_back(std::make_pair(w, m_tracks[i].prop.id));
+			release(i, true);
 		}
+		for (const std::pair<window_ptr, PropId>& s : styled)
+			m_system.styles().styleTrackDropped(*s.first, s.second);
 	}
 
 	void Animator::release(unsigned index, bool touchTarget)
@@ -374,6 +448,8 @@ namespace gui
 			t.target->m_hasTracks = false;
 
 		t.live = false;
+		t.style = false;
+		t.restored = false;
 		if (++t.generation == 0) t.generation = 1;
 		t.keys.clear();
 		t.options = AnimOptions();
@@ -392,6 +468,10 @@ namespace gui
 		WindowBase* target = t.target;
 		std::function<void(bool)> onDone;
 		onDone.swap(t.options.onDone);
+		const bool style = t.style;
+		const PropId prop = t.prop.id;
+		// a value restored goes back to the styles; a held one is the window's own
+		const bool holdsValue = !t.restored && t.options.end != AnimOptions::Restore;
 
 		AnimationEventArgs args;
 		args.name = "On_AnimationEnd";
@@ -409,6 +489,10 @@ namespace gui
 		}
 		release(index, true);
 
+		// the style engine's tracks are its own business
+		if (style) return;
+		if (target->hasStyleData())
+			m_system.styles().trackEnded(*target, prop, holdsValue);
 		if (onDone)
 			onDone(finished);
 		target->callHandler(&args);
@@ -529,6 +613,13 @@ namespace gui
 		table.set(prop, v);
 
 		if (!m_tracks[index].live || m_tracks[index].generation != generation) return false;
+		if (m_tracks[index].style)
+		{
+			// the engine compares the field with what was written last
+			StyleValue now;
+			m_system.styles().styleWrote(*target, prop.id, table.get(prop, now) ? now : v);
+			if (!m_tracks[index].live || m_tracks[index].generation != generation) return false;
+		}
 		if (command) return true;
 		// The value the property gives back is the one to compare with next
 		// time: a text kind has many spellings for one value, and a number

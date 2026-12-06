@@ -8,7 +8,11 @@
 #include "window.h"
 #include "system.h"
 #include "memorystats.h"
+#include "propertytable.h"
+#include "states.h"
+#include "styleengine.h"
 
+#include <cstring>
 #include <unordered_set>
 
 #include "panel.h"
@@ -157,7 +161,9 @@ void WindowManager::loadScheme(const std::string& scheme)
 			m_fontRegistry[m_defaultFont->getName()] = m_defaultFont;
 	}
 
-	// the colours of what the skin does not draw: text
+	// the colours of what the skin does not draw: text; each is a style
+	// variable of its name too
+	StyleEngine& styles = m_system.styles();
 	m_schemeColors.clear();
 	xml::node colors = schemenode("Colors");
 	if (!colors.empty())
@@ -166,7 +172,35 @@ void WindowManager::loadScheme(const std::string& scheme)
 		{
 			const std::string name = color["name"].value();
 			if (!name.empty())
+			{
 				m_schemeColors[name] = StringToColor(color["value"].value());
+				styles.setVar(name, color["value"].value());
+			}
+		}
+	}
+	xml::node vars = schemenode("Vars");
+	for (xml::node var = vars.first_child(); !var.empty(); var = var.next_sibling())
+	{
+		const std::string name = var["name"].value();
+		if (var.type() == xml::node_element && !name.empty())
+			styles.setVar(name, var["value"].value());
+	}
+	// the scheme's sheets: those of a scheme loaded before go first
+	for (const std::shared_ptr<StyleSheet>& sheet : m_schemeSheets)
+		styles.removeSheet(sheet);
+	m_schemeSheets.clear();
+	for (xml::node node = schemenode.first_child(); !node.empty(); node = node.next_sibling())
+	{
+		if (node.type() != xml::node_element || std::string(node.name()) != "Styles")
+			continue;
+		const std::string sheetFile = node["file"].value();
+		std::shared_ptr<StyleSheet> sheet = sheetFile.empty() ? std::shared_ptr<StyleSheet>() : StyleSheet::load(m_system, sheetFile);
+		if (sheetFile.empty())
+			m_system.logEvent(log::warning, "The scheme " + scheme + " has a <Styles> with no file.");
+		if (sheet)
+		{
+			styles.addSheet(sheet, "scheme");
+			m_schemeSheets.push_back(sheet);
 		}
 	}
 
@@ -442,6 +476,11 @@ void WindowManager::loadLeafWindow(window_ptr wnd, const std::string& xml)
 
 window_ptr WindowManager::createFromFile(const std::string& filename, WindowVector& newWindows)
 {
+	return createFromFile(filename, newWindows, false);
+}
+
+window_ptr WindowManager::createFromFile(const std::string& filename, WindowVector& newWindows, bool asTemplate)
+{
 	//std::string file = m_system.getRenderer().getResourcePath();
 	//file += filename;
 	XmlDocumentPtr pdoc = loadCachedXml(filename);
@@ -455,7 +494,19 @@ window_ptr WindowManager::createFromFile(const std::string& filename, WindowVect
 	if(window.empty() || !isWindowNode(window))
 		return window_ptr();
 
-	window_ptr root = createWindow(window_ptr(), window, newWindows);
+	window_ptr root;
+	{
+		// a template's nodes set defaults, not the window's own values; its
+		// script, run below, may load a layout that sets own values
+		struct Depth
+		{
+			int& depth;
+			const bool on;
+			Depth(int& d, bool o) : depth(d), on(o) { if (on) ++depth; }
+			~Depth() { if (on) --depth; }
+		} depth(m_templateDepth, asTemplate);
+		root = createWindow(window_ptr(), window, newWindows);
+	}
 	loadLuaFile(filename, root);
 	return root;
 }
@@ -474,7 +525,7 @@ window_ptr WindowManager::createWindow(window_ptr parent, xml::node& n, WindowVe
 		{
 			if(!link.empty())
 			{
-				wnd = createFromFile(link, newWindows);
+				wnd = createFromTemplate(link, newWindows);
 			}
 			else
 			{
@@ -514,7 +565,7 @@ window_ptr WindowManager::createWindow(window_ptr parent, xml::node& n, WindowVe
 		{
 			if(!link.empty())
 			{
-				wnd = createFromFile(link, newWindows);
+				wnd = createFromTemplate(link, newWindows);
 			}
 			else
 			{
@@ -534,6 +585,7 @@ window_ptr WindowManager::createWindow(window_ptr parent, xml::node& n, WindowVe
 		{
 			wnd->setName(name);
 			loadWindowProperties(wnd, n);
+			loadWindowStyles(wnd, n);
 		}
 		loadWindowEvents(wnd, n);
 
@@ -562,6 +614,128 @@ void WindowManager::loadWindowProperties(window_ptr wnd, xml::node& n)
 	// whatever the properties changed, the window renders afresh
 	wnd->invalidate();
 }
+window_ptr WindowManager::createFromTemplate(const std::string& file, WindowVector& newWindows)
+{
+	return createFromFile(file, newWindows, true);
+}
+
+void WindowManager::loadWindowStyles(window_ptr wnd, xml::node& n)
+{
+	StyleEngine& styles = m_system.styles();
+	// Every node of every layout comes here, styled or not: one pass over
+	// its attributes and one over its children, each name tested on its
+	// first letter before strcmp (most nodes hold name and file, and
+	// <Properties>, <Children> and <Events>).
+	for (xml::attribute a = n.first_attribute(); !a.empty(); a = a.next_attribute())
+	{
+		const char* name = a.name();
+		if (name[0] != 'c' || std::strcmp(name, "class") != 0)
+			continue;
+		const char* classes = a.value();
+		if (classes && *classes)
+		{
+			// added to those of the template's root, in one change
+			std::vector<std::string> list = StyleEngine::classes(*wnd);
+			const std::size_t before = list.size();
+			std::istringstream words(classes);
+			std::string word;
+			while (words >> word)
+				list.push_back(word);
+			if (list.size() != before)
+				styles.setClasses(*wnd, std::move(list));
+		}
+		break;
+	}
+
+	// own values matter once a sheet is loaded, or the window has styles
+	const bool marks = m_templateDepth == 0 && (styles.generation() != 0 || wnd->hasStyleData());
+	xml::node properties;
+	bool localStyles = false;
+	for (xml::node c = n.first_child(); !c.empty(); c = c.next_sibling())
+	{
+		if (c.type() != xml::node_element)
+			continue;
+		const char* name = c.name();
+		if (name[0] == 'S' && std::strcmp(name, "Style") == 0)
+			localStyles = true;
+		else if (marks && properties.empty() && name[0] == 'P' && std::strcmp(name, "Properties") == 0)
+			properties = c;
+	}
+	if (!properties.empty())
+	{
+		const char* names[16];
+		std::size_t count = 0;
+		for (xml::node p = properties.first_child(); !p.empty(); p = p.next_sibling())
+		{
+			if (p.type() != xml::node_element)
+				continue;
+			// an element init() reads into other properties marks those
+			const char* set[3] = { p.name(), nullptr, nullptr };
+			const char* name = p.name();
+			if (std::strcmp(name, "Area") == 0)
+			{
+				set[0] = "Pos";
+				set[1] = "Size";
+			}
+			else if (std::strcmp(name, "TextOutline") == 0)
+			{
+				set[0] = "TextOutlineColor";
+				if (p["width"]) set[1] = "TextOutlineWidth";
+			}
+			else if (std::strcmp(name, "TextGlow") == 0)
+			{
+				set[0] = "TextGlowColor";
+				if (p["size"]) set[1] = "TextGlowSize";
+			}
+			else if (std::strcmp(name, "TextShadow") == 0)
+			{
+				set[0] = "TextShadowColor";
+				if (p["offset"]) set[1] = "TextShadowOffset";
+				if (p["softness"]) set[set[1] ? 2 : 1] = "TextShadowSoftness";
+			}
+			for (const char* one : set)
+			{
+				if (!one)
+					break;
+				names[count++] = one;
+				if (count == 16)
+				{
+					styles.markOwn(*wnd, names, count);
+					count = 0;
+				}
+			}
+		}
+		styles.markOwn(*wnd, names, count);
+	}
+
+	for (xml::node style = localStyles ? n.first_child() : xml::node(); !style.empty(); style = style.next_sibling())
+	{
+		if (style.type() != xml::node_element || std::strcmp(style.name(), "Style") != 0)
+			continue;
+		unsigned short states = 0;
+		std::istringstream names(style["state"].value());
+		std::string word;
+		bool ok = true;
+		while (names >> word)
+		{
+			unsigned short bit = 0;
+			if (!parseStateName(word, bit))
+			{
+				m_system.logEvent(log::warning, "The window " + wnd->getName() + " has a <Style> for a state there is no such thing as: \""
+					+ word + "\". The states are checked, focused, hovered, pressed, open, disabled and user1 to user4.");
+				ok = false;
+				break;
+			}
+			states = (unsigned short)(states | bit);
+		}
+		if (!ok) continue;
+		for (xml::node d = style.first_child(); !d.empty(); d = d.next_sibling())
+			if (d.type() == xml::node_element)
+				styles.setLocalStyle(*wnd, states, d.name(), d.child_value());
+	}
+	styles.windowReady(*wnd);
+}
+
 void WindowManager::loadWindowEvents(window_ptr wnd, xml::node& n)
 {
 	xml::node events = n("Events");

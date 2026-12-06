@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "scriptbinding.h"
 #include "window.h"
+#include "styleengine.h"
 
 #include "utils.h"
 #include "system.h"
@@ -10,8 +11,10 @@
 
 #include "../xml/xml.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <sstream>
 
 namespace gui
 {
@@ -134,6 +137,9 @@ void WindowBase::syncDisabledBits(bool parentDisabled)
 
 void WindowBase::onParentChange(WindowBase* /*old_parent*/)
 {
+	// in a new place: matched at the next style flush, with its subtree
+	if (m_parent)
+		m_system.styles().windowReady(*this);
 	// put into a disabled window, or taken out of one
 	syncDisabledBits(m_parent && !m_parent->isEnabled());
 	// and the hover with it, once the window is in its new place: a window
@@ -529,7 +535,59 @@ bool parseStateName(const std::string& name, unsigned short& bit)
 
 void WindowBase::setStateBits(unsigned short bits, bool on)
 {
-	m_stateMask = on ? (unsigned short)(m_stateMask | bits) : (unsigned short)(m_stateMask & ~bits);
+	const unsigned short mask = on ? (unsigned short)(m_stateMask | bits) : (unsigned short)(m_stateMask & ~bits);
+	if (mask == m_stateMask) return;
+	m_stateMask = mask;
+	if (m_style) m_system.styles().stateChanged(*this);
+}
+
+void WindowBase::addClass(const std::string& name)
+{
+	// a name with spaces adds each word: StyleEngine::setClasses splits it
+	if (name.empty() || hasClass(name)) return;
+	std::vector<std::string> list = StyleEngine::classes(*this);
+	list.push_back(name);
+	m_system.styles().setClasses(*this, list);
+}
+
+void WindowBase::removeClass(const std::string& name)
+{
+	// space separated, as addClass takes them
+	std::vector<std::string> list = StyleEngine::classes(*this);
+	const std::size_t before = list.size();
+	std::istringstream words(name);
+	std::string word;
+	while (words >> word)
+		list.erase(std::remove(list.begin(), list.end(), word), list.end());
+	if (list.size() != before)
+		m_system.styles().setClasses(*this, list);
+}
+
+bool WindowBase::hasClass(const std::string& name) const
+{
+	return StyleEngine::hasClass(*this, name);
+}
+
+std::string WindowBase::getClasses() const
+{
+	return StyleEngine::getClasses(*this);
+}
+
+void WindowBase::setClasses(const std::string& spaceSeparated)
+{
+	std::vector<std::string> list;
+	std::istringstream in(spaceSeparated);
+	std::string word;
+	while (in >> word)
+		list.push_back(word);
+	m_system.styles().setClasses(*this, list);
+}
+
+void WindowBase::setName(const std::string& name)
+{
+	if (name == getName()) return;
+	TreeNode<WindowBase>::setName(name);
+	m_system.styles().windowReady(*this);
 }
 
 void WindowBase::setInputFocus(bool query)

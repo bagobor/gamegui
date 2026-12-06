@@ -553,6 +553,44 @@
 			</Children>
 		</WindowBase>
 
+		<!-- Styles: guitest/styles/gallery.styles (loaded by Gallery.onLoad)
+		     colours the three buttons by their classes, for hover and press
+		     too, and fades between the colours. The third has a local glow
+		     while the cursor is over it; Theme swaps the $accent variable the
+		     first one uses. See docs/styles.md. -->
+		<WindowBase name="Styles">
+			<Properties>
+				<Area>790 486 224 30</Area>
+			</Properties>
+			<Children>
+				<Label name="Title" file="base\label.xml">
+					<Properties>
+						<Area>0 6 42 18</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>Styles</Text>
+					</Properties>
+				</Label>
+				<Button name="Go" class="chip primary" file="base\button.xml">
+					<Properties><Area>42 1 42 28</Area><Text>Go</Text></Properties>
+				</Button>
+				<Button name="Stop" class="chip danger" file="base\button.xml">
+					<Properties><Area>86 1 42 28</Area><Text>Stop</Text></Properties>
+				</Button>
+				<Button name="Glow" class="chip" file="base\button.xml">
+					<Properties><Area>130 1 42 28</Area><Text>Glow</Text></Properties>
+					<Style state="hovered">
+						<TextGlowColor>1 0.75 0.25 1</TextGlowColor>
+						<TextGlowSize>6</TextGlowSize>
+					</Style>
+				</Button>
+				<Button name="Theme" file="base\button.xml">
+					<Properties><Area>174 1 50 28</Area><Text>Theme</Text></Properties>
+					<Events><On_Clicked>Gallery.onTheme()</On_Clicked></Events>
+				</Button>
+			</Children>
+		</WindowBase>
+
 		<!-- Text effects, drawn from the fonts' distance fields -->
 		<WindowBase name="TextEffects">
 			<Properties>

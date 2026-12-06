@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <cstdlib>
 #include "system.h"
+#include "styleengine.h"
 #include "animator.h"
 
 #include "renderer.h"
@@ -69,6 +70,7 @@ System::System(Renderer& render, const std::string& scheme,
 	}
 	logEvent(log::system, "GUI system initialization started");
 	m_animator.reset(new Animator(*this));
+	m_styles.reset(new StyleEngine(*this));
 	m_windowMgr.reset(new WindowManager(*this, scheme));
 	m_cursor.setImageset(m_windowMgr->loadImageset("Cursors"));
 	logEvent(log::system, "GUI system initialization ended");
@@ -81,7 +83,7 @@ System::~System(void)
 {
 	// Destroy the window tree while the rest of the system is still alive:
 	// window destructors call back into onWindowDestroyed().
-	m_animator->clear();
+	m_animator->clear(false);
 	m_tickedWnd.clear();
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
@@ -171,6 +173,8 @@ void System::onWindowDestroyed(WindowBase* wnd)
 		m_dirtyLayouts.erase(std::remove(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), wnd), m_dirtyLayouts.end());
 	if (wnd->hasTracks())
 		m_animator->forget(*wnd);
+	if (wnd->hasStyleData() || wnd->styleQueued())
+		m_styles->windowDestroyed(*wnd);
 }
 
 void System::reset()
@@ -191,6 +195,10 @@ void System::reset(bool resources, bool scripts)
 	m_windowMgr->reset(resources);
 
 	logEvent(log::system, "Resetting window tree...");
+	// a window the host keeps across the reset must not keep bits that
+	// name a hover and a focus the system no longer knows
+	if (m_containsMouse) m_containsMouse->setStateBits(State::Hovered, false);
+	if (m_focusWindow) m_focusWindow->resetInputFocus();
 	m_tickedWnd.clear();
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
@@ -1719,8 +1727,15 @@ namespace
 	}
 }
 
+void System::updateStyles()
+{
+	if (m_styles->pending()) m_styles->flush();
+}
+
 void System::updateLayouts()
 {
+	// styles first: a styled value may change a layout
+	updateStyles();
 	// A handler run by a solve may ask for another flush: what it queues is
 	// solved by the next pass of this one.
 	if (m_flushingLayouts || m_dirtyLayouts.empty()) return;

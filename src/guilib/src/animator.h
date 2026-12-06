@@ -19,6 +19,7 @@ namespace gui
 {
 	class System;
 	class WindowBase;
+	struct TransitionSpec;
 
 	/// Names one track. A handle stays safe after its track has gone: it is
 	/// then not running, and cancel, finish and restore do nothing.
@@ -68,20 +69,33 @@ namespace gui
 		AnimHandle animateTo(WindowBase& target, PropId prop, const StyleValue& to, float duration,
 			const Easing& easing = Easing::standard(), const AnimOptions& options = AnimOptions());
 
+		/// A track the style engine owns (see StyleEngine). A second call on
+		/// the same property retargets it from the value on screen; when `to`
+		/// is the value the running track started from and its easing only
+		/// rises, it retraces its way in the time it has spent. Such a track
+		/// runs no handler when it goes. A null handle when nothing is to be
+		/// animated: the caller then sets the value.
+		AnimHandle transition(WindowBase& target, PropId prop, const StyleValue& to, const TransitionSpec& spec);
+		/// True for a running track that transition() made.
+		bool isStyleTrack(AnimHandle h) const { return running(h) && m_tracks[h.index].style; }
+
 		bool isRunning(AnimHandle h) const;
 		/// The track running on this window and property, or a null handle.
 		AnimHandle find(const WindowBase& target, PropId prop) const;
 		void cancel(AnimHandle h);	// the value on screen stays
 		void finish(AnimHandle h);	// jumps to the end value; a forever track to the end of its run
 		void restore(AnimHandle h);	// back to the value it started from
-		/// Cancels every track of the window.
+		/// Cancels every track of the window. A style transition goes too, and
+		/// the style engine shows the styled value at its next flush.
 		void cancelAll(WindowBase& target);
 
 		/// Drops the tracks of a window that is being destroyed: nothing is
 		/// written and no handler runs.
 		void forget(WindowBase& target);
-		/// Drops every track the same way, for System::reset.
-		void clear();
+		/// Drops every track the same way, for System::reset. The style
+		/// engine hears of the style transitions of windows that stay, unless
+		/// toStyles is false (the System going).
+		void clear(bool toStyles = true);
 
 		bool hasTracks() const { return m_live != 0; }
 		/// Moves every track on by delta seconds. System::tick calls it; a
@@ -125,6 +139,8 @@ namespace gui
 			bool moves = false;		// a kind that moves between keys; the others step
 			bool layout = false;	// its setter queues a layout solve
 			bool whenHidden = false;	// runs while its window is hidden
+			bool style = false;		// the style engine's: no handler, its writes reported
+			bool restored = false;	// restore() ends it
 		};
 
 		/// Where a track's time puts it.
