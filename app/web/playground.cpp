@@ -554,7 +554,7 @@ EMSCRIPTEN_KEEPALIVE void gg_text_edit(int start, int end, const char* text, int
 		g.textSeq = seq;
 		if (start < 0 || end < start || anchor < 0 || caret < 0)
 			return;
-		// a refused edit: the next state resets the field
+		// refused: the page resets the field from the next state
 		if (g.system->replaceTextInput((size_t)start, (size_t)end, text ? text : ""))
 			g.system->setTextInputSelection((size_t)anchor, (size_t)caret);
 	});

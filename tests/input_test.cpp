@@ -1531,7 +1531,7 @@ namespace
 		CHECK(st.text == "hello wrld" && st.selectionStart == 10 && st.selectionEnd == 10 && st.caret == 10, "field: its text and caret");
 		CHECK(!st.multiLine && !st.numeric && !st.password, "field: a plain box of one line");
 
-		// typing in the field, one character at a time, is typing
+		// single-character inserts count as typing
 		CHECK(sys.replaceTextInput(10, 10, "s"), "field: an insert is taken");
 		CHECK(edit.getText() == "hello wrlds" && edit.caret() == 11, "field: the caret follows what was put in");
 		sys.replaceTextInput(11, 11, "!");
@@ -1566,7 +1566,7 @@ namespace
 		sys.replaceTextInput(2, 2, "x");
 		CHECK(edit.getText() == "ax\xF0\x9F\x98\x80" "b", "field: an offset inside a pair goes to the pair's start");
 
-		// what the box would not take
+		// edits the box rejects
 		edit.setText("abc");
 		CHECK(sys.replaceTextInput(3, 3, "d\ne\tf") && edit.getText() == "abcd e f", "field: one line takes no line breaks or tabs");
 		edit.setMaxLength(9);
@@ -1591,7 +1591,7 @@ namespace
 		CHECK(edit.getText() == "\xF0\x9F\x98\x80t", "field: edits reach the password itself");
 		edit.setPassword(false);
 
-		// composed text the box showed is dropped by an edit from the field
+		// a field edit drops composed text
 		edit.setText("ab");
 		sys.handleComposition("zz");
 		sys.replaceTextInput(2, 2, "c");
@@ -1613,8 +1613,8 @@ namespace
 		CHECK(!sys.getTextInputState(st) && !sys.replaceTextInput(0, 0, "x"), "field: no focus, no state");
 	}
 
-	// Where the boxes are, for a page that must focus its field in the
-	// tap's own handler, and the keyboard over the lower part of the screen.
+	// Text box areas for tap hit-testing, and lifting the caret above a
+	// keyboard.
 	void test_text_input_areas()
 	{
 		Fixture fx;
@@ -1665,7 +1665,7 @@ namespace
 		CHECK(near(sys.revealTextInput(300.f), 0.f), "reveal: the pane scrolls the caret above the keyboard");
 		sys.getTextInputRect(caret);
 		CHECK(near(caret.m_bottom, 300.f, 0.5f) && caret.m_bottom < before, "reveal: right to its edge");
-		// the pane cannot lift the box past its own top: the rest is the host's
+		// the pane stops at its own top; the host pans the remainder
 		const float rest = sys.revealTextInput(50.f);
 		sys.getTextInputRect(caret);
 		CHECK(near(caret.m_top, 100.f, 0.5f), "reveal: the caret stays inside the pane");

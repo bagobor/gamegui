@@ -382,8 +382,8 @@ namespace gui
 		/// Focused box's text and selection, for a host that mirrors it in a
 		/// native text field. UTF-16 offsets; password boxes give masks.
 		bool			getTextInputState(TextInputState& out);
-		/// Replaces units [start, end) with UTF-8 text, caret after. False if
-		/// refused: resync the field from getTextInputState.
+		/// Replaces units [start, end) with UTF-8 text, caret after. False if the
+		/// box refuses it: resync the field from getTextInputState.
 		bool			replaceTextInput(size_t start, size_t end, const std::string& text);
 		/// Selects anchor..caret in the focused box (UTF-16 units).
 		bool			setTextInputSelection(size_t anchor, size_t caret);
@@ -395,8 +395,8 @@ namespace gui
 			bool numeric = false;
 			bool password = false;
 		};
-		/// Shown, enabled text boxes, so a web page can hit-test a tap and
-		/// focus its field inside the tap handler (needed for the keyboard).
+		/// Visible, enabled text boxes. A web page hit-tests a tap against them
+		/// and focuses its field inside the tap handler, as the keyboard requires.
 		void			getTextInputAreas(std::vector<TextInputArea>& out);
 		/// Keyboard covers the screen below visibleBottom: scroll panes lift
 		/// the caret above it. Returns how far it stays covered, for the host to pan.

@@ -610,7 +610,7 @@ export class GameGuiView {
 		this.fieldValue = "";
 		field.value = "";
 		this.composing = false;
-		// hand focus over silently
+		// move focus without blurring the GUI
 		if (old) {
 			if (document.activeElement === old)
 				field.focus();

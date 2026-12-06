@@ -359,7 +359,7 @@ namespace gui
 		virtual bool wantsTextInput() const { return false; }
 		/// Text and selection; false from a window with none.
 		virtual bool getTextInputState(TextInputState& /*out*/) { return false; }
-		/// Replaces units [start, end), caret after. False if refused.
+		/// Replaces units [start, end), caret after. False if the window refuses it.
 		virtual bool replaceTextInput(size_t /*start*/, size_t /*end*/, const std::wstring& /*units*/) { return false; }
 		/// Selects anchor..caret (UTF-16 units).
 		virtual bool setTextInputSelection(size_t /*anchor*/, size_t /*caret*/) { return false; }

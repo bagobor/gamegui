@@ -1004,7 +1004,7 @@ namespace
 			a.password = state.password;
 			out.push_back(a);
 		}
-		// later boxes draw on top
+		// later children sit on top
 		for (const auto& child : wnd.getChildren())
 			if (child)
 				collectTextInputAreas(*child, shown, out);
