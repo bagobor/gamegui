@@ -116,8 +116,9 @@ A node's `<Style state="...">` holds declarations for that window alone, above e
 no `state`, `setStyle` sets own values.
 
 `wnd:resetStyles()` cancels the window's animations and applies its styles again from its base
-values, own values, rules and state, with no transition. `gui:resetStyles()` does that for every
-styled window.
+values, own values, rules and state, with no transition. The values the animations leave do not
+become own values; a property that no rule and no own value covers keeps the value on screen.
+`gui:resetStyles()` does that for every styled window.
 
 ## Variables
 

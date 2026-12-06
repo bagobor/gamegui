@@ -677,9 +677,17 @@ namespace
 			f.system.updateStyles();
 			f.system.animator().animateTo(*b, back, gui::StyleValue::of(gui::Color(0.f, 0.f, 1.f, 1.f)), 5.f);
 			f.system.animator().animateTo(*other, back, gui::StyleValue::of(gui::Color(0.f, 0.f, 1.f, 1.f)), 5.f);
+			// a property no rule sets: the reset leaves it where the track left it
+			const gui::PropId fore = gui::PropertyTable::instance().find(*b, "Forecolor");
+			const gui::Color foreBefore = b->getForeColor();
+			f.system.animator().animateTo(*b, fore, gui::StyleValue::of(gui::Color(0.f, 0.f, 1.f, 1.f)), 5.f);
 			f.system.tick(1.f);
 			CHECK(!f.shows(*b, "Backcolor", red), "an explicit track moves the hovered colour");
+			const gui::Color foreMid = b->getForeColor();
 			f.system.styles().resetStyles(*b);
+			CHECK(!f.system.animator().find(*b, fore) && b->getForeColor() == foreMid && foreMid != foreBefore
+				&& f.system.styles().origin(*b, fore) != gui::StyleExplanation::Own,
+				"resetStyles: a property no rule covers keeps the value on screen, not as an own value");
 			CHECK(!f.system.animator().find(*b, back) && f.shows(*b, "Backcolor", red), "resetStyles: no track, the hover value on screen");
 			CHECK(f.system.animator().isRunning(f.system.animator().find(*other, back)), "another window's track runs on");
 			b->setStateBits(State::Hovered, false);

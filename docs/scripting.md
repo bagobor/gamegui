@@ -455,7 +455,7 @@ Any other key is a field of your own: `this.counter = 1` stores a value on the w
 | `hasState(name)` | Whether a state is set: `"checked"`, `"focused"`, `"hovered"`, `"pressed"`, `"open"`, `"disabled"` and the four user states. `false`, with a warning, for a name that is none |
 | `addClass(name)`, `removeClass(name)`, `hasClass(name)` | The style classes a selector such as `.primary` matches |
 | `setStyle(table)` | Local style declarations, as a `<Style>` node gives: `{ <Property> = value, ..., state = "hovered pressed" }`. With no `state` the values are the window's own. A property the window lacks, or a value it cannot take, logs a warning and is left out |
-| `resetStyles()` | Cancels the window's animations, without keeping their values, and applies its styles again at once |
+| `resetStyles()` | Cancels the window's animations and applies its styles again at once; the values the animations leave do not become own values, and a property no rule or own value covers keeps the value on screen |
 | `subscribe(name, sender, callback)`, `unsubscribe(name, sender)`, `send(name)` | Named events; see [Named events](#named-events) |
 | `getName()`, `setName(name)`, `getType()`, `getArea()`, `setArea(rect)`, `getVisible()`, `setVisible(bool)`, `getEnabled()`, `setEnabled(bool)`, `getBackColor()`, `setBackColor(colour)`, `getForeColor()`, `setForeColor(colour)`, `getAlwaysOnTop()`, `setAlwaysOnTop(bool)`, `getUserData()`, `setUserData(number)` | The properties above as methods (`tag` is `getUserData` and `setUserData`) |
 | `scriptState()` | The window itself as a script value |
@@ -856,8 +856,8 @@ end
 ```
 
 An animation started with `animate` owns its property while it runs, and a value it leaves on
-screen becomes the window's own, as a setter's does. `resetStyles` hands every property back to
-the styles instead.
+screen becomes the window's own, as a setter's does. `resetStyles` hands every styled property
+back to the styles instead.
 
 ### Tooltips
 
