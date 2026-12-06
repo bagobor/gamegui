@@ -11,8 +11,10 @@
 
 #include "../xml/xml.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <sstream>
 
 namespace gui
 {
@@ -541,6 +543,7 @@ void WindowBase::setStateBits(unsigned short bits, bool on)
 
 void WindowBase::addClass(const std::string& name)
 {
+	// a name with spaces adds each word: StyleEngine::setClasses splits it
 	if (name.empty() || hasClass(name)) return;
 	std::vector<std::string> list = StyleEngine::classes(*this);
 	list.push_back(name);
@@ -549,10 +552,15 @@ void WindowBase::addClass(const std::string& name)
 
 void WindowBase::removeClass(const std::string& name)
 {
-	if (!hasClass(name)) return;
+	// space separated, as addClass takes them
 	std::vector<std::string> list = StyleEngine::classes(*this);
-	list.erase(std::find(list.begin(), list.end(), name));
-	m_system.styles().setClasses(*this, list);
+	const std::size_t before = list.size();
+	std::istringstream words(name);
+	std::string word;
+	while (words >> word)
+		list.erase(std::remove(list.begin(), list.end(), word), list.end());
+	if (list.size() != before)
+		m_system.styles().setClasses(*this, list);
 }
 
 bool WindowBase::hasClass(const std::string& name) const

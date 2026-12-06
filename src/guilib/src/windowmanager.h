@@ -85,8 +85,9 @@ namespace gui
 
 		window_ptr createFromFile(const std::string& file, WindowVector& newWindows);
 		/// createFromFile for a window node's file= link: its nodes mark no
-		/// own values.
+		/// own values. The template's script runs outside that rule.
 		window_ptr createFromTemplate(const std::string& file, WindowVector& newWindows);
+		window_ptr createFromFile(const std::string& file, WindowVector& newWindows, bool asTemplate);
 		/// The node's class attribute, own values and <Style> children.
 		void loadWindowStyles(window_ptr wnd, xml::node& n);
 		window_ptr createWindow(window_ptr parent, xml::node& n, WindowVector& newWindows);

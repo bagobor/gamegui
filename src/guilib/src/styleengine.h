@@ -147,8 +147,9 @@ namespace gui
 		// for WindowBase: its classes live in its style data
 		static bool hasClass(const WindowBase& wnd, const std::string& name);
 		static std::string getClasses(const WindowBase& wnd);
-		/// Sorted, without repeats; creates the window's style data when
-		/// the list is not empty.
+		/// Sorted, without repeats; a name with spaces in it gives one class
+		/// for each word. Creates the window's style data when the list is
+		/// not empty.
 		void setClasses(WindowBase& wnd, std::vector<std::string> classes);
 		static const std::vector<std::string>& classes(const WindowBase& wnd);
 
@@ -186,8 +187,9 @@ namespace gui
 		/// order. True when one of them names a window.
 		bool gather(WindowBase& wnd, const std::vector<std::string>& classes, std::vector<Found>& found);
 		/// A declaration's text with its variable read: null, after one
-		/// warning for the sheet, when the variable is not set.
-		const std::string* declText(const StyleSheet& sheet, const StyleDeclaration& d);
+		/// warning for the sheet that names the first rule to use it, when
+		/// the variable is not set.
+		const std::string* declText(const StyleSheet& sheet, const StyleRule& rule, const StyleDeclaration& d);
 		std::shared_ptr<MatchedRules> match(WindowBase& wnd, const std::vector<std::string>& classes);
 		/// keep: filled before the first write, so that a handler cannot
 		/// free the window under the caller. animate: transitions may run

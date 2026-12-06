@@ -1,0 +1,7 @@
+<?xml version="1.0" ?>
+<!-- style_test: a layout that uses the scripted.xml template. -->
+<root>
+	<Children>
+		<Panel name="Host" file="guitest/styles/scripted.xml" />
+	</Children>
+</root>

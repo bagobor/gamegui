@@ -472,6 +472,11 @@ void WindowManager::loadLeafWindow(window_ptr wnd, const std::string& xml)
 
 window_ptr WindowManager::createFromFile(const std::string& filename, WindowVector& newWindows)
 {
+	return createFromFile(filename, newWindows, false);
+}
+
+window_ptr WindowManager::createFromFile(const std::string& filename, WindowVector& newWindows, bool asTemplate)
+{
 	//std::string file = m_system.getRenderer().getResourcePath();
 	//file += filename;
 	XmlDocumentPtr pdoc = loadCachedXml(filename);
@@ -485,7 +490,19 @@ window_ptr WindowManager::createFromFile(const std::string& filename, WindowVect
 	if(window.empty() || !isWindowNode(window))
 		return window_ptr();
 
-	window_ptr root = createWindow(window_ptr(), window, newWindows);
+	window_ptr root;
+	{
+		// a template's nodes set defaults, not the window's own values; its
+		// script, run below, may load a layout that sets own values
+		struct Depth
+		{
+			int& depth;
+			const bool on;
+			Depth(int& d, bool o) : depth(d), on(o) { if (on) ++depth; }
+			~Depth() { if (on) --depth; }
+		} depth(m_templateDepth, asTemplate);
+		root = createWindow(window_ptr(), window, newWindows);
+	}
 	loadLuaFile(filename, root);
 	return root;
 }
@@ -595,11 +612,7 @@ void WindowManager::loadWindowProperties(window_ptr wnd, xml::node& n)
 }
 window_ptr WindowManager::createFromTemplate(const std::string& file, WindowVector& newWindows)
 {
-	// a template's nodes set defaults, not the window's own values
-	++m_templateDepth;
-	window_ptr wnd = createFromFile(file, newWindows);
-	--m_templateDepth;
-	return wnd;
+	return createFromFile(file, newWindows, true);
 }
 
 void WindowManager::loadWindowStyles(window_ptr wnd, xml::node& n)

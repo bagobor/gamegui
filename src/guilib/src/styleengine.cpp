@@ -246,10 +246,11 @@ namespace gui
 		bool found = false;
 		for (Layer& l : m_layers)
 		{
-			std::vector<std::shared_ptr<StyleSheet> >::iterator it = std::find(l.sheets.begin(), l.sheets.end(), sheet);
+			// every copy: addSheet adds one each time
+			std::vector<std::shared_ptr<StyleSheet> >::iterator it = std::remove(l.sheets.begin(), l.sheets.end(), sheet);
 			if (it != l.sheets.end())
 			{
-				l.sheets.erase(it);
+				l.sheets.erase(it, l.sheets.end());
 				found = true;
 			}
 		}
@@ -492,7 +493,7 @@ namespace gui
 		return namesMatter;
 	}
 
-	const std::string* StyleEngine::declText(const StyleSheet& sheet, const StyleDeclaration& d)
+	const std::string* StyleEngine::declText(const StyleSheet& sheet, const StyleRule& rule, const StyleDeclaration& d)
 	{
 		if (d.text.size() < 2 || d.text[0] != '$')
 			return &d.text;
@@ -501,7 +502,7 @@ namespace gui
 			return &v->second;
 		// once per sheet and name
 		if (m_warned.insert(sheet.source() + '\x1f' + d.text).second)
-			m_system.logEvent(log::warning, sheet.source() + ": no variable " + d.text
+			m_system.logEvent(log::warning, sheet.source() + ": " + rule.text + ": no variable " + d.text
 				+ "; the declarations that use it are left out until it is set");
 		return nullptr;
 	}
@@ -595,7 +596,7 @@ namespace gui
 			for (unsigned i = 0; i < f.rule->declarations.size(); ++i)
 			{
 				const StyleDeclaration& d = f.rule->declarations[i];
-				const std::string* text = declText(*f.sheet, d);
+				const std::string* text = declText(*f.sheet, *f.rule, d);
 				if (!text)
 					continue;
 				StyleDecl out;
@@ -871,7 +872,8 @@ namespace gui
 		const props::class_info type = classOf(wnd).cls;
 		PropId ids[16];
 		std::size_t found = 0;
-		for (std::size_t i = 0; i < count && found < 16; ++i)
+		// sixteen names at a time: the rest go to the call below
+		for (std::size_t i = 0; i < count && i < 16; ++i)
 		{
 			const PropId id = table.find(type, names[i]);
 			if (id != InvalidProp)
@@ -1102,7 +1104,7 @@ namespace gui
 				const StyleDeclaration& d = f.rule->declarations[i];
 				if (table.find(type, d.property) != id)
 					continue;
-				const std::string* text = declText(*f.sheet, d);
+				const std::string* text = declText(*f.sheet, *f.rule, d);
 				StyleValue v;
 				if (!text || !table.parse(id, *text, v))
 					continue;	// left out of the cascade too
@@ -1192,6 +1194,22 @@ namespace gui
 
 	void StyleEngine::setClasses(WindowBase& wnd, std::vector<std::string> list)
 	{
+		// a name with spaces in it is several classes, as in a class
+		// attribute: kept whole, no selector could match it, and its
+		// match key would be that of the words it holds
+		const auto spaced = [](const std::string& name) { return name.find_first_of(" \t\r\n") != std::string::npos; };
+		if (std::any_of(list.begin(), list.end(), spaced))
+		{
+			std::vector<std::string> words;
+			for (const std::string& name : list)
+			{
+				std::istringstream in(name);
+				std::string word;
+				while (in >> word)
+					words.push_back(word);
+			}
+			list.swap(words);
+		}
 		std::sort(list.begin(), list.end());
 		list.erase(std::unique(list.begin(), list.end()), list.end());
 		list.erase(std::remove(list.begin(), list.end(), std::string()), list.end());

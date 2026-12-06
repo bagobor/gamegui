@@ -321,6 +321,27 @@ namespace
 			CHECK(plain->getClasses() == "a b" && !plain->hasClass("danger"), "setClasses sorts and drops repeats");
 		}
 		{
+			// a name with spaces in it is several classes, never one that
+			// shares a match with them
+			Fixture f;
+			f.add(rule(".a.b", "<Backcolor>1 0 0 1</Backcolor>"));
+			gui::WindowBase* both = f.make("Button");
+			both->addClass("a");
+			both->addClass("b");
+			f.system.updateStyles();
+			gui::WindowBase* spaced = f.make("Button");
+			spaced->addClass(" a  b ");
+			f.system.updateStyles();
+			CHECK(spaced->getClasses() == "a b" && spaced->hasClass("a") && f.shows(*spaced, "Backcolor", red),
+				"addClass with spaces adds each word");
+			spaced->removeClass("b a");
+			f.system.updateStyles();
+			CHECK(spaced->getClasses().empty() && !f.shows(*spaced, "Backcolor", red), "removeClass with spaces removes each word");
+			gui::WindowBase* direct = f.make("Button");
+			f.system.styles().setClasses(*direct, { "a b" });
+			CHECK(direct->getClasses() == "a b" && direct->hasClass("b"), "StyleEngine::setClasses splits a name with spaces too");
+		}
+		{
 			Fixture f;
 			f.add(rule("ProbeWindow:hovered", "<Level>0.5</Level>"));
 			ProbeWindow* p = f.probe();
@@ -376,9 +397,10 @@ namespace
 			std::shared_ptr<gui::StyleSheet> s = f.add(rule("Button", "<Backcolor>1 0 0 1</Backcolor>"));
 			f.system.updateStyles();
 			CHECK(f.shows(*b, "Backcolor", red), "a sheet added later styles windows that exist");
+			f.system.styles().addSheet(s, "app");	// a second copy
 			f.system.styles().removeSheet(s);
 			f.system.updateStyles();
-			CHECK(!f.shows(*b, "Backcolor", red) && !b->hasStyleData(), "removed, they return to their earlier values");
+			CHECK(!f.shows(*b, "Backcolor", red) && !b->hasStyleData(), "removed, every copy, they return to their earlier values");
 
 			f.add(rule("Label", "<Forecolor>0 0 1 1</Forecolor>"));
 			gui::window_ptr late = f.system.getWindowManager().createWindow("Label", "late");
@@ -523,6 +545,31 @@ namespace
 			CHECK(f.system.styles().markOwnCount() == marks + 9 && !find(f.system.getRootWindow(), "Animation")->hasStyleData(),
 				"with no sheet, the loader marks only windows with a class or a <Style>");
 		}
+		{
+			// a layout that a template's script loads as the template loads
+			// is no template: its <Properties> are own values
+			Fixture f;
+			f.add(rule("Button", "<Forecolor>1 0 0 1</Forecolor>"));
+			CHECK(f.system.loadXml("guitest/styles/scripted-host.xml") != nullptr, "the layout loads");
+			f.system.updateStyles();
+			gui::WindowBase* inner = f.system.getRootWindow().child("Inner").get();
+			CHECK(inner && f.shows(*inner, "Forecolor", green), "a layout a template's script loads keeps its own values");
+		}
+		{
+			// more than 16 names, some of them no property: each counted once
+			Fixture f;
+			f.add(rule("Button", "<Forecolor>1 0 0 1</Forecolor>"));
+			gui::WindowBase* b = f.make("Button");
+			const char* names[] = { "NoSuchA", "NoSuchB", "Pos", "Size", "Visible", "Text", "Forecolor", "Backcolor",
+				"TextGlowColor", "TextGlowSize", "TextOutlineColor", "TextOutlineWidth", "TextShadowColor", "TextShadowOffset",
+				"TextShadowSoftness", "Opacity", "Modulate", "Translate", "Scale", "Pivot" };
+			std::size_t known = 0;
+			for (const char* n : names)
+				if (gui::PropertyTable::instance().find(*b, n) != gui::InvalidProp) ++known;
+			const std::size_t marks = f.system.styles().markOwnCount();
+			f.system.styles().markOwn(*b, names, sizeof(names) / sizeof(names[0]));
+			CHECK(known > 16 && f.system.styles().markOwnCount() == marks + known, "markOwn by names counts each property once");
+		}
 	}
 }
 
@@ -562,10 +609,24 @@ namespace
 			gui::WindowBase* b = f.make("Button", "b");
 			f.system.updateStyles();
 			CHECK(f.warningsWith("vars.styles") == 1 && f.warningsWith("$undefined") == 1, "an undefined variable warns once for the sheet");
+			CHECK(f.warningsWith("vars.styles: Button: no variable $undefined") == 1, "naming the first rule that uses it");
 			CHECK(f.shows(*b, "Backcolor", green), "the rule's other declarations apply");
 			f.system.styles().setVar("undefined", "0 0 1 1");
 			f.system.updateStyles();
 			CHECK(f.shows(*b, "Forecolor", blue), "defining the variable later applies it");
+		}
+		{
+			// pretty-printed XML puts space and line ends around a value
+			Fixture f;
+			std::shared_ptr<gui::StyleSheet> s = f.add(rule("Button", "<Forecolor>\n\t\t$accent \n\t</Forecolor>"), "app", "spaced.styles");
+			f.system.styles().setVar("accent", "0 0 1 1");
+			gui::WindowBase* b = f.make("Button", "b");
+			f.system.updateStyles();
+			CHECK(s && s->usesVariable("accent") && f.shows(*b, "Forecolor", blue) && f.warningsWith("spaced.styles") == 0,
+				"a variable with space and line ends around it reads as one");
+			f.system.styles().setVar("accent", "1 0 0 1");
+			f.system.updateStyles();
+			CHECK(f.shows(*b, "Forecolor", red), "and setVar restyles it");
 		}
 		{
 			Fixture f("styletest");

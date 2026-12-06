@@ -70,7 +70,8 @@ The states are `checked`, `focused`, `hovered`, `pressed`, `open`, `disabled` an
 sets the four user states with `wnd:setState("user1", true)`.
 
 A window takes classes from the `class="a b"` attribute of its node and of its template's root,
-and from scripts: `wnd:addClass(name)`, `wnd:removeClass(name)`, `wnd:hasClass(name)`.
+and from scripts: `wnd:addClass(name)`, `wnd:removeClass(name)`, `wnd:hasClass(name)`. A name
+with spaces in it, `wnd:addClass("primary large")`, adds or removes each word.
 
 One selector is one compound. A space or a `>` between two of them fails to parse with
 "combinators are not supported", and the rule is left out. `Slider::track` parses, but parts

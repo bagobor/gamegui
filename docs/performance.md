@@ -226,16 +226,18 @@ Three more scenarios time the style engine:
 | --- | ---: | --- |
 | `state-flip`: 10,000 Buttons under a sheet with a `:hovered` rule, all hovered, one `updateStyles()` | 0.59 ms | 59 ns a window; the block for the new state is built once and shared |
 | `unstyled-flip`: the same 10,000 flips with no sheet | 0.021 ms | 2 ns a flip: a window with no style data tests one pointer |
-| `styled-load`: a generated layout of 4,001 windows loaded with a 200-rule sheet, then one flush | 2.76 ms | against 2.39 ms with no sheet: 16% more |
+| `styled-load`: a generated layout of 4,001 windows loaded with a 200-rule sheet, then one flush | 2.87 ms | against 2.34 ms with no sheet: about 22% more |
 
 The layout has 40 panels of 99 Buttons and Labels each; a third carry a class, and the sheet
 names 50 of them by name. Every Button and Label matches at least one rule, so every window gets
 style data, a match and an applied block: the worst case for a sheet of that size. Medians of
-three runs of 50 loads (load average 3); the runs agreed within 1%. The count of instructions
-agrees: 63.4 million a load with the sheet, 54.9 million without, measured as the difference
-between 150 and 50 loads with `/usr/bin/time -l`, so that setup cancels out.
+five runs of 50 loads; other builds ran on the machine (load average 4 to 11), and single runs
+ranged from 19% to 26% more. The count of instructions is steadier: 65.0 million a load with the
+sheet, 54.3 million without, 20% more, measured as the difference between 150 and 50 loads with
+`/usr/bin/time -l`, so that setup cancels out. Each window's `<Area>` makes `Pos` and `Size`
+own values, two marks a window; before `<Area>` counted, the load cost 16% more.
 
-The goal was 10%; the engine misses it by six points. What it costs, per styled window:
+The goal was 10%; the engine misses it by about ten points. What it costs, per styled window:
 
 - one `StyleData` allocation and its free;
 - the property ids of its `<Properties>` names, looked up so that the layout's own values stay

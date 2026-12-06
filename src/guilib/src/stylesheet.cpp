@@ -150,6 +150,11 @@ namespace gui
 				StyleDeclaration d;
 				d.property = tag;
 				d.text = child.child_value();
+				// "$name" with space or line ends around it, as pretty-printed
+				// XML has it, is the variable; a value is trimmed when read
+				const std::size_t first = d.text.find_first_not_of(" \t\r\n");
+				if (first != std::string::npos && d.text[first] == '$')
+					d.text = d.text.substr(first, d.text.find_last_not_of(" \t\r\n") + 1 - first);
 				if (d.text.size() > 1 && d.text[0] == '$')
 					sheet->m_variables.insert(d.text.substr(1));
 				if (tag == "Pos" || tag == "Size")
