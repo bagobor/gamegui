@@ -1173,7 +1173,19 @@ namespace gui
 	bool StyleEngine::hasClass(const WindowBase& wnd, const std::string& name)
 	{
 		const std::vector<std::string>& c = classes(wnd);
-		return std::binary_search(c.begin(), c.end(), name);
+		if (name.find_first_of(" \t\r\n") == std::string::npos)
+			return std::binary_search(c.begin(), c.end(), name);
+		// space separated, as addClass takes them: every word
+		std::istringstream in(name);
+		std::string word;
+		bool any = false;
+		while (in >> word)
+		{
+			if (!std::binary_search(c.begin(), c.end(), word))
+				return false;
+			any = true;
+		}
+		return any;
 	}
 
 	std::string StyleEngine::getClasses(const WindowBase& wnd)

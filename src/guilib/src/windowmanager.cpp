@@ -630,10 +630,15 @@ void WindowManager::loadWindowStyles(window_ptr wnd, xml::node& n)
 		const char* classes = a.value();
 		if (classes && *classes)
 		{
+			// added to those of the template's root, in one change
+			std::vector<std::string> list = StyleEngine::classes(*wnd);
+			const std::size_t before = list.size();
 			std::istringstream words(classes);
 			std::string word;
 			while (words >> word)
-				wnd->addClass(word);
+				list.push_back(word);
+			if (list.size() != before)
+				styles.setClasses(*wnd, std::move(list));
 		}
 		break;
 	}

@@ -169,6 +169,7 @@ namespace gui
 		// applies at the next style flush. See docs/styles.md.
 		void addClass(const std::string& name);
 		void removeClass(const std::string& name);
+		/// With spaces in name: true when the window has every word.
 		bool hasClass(const std::string& name) const;
 		/// Sorted, one space apart.
 		std::string getClasses() const;

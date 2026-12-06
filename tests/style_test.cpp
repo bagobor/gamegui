@@ -334,6 +334,8 @@ namespace
 			f.system.updateStyles();
 			CHECK(spaced->getClasses() == "a b" && spaced->hasClass("a") && f.shows(*spaced, "Backcolor", red),
 				"addClass with spaces adds each word");
+			CHECK(spaced->hasClass("b a") && spaced->hasClass(" a ") && !spaced->hasClass("a c") && !spaced->hasClass("  "),
+				"hasClass with spaces: true when the window has every word");
 			spaced->removeClass("b a");
 			f.system.updateStyles();
 			CHECK(spaced->getClasses().empty() && !f.shows(*spaced, "Backcolor", red), "removeClass with spaces removes each word");
