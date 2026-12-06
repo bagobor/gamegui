@@ -120,6 +120,7 @@ export class GameGuiView {
 	async restart() {
 		this.worker.terminate();
 		this.failReplies();
+		this.resetText();
 		this.stopped = false;
 		this.waiting = false;
 		this.spare = null;
@@ -195,6 +196,7 @@ export class GameGuiView {
 			this.stopped = true;
 			this.canvas.style.cursor = "";
 			this.failReplies();
+			this.resetText();
 			if (this.onStopped)
 				this.onStopped(m.text);
 			break;
@@ -529,22 +531,26 @@ export class GameGuiView {
 	}
 
 	/// The text box under a point, from the engine's last list, or null.
+	/// The last entry under the point wins; a window over a box covers it.
 	areaAt(p) {
 		const areas = this.textState ? this.textState.areas : [];
 		for (let i = areas.length - 1; i >= 0; --i) {
 			const [x, y, w, h, flags] = areas[i];
-			if (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h)
-				return { x, y, w, h, multi: !!(flags & 1), numeric: !!(flags & 2), password: !!(flags & 4) };
+			if (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h) {
+				if (flags & 16)
+					return null;
+				return {
+					x, y, w, h, multi: !!(flags & 1), numeric: !!(flags & 2),
+					password: !!(flags & 4), focused: !!(flags & 8),
+				};
+			}
 		}
 		return null;
 	}
 
 	/// Focuses a field for the box; call inside the tap handler.
 	openField(kind) {
-		const state = this.textState;
-		const caret = state && state.wants && state.rect;
-		const sameBox = this.field && caret && caret[0] >= kind.x && caret[0] <= kind.x + kind.w
-			&& caret[1] >= kind.y && caret[1] < kind.y + kind.h;
+		const sameBox = this.field && kind.focused;
 		const field = this.makeField(kind);
 		// another box: wait for its text, hold typing until then
 		if (!sameBox) {
@@ -553,6 +559,7 @@ export class GameGuiView {
 			this.fieldPending = true;
 		}
 		this.placeField([kind.x, kind.y, kind.w, kind.h]);
+		this.viewportHeight = window.visualViewport ? window.visualViewport.height : 0;
 		if (document.activeElement !== field)
 			field.focus();
 		// marker: ignore states from before this tap
@@ -631,6 +638,17 @@ export class GameGuiView {
 			width: `${Math.max(1, rect[2] * sx)}px`,
 			height: `${Math.max(16, rect[3] * sy)}px`,
 		});
+	}
+
+	/// Forgets the old engine's text boxes: a new one counts its edits from 0.
+	resetText() {
+		const hadFocus = this.field && document.activeElement === this.field;
+		this.dropField();
+		if (hadFocus)
+			this.canvas.focus({ preventScroll: true });
+		this.textState = null;
+		this.fieldSent = 0;
+		this.tap = null;
 	}
 
 	dropField() {
@@ -761,11 +779,20 @@ export class GameGuiView {
 
 	/// Keyboard resized the viewport: GUI panes, then the page, scroll to the caret.
 	async revealField() {
-		if (!this.field || !window.visualViewport || !this.height)
-			return;
 		const vv = window.visualViewport;
+		if (!vv)
+			return;
+		// only a viewport that got shorter by a keyboard's height, not a
+		// pinch zoom or a toolbar
+		const before = this.viewportHeight || vv.height;
+		this.viewportHeight = vv.height;
+		if (!this.field || document.activeElement !== this.field || !this.height
+			|| vv.scale > 1.01 || before - vv.height < 100)
+			return;
 		const r = this.canvas.getBoundingClientRect();
 		const bottom = (vv.offsetTop + vv.height - r.top) * this.height / r.height;
+		if (bottom <= 0 || bottom > this.height)
+			return;
 		const { rest } = await this.ask({ op: "textReveal", bottom });
 		if (rest > 0)
 			window.scrollBy(0, rest * r.height / this.height);

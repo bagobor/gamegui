@@ -79,7 +79,7 @@ in step with the focused box and passes the field's edits back:
 | `System::getTextInputState(state)` | After every frame, or whenever the GUI may have changed: the focused box's text, its selection and caret, and whether it is numeric, a password box or a box of lines. Copy it into the field. False when the focus is on no text: hide the keyboard |
 | `System::replaceTextInput(start, end, text)` | The field's text changed: `text` (UTF-8) takes the place of `[start, end)`. Find the range by comparing the field's text before and after the change. False when the box refused it; copy the state back into the field then |
 | `System::setTextInputSelection(anchor, caret)` | The field's caret or selection moved |
-| `System::getTextInputAreas(areas)` | Where the boxes the user can type into are, with the kind of each |
+| `System::getTextInputAreas(areas)` | Where the boxes the user can type into are, with the kind of each and which one has the focus, followed by the parts of later windows that cover them. Test a tap against the last entry under it: a cover means no keyboard |
 | `System::revealTextInput(visibleBottom)` | The keyboard came up and covers the screen below `visibleBottom`. Scroll panes around the focused box scroll its caret above that line. The call returns how far the caret is still covered: pan the view up by that much |
 
 Offsets count UTF-16 units, as browsers, Android and iOS count them, and never split a character.

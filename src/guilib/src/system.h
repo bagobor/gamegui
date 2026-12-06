@@ -394,9 +394,13 @@ namespace gui
 			bool multiLine = false;
 			bool numeric = false;
 			bool password = false;
+			bool focused = false;	// the box with the input focus
+			bool cover = false;		// no box: a window over one that takes taps there
 		};
-		/// Visible, enabled text boxes. A web page hit-tests a tap against them
-		/// and focuses its field inside the tap handler, as the keyboard requires.
+		/// Visible, enabled text boxes, then the parts of later windows that
+		/// cover them, in the order taps reach them (the last entry under a
+		/// point wins). A web page hit-tests a tap against them and focuses
+		/// its field inside the tap handler, as the keyboard requires.
 		void			getTextInputAreas(std::vector<TextInputArea>& out);
 		/// Keyboard covers the screen below visibleBottom: scroll panes lift
 		/// the caret above it. Returns how far it stays covered, for the host to pan.

@@ -1549,6 +1549,17 @@ namespace
 		CHECK(sys.replaceTextInput(9, 10, ""), "field: a deletion is taken");
 		CHECK(edit.getText() == "hello wrl" && edit.caret() == 9, "field: the range is gone");
 
+		// a suggested word inserted whole is an undo step of its own
+		edit.setText("he");
+		sys.replaceTextInput(2, 2, "l");
+		const size_t letters = edit.undoDepth();
+		sys.replaceTextInput(3, 3, "lo world");
+		CHECK(edit.undoDepth() == letters + 1, "field: a longer insert does not join the typing");
+		edit.undo();
+		CHECK(edit.getText() == "hel", "field: undo takes the suggestion back alone");
+		edit.setText("hello wrl");
+		sys.setTextInputSelection(9, 9);
+
 		// the field moves the caret and selects
 		CHECK(sys.setTextInputSelection(2, 5), "field: a selection is taken");
 		CHECK(edit.selStart() == 2 && edit.selEnd() == 5 && edit.caret() == 5, "field: from anchor to caret");
@@ -1638,7 +1649,25 @@ namespace
 		{
 			CHECK(near(areas[0].rect.m_left, 10.f) && near(areas[0].rect.m_top, 10.f) && near(areas[0].rect.getWidth(), 200.f), "areas: where the first box is");
 			CHECK(!areas[0].password && areas[1].password && areas[1].numeric, "areas: what kind of keyboard each needs");
+			CHECK(!areas[0].focused && !areas[0].cover, "areas: no box has the focus yet");
 		}
+		sys.queryInputFocus(code);
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 2 && areas[1].focused && !areas[0].focused, "areas: the focused box is marked");
+
+		// a button drawn over part of a box takes taps there
+		gui::Button* over = make<gui::Button>(fx, root, "base\\button.xml", "Over", 150.f, 0.f, 100.f, 30.f);
+		if (!CHECK(over != nullptr, "areas: loads a button")) return;
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 3 && areas[2].cover, "areas: a window over a box is listed after it");
+		if (areas.size() == 3)
+			CHECK(near(areas[2].rect.m_left, 150.f) && near(areas[2].rect.m_top, 10.f) && near(areas[2].rect.getWidth(), 60.f)
+				&& near(areas[2].rect.getHeight(), 20.f), "areas: only the part it hides");
+		over->setIgnoreInputEvents(true);
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 2, "areas: a window that takes no input covers nothing");
+		over->setVisible(false);
+		sys.queryInputFocus(nullptr);
 		code->setVisible(false);
 		name->setVisible(false);
 

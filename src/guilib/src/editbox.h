@@ -63,6 +63,7 @@ namespace gui
 		bool wantsTextInput() const override { return !m_readOnly; }
 		/// False for a read-only box.
 		bool getTextInputState(TextInputState& out) override;
+		bool getTextInputKind(TextInputState& out) override;
 		/// Filters like typing: lines, numeric and MaxLength rules apply.
 		bool replaceTextInput(size_t start, size_t end, const std::wstring& units) override;
 		bool setTextInputSelection(size_t anchor, size_t caret) override;

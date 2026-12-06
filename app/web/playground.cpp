@@ -222,7 +222,8 @@ namespace
 				out += ',';
 			out += '[';
 			appendRect(out, areas[i].rect);
-			const int flags = (areas[i].multiLine ? 1 : 0) | (areas[i].numeric ? 2 : 0) | (areas[i].password ? 4 : 0);
+			const int flags = (areas[i].multiLine ? 1 : 0) | (areas[i].numeric ? 2 : 0) | (areas[i].password ? 4 : 0)
+				| (areas[i].focused ? 8 : 0) | (areas[i].cover ? 16 : 0);
 			out += ',' + std::to_string(flags) + ']';
 		}
 		out += "]}";

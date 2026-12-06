@@ -1136,6 +1136,13 @@ namespace gui
 		out.selectionStart = selected ? m_selectionStart : m_caretPos;
 		out.selectionEnd = selected ? m_selectionEnd : m_caretPos;
 		out.caret = m_caretPos;
+		return getTextInputKind(out);
+	}
+
+	bool Editbox::getTextInputKind(TextInputState& out)
+	{
+		if (m_readOnly)
+			return false;
 		out.multiLine = multi();
 		out.numeric = m_numeric;
 		out.password = m_password;
@@ -1173,8 +1180,10 @@ namespace gui
 			return true;
 
 		m_composition.clear();
-		// inserts and deletes join undo steps; replacements (autocorrect) stand alone
-		const EditKind kind = start == end ? EditType : units.empty() ? EditErase : EditOther;
+		// one typed character or a deletion joins the undo step before it;
+		// a replaced range or a longer insert (a suggested word) stands alone
+		const bool oneChar = units.length() == 1 || (units.length() == 2 && isLead(units[0]));
+		const EditKind kind = units.empty() ? EditErase : (start == end && oneChar) ? EditType : EditOther;
 		if (start != end)
 		{
 			m_selectionStart = start;
