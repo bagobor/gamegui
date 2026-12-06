@@ -2439,6 +2439,13 @@ namespace
 		b1->setInputFocus(true);
 		fx.chord(K::K_CONTROL, K::K_TAB);
 		CHECK(fx.system.getWindowWithFocus() != b1, "tabs2: an unused Ctrl+Tab moves the focus as Tab does");
+		// a container whose tabs are all disabled leaves Ctrl+Tab to Tab
+		for (size_t i = 0; i < tabs->getTabCount(); ++i)
+			tabs->setTabDisabled(i, true);
+		tabs->setInputFocus(true);
+		const int stays = tabs->getSelected();
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(tabs->getSelected() == stays && fx.system.getWindowWithFocus() != tabs, "tabs2: with every tab disabled Ctrl+Tab moves the focus");
 	}
 
 	void test_tab_container_hover()
@@ -2456,6 +2463,31 @@ namespace
 		const float duration = tabs->getTransition();
 		if (!CHECK(duration > 0.05f, "hover: the scheme gives a transition")) return;
 		frame(0.f);
+
+		// the hover layer over a tab fades in: the most opaque quad of the
+		// layer's grey (0.110) that covers most of tab C
+		const gui::Rect rc = tabs->getTabRect(2);
+		auto layerAlpha = [&]() {
+			float most = 0.f;
+			for (const gui::QuadInfo& q : fx.device.drawn)
+			{
+				const unsigned long c = q.topLeftCol;
+				const unsigned long r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+				const float width = q.positions[1].x - q.positions[0].x;
+				if (q.sdfEdge > 0.f && r == 0x1c && g == r && b == r && width >= rc.getWidth() * 0.8f)
+					most = (std::max)(most, ((c >> 24) & 0xff) / 255.f);
+			}
+			return most;
+		};
+		CHECK(layerAlpha() < 0.005f, "hover: no layer at rest");
+		fx.mouseMove(tabX(2), y);
+		frame(0.f);
+		frame(duration * 0.4f);
+		const float partWay = layerAlpha();
+		CHECK(partWay > 0.005f && partWay < 0.075f, "hover: part way, the layer is fading in");
+		frame(duration);
+		frame(0.f);
+		CHECK(layerAlpha() > partWay && layerAlpha() > 0.07f, "hover: then it shows in full");
 
 		// a hover over another tab right after a click leaves the change of
 		// tab running as it was: it ends one transition after the click

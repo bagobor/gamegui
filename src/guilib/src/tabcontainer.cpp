@@ -471,13 +471,12 @@ namespace gui
 
 	bool TabContainer::onCtrlTab(bool backward, EventArgs::ButtonState state)
 	{
-		// a container with no page leaves the key to Tab
-		if (m_children.empty())
-			return false;
-		if (state != EventArgs::Down)
-			return true;
+		// with no tab to go to (no page, or every tab disabled) the key is
+		// left to Tab, which moves the focus; the release goes the same way
 		const int to = nextTab(getSelected(), backward ? -1 : 1, true);
-		if (to >= 0)
+		if (to < 0)
+			return false;
+		if (state == EventArgs::Down)
 			select(m_children[to].get(), true);
 		return true;
 	}
