@@ -232,8 +232,8 @@ The layout has 40 panels of 99 Buttons and Labels each; a third carry a class, a
 names 50 of them by name. Every Button and Label matches at least one rule, so every window gets
 style data, a match and an applied block: the worst case for a sheet of that size. Medians of
 five runs of 50 loads; other builds ran on the machine (load average 4 to 11), and single runs
-ranged from 19% to 26% more. The count of instructions is steadier: 65.0 million a load with the
-sheet, 54.3 million without, 20% more, measured as the difference between 150 and 50 loads with
+ranged from 19% to 26% more. The count of instructions is steadier: 64.6 million a load with the
+sheet, 53.9 million without, 20% more, measured as the difference between 150 and 50 loads with
 `/usr/bin/time -l`, so that setup cancels out. Each window's `<Area>` makes `Pos` and `Size`
 own values, two marks a window; before `<Area>` counted, the load cost 16% more.
 

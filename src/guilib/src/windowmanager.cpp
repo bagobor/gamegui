@@ -618,17 +618,41 @@ window_ptr WindowManager::createFromTemplate(const std::string& file, WindowVect
 void WindowManager::loadWindowStyles(window_ptr wnd, xml::node& n)
 {
 	StyleEngine& styles = m_system.styles();
-	const char* classes = n["class"].value();
-	if (classes && *classes)
+	// Every node of every layout comes here, styled or not: one pass over
+	// its attributes and one over its children, each name tested on its
+	// first letter before strcmp (most nodes hold name and file, and
+	// <Properties>, <Children> and <Events>).
+	for (xml::attribute a = n.first_attribute(); !a.empty(); a = a.next_attribute())
 	{
-		std::istringstream words(classes);
-		std::string word;
-		while (words >> word)
-			wnd->addClass(word);
+		const char* name = a.name();
+		if (name[0] != 'c' || std::strcmp(name, "class") != 0)
+			continue;
+		const char* classes = a.value();
+		if (classes && *classes)
+		{
+			std::istringstream words(classes);
+			std::string word;
+			while (words >> word)
+				wnd->addClass(word);
+		}
+		break;
 	}
 
-	xml::node properties = n("Properties");
-	if (m_templateDepth == 0 && !properties.empty() && (styles.generation() != 0 || wnd->hasStyleData()))
+	// own values matter once a sheet is loaded, or the window has styles
+	const bool marks = m_templateDepth == 0 && (styles.generation() != 0 || wnd->hasStyleData());
+	xml::node properties;
+	bool localStyles = false;
+	for (xml::node c = n.first_child(); !c.empty(); c = c.next_sibling())
+	{
+		if (c.type() != xml::node_element)
+			continue;
+		const char* name = c.name();
+		if (name[0] == 'S' && std::strcmp(name, "Style") == 0)
+			localStyles = true;
+		else if (marks && properties.empty() && name[0] == 'P' && std::strcmp(name, "Properties") == 0)
+			properties = c;
+	}
+	if (!properties.empty())
 	{
 		const char* names[16];
 		std::size_t count = 0;
@@ -675,7 +699,7 @@ void WindowManager::loadWindowStyles(window_ptr wnd, xml::node& n)
 		styles.markOwn(*wnd, names, count);
 	}
 
-	for (xml::node style = n.first_child(); !style.empty(); style = style.next_sibling())
+	for (xml::node style = localStyles ? n.first_child() : xml::node(); !style.empty(); style = style.next_sibling())
 	{
 		if (style.type() != xml::node_element || std::strcmp(style.name(), "Style") != 0)
 			continue;
