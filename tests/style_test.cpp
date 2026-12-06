@@ -452,7 +452,7 @@ namespace
 			Fixture f;
 			f.add(rule("Button", "<Forecolor>1 0 0 1</Forecolor><Backcolor>0 0 1 1</Backcolor>")
 				+ rule("Button:hovered", "<Forecolor>0 0 1 1</Forecolor><Backcolor>1 1 1 1</Backcolor>")
-				+ rule(".title", "<Font>BigDefault</Font>")
+				+ rule(".title", "<Font>bigdefault</Font>")
 				+ rule("Label", "<Forecolor>1 0 0 1</Forecolor>"));
 			if (!CHECK(f.system.loadXml("guitest/styles/own.xml") != nullptr, "the layout loads")) return;
 			f.system.updateStyles();
@@ -491,7 +491,7 @@ namespace
 			Fixture f;
 			f.add(rule("Button", "<Forecolor>1 0 0 1</Forecolor><Backcolor>0 0 1 1</Backcolor>")
 				+ rule("Button:hovered", "<Forecolor>0 0 1 1</Forecolor><Backcolor>1 1 1 1</Backcolor>")
-				+ rule(".title", "<Font>BigDefault</Font>")
+				+ rule(".title", "<Font>bigdefault</Font>")
 				+ rule("Label", "<Forecolor>1 0 0 1</Forecolor>"));
 			if (!CHECK(f.system.loadXml("guitest/styles/own.xml") != nullptr, "the layout loads")) return;
 			f.system.updateStyles();
@@ -888,7 +888,7 @@ namespace
 		}
 		{
 			Fixture f;
-			f.add(rule("Button", "<Transitions duration='1'/>") + rule("Button:hovered", "<Font>BigDefault</Font>"));
+			f.add(rule("Button", "<Transitions duration='1'/>") + rule("Button:hovered", "<Font>bigdefault</Font>"));
 			gui::WindowBase* b = f.make("Button", "font");
 			b->setArea(gui::Rect(10, 10, 110, 40));
 			f.system.draw();
