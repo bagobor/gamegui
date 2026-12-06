@@ -64,6 +64,20 @@ export class GameGuiView {
 		this.nextId = 1;
 		this.frameWaiters = [];
 
+		// An on-screen keyboard comes up only for a text field of the page's
+		// own, focused inside the tap's own handler. While a finger works a
+		// text box, a hidden field over its caret mirrors the box: the
+		// keyboard types and corrects words in the field, and its edits go
+		// to the box.
+		this.textState = null;	// the engine's last word on its text boxes
+		this.field = null;		// the hidden field, while it has the keyboard
+		this.fieldKind = "";
+		this.fieldValue = "";	// the field's text as the engine has it
+		this.fieldSent = 0;		// the last edit sent from the field
+		this.composing = false;	// an input method composes in the field
+		this.fieldPending = false;	// the field waits for its box's text
+		this.tap = null;		// where the finger that may tap went down
+
 		this.engine = new URL(options.engine || "engine/", location.href).href;
 		this.files = new Map();  // what setFile() holds, for an engine started again
 		this.stopped = false;
@@ -173,6 +187,10 @@ export class GameGuiView {
 		case "frame":
 			this.show(m);
 			break;
+		case "text":
+			this.textState = JSON.parse(m.json);
+			this.syncField();
+			break;
 		case "stopped":
 			// An engine that never started is create()'s or restart()'s to report.
 			if (this.bootFailed(m.text))
@@ -269,7 +287,8 @@ export class GameGuiView {
 		}
 		// At rest the GUI still ticks (carets blink, scripts animate), but a
 		// page nobody is pointing at need not redraw sixty times a second.
-		const resting = !this.hovered && document.activeElement !== this.canvas && time - this.lastInput > 3000;
+		const focused = document.activeElement === this.canvas || (this.field && document.activeElement === this.field);
+		const resting = !this.hovered && !focused && time - this.lastInput > 3000;
 		if (resting && ++this.skipped < 4)
 			return;
 		this.skipped = 0;
@@ -394,9 +413,13 @@ export class GameGuiView {
 		});
 		c.addEventListener("pointerdown", (e) => {
 			this.touch();
-			c.focus({ preventScroll: true });
+			const p = this.point(e);
+			// a finger on a text box keeps the keyboard up, if it is
+			if (!(e.pointerType === "touch" && this.field && this.areaAt(p)))
+				c.focus({ preventScroll: true });
 			c.setPointerCapture(e.pointerId);
 			if (e.pointerType === "touch") {
+				this.tap = e.isPrimary ? { id: e.pointerId, x: p.x, y: p.y } : null;
 				finger(e, TOUCH_DOWN);
 			} else {
 				this.send({ op: "mouseMove", ...this.point(e) });
@@ -411,6 +434,16 @@ export class GameGuiView {
 				// takes the pointer away itself.
 				finger(e, TOUCH_UP);
 				this.hovered = false;
+				// A tap on a text box brings the keyboard up: the field must
+				// have the focus before this handler returns.
+				const p = this.point(e);
+				const tap = this.tap;
+				this.tap = null;
+				if (tap && tap.id === e.pointerId && Math.hypot(p.x - tap.x, p.y - tap.y) < 10) {
+					const area = this.areaAt(p);
+					if (area)
+						this.openField(area);
+				}
 				return;
 			}
 			this.send({ op: "mouseMove", ...this.point(e) });
@@ -420,6 +453,7 @@ export class GameGuiView {
 		});
 		c.addEventListener("pointercancel", (e) => {
 			if (e.pointerType === "touch") {
+				this.tap = null;
 				// the browser took the finger to scroll or zoom the page
 				finger(e, TOUCH_CANCEL);
 				this.hovered = false;
@@ -482,10 +516,279 @@ export class GameGuiView {
 		// A finger scrolls the page until the preview is tapped, as the wheel
 		// does; from then on it drags what is under it. Pinching still zooms.
 		c.addEventListener("focus", () => { c.style.touchAction = "pinch-zoom"; });
-		c.addEventListener("blur", () => {
+		c.addEventListener("blur", (e) => {
+			// the hidden field took the keyboard for the GUI: the finger
+			// still works the GUI
+			if (this.field && e.relatedTarget === this.field)
+				return;
 			c.style.touchAction = "";
 			this.send({ op: "blur" });
 		});
+
+		document.addEventListener("selectionchange", () => {
+			if (this.field && document.activeElement === this.field && !this.composing)
+				this.sendFieldSelection();
+		});
+		if (window.visualViewport)
+			window.visualViewport.addEventListener("resize", () => this.revealField());
+	}
+
+	/// The text box under a point, from the engine's last list, or null.
+	areaAt(p) {
+		const areas = this.textState ? this.textState.areas : [];
+		for (let i = areas.length - 1; i >= 0; --i) {
+			const [x, y, w, h, flags] = areas[i];
+			if (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h)
+				return { x, y, w, h, multi: !!(flags & 1), numeric: !!(flags & 2), password: !!(flags & 4) };
+		}
+		return null;
+	}
+
+	/// Focuses a hidden field made for the kind of box given; on a phone
+	/// the keyboard comes up. Called inside a tap's own handler.
+	openField(kind) {
+		const state = this.textState;
+		const caret = state && state.wants && state.rect;
+		const sameBox = this.field && caret && caret[0] >= kind.x && caret[0] <= kind.x + kind.w
+			&& caret[1] >= kind.y && caret[1] < kind.y + kind.h;
+		const field = this.makeField(kind);
+		// another box: its text comes with the engine's next word, and what
+		// is typed before then waits for it
+		if (!sameBox) {
+			field.value = "";
+			this.fieldValue = "";
+			this.fieldPending = true;
+		}
+		this.placeField([kind.x, kind.y, kind.w, kind.h]);
+		if (document.activeElement !== field)
+			field.focus();
+		// What the engine says before it has seen this tap is old news: a
+		// marker after the tap tells its answers apart.
+		this.send({ op: "textSelect", anchor: -1, caret: -1, seq: ++this.fieldSent });
+	}
+
+	/// The field for a kind of box: a text area for lines, an input
+	/// otherwise. The same element is kept while the kind allows.
+	makeField(kind) {
+		const tag = kind.multi ? "textarea" : "input";
+		const name = tag + (kind.password ? ":password" : "") + (kind.numeric ? ":numeric" : "");
+		if (this.field && this.fieldKind === name)
+			return this.field;
+		const old = this.field;
+		const field = document.createElement(tag);
+		if (!kind.multi)
+			field.type = kind.password ? "password" : "text";
+		if (kind.numeric) {
+			field.inputMode = "numeric";
+			field.pattern = "[0-9]*";
+		}
+		field.enterKeyHint = kind.multi ? "enter" : "done";
+		field.autocomplete = "off";
+		field.spellcheck = false;
+		field.setAttribute("autocorrect", kind.password || kind.numeric ? "off" : "on");
+		field.setAttribute("autocapitalize", kind.password || kind.numeric ? "off" : "sentences");
+		field.setAttribute("aria-label", "Text box of the GUI preview");
+		// Unseen, but where the caret is: the browser scrolls the page to
+		// show it above the keyboard. 16px keeps iOS from zooming in.
+		Object.assign(field.style, {
+			position: "absolute", margin: "0", padding: "0", border: "0",
+			outline: "none", resize: "none", overflow: "hidden", opacity: "0",
+			color: "transparent", background: "transparent", caretColor: "transparent",
+			fontSize: "16px", lineHeight: "1", pointerEvents: "none", whiteSpace: "pre",
+		});
+		field.addEventListener("input", () => this.fieldInput());
+		field.addEventListener("compositionstart", () => { this.composing = true; });
+		field.addEventListener("compositionend", () => {
+			this.composing = false;
+			this.fieldInput();
+		});
+		field.addEventListener("keydown", (e) => this.fieldKey(e, 1));
+		field.addEventListener("keyup", (e) => this.fieldKey(e, 0));
+		field.addEventListener("blur", (e) => {
+			if (field !== this.field)
+				return;
+			this.dropField();
+			// the keyboard was put away, or the page took it: the GUI
+			// loses it too, unless the canvas has it now
+			if (e.relatedTarget !== this.canvas) {
+				this.canvas.style.touchAction = "";
+				this.send({ op: "blur" });
+			}
+		});
+		document.body.appendChild(field);
+		this.field = field;
+		this.fieldKind = name;
+		this.fieldValue = "";
+		field.value = "";
+		this.composing = false;
+		// focus goes over from the old field without a word to the GUI
+		if (old) {
+			if (document.activeElement === old)
+				field.focus();
+			old.remove();
+		}
+		return field;
+	}
+
+	/// Puts the field over a rectangle of the view, in GUI units.
+	placeField(rect) {
+		if (!this.field || !rect)
+			return;
+		const r = this.canvas.getBoundingClientRect();
+		const sx = r.width / this.width, sy = r.height / this.height;
+		Object.assign(this.field.style, {
+			left: `${r.left + window.scrollX + rect[0] * sx}px`,
+			top: `${r.top + window.scrollY + rect[1] * sy}px`,
+			width: `${Math.max(1, rect[2] * sx)}px`,
+			height: `${Math.max(16, rect[3] * sy)}px`,
+		});
+	}
+
+	/// Takes the field away; the canvas keeps or gets the keyboard.
+	dropField() {
+		const field = this.field;
+		if (!field)
+			return;
+		this.field = null;
+		this.fieldKind = "";
+		this.composing = false;
+		this.fieldPending = false;
+		field.remove();
+	}
+
+	/// The engine said what its focused box holds: the field follows,
+	/// unless it has edits the engine has not seen yet, or an input
+	/// method is composing in it.
+	syncField() {
+		const state = this.textState;
+		if (!this.field || !state)
+			return;
+		// the engine has not seen all that came from the field yet
+		if (state.seq < this.fieldSent)
+			return;
+		if (!state.wants) {
+			// the focus went to something that is no text box
+			const hadFocus = document.activeElement === this.field;
+			this.dropField();
+			if (hadFocus)
+				this.canvas.focus({ preventScroll: true });
+			return;
+		}
+		// focus moved to a box of another kind (with Tab)
+		this.makeField({ multi: state.multi, numeric: state.numeric, password: state.password });
+		this.placeField(state.rect);
+		if (this.composing)
+			return;
+		const field = this.field;
+		if (this.fieldPending) {
+			// typed before the box's text came: it goes in at the box's caret
+			this.fieldPending = false;
+			const typed = field.value;
+			if (typed) {
+				const caret = state.start + typed.length;
+				this.fieldValue = state.text.slice(0, state.start) + typed + state.text.slice(state.end);
+				field.value = this.fieldValue;
+				field.setSelectionRange(caret, caret);
+				this.send({
+					op: "textEdit", start: state.start, end: state.end, text: typed,
+					anchor: caret, caret, seq: ++this.fieldSent,
+				});
+				return;
+			}
+		}
+		if (field.value !== state.text)
+			field.value = state.text;
+		this.fieldValue = state.text;
+		const backward = state.start !== state.end && state.caret === state.start;
+		if (field.selectionStart !== state.start || field.selectionEnd !== state.end)
+			field.setSelectionRange(state.start, state.end, backward ? "backward" : "forward");
+	}
+
+	/// The field's selection as anchor and caret.
+	fieldSelection() {
+		const f = this.field;
+		const backward = f.selectionDirection === "backward";
+		return backward
+			? { anchor: f.selectionEnd, caret: f.selectionStart }
+			: { anchor: f.selectionStart, caret: f.selectionEnd };
+	}
+
+	/// The field's text changed: the change goes to the box as the range
+	/// it replaced, so the box's undo and caret follow it.
+	fieldInput() {
+		const field = this.field;
+		if (!field || this.fieldPending)
+			return;
+		const now = field.value, before = this.fieldValue;
+		if (now === before) {
+			this.sendFieldSelection();
+			return;
+		}
+		const most = Math.min(now.length, before.length);
+		let head = 0;
+		while (head < most && now.charCodeAt(head) === before.charCodeAt(head))
+			++head;
+		let tail = 0;
+		while (tail < most - head && now.charCodeAt(now.length - 1 - tail) === before.charCodeAt(before.length - 1 - tail))
+			++tail;
+		// never half of a surrogate pair on either side
+		const lead = (c) => c >= 0xD800 && c <= 0xDBFF;
+		const trail = (c) => c >= 0xDC00 && c <= 0xDFFF;
+		if (head > 0 && lead(now.charCodeAt(head - 1)))
+			--head;
+		if (tail > 0 && trail(now.charCodeAt(now.length - tail)))
+			--tail;
+		const { anchor, caret } = this.fieldSelection();
+		this.fieldValue = now;
+		this.touch();
+		this.send({
+			op: "textEdit", start: head, end: before.length - tail,
+			text: now.slice(head, now.length - tail), anchor, caret, seq: ++this.fieldSent,
+		});
+	}
+
+	sendFieldSelection() {
+		if (this.fieldPending)
+			return;
+		const state = this.textState;
+		const { anchor, caret } = this.fieldSelection();
+		if (state && state.wants && state.seq >= this.fieldSent) {
+			const start = Math.min(anchor, caret), end = Math.max(anchor, caret);
+			if (state.start === start && state.end === end && state.caret === caret)
+				return;
+		}
+		this.touch();
+		this.send({ op: "textSelect", anchor, caret, seq: ++this.fieldSent });
+	}
+
+	/// Keys the field has no use for go to the GUI: Return in a box of one
+	/// line accepts the text and puts the keyboard away, Escape puts it
+	/// away, Tab moves the focus. The rest edit the field.
+	fieldKey(e, down) {
+		const lines = this.field && this.field.tagName === "TEXTAREA";
+		const key = e.key === "Enter" && !lines ? 13 : e.key === "Escape" ? 27 : e.key === "Tab" ? 9 : 0;
+		if (!key || e.isComposing)
+			return;
+		e.preventDefault();
+		this.touch();
+		this.send({ op: "key", key, down });
+		if (down && key !== 9) {
+			this.dropField();
+			this.canvas.focus({ preventScroll: true });
+		}
+	}
+
+	/// The keyboard took part of the window: what scrolls in the GUI shows
+	/// the caret above it, and the page scrolls by what is left.
+	async revealField() {
+		if (!this.field || !window.visualViewport || !this.height)
+			return;
+		const vv = window.visualViewport;
+		const r = this.canvas.getBoundingClientRect();
+		const bottom = (vv.offsetTop + vv.height - r.top) * this.height / r.height;
+		const { rest } = await this.ask({ op: "textReveal", bottom });
+		if (rest > 0)
+			window.scrollBy(0, rest * r.height / this.height);
 	}
 
 	leave() {

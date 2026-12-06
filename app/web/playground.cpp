@@ -15,6 +15,7 @@
 #include <emscripten.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <map>
 #include <memory>
@@ -136,6 +137,8 @@ namespace
 		}
 		std::vector<uint8_t> frame;	// RGBA, top row first
 		std::string text;			// what gg_get_file() last returned
+		std::string textInput;		// what gg_text_input() last returned
+		int textSeq = 0;			// the page's last text field edit applied
 
 		int pixelWidth() const { return (int)(width * scale + 0.5f); }
 		int pixelHeight() const { return (int)(height * scale + 0.5f); }
@@ -155,6 +158,77 @@ namespace
 	};
 
 	Playground g;
+
+	void appendJsonString(std::string& out, const std::string& text)
+	{
+		out += '"';
+		for (unsigned char c : text)
+		{
+			if (c == '"' || c == '\\')
+			{
+				out += '\\';
+				out += (char)c;
+			}
+			else if (c < 0x20)
+			{
+				char hex[8];
+				std::snprintf(hex, sizeof(hex), "\\u%04x", c);
+				out += hex;
+			}
+			else
+				out += (char)c;
+		}
+		out += '"';
+	}
+
+	void appendRect(std::string& out, const gui::Rect& r)
+	{
+		char buf[96];
+		std::snprintf(buf, sizeof(buf), "%.1f,%.1f,%.1f,%.1f", r.m_left, r.m_top, r.getWidth(), r.getHeight());
+		out += buf;
+	}
+
+	/// The focused box and every box the user could type into, as JSON,
+	/// for the page's text field.
+	std::string textInputJson()
+	{
+		gui::System& sys = *g.system;
+		gui::TextInputState st;
+		const bool wants = sys.wantsTextInput() && sys.getTextInputState(st);
+		std::string out = "{\"seq\":" + std::to_string(g.textSeq) + ",\"wants\":" + (wants ? "true" : "false");
+		if (wants)
+		{
+			out += ",\"text\":";
+			appendJsonString(out, st.text);
+			out += ",\"start\":" + std::to_string(st.selectionStart)
+				+ ",\"end\":" + std::to_string(st.selectionEnd)
+				+ ",\"caret\":" + std::to_string(st.caret)
+				+ ",\"multi\":" + (st.multiLine ? "true" : "false")
+				+ ",\"numeric\":" + (st.numeric ? "true" : "false")
+				+ ",\"password\":" + (st.password ? "true" : "false");
+			gui::Rect caret;
+			if (sys.getTextInputRect(caret))
+			{
+				out += ",\"rect\":[";
+				appendRect(out, caret);
+				out += "]";
+			}
+		}
+		std::vector<gui::System::TextInputArea> areas;
+		sys.getTextInputAreas(areas);
+		out += ",\"areas\":[";
+		for (size_t i = 0; i < areas.size(); ++i)
+		{
+			if (i)
+				out += ',';
+			out += '[';
+			appendRect(out, areas[i].rect);
+			const int flags = (areas[i].multiLine ? 1 : 0) | (areas[i].numeric ? 2 : 0) | (areas[i].password ? 4 : 0);
+			out += ',' + std::to_string(flags) + ']';
+		}
+		out += "]}";
+		return out;
+	}
 
 	// Nothing the page calls may let an exception out: it would abort the module.
 	template <class F>
@@ -454,6 +528,64 @@ EMSCRIPTEN_KEEPALIVE const char* gg_take_clipboard()
 		return nullptr;
 	g.clipboard->changed = false;
 	return g.clipboard->text.c_str();
+}
+
+/// The text input state as JSON when it changed since the last call, or
+/// null: the focused box's text, selection (UTF-16 units) and caret
+/// rectangle, the boxes on screen the user could type into, and the
+/// sequence number of the last edit from the page that was applied.
+EMSCRIPTEN_KEEPALIVE const char* gg_text_input()
+{
+	if (!g.system)
+		return nullptr;
+	const char* result = nullptr;
+	guarded("text input", [&] {
+		std::string now = textInputJson();
+		if (now == g.textInput)
+			return;
+		g.textInput.swap(now);
+		result = g.textInput.c_str();
+	});
+	return result;
+}
+
+/// The page's text field changed: text takes the place of the UTF-16 units
+/// [start, end) of the focused box, then the field's selection runs from
+/// anchor to caret. seq numbers the page's edits.
+EMSCRIPTEN_KEEPALIVE void gg_text_edit(int start, int end, const char* text, int anchor, int caret, int seq)
+{
+	if (!g.system)
+		return;
+	guarded("text edit", [&] {
+		g.textSeq = seq;
+		if (start < 0 || end < start || anchor < 0 || caret < 0)
+			return;
+		// a box that refused the edit sends its own text back to the field
+		if (g.system->replaceTextInput((size_t)start, (size_t)end, text ? text : ""))
+			g.system->setTextInputSelection((size_t)anchor, (size_t)caret);
+	});
+}
+
+/// The page's text field moved its caret or selection.
+EMSCRIPTEN_KEEPALIVE void gg_text_select(int anchor, int caret, int seq)
+{
+	if (!g.system)
+		return;
+	guarded("text select", [&] {
+		g.textSeq = seq;
+		if (anchor >= 0 && caret >= 0)
+			g.system->setTextInputSelection((size_t)anchor, (size_t)caret);
+	});
+}
+
+/// The on-screen keyboard covers the view below this line (GUI units from
+/// its top). Returns how far the focused caret is still below it.
+EMSCRIPTEN_KEEPALIVE float gg_text_reveal(float visibleBottom)
+{
+	float rest = 0.f;
+	if (g.system)
+		guarded("text reveal", [&] { rest = g.system->revealTextInput(visibleBottom); });
+	return rest;
 }
 
 /// The canvas lost the keyboard.
