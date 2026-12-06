@@ -1126,6 +1126,105 @@ namespace gui
 		return true;
 	}
 
+	bool Editbox::getTextInputState(TextInputState& out)
+	{
+		if (m_readOnly)
+			return false;
+		// the text field holds the box's text as it is; an input method's
+		// unfinished text is the field's own
+		out.text = m_password ? std::string(m_editText.length(), '*') : UTF16ToUTF8(m_editText);
+		const bool selected = m_selectionStart != m_selectionEnd;
+		out.selectionStart = selected ? m_selectionStart : m_caretPos;
+		out.selectionEnd = selected ? m_selectionEnd : m_caretPos;
+		out.caret = m_caretPos;
+		out.multiLine = multi();
+		out.numeric = m_numeric;
+		out.password = m_password;
+		return true;
+	}
+
+	bool Editbox::replaceTextInput(size_t start, size_t end, const std::wstring& text)
+	{
+		if (m_readOnly)
+			return false;
+		start = (std::min)(start, m_editText.length());
+		end = (std::min)((std::max)(start, end), m_editText.length());
+		// an empty range stays empty; a range takes in every character it touches
+		end = start == end ? snapPos(m_editText, start) : ceilPos(m_editText, end);
+		start = snapPos(m_editText, start);
+
+		// what typing or a paste would put in the box
+		const bool inLines = multi();
+		std::wstring units;
+		for (wchar_t c : feedLines(text))
+		{
+			if (c == L'\n' && inLines)
+				units += c;
+			else if (c == L'\n' || c == L'\t')
+				units += L' ';
+			else if ((unsigned)c >= 0x20 && c != 0x7F)
+				units += c;
+		}
+		if (m_numeric && !ValidateNumeric(units))
+			return false;
+		const size_t kept = m_editText.length() - (end - start);
+		if (kept + units.length() > m_maxLength)
+			return false;
+		if (start == end && units.empty())
+			return true;
+
+		m_composition.clear();
+		// typing joins the typing before it in one undo step, erasing the
+		// erasing; a word put in place of another (autocorrect) is a step
+		// of its own
+		const EditKind kind = start == end ? EditType : units.empty() ? EditErase : EditOther;
+		if (start != end)
+		{
+			m_selectionStart = start;
+			m_selectionEnd = end;
+			m_caretPos = end;
+		}
+		else
+		{
+			clearSelection();
+			m_caretPos = start;
+		}
+		if (kind == EditErase)
+		{
+			rememberForUndo(kind);
+			m_editText.erase(start, end - start);
+			clearSelection();
+			setCaretPos(start);
+			m_lastEditCaret = m_caretPos;
+		}
+		else
+		{
+			replaceSelection(units, kind);
+			if (kind == EditType && units.find_first_not_of(L" \t\n") == std::wstring::npos)
+				m_lastEdit = EditNone;
+		}
+		invalidate();
+		Label::onChar(L"");
+		return true;
+	}
+
+	bool Editbox::setTextInputSelection(size_t anchor, size_t caret)
+	{
+		if (m_readOnly)
+			return false;
+		anchor = (std::min)(anchor, m_editText.length());
+		caret = (std::min)(caret, m_editText.length());
+		m_composition.clear();
+		clearSelection();
+		if (anchor != caret)
+			setSelection(anchor, caret);
+		// the caret at the end the field has it at, snapped as the selection was
+		const size_t at = caret < anchor ? m_selectionStart : (anchor == caret ? caret : m_selectionEnd);
+		setCaretPos(at);
+		invalidate();
+		return true;
+	}
+
 	void Editbox::clearSelection()
 	{
 		m_selectionStart = 0;

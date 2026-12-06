@@ -13,6 +13,7 @@
 namespace gui
 {
 	class WindowBase;
+	struct TextInputState;
 	typedef std::shared_ptr<WindowBase> window_ptr;
 	class RenderHelper;
 	class DragContainer;
@@ -377,6 +378,43 @@ namespace gui
 		/// True while the focus is on a window the user types text into:
 		/// a host with an on-screen keyboard shows it then.
 		bool			wantsTextInput() const;
+
+		/// The focused box's text and selection, for a host that mirrors
+		/// it in a text field of the platform's own, so that an on-screen
+		/// keyboard sees the words around the caret (autocorrect and word
+		/// suggestions replace them). Offsets count UTF-16 units. A password
+		/// box gives masks, never its text. False when the focus is on no
+		/// text.
+		bool			getTextInputState(TextInputState& out);
+		/// The platform's text field changed: text (UTF-8) takes the place
+		/// of the units [start, end) of the focused box, and the caret goes
+		/// after it. Undo takes it back like typing. False when the box
+		/// refused it (read-only, a numeric box given other characters, no
+		/// room under MaxLength); read the state again then.
+		bool			replaceTextInput(size_t start, size_t end, const std::string& text);
+		/// The platform's text field moved its caret or selection: selects
+		/// from anchor to caret in the focused box (UTF-16 units).
+		bool			setTextInputSelection(size_t anchor, size_t caret);
+
+		/// A box on screen that the user could type into.
+		struct TextInputArea
+		{
+			Rect rect;		// in GUI units from the top left of the screen, clipped by what holds it
+			bool multiLine = false;
+			bool numeric = false;
+			bool password = false;
+		};
+		/// Every shown, enabled box the user could type into. A web page
+		/// must focus its text field inside the tap's own event handler for
+		/// the keyboard to come up, before the GUI has seen the tap: it
+		/// finds the box under the finger in this list.
+		void			getTextInputAreas(std::vector<TextInputArea>& out);
+		/// The on-screen keyboard covers the screen below visibleBottom (GUI
+		/// units from the top). Scroll panes around the focused box scroll
+		/// its caret above that line where they can. Returns how far the
+		/// caret still reaches below it, 0 when it shows: a host can pan its
+		/// whole view up by that much.
+		float			revealTextInput(float visibleBottom);
 		WindowBase*	getCaptureWindow() const { return m_captureWindow; }
 		/// The window the cursor is on, if any.
 		WindowBase*	getMouseWindow() const { return m_containsMouse; }

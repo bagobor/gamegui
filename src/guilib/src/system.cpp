@@ -965,6 +965,83 @@ bool System::wantsTextInput() const
 	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->wantsTextInput();
 }
 
+bool System::getTextInputState(TextInputState& out)
+{
+	out = TextInputState();
+	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->getTextInputState(out);
+}
+
+bool System::replaceTextInput(size_t start, size_t end, const std::string& text)
+{
+	if (!m_focusWindow || !m_focusWindow->isEnabled())
+		return false;
+	return m_focusWindow->replaceTextInput(start, end, UTF8ToUTF16(text));
+}
+
+bool System::setTextInputSelection(size_t anchor, size_t caret)
+{
+	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->setTextInputSelection(anchor, caret);
+}
+
+namespace
+{
+	void collectTextInputAreas(WindowBase& wnd, const Rect& clip, std::vector<System::TextInputArea>& out)
+	{
+		if (!wnd.getVisible() || !wnd.getEnabled())
+			return;
+		const Rect area = wnd.getArea();
+		const Rect onScreen(wnd.transformToRootCoord(area.getPosition()), area.getSize());
+		const Rect shown = onScreen.getIntersection(clip);
+		if (shown.getWidth() <= 0.f || shown.getHeight() <= 0.f)
+			return;
+		TextInputState state;
+		if (wnd.wantsTextInput() && wnd.getTextInputState(state))
+		{
+			System::TextInputArea a;
+			a.rect = shown;
+			a.multiLine = state.multiLine;
+			a.numeric = state.numeric;
+			a.password = state.password;
+			out.push_back(a);
+		}
+		// windows draw over the ones before them: the last box under a
+		// point is the one on top
+		for (const auto& child : wnd.getChildren())
+			if (child)
+				collectTextInputAreas(*child, shown, out);
+	}
+}
+
+void System::getTextInputAreas(std::vector<TextInputArea>& out)
+{
+	out.clear();
+	WindowBase& root = getRootWindow();
+	collectTextInputAreas(root, Rect(point(0.f, 0.f), root.getArea().getSize()), out);
+}
+
+float System::revealTextInput(float visibleBottom)
+{
+	Rect caret;
+	if (!getTextInputRect(caret))
+		return 0.f;
+	// the panes around the box, from the inside out, scroll the caret up
+	// as far as they can without its top leaving them
+	for (WindowBase* outer = m_focusWindow->getParentConst(); outer && caret.m_bottom > visibleBottom; outer = outer->getParentConst())
+	{
+		if (!outer->scrollsByTouch())
+			continue;
+		const float top = outer->transformToRootCoord(outer->getArea().getPosition()).y;
+		const float by = (std::min)(caret.m_bottom - visibleBottom, caret.m_top - top);
+		if (by <= 0.f)
+			continue;
+		// a finger dragged up shows what is further down
+		outer->onTouchScroll(0.f, -by);
+		if (!getTextInputRect(caret))
+			return 0.f;
+	}
+	return (std::max)(0.f, caret.m_bottom - visibleBottom);
+}
+
 void System::handleViewportChange()
 {
 	Size viewport = m_render.getViewportSize();

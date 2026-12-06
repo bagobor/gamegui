@@ -57,7 +57,7 @@ waits for its letter. The host shows the unfinished text in the focused box by p
 | `System::handleComposition(text, caret)` | The composed text changed. `text` is UTF-8 and replaces what was composed before; `caret` is the caret inside it, counted in characters, or -1 for its end. Returns false when the focused window shows no composed text (no focus, a password box): keep the input method off then |
 | `System::handleCompositionEnd()` | The composing ended. Send the final text, if any, as `event_char` events |
 | `System::getTextInputRect(rect)` | Before the input method shows its candidate window: the focused caret, in GUI units from the top left of the screen. False when the focus is on no text |
-| `System::wantsTextInput()` | True while the focus is on a box the user can type in: show an on-screen keyboard, or start the platform's text input, then |
+| `System::wantsTextInput()` | True while the focus is on a box the user can type in: show an on-screen keyboard (see [On-screen keyboards](#on-screen-keyboards)), or start the platform's text input, then |
 
 While text is composed the box ignores key events: the input method has the keys. A click in the
 box and a loss of focus drop the composed text, so end the platform's composing then too.
@@ -66,6 +66,36 @@ SDL maps onto this one to one (`SDL_EVENT_TEXT_EDITING`, `SDL_EVENT_TEXT_INPUT`,
 `SDL_SetTextInputArea`, `SDL_StartTextInput`). A browser page forwards `compositionupdate` and
 `compositionend`. GLFW 3.4 reports no composed text, so the `guitest` sample shows only the final
 characters; its replay scripts feed composed text with a `compose` line.
+
+## On-screen keyboards
+
+A phone's keyboard does more than send keys. It reads the words around the caret, replaces a
+word it corrected, offers the next word, and deletes by ranges; Android keyboards report most keys
+as "unidentified". It works on a text field of the platform's own, so the host keeps a hidden one
+in step with the focused box and passes the field's edits back:
+
+| Call | When |
+| --- | --- |
+| `System::getTextInputState(state)` | After every frame, or whenever the GUI may have changed: the focused box's text, its selection and caret, and whether it is numeric, a password box or a box of lines. Copy it into the field. False when the focus is on no text: hide the keyboard |
+| `System::replaceTextInput(start, end, text)` | The field's text changed: `text` (UTF-8) takes the place of `[start, end)`. Find the range by comparing the field's text before and after the change. False when the box refused it; copy the state back into the field then |
+| `System::setTextInputSelection(anchor, caret)` | The field's caret or selection moved |
+| `System::getTextInputAreas(areas)` | Where the boxes the user can type into are, with the kind of each |
+| `System::revealTextInput(visibleBottom)` | The keyboard came up and covers the screen below `visibleBottom`. Scroll panes around the focused box scroll its caret above that line. The call returns how far the caret is still covered: pan the view up by that much |
+
+Offsets count UTF-16 units, as browsers, Android and iOS count them, and never split a character.
+A password box gives one `*` per unit instead of its text; the field still takes edits by range.
+The box takes from the field what it would take typed: no line breaks in a box of one line, only
+digits in a numeric box, no more than `MaxLength` allows. An edit by range is an undo step as
+typing is: letters typed one after another join, a corrected word is a step of its own.
+
+Show the keyboard to suit the box: a number pad for a numeric box, no autocorrect in a password
+box, a Return key that breaks the line in a box of lines and says "done" elsewhere. Pass Return
+in a box of one line, Escape and Tab to the GUI as keys.
+
+A browser opens the keyboard only for a field focused inside the handler of the tap itself, before
+the GUI has seen the tap. The page therefore looks the point up in `getTextInputAreas` and focuses
+its field at once. The [web playground](../web/assets/gamegui-view.js) does all of this for a
+finger on the preview; a mouse and a keyboard work the canvas as before.
 
 ## Touch
 
