@@ -243,7 +243,9 @@ target_compile_options(gamegui_harfbuzz PRIVATE ${GAMEGUI_QUIET_CXX}
 # end raises SIGBUS. macOS keeps system fonts on a read-only volume, and Linux
 # packages replace a font with a new file (the old one stays mapped); copying a
 # smaller font over the same file while an app runs would crash it, as it would
-# any program that maps its fonts. emoji_test checks that the font is mapped.
+# any program that maps its fonts. emoji_test checks that the font is mapped
+# where it can measure the heap: macOS and glibc, without ASan, with a system
+# emoji font. It skips on Windows, musl and ASan builds.
 if(NOT WIN32 AND NOT EMSCRIPTEN)
 	include(CheckIncludeFile)
 	include(CheckSymbolExists)

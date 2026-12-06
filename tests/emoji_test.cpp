@@ -33,6 +33,9 @@
 #endif
 
 using namespace test_support;
+
+// test_system_font_mapped's probe block escapes through it
+char* volatile g_heapProbe = nullptr;
 using gui::software_platform::RenderDeviceSoftware;
 
 namespace
@@ -286,39 +289,60 @@ namespace
 	// would cost its whole size for every font that uses it.
 	void test_system_font_mapped(const std::string& root)
 	{
-		std::string file;
-		long fileSize = 0;
-		for (const std::string& name : gui::Font::systemEmojiFonts())
-			if (FILE* f = fopen(name.c_str(), "rb"))
-			{
-				fseek(f, 0, SEEK_END);
-				fileSize = ftell(f);
-				fclose(f);
-				file = name;
-				break;
-			}
-		if (file.empty() || fileSize <= 0)
-		{
-			printf("no system emoji font: mapping not checked\n");
-			return;
-		}
 		const std::vector<char> font = readFile(root + "font/DejaVuSans.ttf");
 		gui::TextShaper shaper;
 		if (font.empty() || !shaper.setFont(font.data(), font.size(), 32.f))
 			return;
-		const size_t before = heapInUse();
-		if (!before)
+		if (!heapInUse())
 		{
 			printf("the heap can't be measured here: mapping not checked\n");
 			return;
 		}
-		const bool set = shaper.setEmojiFont(nullptr, 0, file.c_str(), kBase);
-		const size_t after = heapInUse();
-		check(set, "the system emoji font loads from its file");
-		const size_t grown = after > before ? after - before : 0;
+		// the first file that loads, as Font takes it
+		std::string file;
+		size_t grown = 0;
+		for (const std::string& name : gui::Font::systemEmojiFonts())
+		{
+			const size_t before = heapInUse();
+			if (!shaper.setEmojiFont(nullptr, 0, name.c_str(), kBase))
+				continue;
+			const size_t after = heapInUse();
+			grown = after > before ? after - before : 0;
+			file = name;
+			break;
+		}
+		if (file.empty())
+		{
+			printf("no system emoji font: mapping not checked\n");
+			return;
+		}
+		long fileSize = 0;
+		if (FILE* f = fopen(file.c_str(), "rb"))
+		{
+			fseek(f, 0, SEEK_END);
+			fileSize = ftell(f);
+			fclose(f);
+		}
+		if (fileSize <= 0)
+			return;
+		const size_t limit = (size_t)fileSize / 4 * 3;
 		printf("%s: %ld bytes, the heap grew by %zu\n", file.c_str(), fileSize, grown);
+
+		// The measure must see a block as big as the file, as HarfBuzz would
+		// allocate to read it, or a small growth proves nothing.
+		const size_t before = heapInUse();
+		std::vector<char> block((size_t)fileSize, 1);
+		// the block escapes, so the compiler can't leave the allocation out
+		g_heapProbe = block.data();
+		const size_t after = heapInUse();
+		const size_t seen = after > before ? after - before : 0;
+		if (seen < limit)
+		{
+			printf("the heap measure missed a %ld-byte block (saw %zu): mapping not checked\n", fileSize, seen);
+			return;
+		}
 		// a copy grows the heap by the file's size at least
-		check(grown < (size_t)fileSize / 4 * 3, "the font file is mapped, not read into the heap");
+		check(grown < limit, "the font file is mapped, not read into the heap");
 	}
 
 	// The sbix test font has a second, smaller size without the emoji, as
