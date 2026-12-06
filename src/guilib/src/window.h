@@ -358,6 +358,11 @@ namespace gui
 		/// windows around the focus are asked from the inside out, so a
 		/// scroll pane pages while a button in it has the focus.
 		virtual bool onUnusedKey(EventArgs::Keys /*key*/, EventArgs::ButtonState /*state*/) { return false; }
+		/// Ctrl+Tab (Ctrl+Shift+Tab: `backward`), offered to the focused
+		/// window and the windows around it, from the inside out, before
+		/// the focused window sees the key. Return true to take it (a tab
+		/// container switches tabs); then Tab moves no focus.
+		virtual bool onCtrlTab(bool /*backward*/, EventArgs::ButtonState /*state*/) { return false; }
 		/// A step of a D-pad or a stick while the window has the focus,
 		/// given as the arrow key that points the same way. Return true
 		/// when the window moved something of its own (a slider its thumb,

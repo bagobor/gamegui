@@ -2,6 +2,7 @@
 #include "panel.h"
 
 #include <map>
+#include <set>
 #include <vector>
 
 namespace gui
@@ -17,9 +18,14 @@ namespace gui
 	///
 	/// A click on a tab selects its page. With the keyboard focus on the
 	/// container, Left and Right select the tab before or after, and Home
-	/// and End the first and the last. The page area below the row is
-	/// drawn with the frame imagery of a Panel; the tabs with
-	/// <TabImagery>.
+	/// and End the first and the last. Ctrl+Tab and Ctrl+Shift+Tab select
+	/// the next and the previous tab, going round, wherever in the
+	/// container the focus is. A disabled tab (setTabDisabled, or
+	/// <TabDisabled page="name"/>) shows faded and takes no click or key;
+	/// code can still select it. The page area below the row is drawn with
+	/// the frame imagery of a Panel; the tabs with <TabImagery>, whose
+	/// hover, press and selection ease in as the scheme's <Transitions>
+	/// (or the imagery's "transition" attribute) says.
 	///
 	/// On_TabChanged and TabChangedEvent come when the user selects another
 	/// tab, not when code calls setSelected().
@@ -47,6 +53,9 @@ namespace gui
 		/// The text on tab i: its title, or the page's name.
 		std::string getTabTitle(size_t i) const;
 		void setTabTitle(size_t i, const std::string& title);
+		/// A disabled tab takes no click or key. False past the end.
+		bool isTabDisabled(size_t i) const;
+		void setTabDisabled(size_t i, bool disabled);
 
 		float getHeaderHeight() const { return m_headerHeight; }
 		void setHeaderHeight(float h);
@@ -75,6 +84,8 @@ namespace gui
 		bool onMouseMove() override;
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
 		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		bool onCtrlTab(bool backward, EventArgs::ButtonState state) override;
+		bool onTick(float delta) override;
 		bool onNavigate(EventArgs::Keys arrow) override;
 		bool onCaptureLost() override;
 
@@ -93,6 +104,19 @@ namespace gui
 		int tabUnderCursor() const;
 		/// Width of tab i: its text and the padding on both sides.
 		float tabWidth(size_t i) const;
+		/// The first tab that is not disabled, `step` at a time from
+		/// `from`; -1 when none is, going round with `wrap`.
+		int nextTab(int from, int step, bool wrap) const;
+		/// The selected tab, so a change of selection animates. The tab
+		/// under the cursor has a transition of its own (m_hoverFade).
+		int visualState() override;
+		/// The tab under the cursor that lights, and whether it is held
+		/// down, as one number: (tab + 1) << 1 | pushed.
+		int hoverState() const;
+		/// Starts m_hoverFade toward hoverState() and sets State::Hovered.
+		/// Called wherever the tab under the cursor, the press or a tab's
+		/// disabled flag changes.
+		void syncHover();
 
 		FontPtr m_font;
 		ImagesetPtr m_tabImgset;
@@ -113,11 +137,19 @@ namespace gui
 		int m_wantSelected = 0;
 		int m_hoverTab = -1;
 		int m_pressedTab = -1;
+		/// the hover and press layer, eased apart from the selection so
+		/// that moving the cursor does not restart a change of tab
+		StateTransition m_hoverFade;
+		bool m_hoverKnown = false;
 		/// false once the layout has loaded: m_wantSelected applies only before
 		bool m_loading = true;
 		/// titles from <TabTitle page="">, by page name
 		std::map<std::string, std::string> m_titles;
 		/// titles set by setTabTitle, by page
 		std::map<const WindowBase*, std::string> m_pageTitles;
+		/// disabled by <TabDisabled page="">, by page name
+		std::set<std::string> m_disabledNames;
+		/// set by setTabDisabled, by page; ahead of the names
+		std::map<const WindowBase*, bool> m_pageDisabled;
 	};
 }

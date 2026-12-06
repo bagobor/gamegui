@@ -29,5 +29,14 @@
 				<Area>150 10 12 80</Area>
 			</Properties>
 		</ScrollThumb>
+		<TabContainer name="Tabs" file="base\tabcontainer.xml">
+			<Properties>
+				<Area>180 10 200 120</Area>
+			</Properties>
+			<Children>
+				<Panel name="One" file="base\tabpage.xml" />
+				<Panel name="Two" file="base\tabpage.xml" />
+			</Children>
+		</TabContainer>
 	</Children>
 </root>

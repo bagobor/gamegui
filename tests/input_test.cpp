@@ -2365,6 +2365,151 @@ namespace
 		CHECK(tabs->getTabCount() == 5 && tabs->getSelectedPage() == one, "tabs: a page added later does not take the selection");
 	}
 
+	void test_tab_container_disabled_and_ctrl_tab()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::TabContainer* tabs = make<gui::TabContainer>(fx, root, "base\\tabcontainer.xml", "Tabs", 10.f, 10.f, 300.f, 200.f);
+		if (!CHECK(tabs != nullptr, "tabs2: makes one")) return;
+		gui::WindowBase* pages[4] = {};
+		const char* names[4] = { "A", "B", "C", "D" };
+		for (int i = 0; i < 4; ++i)
+			pages[i] = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", names[i], 0.f, 0.f, 10.f, 10.f);
+		if (!CHECK(pages[0] && pages[3], "tabs2: makes the pages")) return;
+		gui::Button* inA = make<gui::Button>(fx, *pages[0], "base\\button.xml", "InA", 10.f, 10.f, 80.f, 24.f);
+		if (!CHECK(inA != nullptr, "tabs2: makes a button on a page")) return;
+		ChangeCounter counter;
+		counter.watchTabs(tabs);
+
+		// B and D are disabled
+		tabs->setTabDisabled(1, true);
+		tabs->setTabDisabled(3, true);
+		CHECK(tabs->isTabDisabled(1) && !tabs->isTabDisabled(2) && !tabs->isTabDisabled(9), "tabs2: isTabDisabled");
+
+		// a click on a disabled tab does nothing
+		const float y = 10.f + tabs->getHeaderHeight() / 2.f;
+		const gui::Rect rb = tabs->getTabRect(1);
+		fx.click(10.f + rb.m_left + 4.f, y);
+		CHECK(tabs->getSelected() == 0 && counter.tabs == 0, "tabs2: a click on a disabled tab selects nothing");
+
+		// the keys step over disabled tabs
+		tabs->setInputFocus(true);
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 2, "tabs2: Right skips a disabled tab");
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 2, "tabs2: and stops before a disabled last tab");
+		fx.key(K::K_END);
+		CHECK(tabs->getSelected() == 2, "tabs2: End takes the last tab that is enabled");
+		fx.key(K::K_HOME);
+		CHECK(tabs->getSelected() == 0 && counter.tabs == 2, "tabs2: Home the first");
+
+		// Ctrl+Tab from inside a page goes round, past disabled tabs
+		inA->setInputFocus(true);
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(tabs->getSelected() == 2 && counter.tabs == 3, "tabs2: Ctrl+Tab from a page selects the next enabled tab");
+		CHECK(fx.system.getWindowWithFocus() == tabs, "tabs2: the focus leaves the hidden page for the container");
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(tabs->getSelected() == 0, "tabs2: Ctrl+Tab goes round to the first");
+		fx.chord(K::K_CONTROL, K::K_SHIFT, K::K_TAB);
+		CHECK(tabs->getSelected() == 2 && counter.tabs == 5, "tabs2: Ctrl+Shift+Tab goes back round");
+
+		// code may still select a disabled tab, and enabling one restores it
+		tabs->setSelected(3);
+		CHECK(tabs->getSelected() == 3, "tabs2: setSelected picks a disabled tab");
+		tabs->setTabDisabled(1, false);
+		fx.key(K::K_HOME);
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 1, "tabs2: an enabled tab takes keys again");
+
+		// a control that takes every key (a key binder) does not hide
+		// Ctrl+Tab from the container
+		gui::KeyBinder* binder = make<gui::KeyBinder>(fx, *tabs->getSelectedPage(), "base\\keybinder.xml", "Bind", 10.f, 40.f, 120.f, 24.f);
+		if (CHECK(binder != nullptr, "tabs2: makes a key binder on a page"))
+		{
+			const int at = tabs->getSelected();
+			binder->setInputFocus(true);
+			fx.chord(K::K_CONTROL, K::K_TAB);
+			CHECK(tabs->getSelected() != at, "tabs2: Ctrl+Tab from a key binder switches tabs");
+		}
+
+		// with no tab container around it, Ctrl+Tab still moves the focus
+		gui::Button* b1 = make<gui::Button>(fx, root, "base\\button.xml", "B1", 400.f, 10.f, 80.f, 24.f);
+		gui::Button* b2 = make<gui::Button>(fx, root, "base\\button.xml", "B2", 400.f, 40.f, 80.f, 24.f);
+		if (!CHECK(b1 && b2, "tabs2: makes two buttons")) return;
+		b1->setInputFocus(true);
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(fx.system.getWindowWithFocus() != b1, "tabs2: an unused Ctrl+Tab moves the focus as Tab does");
+		// a container whose tabs are all disabled leaves Ctrl+Tab to Tab
+		for (size_t i = 0; i < tabs->getTabCount(); ++i)
+			tabs->setTabDisabled(i, true);
+		tabs->setInputFocus(true);
+		const int stays = tabs->getSelected();
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(tabs->getSelected() == stays && fx.system.getWindowWithFocus() != tabs, "tabs2: with every tab disabled Ctrl+Tab moves the focus");
+	}
+
+	void test_tab_container_hover()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::TabContainer* tabs = make<gui::TabContainer>(fx, root, "base\\tabcontainer.xml", "Tabs", 10.f, 10.f, 300.f, 200.f);
+		if (!CHECK(tabs != nullptr, "hover: makes one")) return;
+		for (const char* name : { "A", "B", "C" })
+			make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", name, 0.f, 0.f, 10.f, 10.f);
+		if (!CHECK(tabs->getTabCount() == 3, "hover: makes the pages")) return;
+		auto frame = [&](float dt) { fx.system.tick(dt); fx.system.draw(); fx.system.render(); };
+		const float y = 10.f + tabs->getHeaderHeight() / 2.f;
+		auto tabX = [&](size_t i) { return 10.f + tabs->getTabRect(i).m_left + 4.f; };
+		const float duration = tabs->getTransition();
+		if (!CHECK(duration > 0.05f, "hover: the scheme gives a transition")) return;
+		frame(0.f);
+
+		// the hover layer over a tab fades in: the most opaque quad of the
+		// layer's grey (0.110) that covers most of tab C
+		const gui::Rect rc = tabs->getTabRect(2);
+		auto layerAlpha = [&]() {
+			float most = 0.f;
+			for (const gui::QuadInfo& q : fx.device.drawn)
+			{
+				const unsigned long c = q.topLeftCol;
+				const unsigned long r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+				const float width = q.positions[1].x - q.positions[0].x;
+				if (q.sdfEdge > 0.f && r == 0x1c && g == r && b == r && width >= rc.getWidth() * 0.8f)
+					most = (std::max)(most, ((c >> 24) & 0xff) / 255.f);
+			}
+			return most;
+		};
+		CHECK(layerAlpha() < 0.005f, "hover: no layer at rest");
+		fx.mouseMove(tabX(2), y);
+		frame(0.f);
+		frame(duration * 0.4f);
+		const float partWay = layerAlpha();
+		CHECK(partWay > 0.005f && partWay < 0.075f, "hover: part way, the layer is fading in");
+		frame(duration);
+		frame(0.f);
+		CHECK(layerAlpha() > partWay && layerAlpha() > 0.07f, "hover: then it shows in full");
+
+		// a hover over another tab right after a click leaves the change of
+		// tab running as it was: it ends one transition after the click
+		fx.click(tabX(1), y);
+		frame(0.f);
+		CHECK(tabs->getSelected() == 1 && tabs->isTransitioning(), "hover: a click starts the change of tab");
+		frame(duration * 0.2f);
+		fx.mouseMove(tabX(2), y);
+		frame(duration * 0.2f);
+		CHECK(tabs->isTransitioning(), "hover: still changing tab");
+		frame(duration * 0.7f);
+		CHECK(!tabs->isTransitioning(), "hover: moving the cursor did not restart the change of tab");
+
+		// disabling the tab under the cursor drops the Hovered state;
+		// enabling it brings it back
+		CHECK(tabs->hasState(gui::State::Hovered), "hover: the cursor on a tab sets Hovered");
+		tabs->setTabDisabled(2, true);
+		CHECK(!tabs->hasState(gui::State::Hovered), "hover: disabling the tab under the cursor clears Hovered");
+		tabs->setTabDisabled(2, false);
+		CHECK(tabs->hasState(gui::State::Hovered), "hover: enabling it sets Hovered again");
+	}
+
 }
 
 int main(int argc, char** argv)
@@ -2400,6 +2545,8 @@ int main(int argc, char** argv)
 	test_tab_order();
 	test_radio_buttons();
 	test_tab_container();
+	test_tab_container_disabled_and_ctrl_tab();
+	test_tab_container_hover();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

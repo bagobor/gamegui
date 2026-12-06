@@ -430,6 +430,9 @@ namespace
 		checkControl("Keys", [](gui::WindowBase& w) { w.setInputFocus(true); }, [](gui::WindowBase& w) { w.resetInputFocus(); });
 		checkControl("Img", hover, leave);
 		checkControl("Thumb", hover, leave);
+		// the selected tab's look, text colour and indicator ease to the next tab
+		checkControl("Tabs", [](gui::WindowBase& w) { static_cast<gui::TabContainer&>(w).setSelected(1); },
+			[](gui::WindowBase& w) { static_cast<gui::TabContainer&>(w).setSelected(0); });
 
 		// a window with one look never animates
 		Fixture f;

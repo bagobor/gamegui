@@ -16,6 +16,25 @@
 
 namespace gui
 {
+	namespace
+	{
+		// visualState() is the selected tab + 1; hoverState() is
+		// (tab lit + 1) << 1 | pushed
+		int StateSelected(int s) { return s - 1; }
+		int StateLit(int s) { return (s >> 1) - 1; }
+		bool StatePushed(int s) { return (s & 1) != 0; }
+		int ShownFrom(const StateTransition& t) { return t.isRunning() ? t.from() : t.to(); }
+
+		float Mix(float a, float b, float t) { return a + (b - a) * t; }
+		Color MixColor(const Color& a, const Color& b, float t)
+		{
+			return Color(Mix(a.getRed(), b.getRed(), t), Mix(a.getGreen(), b.getGreen(), t),
+				Mix(a.getBlue(), b.getBlue(), t), Mix(a.getAlpha(), b.getAlpha(), t));
+		}
+		// how much of a disabled tab's text shows
+		const float DisabledTextAlpha = 0.4f;
+	}
+
 	TabContainer::TabContainer(System& sys, const std::string& name) :
 		Panel(sys, name)
 	{
@@ -80,6 +99,104 @@ namespace gui
 			return;
 		m_pageTitles[page] = title;
 		invalidate();
+	}
+
+	bool TabContainer::isTabDisabled(size_t i) const
+	{
+		const WindowBase* page = getPage(i);
+		if (!page)
+			return false;
+		auto set = m_pageDisabled.find(page);
+		if (set != m_pageDisabled.end())
+			return set->second;
+		return m_disabledNames.count(page->getName()) != 0;
+	}
+
+	void TabContainer::setTabDisabled(size_t i, bool disabled)
+	{
+		const WindowBase* page = getPage(i);
+		if (!page)
+			return;
+		m_pageDisabled[page] = disabled;
+		if (disabled && (int)i == m_pressedTab)
+		{
+			m_pressedTab = -1;
+			m_system.queryCaptureInput(nullptr);
+		}
+		syncHover();
+		invalidate();
+	}
+
+	int TabContainer::nextTab(int from, int step, bool wrap) const
+	{
+		const int count = (int)m_children.size();
+		int at = from;
+		for (int tries = 0; tries < count; ++tries)
+		{
+			at += step;
+			if (at < 0 || at >= count)
+			{
+				if (!wrap)
+					return -1;
+				at = ((at % count) + count) % count;
+			}
+			if (!isTabDisabled((size_t)at))
+				return at;
+		}
+		return -1;
+	}
+
+	int TabContainer::visualState()
+	{
+		return getSelected() + 1;
+	}
+
+	int TabContainer::hoverState() const
+	{
+		int lit = m_hoverTab;
+		if (lit >= 0 && isTabDisabled((size_t)lit))
+			lit = -1;
+		// held on one tab and moved to another: neither lights
+		if (m_pressedTab >= 0 && lit != m_pressedTab)
+			lit = -1;
+		const bool pushed = lit >= 0 && lit == m_pressedTab;
+		return ((lit + 1) << 1) | (pushed ? 1 : 0);
+	}
+
+	void TabContainer::syncHover()
+	{
+		setStateBits(State::Hovered, m_hoverTab >= 0 && !isTabDisabled((size_t)m_hoverTab));
+		const int state = hoverState();
+		// the window's own timing, which the scheme or <TabImagery> set
+		m_hoverFade.setDuration(getTransition());
+		m_hoverFade.setEasing(getTransitionEasing());
+		if (!m_hoverKnown || !getVisible())
+		{
+			// before the first frame, or while nobody sees it, a change
+			// shows at once
+			m_hoverFade.finish();
+			m_hoverFade.change(state, state);
+			invalidate();
+			return;
+		}
+		if (state == m_hoverFade.to())
+			return;
+		if (m_hoverFade.change(m_hoverFade.to(), state))
+			startAnimationTick();
+		invalidate();
+	}
+
+	bool TabContainer::onTick(float delta)
+	{
+		const bool was = m_hoverFade.isRunning();
+		const bool running = was && m_hoverFade.advance(delta);
+		if (was)
+			invalidate();
+		const bool handled = Panel::onTick(delta);
+		// the base stops the ticks once its own transitions end
+		if (running)
+			startAnimationTick();
+		return handled;
 	}
 
 	void TabContainer::setHeaderHeight(float h)
@@ -219,6 +336,7 @@ namespace gui
 	{
 		Panel::onChildRemove(node);
 		m_pageTitles.erase(node.get());
+		m_pageDisabled.erase(node.get());
 		// the page leaves the container's hiding behind
 		if (!node->getVisible())
 			node->setVisible(true);
@@ -226,6 +344,7 @@ namespace gui
 			m_selected = m_children.empty() ? nullptr : m_children.front().get();
 		m_hoverTab = -1;
 		m_pressedTab = -1;
+		syncHover();
 		layoutPages();
 		invalidate();
 	}
@@ -257,8 +376,7 @@ namespace gui
 		if (m_hoverTab != -1)
 		{
 			m_hoverTab = -1;
-			setStateBits(State::Hovered, false);
-			invalidate();
+			syncHover();
 		}
 		return Panel::onMouseLeave();
 	}
@@ -269,8 +387,7 @@ namespace gui
 		if (tab != m_hoverTab)
 		{
 			m_hoverTab = tab;
-			setStateBits(State::Hovered, tab >= 0);
-			invalidate();
+			syncHover();
 		}
 		return Panel::onMouseMove();
 	}
@@ -281,7 +398,9 @@ namespace gui
 		const bool handled = Panel::onMouseButton(btn, state);
 		if (btn != EventArgs::Left)
 			return handled;
-		const int tab = tabUnderCursor();
+		int tab = tabUnderCursor();
+		if (tab >= 0 && isTabDisabled((size_t)tab))
+			tab = -1;
 		if (state == EventArgs::Down)
 		{
 			m_pressedTab = tab;
@@ -296,6 +415,7 @@ namespace gui
 			if (tab == pressed)
 				select(m_children[pressed].get(), true);
 		}
+		syncHover();
 		invalidate();
 		return true;
 	}
@@ -305,20 +425,19 @@ namespace gui
 		if (m_pressedTab >= 0)
 		{
 			m_pressedTab = -1;
-			invalidate();
+			syncHover();
 		}
 		return Panel::onCaptureLost();
 	}
 
 	bool TabContainer::onNavigate(EventArgs::Keys arrow)
 	{
-		const int at = getSelected();
-		int next = at;
+		int next = -1;
 		if (arrow == EventArgs::K_LEFT)
-			next = at - 1;
+			next = nextTab(getSelected(), -1, false);
 		else if (arrow == EventArgs::K_RIGHT)
-			next = at + 1;
-		if (next == at || next < 0 || (size_t)next >= m_children.size())
+			next = nextTab(getSelected(), 1, false);
+		if (next < 0)
 			return false;
 		select(m_children[next].get(), true);
 		return true;
@@ -333,17 +452,30 @@ namespace gui
 			return used;
 		if (m_children.empty())
 			return false;
-		const int last = (int)m_children.size() - 1;
+		const int count = (int)m_children.size();
 		int to = -1;
 		switch (key)
 		{
-		case EventArgs::K_LEFT:		to = (std::max)(0, getSelected() - 1); break;
-		case EventArgs::K_RIGHT:	to = (std::min)(last, getSelected() + 1); break;
-		case EventArgs::K_HOME:		to = 0; break;
-		case EventArgs::K_END:		to = last; break;
+		case EventArgs::K_LEFT:		to = nextTab(getSelected(), -1, false); break;
+		case EventArgs::K_RIGHT:	to = nextTab(getSelected(), 1, false); break;
+		case EventArgs::K_HOME:		to = nextTab(-1, 1, false); break;
+		case EventArgs::K_END:		to = nextTab(count, -1, false); break;
 		default:
 			return false;
 		}
+		// at the end of the row the key is still the container's
+		if (state == EventArgs::Down && to >= 0)
+			select(m_children[to].get(), true);
+		return true;
+	}
+
+	bool TabContainer::onCtrlTab(bool backward, EventArgs::ButtonState state)
+	{
+		// with no tab to go to (no page, or every tab disabled) the key is
+		// left to Tab, which moves the focus; the release goes the same way
+		const int to = nextTab(getSelected(), backward ? -1 : 1, true);
+		if (to < 0)
+			return false;
 		if (state == EventArgs::Down)
 			select(m_children[to].get(), true);
 		return true;
@@ -357,41 +489,75 @@ namespace gui
 		if (body.getHeight() > 0.f)
 			renderFrame(body, finalClip);
 
+		// the row eases from one look to the next: the old state under the
+		// new one, the new one `weight` opaque
 		Renderer& r = m_system.getRenderer();
-		const int selected = getSelected();
+		const int from = shownFrom();
+		const int to = shownTo();
+		const float weight = shownWeight();
+		m_hoverKnown = true;
+		const int hoverFrom = ShownFrom(m_hoverFade);
+		const int hoverTo = m_hoverFade.to();
+		const float hoverWeight = m_hoverFade.weight();
+		const auto backImage = [&](int i, int st) {
+			return i == StateSelected(st) && m_tabSelected ? m_tabSelected : m_tabNormal;
+		};
+		const auto layerImage = [&](int i, int st) -> const Image* {
+			if (i != StateLit(st))
+				return nullptr;
+			return StatePushed(st) && m_tabPushed ? m_tabPushed : m_tabHovered;
+		};
+
+		Rect indicatorFrom, indicatorTo;
 		float x = finalRect.m_left;
-		for (size_t i = 0; i < m_children.size(); ++i)
+		for (size_t t = 0; t < m_children.size(); ++t)
 		{
-			const float w = tabWidth(i);
+			const int i = (int)t;
+			const float w = tabWidth(t);
 			const Rect tab(point(x, finalRect.m_top), Size(w, m_headerHeight));
 			x += w;
-			const bool isSelected = (int)i == selected;
+			if (i == StateSelected(from))
+				indicatorFrom = tab;
+			if (i == StateSelected(to))
+				indicatorTo = tab;
 
-			const Image* back = isSelected && m_tabSelected ? m_tabSelected : m_tabNormal;
-			if (back)
-				r.draw(*back, tab, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
-			const Image* layer = nullptr;
-			if ((int)i == m_pressedTab && (int)i == m_hoverTab)
-				layer = m_tabPushed ? m_tabPushed : m_tabHovered;
-			else if ((int)i == m_hoverTab && m_pressedTab < 0)
-				layer = m_tabHovered;
-			if (layer)
-				r.draw(*layer, tab, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
-			if (isSelected && m_tabIndicator)
-			{
-				const float h = m_tabIndicator->size().height;
-				const Rect line(point(tab.m_left, tab.m_bottom - h), Size(w, h));
-				r.draw(*m_tabIndicator, line, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
-			}
+			r.drawBlend(backImage(i, from), backImage(i, to), weight, tab, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			r.drawBlend(layerImage(i, hoverFrom), layerImage(i, hoverTo), hoverWeight, tab, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 
 			if (m_font)
 			{
-				const std::string title = getTabTitle(i);
+				const std::string title = getTabTitle(t);
 				Rect text(tab);
 				const float height = m_font->getLineSpacing();
 				text.offset(point(0.f, std::floor((tab.getHeight() - height) / 2.f)));
-				const Color& color = isSelected ? m_selectedTextColor : m_foreColor;
+				const float selected = Mix(i == StateSelected(from) ? 1.f : 0.f, i == StateSelected(to) ? 1.f : 0.f, weight);
+				Color color = MixColor(m_foreColor, m_selectedTextColor, selected);
+				if (isTabDisabled(t))
+					color.setAlpha(color.getAlpha() * DisabledTextAlpha);
 				m_font->drawText(title, text, 1.f, finalClip, Centred, color, 1.f, 1.f);
+			}
+		}
+
+		// the indicator slides from the old tab to the new one; with no
+		// tab on one side it fades
+		if (m_tabIndicator)
+		{
+			const float h = m_tabIndicator->size().height;
+			const bool hasFrom = StateSelected(from) >= 0 && indicatorFrom.getWidth() > 0.f;
+			const bool hasTo = StateSelected(to) >= 0 && indicatorTo.getWidth() > 0.f;
+			if (hasFrom && hasTo)
+			{
+				const float left = Mix(indicatorFrom.m_left, indicatorTo.m_left, weight);
+				const float right = Mix(indicatorFrom.m_right, indicatorTo.m_right, weight);
+				const Rect line(point(left, indicatorTo.m_bottom - h), Size(right - left, h));
+				r.draw(*m_tabIndicator, line, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
+			}
+			else if (hasFrom || hasTo)
+			{
+				const Rect& tab = hasTo ? indicatorTo : indicatorFrom;
+				const Rect line(point(tab.m_left, tab.m_bottom - h), Size(tab.getWidth(), h));
+				r.drawBlend(hasFrom ? m_tabIndicator : nullptr, hasTo ? m_tabIndicator : nullptr, weight,
+					line, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 			}
 		}
 	}
@@ -422,10 +588,21 @@ namespace gui
 
 		for (xml::node title = node("TabTitle"); !title.empty(); title = title.next_sibling("TabTitle"))
 			m_titles[title["page"].value()] = title.first_child().value();
+		for (xml::node off = node("TabDisabled"); !off.empty(); off = off.next_sibling("TabDisabled"))
+		{
+			const std::string page = off["page"].value();
+			const std::string value = off.first_child().value();
+			// <TabDisabled page="x"/> or <TabDisabled page="x">true</TabDisabled>
+			if (value.empty() || StringToBool(value))
+				m_disabledNames.insert(page);
+			else
+				m_disabledNames.erase(page);
+		}
 
 		xml::node imagery = node("TabImagery");
 		if (!imagery.empty())
 		{
+			initTransition(imagery);
 			m_tabImgset = m_system.getWindowManager().loadImageset(imagery["imageset"].value());
 			if (m_tabImgset)
 			{

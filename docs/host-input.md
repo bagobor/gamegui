@@ -41,6 +41,11 @@ with the control in [Window types](window-types.md).
 
 Tab and Shift+Tab move the focus between tab stops when a window has it, and `handle_event`
 returns true for a Tab that moved it. With no focused window Tab is the game's.
+Ctrl+Tab and Ctrl+Shift+Tab are first offered to the focused window and the windows around it,
+from the inside out, through `onCtrlTab`, ahead of the order above: a tab container around the
+focus switches tabs even when the focused control takes every key, as a key binder does. When no
+window takes it, Ctrl+Tab is a Tab. A window that has all the input, or an open context menu, gets
+it as an ordinary key.
 
 A key press also turns the [focus mark](window-types.md#keyboard-focus) on and a mouse press turns
 it off. A game played with a gamepad alone calls `System::showFocusMark(true)` once it knows.

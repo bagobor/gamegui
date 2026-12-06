@@ -919,6 +919,7 @@
 					<Properties>
 						<Area>12 40 336 190</Area>
 						<TabTitle page="Audio">Sound</TabTitle>
+						<TabDisabled page="Network" />
 					</Properties>
 					<Events>
 						<On_TabChanged>Gallery.onTab()</On_TabChanged>
@@ -1011,6 +1012,17 @@
 										<Area>12 10 300 16</Area>
 										<Formatting>LeftAligned</Formatting>
 										<Text>A third page, with nothing on it</Text>
+									</Properties>
+								</Label>
+							</Children>
+						</Panel>
+						<Panel name="Network" file="base\tabpage.xml">
+							<Children>
+								<Label name="NetworkLabel" file="base\label.xml">
+									<Properties>
+										<Area>12 10 300 16</Area>
+										<Formatting>LeftAligned</Formatting>
+										<Text>A disabled tab: nobody gets here</Text>
 									</Properties>
 								</Label>
 							</Children>
