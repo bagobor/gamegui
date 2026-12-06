@@ -38,6 +38,7 @@ together.
 | [`BaseList`](#baselist) | `Panel` | none | `BaseList` |
 | [`ListBox`](#listbox) | `BaseList` | `base\listbox.xml` | `ListBox` |
 | [`CategorizedList`](#categorizedlist) | `BaseList` | `base\categorizedlist.xml` | `CategorizedList` |
+| [`VirtualList`](#virtuallist) | `Panel` | `base\virtuallist.xml` | `VirtualList` |
 | [`Combobox`](#combobox) | `Editbox` | `base\combobox.xml` | `Combobox` |
 | [`MarkupBase`](#markupbase) | `Label` | `base\markupbase.xml` | `MarkupBase` |
 | [`MarkupText`](#markuptext) | `MarkupBase` | `base\markuptext.xml` | `MarkupText` |
@@ -1379,6 +1380,94 @@ Return and Space do whichever applies. A click on a heading makes it the current
 	</Children>
 </root>
 ```
+
+## VirtualList
+
+A list of any number of rich rows that keeps windows only for the rows in sight. Use it for a
+shop, an inventory or a friends list: 10 000 goods cost what the five or six rows in the pane do.
+Template: `base\virtuallist.xml`, which makes the list a tab stop and draws `ListSelection`
+under the selected row.
+
+The list holds no item data. You tell it how many items there are, and it asks you to fill a row
+window whenever that window starts showing an item: through `On_BindItem` in script, or a C++
+`setBinder(function<void(WindowBase& row, int index)>)`. As the list scrolls, it hands the
+windows that leave the view to the items that come in, and fills only those. Every row window is
+made from one layout file, `ItemTemplate`, holding a single window (not a `<root>`).
+
+Put it in a `ScrollPane` as the pane's target. The list makes itself as tall as all of its rows,
+and the pane scrolls it.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `ItemTemplate` | file | The layout each row window is made from |
+| `ItemCount` | number | How many items there are. Default `0` |
+| `ItemHeight` | number | The height of a row. `0` (the default) takes the template's height |
+| `Columns` | number | Items per row: more than 1 lays them out as a grid. Default `1` |
+| `ColumnWidth` | number | The width of a grid cell. `0` takes the template's width |
+| `Borders` | rect | Space left free inside the list, as in `BaseList` |
+| `HasFrame` | bool | Draws the `Panel` frame |
+| `SelectImagery` | attributes `imageset` and `Image` | Drawn under the selected row |
+
+In a one-column list each row is as wide as the list less its borders. A row window that has a
+background of its own hides the selection image. The list sets `State::Checked` on the selected
+row's window, so a style or the binder can mark it.
+
+| Event | Raised when | `eventArgs` |
+| --- | --- | --- |
+| `On_BindItem` | A row window starts showing an item, or `refresh()` or `refreshItem()` asks again | `ItemEventArgs`: `index` (from 0) and `item`, the row window |
+| `On_SelectionChanged` | The selection moves | `index`, -1 for none; `item`, the row or `nil` |
+| `On_ItemClicked` | A press and release on the selected item, or Return or Space with one selected | `index` and `item` |
+| `On_Clicked` | With `On_ItemClicked`, as a `ListBox` raises it | `MouseEventArgs` |
+
+A control inside a row takes its own input: a Buy button clicks without selecting the row, and
+`getItemIndex(window)` tells its handler which item it belongs to. A press anywhere else in a row
+selects its item.
+
+**Keys.** The same as a `ListBox`: Up and Down, Home and End, Page Up and Page Down move the
+selection and scroll it into sight, Left and Right go along a grid's row, Return and Space click
+the selected item. The focus mark goes round the selected row.
+
+In script: `itemTemplate`, `itemCount`, `itemHeight`, `columns`, `columnwidth` and
+`selectedIndex` read and write; `firstShown` and `shownCount` read the items in sight;
+`refresh()` fills every row in sight again after your data changed, `refreshItem(i)` one row;
+`scrollToItem(i)`, `getItemIndex(window)` and `getItemWindow(i)` (`nil` out of sight). Cast with
+`to_virtuallist`.
+
+```xml
+<root>
+	<Children>
+		<ScrollPane name="Pane" file="base\scrollpane.xml">
+			<Properties>
+				<Area>16 16 380 320</Area>
+			</Properties>
+			<Children>
+				<VirtualList name="Goods" file="base\virtuallist.xml">
+					<Properties>
+						<Area>0 0 362 1</Area>
+						<ItemTemplate>guitest\shop_item.xml</ItemTemplate>
+						<ItemCount>10000</ItemCount>
+					</Properties>
+					<Events>
+						<On_BindItem>
+							to_label(eventArgs.item:find("Name")).text = "Good #" .. eventArgs.index
+						</On_BindItem>
+					</Events>
+				</VirtualList>
+			</Children>
+			<Events>
+				<On_Load>to_scrollpane(this):setTarget(this:find("Goods"))</On_Load>
+			</Events>
+		</ScrollPane>
+	</Children>
+</root>
+```
+
+`guitest --layout guitest/shop_demo.xml` shows a shop of 10 000 goods filled from a Lua table:
+each row tints its icon's slot and its name with the good's rarity, shows icons for its main
+damage type and skill tree, and its price in gold, silver and copper coins.
+`guitest/shop_demo.script` drives it. The placeholder icons come from
+`tools/make_shop_icons.py`. `list_memory_bench` (built with the tests) measures the
+heap, windows and time of a long list made each way.
 
 ## Combobox
 

@@ -1,0 +1,10 @@
+<?xml version="1.0" ?>
+<VirtualList name ="" file="" >
+	<Properties>
+		<Visible>true</Visible>
+		<TabStop>true</TabStop>
+		<HasFrame>false</HasFrame>
+		<SelectImagery Image="ListSelection" />
+	</Properties>
+	<Events />
+</VirtualList>
