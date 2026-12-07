@@ -417,9 +417,11 @@ namespace gui
 		/// Asks the host for a frame; done is called when the host calls
 		/// back. False, with done not called, when the host has no capture.
 		/// While any capture is pending drawOverlay draws nothing, so
-		/// captured frames never show the highlight. A host that calls back
-		/// after the automation is gone calls nothing.
-		bool captureFrame(FramePixels done);
+		/// captured frames never show the highlight; one asked for
+		/// withOverlay (a screencast's) leaves it, and its frame shows it.
+		/// A host that calls back after the automation is gone calls
+		/// nothing.
+		bool captureFrame(FramePixels done, bool withOverlay = false);
 
 		/// listener hears every hook until removed. Adding one twice adds
 		/// it once; either call may come from inside a hook.
@@ -569,5 +571,7 @@ namespace gui
 		// captures asked for and not handed back yet, shared with the
 		// callbacks the host holds, which may outlive the automation
 		std::shared_ptr<unsigned> m_capturesPending = std::make_shared<unsigned>(0u);
+		// the captures withOverlay pending: counted apart, as they hide nothing
+		std::shared_ptr<unsigned> m_overlayCaptures = std::make_shared<unsigned>(0u);
 	};
 }

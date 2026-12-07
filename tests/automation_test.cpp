@@ -2561,6 +2561,36 @@ namespace
 		CHECK(calls == 0, "late capture: answered after the automation went, it calls nothing");
 	}
 
+	// System::frameVersion counts the frames that changed; a capture that
+	// asks for the highlight (a screencast's) keeps it on the screen.
+	void test_frame_version_and_overlay_capture()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		fx.system.setDrawCacheMode(gui::System::DrawCacheOn);
+		drawFrame(fx);
+		drawFrame(fx);
+		const uint64_t still = fx.system.frameVersion();
+		fx.system.draw();
+		fx.system.render();
+		fx.system.draw();
+		fx.system.render();
+		CHECK(fx.system.frameVersion() == still, "frame version: unchanged frames count nothing");
+
+		fx.automation.setHighlight(fx.btn, kFill, kBorder);
+		CHECK(fx.system.draw() && fx.system.frameVersion() == still + 1, "frame version: a changed frame counts one");
+		fx.system.render();
+
+		FakeCapture host;
+		fx.automation.setFrameCapture(host.hook());
+		fx.automation.captureFrame(nullptr, true);
+		CHECK(!fx.system.draw() && fx.automation.overlayShown(), "overlay capture: the highlight stays, the frame unchanged");
+		fx.system.render();
+		host.readBack(fx.device);
+		CHECK(!fx.system.draw() && fx.system.frameVersion() == still + 1, "overlay capture: done, still unchanged");
+		fx.system.render();
+	}
+
 	// A host that keeps the last image while System::draw says nothing
 	// changed must still show the highlight come and go.
 	void test_overlay_changes_the_frame()
@@ -2718,6 +2748,7 @@ int main(int argc, char** argv)
 	test_capture_dropped_unanswered();
 	test_capture_outlives_automation();
 	test_overlay_changes_the_frame();
+	test_frame_version_and_overlay_capture();
 	test_detach_changes_the_frame();
 	test_evaluate_window();
 	test_evaluate_runaway_keeps_gui();

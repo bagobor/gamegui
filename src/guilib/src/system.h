@@ -281,6 +281,9 @@ namespace gui
 		bool draw();
 		/// What the last draw() returned.
 		bool lastDrawChanged() const { return m_lastDrawChanged; }
+		/// How many draw() calls found the frame changed: a frame that
+		/// looks like the last counts nothing.
+		uint64_t frameVersion() const { return m_frameVersion; }
 
 		/// Window draw caches (WindowBase::draw): each window keeps the quads
 		/// its render() made and draws them again while nothing they came
@@ -620,6 +623,7 @@ namespace gui
 		std::size_t					m_drawCacheMismatchTotal = 0;
 		DrawCache					m_drawCacheScratch;
 		bool						m_lastDrawChanged = true;
+		uint64_t					m_frameVersion = 0;
 		// the cursor as the last draw() saw it
 		bool						m_drawnCursorVisible = false;
 		point						m_drawnCursorPos;

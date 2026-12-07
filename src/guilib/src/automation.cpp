@@ -613,12 +613,13 @@ void Automation::setFrameCapture(std::function<void(FramePixels)> host)
 	m_frameCapture = std::move(host);
 }
 
-bool Automation::captureFrame(FramePixels done)
+bool Automation::captureFrame(FramePixels done, bool withOverlay)
 {
 	if (!m_frameCapture)
 		return false;
 
-	++*m_capturesPending;
+	const std::shared_ptr<unsigned>& counter = withOverlay ? m_overlayCaptures : m_capturesPending;
+	++*counter;
 	// The host may hold the callback past the automation's life, call it
 	// more than once, or drop it uncalled: the count is checked out once,
 	// by the first call or else when the last copy is gone, and done is
@@ -646,7 +647,7 @@ bool Automation::captureFrame(FramePixels done)
 			return true;
 		}
 	};
-	const std::shared_ptr<Request> request = std::make_shared<Request>(m_capturesPending);
+	const std::shared_ptr<Request> request = std::make_shared<Request>(counter);
 	FramePixels handBack = [request, done](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
 		if (request->checkOut() && done)
 			done(ok, rgba, width, height);
