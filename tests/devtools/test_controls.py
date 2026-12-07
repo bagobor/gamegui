@@ -128,6 +128,14 @@ class ControlsTest(GalleryTest):
         self.assertEqual(self.ui.evaluate("1 + 1"), 2)
 
 
+class HistoryTest(unittest.TestCase):
+    def test_the_layouts_lines_reach_a_client_that_connects(self):
+        # guitest makes its DevTools before it loads the layout
+        with start_guitest() as app:
+            loaded = [m.text for m in app.ui.messages if m.text.endswith(" successfully loaded.")]
+            self.assertTrue(any(".xml " in text for text in loaded), loaded)
+
+
 class ScreenshotTest(GalleryTest):
     """A guitest of its own: no click or hover in another test changes the look."""
 

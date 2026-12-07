@@ -146,8 +146,9 @@ protected:
 	bool runScriptLine(const std::string& line, std::string& error);
 	bool scriptTarget(std::istream& args, gui::Target& out, std::string& error);
 #ifdef GAMEGUI_HAS_DEVTOOLS
-	// Starts the server and prints its listening line; false, with the
-	// reason printed, when it cannot listen.
+	// Starts the server of m_devtools, which createGUISystem() made, and
+	// prints its listening line; false, with the reason printed, when it
+	// cannot listen.
 	bool startDevTools();
 #endif
 

@@ -389,11 +389,21 @@ void Core::emit(const std::string& domain, const std::string& method, const json
 
 void Core::emitConsole(const std::string& domain, const std::string& method, const json& params)
 {
-	std::deque<std::pair<std::string, json>>& lines = m_console[domain];
-	lines.emplace_back(method, params);
-	if (lines.size() > kConsoleLines)
-		lines.pop_front();
-	emit(domain, method, params);
+	std::string text = toText(json{ { "method", method }, { "params", params } });
+	for (const auto& entry : m_sessions)
+		if (entry.second->domains.count(domain))
+			sendText(entry.first, text);
+	// a line too big to keep leaves those before it
+	if (text.size() > kConsoleBytes)
+		return;
+	ConsoleLines& kept = m_console[domain];
+	kept.bytes += text.size();
+	kept.events.push_back(std::move(text));
+	while (kept.events.size() > kConsoleLines || kept.bytes > kConsoleBytes)
+	{
+		kept.bytes -= kept.events.front().size();
+		kept.events.pop_front();
+	}
 }
 
 void Core::replayConsole(Session& session, const std::string& domain)
@@ -401,8 +411,8 @@ void Core::replayConsole(Session& session, const std::string& domain)
 	const auto it = m_console.find(domain);
 	if (it == m_console.end())
 		return;
-	for (const auto& line : it->second)
-		event(session, line.first, line.second);
+	for (const std::string& text : it->second.events)
+		sendText(session.conn, text);
 }
 
 void Core::clearConsole(const std::string& domain)

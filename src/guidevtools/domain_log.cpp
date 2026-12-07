@@ -12,9 +12,9 @@
 //
 // The Console shows "info" and up by default and hides "verbose", so the
 // system's own messages go as "info", like a script's log:msg. The last
-// entries are kept: a connection that enables Log hears them first, as
-// Chrome replays its console, so the lines of the start reach a frontend
-// that came later.
+// entries since the DevTools was made are kept (Core::kConsoleLines): a
+// connection that enables Log hears them first, as Chrome replays its
+// console, so a frontend that came later sees what was logged before it.
 
 #include "core.h"
 #include "domain_common.h"

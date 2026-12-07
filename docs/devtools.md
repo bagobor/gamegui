@@ -31,7 +31,8 @@ if(TARGET guidevtools)
 endif()
 ```
 
-Make a `gui::DevTools` for the `gui::System`, start it and print its listening line. Then call
+Make a `gui::DevTools` for the `gui::System`, before you load your layouts so that the
+[Console](#opening-chrome-devtools) keeps their lines. Start it, print its listening line, then call
 `update()` once a frame, after `System::tick`, on the thread that ticks the system:
 
 ```cpp
@@ -140,9 +141,16 @@ Google's hosted copy of the frontend, which `chrome://inspect` opens for "inspec
 403 unless the host allows it: guitest's `--devtools-hosted`, `DevToolsOptions::allowHostedFrontend`.
 Chrome does the same and wants `--remote-allow-origins` for it, since any page of that site could
 then reach the server. Without it the hosted Console shows nothing and runs nothing, with no error.
-With it, open
-`https://chrome-devtools-frontend.appspot.com/serve_rev/@<revision>/inspector.html?ws=127.0.0.1:9223/0`.
-Chrome asks once whether that site may reach devices on your local network: allow it.
+With it, and a [token](#security), open
+
+```text
+https://chrome-devtools-frontend.appspot.com/serve_rev/@<revision>/inspector.html?ws=127.0.0.1:9223/<token>/0
+```
+
+`<revision>` is the hash on the "Revision" line of `chrome://version`, up to its first `-`. Without
+a token the address ends in `ws=127.0.0.1:9223/0`; with one, `chrome://inspect` cannot list the
+host, so paste the address yourself. Chrome asks once whether that site may reach devices on your
+local network: allow it.
 
 Luau typed in the Console runs in the shared script environment with a layout script's rights:
 it sees every global and binding, and changes nothing the sandbox locks. The Console runs a line
@@ -150,12 +158,16 @@ when you press Enter. The previews it asks for while you type run no Luau.
 
 The Console shows what scripts `print` (`Runtime.consoleAPICalled`) and what the GUI logs
 (`Log.entryAdded`); a script error in an event handler arrives as a log entry of level `error`.
-The GUI's own messages arrive at level `info`, which the Console shows by default. The server keeps
-the last 1000 lines of each: a frontend that connects later gets them when it enables Log or
-Runtime, so the lines logged while the GUI started show too. The Console's clear button
-(`Log.clear`, `Runtime.discardConsoleEntries`) drops them. A
-host that gives the library its own `lua_State` keeps that state's own `print`. Lines printed there
-reach no print listener (`Automation::addPrintListener`), so neither the Console nor a test
+The GUI's own messages arrive at level `info`, which the Console shows by default.
+
+The server keeps the last lines of each, at most 1000 and 8 MiB (a line over 8 MiB is not kept),
+and a frontend that connects later gets them when it enables Log or Runtime. The history starts
+when the `gui::DevTools` is made: make it before you load your layouts, as guitest does, and their
+lines show too. What the system logged while it was being constructed is not in it. The Console's
+clear button (`Log.clear`, `Runtime.discardConsoleEntries`) drops the history.
+
+A host that gives the library its own `lua_State` keeps that state's own `print`. Lines printed
+there reach no print listener (`Automation::addPrintListener`), so neither the Console nor a test
 client's messages show them.
 
 ## Security
@@ -256,7 +268,8 @@ if __name__ == "__main__":
 - A refused request raises `GameGUIError` with the server's `code` and `message`.
 - `ui.messages` keeps what the GUI said, as `Message(source, level, text)`: source `console` and
   level `log` for a script's `print`, source `log` for the GUI's log, with level `info`, `warning` or
-  `error`. On connect it also gets the lines the GUI logged and printed before, up to 1000 of each.
+  `error`. On connect it also gets the server's [history](#opening-chrome-devtools) of lines logged and
+  printed before.
   A script error in an event handler arrives through the log alone, so check `ui.errors()`, the
   messages of level `error`, at the end of a test. `ui.messages` and `ui.events` keep the last
   10000 entries; clear `ui.messages` when a test starts, so that each test sees its own.
@@ -310,7 +323,7 @@ covered window.
 | `wait_for(selector=None, state=None, property=None, equals=None, lua=None, timeout_frames=600)` | Waits for a state, a property's text or a Luau expression |
 | `wait_for_idle(timeout_frames=600)` | Waits until nothing on the screen moves by itself |
 | `expect(target, timeout_frames=600)` | Assertions, listed above |
-| `screenshot(path=None, target=None)` | PNG bytes of the next frame, also written to `path` |
+| `screenshot(path=None, target=None)` | PNG bytes of the next frame, cut to the target's box if given, also written to `path` |
 | `expect_screenshot(name, target=None, tolerance=0)` | Compares with a [reference](#screenshot-references) |
 | `time.lockstep(step=1/60)`, `time.real()`, `time.step(frames=1)` | The GUI's [clock](#lockstep) |
 | `errors()` | The messages of level `error` |
@@ -387,19 +400,6 @@ in its own cache:
 claude mcp add gamegui -- uv run --no-project --with mcp python <repo>/tools/devtools/mcp_server.py --url ws://127.0.0.1:9223/0
 ```
 
-### Checking the setup
-
-`tools/devtools/mcp_check.py` takes the server's options, starts the server, speaks MCP to it as
-an agent would and makes calls that change nothing: the tool list, a snapshot, `6 * 7` in Luau and
-a screenshot. Run it with the Python you gave Claude Code:
-
-```sh
-uv run --no-project --with mcp python tools/devtools/mcp_check.py --launch -- build/guitest --headless --renderer software --devtools 0
-uv run --no-project --with mcp python tools/devtools/mcp_check.py --url ws://127.0.0.1:9223/0
-```
-
-It prints a line for each step and ends with `OK`, or with `FAILED:`, the reason and exit code 1.
-
 | Tool | Does |
 | --- | --- |
 | `snapshot(selector, depth)` | The windows as an indented tree, one line each: `Type#name "text" [hidden] [disabled] @x,y wxh` |
@@ -415,3 +415,16 @@ It prints a line for each step and ends with `OK`, or with `FAILED:`, the reason
 | `step(frames)` | Runs frames and returns after them |
 
 A call that fails comes back as a tool error with the server's message.
+
+### Checking the setup
+
+`tools/devtools/mcp_check.py` takes the server's options, starts the server, speaks MCP to it as
+an agent would and makes calls that change nothing: the tool list, a snapshot, `6 * 7` in Luau and
+a screenshot. Run it with the Python you gave Claude Code:
+
+```sh
+uv run --no-project --with mcp python tools/devtools/mcp_check.py --launch -- build/guitest --headless --renderer software --devtools 0
+uv run --no-project --with mcp python tools/devtools/mcp_check.py --url ws://127.0.0.1:9223/0
+```
+
+It prints a line for each step and ends with `OK`, or with `FAILED:`, the reason and exit code 1.
