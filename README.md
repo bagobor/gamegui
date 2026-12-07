@@ -542,6 +542,14 @@ with launch(["build/guitest", "--headless", "--renderer", "software", "--devtool
     app.ui.expect("path:TestWindow.ButtonStatus").to_have_text("clicked 1 time(s)")
 ```
 
+From the repository root, run the example tests, or check that the MCP server reaches a headless
+sample (this one needs [uv](https://docs.astral.sh/uv/)):
+
+```bash
+GAMEGUI_GUITEST=build/guitest python3 -m unittest discover -s tests/devtools -v
+uv run --no-project --with mcp python tools/devtools/mcp_check.py --launch -- build/guitest --headless --renderer software --devtools 0
+```
+
 [DevTools](docs/devtools.md) covers turning it on in a host, frame capture, security, lockstep,
 the Python client, screenshot references and the MCP server, and the
 [protocol reference](docs/devtools-protocol.md) lists the `GameGUI` methods.

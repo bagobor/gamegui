@@ -81,6 +81,7 @@ capture and the server, and `app/guitest/main.cpp` reads its flags:
 | --- | --- |
 | `--devtools [port]` | Serve DevTools on 127.0.0.1 (default port 9223, 0 for any free one) and print the listening line and the frontend URL. A client's `GameGUI.exit` ends the run with its code |
 | `--devtools-token <t>` | With `--devtools`: clients must name the token in the URL |
+| `--devtools-hosted` | With `--devtools`: let [the frontend Google hosts](#opening-chrome-devtools) connect |
 | `--headless` | No window: the software renderer draws into memory. Needs `--renderer software` and one of `--frames`, `--script` or `--devtools` |
 | `--pixel-scale <s>` | With `--headless`: pixels per GUI unit (default 1) |
 
@@ -302,6 +303,44 @@ python3 -m unittest discover -s tools/devtools/tests -v
 
 CI runs both on Linux and macOS, after the replay script.
 
+### Client calls
+
+`launch(argv, timeout=30, env=None, references=None, history=10000)` returns an `App`:
+`app.ui` is the connection, `app.process` the `Popen`, `app.returncode` the host's exit code and
+`app.output()` its last lines. `connect(url, timeout=30, references=None, history=10000)` returns
+the connection alone. `timeout` bounds each reply in seconds (waits and steps get their frames'
+time on top), `references` is the root of the screenshot references and `history` is how many
+events and messages are kept.
+
+In the calls below a `target` is a selector or a `Node`. `click`, `move` and `touch` also take an
+`(x, y)` point. Points and offsets are GUI units. `offset=(x, y)` counts from the target's top
+left in place of its middle, and `force=True` skips the checks that refuse a hidden, disabled or
+covered window.
+
+| Call on `app.ui` | Does |
+| --- | --- |
+| `query(selector)`, `find(selector)` | Every match as a list of `Node`, or the first one (an error when nothing matches) |
+| `describe(target)` | Type, name, path, box, state and properties, as a dict |
+| `tree(selector="", depth=-1, properties=False)` | The windows below the selector's first match (the root window for `""`) |
+| `get_property(target, name)`, `set_property(target, name, value)` | Read or set a property as text |
+| `click(target, offset=None, button="left", count=1, force=False)` | A click; `count=2` is a double click |
+| `move(target, offset=None, force=False)` | Moves the pointer |
+| `type(text)` | Types into the window with the focus |
+| `key(name)`, `press(key, modifiers=())` | One key, alone or with modifiers held (`"Shift"`, `"Command"`) |
+| `touch(id, phase, target, offset=None, force=False)` | A finger: `down`, `move`, `up` or `cancel` |
+| `navigate(direction)` | A gamepad step: `left`, `right`, `up`, `down`, `accept` or `cancel` |
+| `focus(target)` | Gives the window the focus |
+| `evaluate(lua)` | Luau, as the Console runs it |
+| `wait_for(selector=None, state=None, property=None, equals=None, lua=None, timeout_frames=600)` | Waits for a state, a property's text or a Luau expression |
+| `wait_for_idle(timeout_frames=600)` | Waits until nothing on the screen moves by itself |
+| `expect(target, timeout_frames=600)` | Assertions, listed above |
+| `screenshot(path=None, target=None)` | PNG bytes of the next frame, also written to `path` |
+| `expect_screenshot(name, target=None, tolerance=0)` | Compares with a [reference](#screenshot-references) |
+| `time.lockstep(step=1/60)`, `time.real()`, `time.step(frames=1)` | The GUI's [clock](#lockstep) |
+| `errors()` | The messages of level `error` |
+| `send(method, reply_timeout=None, **params)` | Any [protocol method](devtools-protocol.md), for what has no call of its own |
+| `exit(code=0)`, `close()` | Asks the host to quit, or drops the connection and leaves it running |
+
 ## Screenshot references
 
 `ui.expect_screenshot(name, target=None, tolerance=0)` compares a screenshot of the frame, or of
@@ -326,13 +365,14 @@ When the example tests fail in CI, the job uploads `tests/devtools/references` a
 `devtools-references-Linux` or `devtools-references-macOS`, with each new reference and each
 `.actual.png` and `.diff.png`.
 
-The `macos-arm64` reference comes from a Release build, as CI builds it. `linux-x64` has no
-reference yet: the first CI run after a push writes it, and `test_button_screenshot` fails on
-Linux. To add it:
+The committed `linux-x64` and `macos-arm64` references come from Release builds, as CI makes
+them. A new screenshot, or a change to the GUI's look, fails CI until its references are in. To
+take them from the run:
 
-1. Download `devtools-references-Linux` from that run's page on GitHub.
-2. Check that `linux-x64/button.png` shows the gallery's button as `macos-arm64/button.png` does.
-3. Commit it as `tests/devtools/references/linux-x64/button.png`. The next run passes.
+1. Download the artifact into an empty folder, from the run's page on GitHub or with
+   `gh run download <run id> -n devtools-references-Linux -D <folder>`.
+2. Look at each new reference, and at each `.actual.png` beside the reference it differs from.
+3. Commit the new reference, or the `.actual.png` under the reference's name. The next run passes.
 
 ## The MCP server
 
@@ -363,6 +403,26 @@ claude mcp add gamegui -- <python with mcp> <repo>/tools/devtools/mcp_server.py 
 `<python with mcp>` is a Python 3.10 or later with the `mcp` package, and `<repo>` is this
 repository's root. Give both as absolute paths: Claude Code starts the server in the session's
 directory. With `--launch`, give the host's absolute path too.
+
+With [uv](https://docs.astral.sh/uv/) there is nothing to install first, as `uv run` keeps `mcp`
+in its own cache:
+
+```sh
+claude mcp add gamegui -- uv run --no-project --with mcp python <repo>/tools/devtools/mcp_server.py --url ws://127.0.0.1:9223/0
+```
+
+### Checking the setup
+
+`tools/devtools/mcp_check.py` takes the server's options, starts the server, speaks MCP to it as
+an agent would and makes calls that change nothing: the tool list, a snapshot, `6 * 7` in Luau and
+a screenshot. Run it with the Python you gave Claude Code:
+
+```sh
+uv run --no-project --with mcp python tools/devtools/mcp_check.py --launch -- build/guitest --headless --renderer software --devtools 0
+uv run --no-project --with mcp python tools/devtools/mcp_check.py --url ws://127.0.0.1:9223/0
+```
+
+It prints a line for each step and ends with `OK`, or with `FAILED:`, the reason and exit code 1.
 
 | Tool | Does |
 | --- | --- |
