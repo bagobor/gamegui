@@ -761,11 +761,47 @@ void DomEvents::childMoved(WindowBase& parent, WindowBase& child, size_t index)
 
 void DomEvents::destroyed(WindowBase& wnd)
 {
+	Automation& a = m_core.automation();
+	// the automation drops a highlight on it; the connection that set it
+	// lets go too (Overlay). By the id it has, if any: one is not given out
+	// now.
+	m_core.forEachSession([&a, &wnd](Session& s) {
+		if (s.highlighted && a.window(s.highlighted) == &wnd)
+			s.highlighted = 0;
+	});
 	if (!anyDocument(m_core))
 		return;
+	const int id = a.nodeId(wnd);
+
+	// The document's child: System::reset dropped the root window, and its
+	// tree goes with it unannounced (no childRemoved; the new root joins no
+	// parent, so no childAdded either). A window with no parent that a copy
+	// holds is that child: one removed from the tree left the copies then.
+	// Every copy goes, and the connections that enabled DOM hear
+	// documentUpdated: the frontend asks for the document again, and by
+	// then it holds the new root.
+	bool documentChild = false;
+	if (!wnd.getParentConst())
+	{
+		m_core.forEachSession([id, &documentChild](Session& s) {
+			documentChild = documentChild ||
+				(s.document && s.domChildren.count(Automation::kDocumentId) && s.domNodes.count(id));
+		});
+	}
+	if (documentChild)
+	{
+		m_core.forEachSession([](Session& s) {
+			s.document = false;
+			s.domNodes.clear();
+			s.domChildren.clear();
+			s.searches.clear();
+		});
+		m_core.emit("DOM", "DOM.documentUpdated", json::object());
+		return;
+	}
+
 	// out of the tree already (a window in it is held by its parent);
 	// what a copy still holds of it goes
-	const int id = m_core.automation().nodeId(wnd);
 	m_core.forEachSession([id](Session& s) {
 		s.domNodes.erase(id);
 		s.domChildren.erase(id);

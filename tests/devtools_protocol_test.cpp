@@ -2074,6 +2074,68 @@ namespace
 		CHECK(at(results, "/result/nodeIds") == json::array(), "stale: a search result destroyed since is left out");
 	}
 
+	// System::reset (F5, and guitest's reload when a data file changes)
+	// drops the root window and its tree with no childRemoved, and the new
+	// root joins no parent. The copies of the tree go, and the connections
+	// that enabled DOM hear DOM.documentUpdated once, so the frontend asks
+	// for the document again and reads the new tree.
+	void test_document_updated_after_reset()
+	{
+		Fixture f;
+		if (!f.load("automation/tree.xml"))
+			return;
+		gui::Automation& a = f.devtools.automation();
+		const int oldRoot = a.nodeId(f.system.getRootWindow());
+		const int c = f.devtools.openLoopback();
+		const int enabled = f.devtools.openLoopback();	// DOM on, no document
+		const int quiet = f.devtools.openLoopback();	// no DOM
+		f.call(c, "DOM.enable");
+		f.call(enabled, "DOM.enable");
+		f.call(c, "DOM.getDocument", { { "depth", -1 } });
+		f.call(c, "DOM.performSearch", { { "query", "Label" } });
+		f.call(c, "Overlay.highlightNode", { { "highlightConfig", json::object() }, { "nodeId", f.id("Frame.Button") } });
+
+		f.system.reset();
+		if (!f.load("automation/tree.xml"))
+			return;
+		f.frame();
+		std::vector<json> got = f.take(c);
+		if (!CHECK(got.size() == 1 && at(got[0], "/method") == "DOM.documentUpdated" && at(got[0], "/params") == json::object(),
+				"reset: one DOM.documentUpdated, no params"))
+			dump(got);
+		got = f.take(enabled);
+		if (!CHECK(got.size() == 1 && at(got[0], "/method") == "DOM.documentUpdated",
+				"reset: every connection that enabled DOM hears it"))
+			dump(got);
+		CHECK(f.take(quiet).empty(), "reset: a connection without DOM hears nothing");
+		CHECK(a.highlighted() == nullptr, "reset: no highlight stays on the old tree");
+		CHECK(isError(f.call(c, "DOM.getSearchResults", { { "searchId", "1" }, { "fromIndex", 0 }, { "toIndex", 1 } }), -32000),
+			"reset: the searches over the old tree are dropped");
+
+		gui::WindowBase& root = f.system.getRootWindow();
+		const int newRoot = a.nodeId(root);
+		Mirror m;
+		const json doc = at(f.call(c, "DOM.getDocument"), "/result/root");
+		m.add(doc);
+		CHECK(newRoot != oldRoot && at(doc, "/children/0/nodeId") == newRoot, "reset: getDocument holds the new root window");
+		std::vector<json> events;
+		const json reply = f.call(c, "DOM.requestChildNodes", { { "nodeId", newRoot }, { "depth", -1 } }, &events);
+		m.apply(events);
+		if (!CHECK(isEmptyResult(reply) && events.size() == 1 && m.errors.empty() && m.matches(a, root),
+				"reset: requestChildNodes on the new root sends its tree"))
+		{
+			dump(events);
+			m.print();
+		}
+		f.system.createWindow(f.system.find("Frame"), "Added", "Label");
+		got = f.take(c);
+		m.apply(got);
+		if (!CHECK(named(got, "DOM.childNodeInserted").size() == 1 && m.errors.empty() && m.matches(a, root),
+				"reset: the new tree's changes reach the copy"))
+			dump(got);
+		CHECK(isError(f.call(c, "DOM.requestChildNodes", { { "nodeId", oldRoot } }), -32000), "reset: the old root is gone");
+	}
+
 	// Review Focus 3: text that is not UTF-8 reaches the frontend with
 	// U+FFFD for each bad part, and every reply stays valid JSON.
 	void test_invalid_utf8_text()
@@ -2540,18 +2602,22 @@ namespace
 		touch(c, "touchEnd", json::array());
 		CHECK(clicks->getText() == "4", "touch: refused events left no finger down");
 
-		// a touchEnd or touchCancel with params it refuses still lifts every
-		// finger: the end lifts it (a click), the cancel takes it away
+		// a touchEnd or touchCancel with params it refuses still takes every
+		// finger away, with no click: a refused command does nothing it
+		// was asked for
 		touch(c, "touchStart", one);
-		CHECK(isError(touch(c, "touchEnd", json::array({ 7 })), -32602) && clicks->getText() == "5",
-			"touch: a malformed touchEnd lifts the finger");
+		CHECK(isError(touch(c, "touchEnd", json::array({ 7 })), -32602) && clicks->getText() == "4",
+			"touch: a malformed touchEnd takes the finger away, no click");
+		touch(c, "touchStart", one);
+		touch(c, "touchEnd", json::array());
+		CHECK(clicks->getText() == "5", "touch: and the pointer is free for the next finger");
 		touch(c, "touchStart", one);
 		const json cancel = { { "type", "touchCancel" }, { "touchPoints", json::array() }, { "modifiers", 99 } };
 		CHECK(isError(f.call(c, "Input.dispatchTouchEvent", cancel), -32602) && clicks->getText() == "5",
 			"touch: a malformed touchCancel takes the finger away");
 		touch(c, "touchStart", one);
 		touch(c, "touchEnd", json::array());
-		CHECK(clicks->getText() == "6", "touch: and the pointer is free for the next finger");
+		CHECK(clicks->getText() == "6", "touch: and the pointer is free again");
 	}
 
 	// In lockstep one input event runs one step, the modifier keys around
@@ -3125,6 +3191,7 @@ int main(int argc, char** argv)
 	test_computed_style();
 	test_dom_dispatch_mouse_event();
 	test_stale_node_error();
+	test_document_updated_after_reset();
 	test_invalid_utf8_text();
 	test_evaluate_number();
 	test_evaluate_undefined();

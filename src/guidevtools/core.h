@@ -27,7 +27,9 @@ namespace gui::devtools
 	/// (childNodeInserted, childNodeRemoved; a move is both); under a node
 	/// it holds without its children, the count changes
 	/// (childNodeCountUpdated); elsewhere nothing is sent. Attributes are
-	/// compared with what each copy was told.
+	/// compared with what each copy was told. When the document's child
+	/// goes (System::reset drops the root window), every copy goes and
+	/// the connections that enabled DOM hear documentUpdated.
 	class DomEvents : public TreeObserver
 	{
 	public:
@@ -211,6 +213,9 @@ namespace gui::devtools
 		Automation* m_automation = nullptr;
 		int m_logListener = 0;
 		int m_printListener = 0;
+		// start() started the server, and update() has not seen its
+		// thread end on its own since
+		bool m_serverRunning = false;
 		const std::shared_ptr<void> m_alive = std::make_shared<int>(0);
 		// a connection switched the time from real to lockstep, and it
 		// has not been put back since

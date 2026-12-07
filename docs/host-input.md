@@ -210,6 +210,11 @@ second press of the same button within that time and within 4 units of the first
 too: the control gets `onMouseButton` and then `onMouseDouble`. A third press starts a new pair.
 With the default of 0 only a `mouse_dbclick` event makes a double click.
 
+An automation in lockstep (`Automation::setTimeMode(TimeMode::Lockstep)`, which
+[DevTools](devtools.md#lockstep) sets for tests) sets the double-click time to 0, so two clicks a
+step apart stay two clicks, and puts the old time back in real time. A double click then comes
+from a click with count 2, which sends a `mouse_dbclick` for its second press.
+
 ## Clipboard
 
 Copy, cut and paste go through `gui::clipboard`, two functions over UTF-8 text:

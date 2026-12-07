@@ -13,6 +13,7 @@ references/<platform>/ next to this file.
 """
 
 import os
+import re
 import sys
 import unittest
 
@@ -57,17 +58,23 @@ class GalleryTest(unittest.TestCase):
         cls.ui = cls.app.ui
 
     def setUp(self):
-        self.errors_before = len(self.ui.errors())
+        # the messages are capped, so an index into them shifts: start empty
+        self.ui.messages.clear()
 
     def tearDown(self):
-        self.assertEqual(self.ui.errors()[self.errors_before:], [])
+        self.assertEqual(self.ui.errors(), [])
 
 
 class ControlsTest(GalleryTest):
     def test_button_counts(self):
+        # "not clicked yet", or the count another test left
+        status = self.ui.get_property(BUTTON_STATUS, "Text")
+        counted = re.fullmatch(r"clicked (\d+) time\(s\)", status)
+        self.assertTrue(counted or status == "not clicked yet", status)
+        clicks = int(counted.group(1)) if counted else 0
         self.ui.click(BUTTON)
         self.ui.click(BUTTON)
-        self.ui.expect(BUTTON_STATUS).to_have_text("clicked 2 time(s)")
+        self.ui.expect(BUTTON_STATUS).to_have_text("clicked %d time(s)" % (clicks + 2))
 
     def test_checkbox_toggles(self):
         # TestCheck starts unchecked and TestCheck2 checked
@@ -84,7 +91,9 @@ class ControlsTest(GalleryTest):
         with self.assertRaises(GameGUIError) as caught:
             self.ui.click(CHECK2, offset=(6, 6))
         self.assertIn("is disabled", caught.exception.message)
-        self.ui.expect(CHECK_STATUS).to_have_text(status)
+        # forced past the check, the click reaches the checkbox, which ignores it
+        self.ui.click(CHECK2, offset=(6, 6), force=True)
+        self.assertEqual(self.ui.get_property(CHECK_STATUS, "Text"), status)
 
     def test_edit_box_typing(self):
         text = self.ui.get_property(EDIT, "Text")

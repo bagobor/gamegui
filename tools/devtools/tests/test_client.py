@@ -144,7 +144,7 @@ class ClientTest(unittest.TestCase):
                 self.assertEqual(result, value)
                 self.assertIs(type(result), type(value))
         self.assertEqual(self.last_call(), ("Runtime.evaluate", {"expression": "x"}))
-        table = {"type": "object", "description": "table: 0x1"}
+        table = {"type": "object", "description": "table (0 entries)"}
         self.server.results["Runtime.evaluate"] = {"result": table}
         self.assertEqual(self.ui.evaluate("{}"), table)
         self.server.results["Runtime.evaluate"] = {"result": {"type": "number", "unserializableValue": "NaN"}}
@@ -266,7 +266,7 @@ class ClientTest(unittest.TestCase):
                 "source": "other", "level": "warning", "text": "careful"}}},
         ]
         self.ui.click("#Btn")
-        self.assertEqual([e["method"] for e in self.ui.events[-3:]],
+        self.assertEqual([e["method"] for e in list(self.ui.events)[-3:]],
                          ["Runtime.consoleAPICalled", "Log.entryAdded", "Log.entryAdded"])
         self.assertEqual([(m.source, m.level, m.text) for m in self.ui.messages], [
             ("console", "log", "clicked"),
@@ -290,16 +290,52 @@ class ClientTest(unittest.TestCase):
                 self.assertIn("no JSON object: %r" % text, message)
                 self.assertTrue(message.endswith("\nthe host is still running"), message)
 
-    def test_a_late_reply_is_matched_by_id(self):
+    def test_a_late_reply_is_dropped(self):
         self.server.hold.add("GameGUI.step")
         self.server.results["GameGUI.step"] = {"late": True}
         self.server.results["GameGUI.query"] = {"nodeIds": [9]}
         with self.assertRaises(TimeoutError):
             self.ui.send("GameGUI.step", reply_timeout=0.1, frames=1)
-        # the step's reply comes first, then the query's
+        # the step's reply comes first, then the query's: matched by id
         self.assertEqual(self.ui.find("#X").id, 9)
-        # and the step's is kept, not dropped
-        self.assertIn({"late": True}, [reply.get("result") for reply in self.ui._replies.values()])
+        # nobody awaits the step's any more: the client keeps nothing of it
+        self.assertNotIn("late", repr(vars(self.ui)))
+
+    def test_frames_that_are_no_number_keep_the_flat_timeout(self):
+        # send() gives frames / 60 s more than the connection's timeout to a
+        # number of frames only: a boolean (True is no 1), a string or a null
+        # leaves the reply timeout None, which _request reads as the flat one
+        with mock.patch.object(self.ui, "_request", wraps=self.ui._request) as request:
+            for frames in (True, False, "60", None, 60):
+                for method, name in (("GameGUI.waitFor", "timeoutFrames"), ("GameGUI.step", "frames")):
+                    self.ui.send(method, **{name: frames})
+        timeouts = [(params, timeout) for (method, params, timeout), _ in request.call_args_list]
+        flat = [({name: frames}, None) for frames in (True, False, "60", None) for name in ("timeoutFrames", "frames")]
+        self.assertEqual(timeouts, flat + [({"timeoutFrames": 60}, 6.0), ({"frames": 60}, 6.0)])
+
+    def test_a_message_that_is_no_json_object_fails_the_connection(self):
+        self.server.events["GameGUI.click"] = ["<html>not json"]
+        with self.assertRaises(ConnectionError):
+            self.ui.click("#Ok")
+        # the socket is dropped: the next call fails at once, sending nothing
+        start = time.monotonic()
+        with self.assertRaises(ConnectionError) as caught:
+            self.ui.send("GameGUI.query", selector="#Ok")
+        self.assertLess(time.monotonic() - start, 1)
+        self.assertIn("GameGUI.query: ", str(caught.exception))
+        self.assertNotIn("GameGUI.query", [method for method, _ in self.server.calls])
+
+    def test_history_is_capped(self):
+        self.assertEqual((self.ui.events.maxlen, self.ui.messages.maxlen), (10000, 10000))
+        server = FakeServer().start()
+        self.addCleanup(server.stop)
+        ui = connect(server.url, timeout=5, history=3)
+        self.addCleanup(ui.close)
+        server.events["GameGUI.click"] = [
+            {"method": "Log.entryAdded", "params": {"entry": {"level": "info", "text": str(i)}}} for i in range(5)]
+        ui.click("#Ok")
+        self.assertEqual([e["params"]["entry"]["text"] for e in ui.events], ["2", "3", "4"])
+        self.assertEqual([m.text for m in ui.messages], ["2", "3", "4"])
 
     def test_screenshot(self):
         data = png.encode(Image(1, 1, b"\x01\x02\x03\x04"))
@@ -404,6 +440,23 @@ class ScreenshotExpectTest(unittest.TestCase):
         self.ui.expect_screenshot("button.png")
         self.assertEqual(self.read(self.reference), data)
 
+    def test_an_unreadable_reference_differs(self):
+        os.makedirs(os.path.dirname(self.reference))
+        with open(self.reference, "wb") as f:
+            f.write(b"not a png")
+        data = self.serve([1, 2, 3, 255, 4, 5, 6, 255])
+        with self.assertRaises(AssertionError) as caught:
+            self.ui.expect_screenshot("button.png")
+        self.assertIn("cannot be read (not a PNG)", str(caught.exception))
+        folder = os.path.dirname(self.reference)
+        self.assertEqual(self.read(os.path.join(folder, "button.actual.png")), data)
+        self.assertEqual(sorted(os.listdir(folder)), ["button.actual.png", "button.png"])
+        # update mode writes the screenshot over it, and the failure's file goes
+        os.environ["GAMEGUI_UPDATE_REFERENCES"] = "1"
+        self.ui.expect_screenshot("button.png")
+        self.assertEqual(self.read(self.reference), data)
+        self.assertEqual(sorted(os.listdir(folder)), ["button.png"])
+
     def test_update_references_writes_a_missing_one(self):
         data = self.serve([1, 2, 3, 255, 4, 5, 6, 255])
         os.environ["GAMEGUI_UPDATE_REFERENCES"] = "1"
@@ -464,6 +517,10 @@ class LaunchTest(unittest.TestCase):
         self.assertEqual(app.returncode, 3)
         self.assertEqual(app.process.returncode, 3)
         self.assertIn('call GameGUI.click {"selector": "#Ok"}', app.output())
+
+    def test_history(self):
+        with launch(self.host(), history=2) as app:
+            self.assertEqual((app.ui.events.maxlen, app.ui.messages.maxlen), (2, 2))
 
     def test_leaving_the_block_sends_exit(self):
         with launch(self.host()) as app:

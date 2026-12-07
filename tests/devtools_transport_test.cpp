@@ -1028,17 +1028,21 @@ namespace
 	void test_start_and_stop()
 	{
 		printf("start_and_stop\n");
+		WebSocketServer idle;
+		CHECK(!idle.running(), "running() is false before start");
 		Server s;
 		const int port = s.server.port();
+		CHECK(s.server.running(), "running() once started");
 		std::string error;
-		CHECK(!s.server.start(WebSocketServer::Options(), error) && !error.empty(), "a second start is refused");
+		CHECK(!s.server.start(WebSocketServer::Options(), error) && !error.empty() && s.server.running(),
+			"a second start is refused, and the first run goes on");
 
 		WebSocketServer taken;
 		WebSocketServer::Options same;
 		same.port = port;
 		error.clear();
 		CHECK(!taken.start(same, error) && !error.empty(), "a port in use is refused, with a reason");
-		CHECK(taken.port() == 0, "and port() stays 0");
+		CHECK(taken.port() == 0 && !taken.running(), "and port() stays 0, running() false");
 
 		WebSocketServer range;
 		WebSocketServer::Options big;
@@ -1056,12 +1060,12 @@ namespace
 		CHECK(client.readEof(), "stop closes the connection");
 		CHECK(s.nextIs(Incoming::Closed, conn), "and reports Closed");
 		CHECK(!s.server.send(conn, "x"), "send after stop is false");
-		CHECK(s.server.port() == 0, "port() is 0 after stop");
+		CHECK(s.server.port() == 0 && !s.server.running(), "port() is 0 and running() false after stop");
 		s.server.stop();	// twice is harmless
 
 		error.clear();
 		CHECK(s.server.start(same, error), ("starts again on the same port: " + error).c_str());
-		CHECK(s.server.port() == port, "on that port");
+		CHECK(s.server.port() == port && s.server.running(), "on that port, running");
 		Client again;
 		CHECK(s.open(again) > 0, "and takes connections");
 
