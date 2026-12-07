@@ -18,6 +18,11 @@
 	     the keyboard is in use: an image of the skin, drawn this far outside
 	     the control. -->
 	<FocusMark Image="FocusMark" outset="3" />
+	<!-- Each colour is a style variable of its name too: a style sheet's
+	     declaration may read <Forecolor>$text</Forecolor>. A scheme may add
+	     variables of its own, <Vars><Var name="gap" value="8" /></Vars>, and
+	     load style sheets into the scheme layer, <Styles file="..." />.
+	     This scheme loads none: the skin draws the controls. -->
 	<Colors>
 		<Color name="text" value="0.110 0.110 0.110 1" />
 		<Color name="placeholderText" value="0.110 0.110 0.110 0.5" />

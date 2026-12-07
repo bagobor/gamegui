@@ -72,6 +72,11 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
   with padding, gaps and alignment, each child fixed, fitted to its text, a percentage, or growing
   into the space left. Layouts follow resizes, shown and hidden children and changed text, and
   scripts change them at run time. The solver is [Clay](https://github.com/nicbarker/clay).
+- **Styles:** sheets set window properties by type, class, name and state
+  (`.primary:hovered { Backcolor }`), with a cascade where the state comes first, as in LVGL. A
+  window's own values beat the stateless rules, variables (`$accent`) switch a theme at run time,
+  and `<Transitions>` fade between states. A sheet reloads while the program runs, and
+  `gui:explainStyle` says which rule won. See [docs/styles.md](docs/styles.md).
 - **Animation:** any registered property of a window animates through its own setter, from
   [script](docs/scripting.md#animations) (`wnd:animate{ Opacity = 0, duration = 0.2 }`) or from C++:
   keys with easings, a delay, repeats, reverse and restore. `Opacity`, `Modulate`, `Translate`,
@@ -508,7 +513,7 @@ to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The b
 | `tests` | Headless unit tests |
 | `tools` | `benchmark.py`, which times every renderer a build has; `compare`, the comparison with LVGL and CEGUI ([performance](docs/performance.md)) |
 | `web` | The [site](https://bagobor.github.io/gamegui/): home page, playground and the script that builds them (see [the library in the browser](docs/web-playground.md)) |
-| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md), [animation](docs/animation.md), [performance](docs/performance.md) and README images |
+| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md), [styles](docs/styles.md), [animation](docs/animation.md), [performance](docs/performance.md) and README images |
 
 ## License
 

@@ -155,6 +155,18 @@ own animations in its destructor (`cancelAll`, `cancel`, `finish`, `restore`): t
 dropped there too, with no write and no handler. `animate` on a window in its destructor is
 refused.
 
+### Style transitions
+
+A style sheet's `<Transitions>` start tracks of their own (see [styles.md](styles.md)). Such a
+track runs no `onDone` and sends no `On_AnimationEnd`. A style change made while the track runs
+retargets it from the value on screen; one that goes back to where the track came from retraces
+its way in the time the track has run, when the curve only rises.
+
+An explicit track (`animate`, `animateTo`, `wnd:animate`) owns its property while it runs: the
+style engine leaves the property alone. When the track ends with `AnimOptions::Restore` or is
+restored, the styles apply again. When it holds its last value (finished, ended with `Hold`, or
+cancelled), that value is the window's own, as if a setter had written it.
+
 ## Events
 
 `On_AnimationEnd` runs on the window when a track goes, after `onDone`. Its
@@ -243,3 +255,7 @@ properties when the second number should stay 0.
 [docs/performance.md](performance.md#styles-and-animation) has the timings: 10,000 linear colour
 tracks step in 0.34 ms on an Apple M5, and an idle tick costs the same as before the animator
 existed.
+
+The animator, the style engine and the property table run on one thread. The property table and
+its text pool are one per process and take no lock: two `System` objects on two threads must not
+animate or style windows at the same time.

@@ -5,6 +5,7 @@
 #include "base_application.h"
 #include <efsw/efsw.hpp>
 #include <iostream>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -146,6 +147,8 @@ protected:
 	efsw::FileWatcher m_fileWatcher;
 	efsw::WatchID m_watchID;
 	bool m_needReload;
+	std::mutex m_changedSheetsLock;
+	std::vector<std::string> m_changedSheets;	// .styles files the watcher saw change
 
 	std::string m_scriptName;
 	std::vector<std::string> m_script;

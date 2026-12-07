@@ -29,6 +29,7 @@
 #include "utils.h"
 #include "scriptbinding.h"
 #include "scriptanimation.h"
+#include "styleengine.h"
 
 #include <LuaBridge/Vector.h>
 
@@ -310,6 +311,18 @@ void System::makeLuaBinding(void)
 			})
 			// { tracks, paused, writes, layoutWrites, list = { { window, property, forever }, ... } }
 			.addFunction("animationStats", +[](System* self, lua_State* L) { return script::animationStats(*self, L); })
+			.addFunction("resetStyles", +[](System* self) { self->styles().resetAll(); })
+			// loads a <Styles> file into a layer ("app" when none is given); false when it does not load
+			.addFunction("loadStyles", +[](System* self, const std::string& file, const luabridge::LuaRef& layer) {
+				std::shared_ptr<StyleSheet> sheet = StyleSheet::load(*self, file);
+				if (!sheet) return false;
+				self->styles().loadSheet(sheet, layer.isString() ? layer.unsafe_cast<std::string>() : std::string("app"));
+				return true;
+			})
+			.addFunction("setVar", +[](System* self, const std::string& name, const std::string& value) { self->styles().setVar(name, value); })
+			.addFunction("explainStyle", +[](System*, WindowBase* wnd, const std::string& property, lua_State* L) {
+				return wnd ? script::explainStyle(*wnd, property, L) : luabridge::LuaRef(L);
+			})
 			.addFunction("startDrag", &System::startDrag)
 			.addFunction("stopDrag", &System::stopDrag)
 			.addFunction("freezeDrag", &System::freezeDrag)
@@ -561,6 +574,11 @@ void System::makeLuaBinding(void)
 			.addFunction("stopAnimations", +[](WindowBase* self) { self->getSystem().animator().cancelAll(*self); })
 			.addFunction("setState", +[](WindowBase* self, const std::string& name, bool on) { script::setState(*self, name, on); })
 			.addFunction("hasState", +[](WindowBase* self, const std::string& name) { return script::hasState(*self, name); })
+			.addFunction("addClass", +[](WindowBase* self, const std::string& name) { self->addClass(name); })
+			.addFunction("removeClass", +[](WindowBase* self, const std::string& name) { self->removeClass(name); })
+			.addFunction("hasClass", +[](WindowBase* self, const std::string& name) { return self->hasClass(name); })
+			.addFunction("setStyle", +[](WindowBase* self, const luabridge::LuaRef& spec) { script::setStyle(*self, spec); })
+			.addFunction("resetStyles", +[](WindowBase* self) { self->getSystem().styles().resetStyles(*self); })
 		.endClass()
 		.addFunction("to_label", &window_caster<Label>::apply)
 		.addFunction("to_imagebox", &window_caster<ImageBox>::apply)

@@ -262,6 +262,34 @@ many children.
   windows do not reorder themselves when clicked.
 - A fixed `Width` reads back from script as the bare number: `"fixed 120"` reads `"120"`.
 
+## Classes and local styles
+
+A window element may carry a `class` attribute, a space-separated list of names that a style
+sheet's `.name` selectors match. A template's root may have one too; the two lists add up.
+
+A window element may also hold `<Style>` children: declarations for this window alone, above every
+sheet. Each child of a `<Style>` names a property, as under `<Properties>`. The `state` attribute
+names the states the declarations need, all of them: `checked`, `focused`, `hovered`, `pressed`,
+`open`, `disabled`, `user1` to `user4`.
+
+```xml
+<Button name="Save" class="primary wide" file="base\button.xml">
+	<Properties>
+		<Text>Save</Text>
+	</Properties>
+	<Style state="hovered">
+		<TextGlowSize>6</TextGlowSize>
+	</Style>
+</Button>
+```
+
+A property set under the window's own `<Properties>` is the window's own value: a sheet's rule
+with no state leaves it alone, and a rule with a state shows over it and gives it back when the
+state goes. A `<Style>` with no `state` sets own values the same way. A template's `<Properties>`
+are defaults: every sheet beats them. Sheets that load after a layout do not know which of its
+values are its own, so load the sheets first. [styles.md](styles.md) covers the sheets, the cascade and
+variables.
+
 ## Events
 
 An event element holds a Luau chunk that runs when the event fires. Inside it, `this` is the window
@@ -475,6 +503,20 @@ window's title (black without it, or the window's own `CaptionColor`); the conte
 colour at half strength without it). A script reads any of them with `gui:schemeColor("tooltipText", Color(0, 0, 0,
 1))`, the second argument being what it gets from a scheme that has no such colour, and C++ with
 `System::getSchemeColor`.
+
+Each colour is also a style variable of its name, so a style sheet can write
+`<Forecolor>$text</Forecolor>`. `<Vars>` adds variables that are not colours, and `<Styles>` loads a
+style sheet into the scheme layer, below the application's sheets:
+
+```xml
+<Vars>
+	<Var name="gap" value="8" />
+</Vars>
+<Styles file="skin.styles" />
+```
+
+`StyleEngine::setVar` changes a variable at run time, a theme switch for one: the windows whose
+rules use it are styled again at the next flush.
 
 ### Transitions
 

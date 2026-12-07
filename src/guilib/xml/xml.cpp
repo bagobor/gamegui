@@ -2858,7 +2858,9 @@ namespace xml
 	{
 		bool res = parse(xmlstr, options);
 
-		if (res) _buffer = xmlstr;
+		// kept on failure too: the nodes parsed before the error point into
+		// it, and free() releases it with them
+		_buffer = xmlstr;
 
 		return res;
 	}

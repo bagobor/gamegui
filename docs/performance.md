@@ -220,10 +220,42 @@ windows moved and resized, layouts loaded) against the library before the animat
 Every scene queues the same quads, and the instructions a scene retires stay within 0.7% of the
 library before; the two pointer scenes retire 1% fewer.
 
+Three more scenarios time the style engine:
+
+| Scenario | Time | |
+| --- | ---: | --- |
+| `state-flip`: 10,000 Buttons under a sheet with a `:hovered` rule, all hovered, one `updateStyles()` | 0.59 ms | 59 ns a window; the block for the new state is built once and shared |
+| `unstyled-flip`: the same 10,000 flips with no sheet | 0.021 ms | 2 ns a flip: a window with no style data tests one pointer |
+| `styled-load`: a generated layout of 4,001 windows loaded with a 200-rule sheet, then one flush | 2.87 ms | against 2.34 ms with no sheet: about 22% more |
+
+The layout has 40 panels of 99 Buttons and Labels each; a third carry a class, and the sheet
+names 50 of them by name. Every Button and Label matches at least one rule, so every window gets
+style data, a match and an applied block: the worst case for a sheet of that size. Medians of
+five runs of 50 loads; other builds ran on the machine (load average 4 to 11), and single runs
+ranged from 19% to 26% more. The count of instructions is steadier: 64.6 million a load with the
+sheet, 53.9 million without, 20% more, measured as the difference between 150 and 50 loads with
+`/usr/bin/time -l`, so that setup cancels out. Each window's `<Area>` makes `Pos` and `Size`
+own values, two marks a window; before `<Area>` counted, the load cost 16% more.
+
+The goal was 10%; the engine misses it by about ten points. What it costs, per styled window:
+
+- one `StyleData` allocation and its free;
+- the property ids of its `<Properties>` names, looked up so that the layout's own values stay
+  over the sheet's stateless rules (they wait in six inline slots and become entries only when a
+  rule reaches the property);
+- its match: windows of one class with the same classes share one, and the engine keeps it past
+  the windows that used it, so a layout loaded again parses no declaration (up to 4,096 kinds of
+  window, cleared when a sheet or a variable changes);
+- one apply of the block, which writes only the properties whose value differs.
+
 ```sh
 cmake --build build/rel --target style_bench
-build/rel/style_bench bin/data              # or: tracks, tracks-eased, idle
+build/rel/style_bench bin/data              # or: tracks, tracks-eased, idle, state-flip, unstyled-flip, styled-load
+STYLE_BENCH_LOAD=styled STYLE_BENCH_LOADS=150 /usr/bin/time -l build/rel/style_bench bin/data styled-load
 ```
+
+`STYLE_BENCH_LOAD=styled` or `plain` runs one half of `styled-load`, and `STYLE_BENCH_LOADS` sets
+the number of loads, for a counter such as `/usr/bin/time -l`.
 
 ## Measuring it again
 

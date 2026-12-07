@@ -6,11 +6,13 @@
 #include "windowmanager.h"
 #include "propertytable.h"
 #include "states.h"
+#include "styleengine.h"
 
 #include <algorithm>
 #include <climits>
 #include <cmath>
 #include <memory>
+#include <sstream>
 
 namespace gui
 {
@@ -403,6 +405,90 @@ namespace script
 			return false;
 		}
 		return wnd.hasState(bit);
+	}
+
+	void setStyle(WindowBase& wnd, const luabridge::LuaRef& spec)
+	{
+		System& system = wnd.getSystem();
+		auto warning = [&](const std::string& what) {
+			system.logEvent(log::warning, std::string("Window '") + wnd.getName() + "': setStyle: " + what);
+		};
+		if (!spec.isTable())
+		{
+			warning("takes a table; nothing is set");
+			return;
+		}
+		unsigned short states = 0;
+		const luabridge::LuaRef state = spec["state"];
+		if (!state.isNil())
+		{
+			if (!state.isString())
+			{
+				warning("'state' is not text; nothing is set");
+				return;
+			}
+			std::istringstream names(state.unsafe_cast<std::string>());
+			std::string word;
+			while (names >> word)
+			{
+				unsigned short bit = 0;
+				if (!parseStateName(word, bit))
+				{
+					warning("no state '" + word + "'; nothing is set");
+					return;
+				}
+				states = (unsigned short)(states | bit);
+			}
+		}
+		PropertyTable& table = PropertyTable::instance();
+		std::vector<std::pair<std::string, luabridge::LuaRef> > values;
+		for (luabridge::Iterator it(spec); !it.isNil(); ++it)
+		{
+			if (!it.key().isString())
+			{
+				warning("a key that is not a name is left out");
+				continue;
+			}
+			const std::string name = it.key().unsafe_cast<std::string>();
+			if (name != "state")
+				values.push_back(std::make_pair(name, it.value()));
+		}
+		// a table has no order: the names give one
+		std::sort(values.begin(), values.end(),
+			[](const std::pair<std::string, luabridge::LuaRef>& a, const std::pair<std::string, luabridge::LuaRef>& b) { return a.first < b.first; });
+		for (const std::pair<std::string, luabridge::LuaRef>& v : values)
+		{
+			const PropId id = table.find(wnd, v.first);
+			StyleValue value;
+			if (id == InvalidProp)
+				warning(std::string("a ") + wnd.getType() + " has no property '" + v.first + "'; it is left out");
+			else if (!toStyleValue(v.second, id, value))
+				warning("the property '" + v.first + "' does not take the value given; it is left out");
+			else
+				system.styles().setLocalStyle(wnd, states, id, value);
+		}
+	}
+
+	luabridge::LuaRef explainStyle(WindowBase& wnd, const std::string& property, lua_State* L)
+	{
+		const StyleExplanation e = wnd.getSystem().styles().explain(wnd, property);
+		static const char* const origins[] = { "base", "own", "styled", "animated" };
+		luabridge::LuaRef out = luabridge::newTable(L);
+		out["origin"] = std::string(origins[e.origin]);
+		out["value"] = e.value;
+		luabridge::LuaRef entries = luabridge::newTable(L);
+		int n = 0;
+		for (const StyleExplanation::Entry& entry : e.entries)
+		{
+			luabridge::LuaRef t = luabridge::newTable(L);
+			t["source"] = entry.source;
+			t["selector"] = entry.selector;
+			t["value"] = entry.value;
+			t["won"] = entry.won;
+			entries[++n] = t;
+		}
+		out["entries"] = entries;
+		return out;
 	}
 }
 }

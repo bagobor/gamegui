@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include "base.h"
 
@@ -35,6 +36,7 @@ namespace gui
 	class System;
 	class ScriptSystem;
 	struct LayoutAccess;
+	struct StyleData;
 
 	/// A text box as a host mirrors it in a native text field. UTF-16 offsets.
 	struct TextInputState
@@ -179,6 +181,27 @@ namespace gui
 		bool ownsHover() const { return m_ownsHover; }
 		/// The system that made the window.
 		System& getSystem() const { return m_system; }
+
+		// Style classes, as a sheet's .class selectors match them. A change
+		// applies at the next style flush. See docs/styles.md.
+		void addClass(const std::string& name);
+		void removeClass(const std::string& name);
+		/// With spaces in name: true when the window has every word.
+		bool hasClass(const std::string& name) const;
+		/// Sorted, one space apart.
+		std::string getClasses() const;
+		/// Space separated; sorted and without repeats when kept.
+		void setClasses(const std::string& spaceSeparated);
+		/// True while the style engine keeps data for the window: it has a
+		/// class or a sheet's rule matches it.
+		bool hasStyleData() const { return m_style != nullptr; }
+		/// The style engine has the window in its queue.
+		bool styleQueued() const { return m_styleSlot != 0; }
+		/// Renames the window; a sheet's #name rules match it at the next
+		/// flush.
+		void setName(const std::string& name);
+		/// Declared here with setName, so that both name one class.
+		const std::string& getName() const { return TreeNode<WindowBase>::getName(); }
 		/// True while the system's animator runs a track on this window.
 		bool hasTracks() const { return m_hasTracks; }
 
@@ -623,6 +646,9 @@ namespace gui
 		// null while every render-only property has its default
 		std::unique_ptr<RenderProps>	m_renderProps;
 		unsigned short	m_stateMask = 0;	// State bits
+		std::uint32_t	m_styleSlot = 0;	// the style engine's: 0, or where the window is in its queue
+		friend class StyleEngine;
+		StyleData*		m_style = nullptr;	// the style engine's; null for an unstyled window
 		// 0 enabled, 1 disabled: the window fades between the two
 		StateTransition	m_enabledFade;
 		float			shownOpacity() const;

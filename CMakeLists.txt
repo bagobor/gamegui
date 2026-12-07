@@ -602,6 +602,12 @@ if(GAMEGUI_BUILD_TESTS)
 	target_link_libraries(transition_test PRIVATE guilib)
 	add_test(NAME transition_test COMMAND transition_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
 
+	add_executable(style_test tests/style_test.cpp)
+	gamegui_warnings(style_test)
+	target_include_directories(style_test PRIVATE src/guilib)
+	target_link_libraries(style_test PRIVATE guilib)
+	add_test(NAME style_test COMMAND style_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
 	add_executable(animator_test tests/animator_test.cpp)
 	target_include_directories(animator_test PRIVATE src/guilib)
 	target_link_libraries(animator_test PRIVATE guilib)
