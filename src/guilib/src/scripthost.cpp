@@ -208,6 +208,7 @@ void ScriptSystem::reset(lua_State* externalState) {
 		for (int ref : m_kept)
 			lua_unref(m_state, ref);
 	m_kept.clear();
+	++m_generation;
 	m_cache.clear();
 	forgetCompiled();
 	unwatchHostState();
@@ -642,7 +643,10 @@ namespace
 		{
 			const luabridge::TypeResult<WindowBase*> wnd = luabridge::Stack<WindowBase*>::get(L, -1);
 			if (wnd && *wnd)
+			{
 				result.windowPath = (*wnd)->getPath();
+				result.window = std::static_pointer_cast<WindowBase>((*wnd)->weak_from_this().lock());
+			}
 		}
 		if (keep && (lua_istable(L, -1) || lua_isuserdata(L, -1)))
 		{
@@ -665,6 +669,7 @@ namespace
 		{
 			result.type.clear();
 			result.windowPath.clear();
+			result.window.reset();
 			if (result.ref)
 			{
 				lua_unref(L, result.ref);
@@ -739,6 +744,24 @@ namespace
 	}
 }
 
+ScriptSystem::FieldBudget::FieldBudget(ScriptSystem& scripts, double seconds)
+	: m_scripts(scripts), m_outer(scripts.m_budgeted)
+{
+	// one inside another keeps the outer one's end
+	if (!m_outer)
+	{
+		m_scripts.m_budgeted = true;
+		m_scripts.m_budgetEnd = std::chrono::steady_clock::now()
+			+ std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+	}
+}
+
+ScriptSystem::FieldBudget::~FieldBudget()
+{
+	if (!m_outer)
+		m_scripts.m_budgeted = false;
+}
+
 bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
 {
 	out.clear();
@@ -792,13 +815,26 @@ bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
 	const size_t count = std::min(order.size(), kMaxProperties);
 	std::partial_sort(order.begin(), order.begin() + (std::ptrdiff_t)count, order.end());
 
+	// one second for every field together: a metamethod that loops costs
+	// what is left of it, and the fields past it are not described
+	const auto budgetEnd = m_budgeted ? m_budgetEnd : std::chrono::steady_clock::now() + std::chrono::seconds(1);
 	for (size_t i = 0; i < count; ++i)
 	{
 		ValueField field;
 		field.name = order[i].name;
 		lua_rawgeti(L, keys, order[i].index);
 		lua_rawget(L, tbl);
-		const DeadlineScope deadline(L, 1.0);
+		const double left = std::chrono::duration<double>(budgetEnd - std::chrono::steady_clock::now()).count();
+		// past the budget a value with no metatable is still described: no
+		// Luau runs for it
+		if (left <= 0.0 && lua_getmetatable(L, -1))
+		{
+			field.value.error = "not described: out of time";
+			lua_settop(L, keys);
+			out.push_back(std::move(field));
+			continue;
+		}
+		const DeadlineScope deadline(L, std::max(left, 0.0));
 		try
 		{
 			describeTop(L, field.value, keep, m_kept);

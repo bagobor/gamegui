@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <map>
@@ -13,6 +14,7 @@ struct lua_State;
 namespace gui
 {
 	struct  ScriptObjectBase;
+	class WindowBase;
 	struct filesystem;
 	typedef std::shared_ptr<filesystem> filesystem_ptr;
 
@@ -45,8 +47,10 @@ namespace gui
 		/// else 0.
 		int ref = 0;
 		/// The window's path, as System::find takes it, when the value is a
-		/// window; else empty.
+		/// window; else empty. For display: siblings may share a path.
 		std::string windowPath;
+		/// The window itself, when the value is one.
+		std::weak_ptr<WindowBase> window;
 	};
 
 	/// One field of a kept table (ScriptSystem::fields): its key as text,
@@ -127,6 +131,26 @@ namespace gui
 		/// How many values are kept.
 		size_t keptValues() const { return m_kept.size(); }
 
+		/// Counts the resets: a kept value's ref means another value, or
+		/// none, after one.
+		unsigned generation() const { return m_generation; }
+
+		/// While one lives, every fields() call shares its budget of
+		/// seconds, in place of a second each: one request that lists
+		/// many tables stays short.
+		class FieldBudget
+		{
+		public:
+			FieldBudget(ScriptSystem& scripts, double seconds);
+			~FieldBudget();
+			FieldBudget(const FieldBudget&) = delete;
+			FieldBudget& operator=(const FieldBudget&) = delete;
+
+		private:
+			ScriptSystem& m_scripts;
+			const bool m_outer;
+		};
+
 		/// Where the global print sends its line, the arguments as tostring
 		/// makes them, joined by tabs; it writes the line to stdout too, as
 		/// Luau's own print does (see setPrintEcho). Null for stdout alone,
@@ -155,6 +179,10 @@ namespace gui
 		bool m_printEcho = true;
 		// the refs Evaluate and fields kept, not released yet
 		std::set<int> m_kept;
+		unsigned m_generation = 0;
+		/// the end of the FieldBudget that lives, if one does
+		bool m_budgeted = false;
+		std::chrono::steady_clock::time_point m_budgetEnd;
 		// the global print, in a state of our own: what calls m_print
 		static int print(lua_State* L);
 		void installPrint();

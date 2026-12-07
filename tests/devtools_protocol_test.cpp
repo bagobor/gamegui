@@ -2459,6 +2459,41 @@ namespace
 
 	// Runtime.evaluate with an objectGroup hands out tables and windows as
 	// objects the Console expands (Runtime.getProperties), until released.
+	// Review fixes: one expand shares one budget, a window is itself (the
+	// root has no path), and ids from before a script reset are gone.
+	void test_console_objects_review()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		const int c = f.devtools.openLoopback();
+		f.call(c, "Runtime.enable");
+		auto eval = [&](const char* source) {
+			return f.call(c, "Runtime.evaluate", { { "expression", source }, { "objectGroup", "console" } });
+		};
+
+		json reply = eval("local p = newproxy(true) getmetatable(p).__tostring = function() while true do end end "
+						  "local t = {} for i = 1, 4 do t[i] = {p} end return t");
+		const std::string loops = textAt(reply, "/result/result/objectId");
+		const auto started = std::chrono::steady_clock::now();
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", loops } });
+		const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+		CHECK(at(reply, "/result/result").size() == 4 && took < 2.5, "objects: four nested previews share one budget");
+
+		const int rootId = f.devtools.automation().nodeId(f.system.getRootWindow());
+		reply = eval("gui:getRootWindow()");
+		CHECK(textAt(reply, "/result/result/objectId") == "node:" + std::to_string(rootId), "objects: the root window is its node");
+
+		reply = eval("{a = 1}");
+		const std::string before = textAt(reply, "/result/result/objectId");
+		f.system.reset(false, true);
+		// enough new values that one takes the old one's registry number
+		for (int i = 0; i < 64; ++i)
+			eval("{z = 9}");
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", before } });
+		CHECK(isError(reply, -32000), "objects: an id from before the scripts reset is gone");
+	}
+
 	void test_console_remote_objects()
 	{
 		Fixture f;
@@ -3057,6 +3092,32 @@ namespace
 			frames[1](true, pixels, 4, 4);
 			CHECK(true, "screencast: closed mid-encode, and the fixture goes with one in flight");
 		}
+		{
+			// a capture the host drops, and a stop and start with the last
+			// frame never acknowledged: the screencast goes on
+			Fixture f;
+			if (!f.load("automation/tree.xml"))
+				return;
+			std::vector<gui::Automation::FramePixels> frames;
+			f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
+			const int c = f.devtools.openLoopback();
+			f.call(c, "Page.startScreencast");
+			f.devtools.update();
+			if (!CHECK(frames.size() == 1, "screencast: asked"))
+				return;
+			frames.clear();
+			changeFrame(f);
+			f.devtools.update();
+			if (!CHECK(frames.size() == 1, "screencast: the host dropped the capture: asked again"))
+				return;
+			frames[0](true, pixels, 4, 4);
+			CHECK(!waitFor(f, c, "Page.screencastFrame").is_null(), "screencast: the frame after the drop");
+			f.call(c, "Page.stopScreencast");
+			f.call(c, "Page.startScreencast");
+			changeFrame(f);
+			f.devtools.update();
+			CHECK(frames.size() == 2, "screencast: stopped unacknowledged and started again: asked again");
+		}
 	}
 
 	// A frame of width x height whose pixel (x, y) is (x, y, 100, 255).
@@ -3479,6 +3540,7 @@ int main(int argc, char** argv)
 	test_log_entry_added_levels();
 	test_css_force_pseudo_state();
 	test_console_remote_objects();
+	test_console_objects_review();
 	test_screencast();
 	test_console_replays_earlier_lines();
 	test_input_mouse_click();

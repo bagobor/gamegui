@@ -209,6 +209,13 @@ namespace
 			s.screencast = true;
 			s.frameSent = false;
 			s.framesSkipped = 0;
+			// a frame never acknowledged, or a capture still out, holds
+			// nothing up now: a capture answered later is not used
+			if (!s.encoding.valid())
+			{
+				s.frameInFlight = false;
+				++s.screencastAsk;
+			}
 		}
 		return json::object();
 	}
@@ -235,20 +242,61 @@ namespace
 		return duration_cast<duration<double>>(system_clock::now().time_since_epoch()).count();
 	}
 
+	// A screencast capture the host was asked for. If the host lets go of
+	// it unanswered (Automation allows that), the session may ask again.
+	class PendingFrame
+	{
+	public:
+		PendingFrame(Core& core, int conn, int ask)
+			: m_core(core)
+			, m_alive(core.lifetime())
+			, m_conn(conn)
+			, m_ask(ask)
+		{
+		}
+
+		~PendingFrame()
+		{
+			if (Session* s = waiting())
+				s->frameInFlight = false;
+		}
+
+		PendingFrame(const PendingFrame&) = delete;
+		PendingFrame& operator=(const PendingFrame&) = delete;
+
+		/// The session still waiting for this capture, the first time it is
+		/// asked; null after, or once the session or the DevTools went.
+		Session* waiting()
+		{
+			if (m_answered || m_alive.expired())
+				return nullptr;
+			m_answered = true;
+			Session* s = m_core.findSession(m_conn);
+			if (!s || !s->frameInFlight || s->encoding.valid() || s->screencastAsk != m_ask)
+				return nullptr;
+			return s;
+		}
+
+		Core& core() { return m_core; }
+
+	private:
+		Core& m_core;
+		const std::weak_ptr<void> m_alive;
+		const int m_conn;
+		const int m_ask;
+		bool m_answered = false;
+	};
+
 	// Asks the host for the session's next frame; false if it cannot.
 	bool askForFrame(Core& core, Session& s)
 	{
 		s.frameInFlight = true;
 		s.framesSkipped = 0;
-		const int conn = s.conn;
-		const std::weak_ptr<void> alive = core.lifetime();
-		Core* at = &core;
+		const auto pending = std::make_shared<PendingFrame>(core, s.conn, ++s.screencastAsk);
 		return core.automation().captureFrame(
-			[alive, at, conn](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
-				if (alive.expired())
-					return;
-				Session* session = at->findSession(conn);
-				if (!session || !session->frameInFlight || session->encoding.valid())
+			[pending](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
+				Session* session = pending->waiting();
+				if (!session)
 					return;
 				if (!ok || !session->screencast || width <= 0 || height <= 0 ||
 					rgba.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4u)
@@ -256,19 +304,29 @@ namespace
 					session->frameInFlight = false;
 					return;
 				}
-				session->sentVersion = at->system().frameVersion();
-				session->frameSent = true;
-				const auto size = at->system().getRenderer().getSize();
-				session->encodingMetadata = { { "offsetTop", 0 }, { "pageScaleFactor", 1 }, { "deviceWidth", size.width },
-					{ "deviceHeight", size.height }, { "scrollOffsetX", 0 }, { "scrollOffsetY", 0 }, { "timestamp", secondsSinceEpoch() } };
+				Core& at = pending->core();
+				const auto size = at.system().getRenderer().getSize();
 				const int maxWidth = session->screencastMaxWidth;
 				const int maxHeight = session->screencastMaxHeight;
-				session->encoding = std::async(std::launch::async, [rgba, width, height, maxWidth, maxHeight] {
-					int w = 0;
-					int h = 0;
-					const std::vector<unsigned char> scaled = downscaleRgba(rgba.data(), width, height, maxWidth, maxHeight, w, h);
-					return base64Encode(encodePng(scaled.data(), w, h, static_cast<size_t>(w) * 4u));
-				});
+				try
+				{
+					session->encoding = std::async(std::launch::async, [rgba, width, height, maxWidth, maxHeight] {
+						int w = 0;
+						int h = 0;
+						const std::vector<unsigned char> scaled = downscaleRgba(rgba.data(), width, height, maxWidth, maxHeight, w, h);
+						return base64Encode(encodePng(scaled.data(), w, h, static_cast<size_t>(w) * 4u));
+					});
+				}
+				catch (...)
+				{
+					// no thread for it: this frame is skipped
+					session->frameInFlight = false;
+					return;
+				}
+				session->sentVersion = at.system().frameVersion();
+				session->frameSent = true;
+				session->encodingMetadata = { { "offsetTop", 0 }, { "pageScaleFactor", 1 }, { "deviceWidth", size.width },
+					{ "deviceHeight", size.height }, { "scrollOffsetX", 0 }, { "scrollOffsetY", 0 }, { "timestamp", secondsSinceEpoch() } };
 			},
 			true);
 	}

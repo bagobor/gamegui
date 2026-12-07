@@ -311,6 +311,17 @@ namespace
 			check(f[0].name == "bad" && !f[0].value.ok && !f[0].value.error.empty() && f[1].name == "ok" && f[1].value.text == "1",
 				"the looping field is an error, the other intact");
 		scripts.releaseValue(loop.ref);
+
+		// many looping fields share one budget: the expand stays short, and
+		// the fields past it say so
+		const auto manyStart = std::chrono::steady_clock::now();
+		const gui::EvalResult many = scripts.Evaluate("local p = newproxy(true) getmetatable(p).__tostring = function() while true do end end "
+			"local t = {} for i = 1, 5 do t[i] = p end return t", "loops", 5.0, true);
+		const bool manyListed = scripts.fields(many.ref, f, false);
+		const double manyTook = std::chrono::duration<double>(std::chrono::steady_clock::now() - manyStart).count();
+		if (check(manyListed && f.size() == 5 && manyTook < 2.5, "five looping fields take one budget, not five"))
+			check(!f[4].value.ok && f[4].value.error.find("out of time") != std::string::npos, "a field past the budget is not described");
+		scripts.releaseValue(many.ref);
 		check(scripts.keptValues() == before, "nothing left kept");
 		return failures;
 	}

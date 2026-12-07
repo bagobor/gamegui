@@ -131,6 +131,29 @@ namespace
 		return json::object();
 	}
 
+	// The refs the session holds died with the scripts' last reset: they
+	// are forgotten, not released.
+	void syncObjects(Command& cmd)
+	{
+		const unsigned generation = cmd.core.system().getScriptSystem().generation();
+		if (cmd.session.objectGeneration != generation)
+		{
+			cmd.session.objectGroupOf.clear();
+			cmd.session.objectGeneration = generation;
+		}
+	}
+
+	// "lua:<generation>:<ref>": the ref, or 0 when the id is from before a
+	// reset or not one.
+	int luaRef(Command& cmd, const std::string& id)
+	{
+		char* end = nullptr;
+		const unsigned long generation = std::strtoul(id.c_str() + 4, &end, 10);
+		if (!end || *end != ':' || generation != cmd.core.system().getScriptSystem().generation())
+			return 0;
+		return std::atoi(end + 1);
+	}
+
 	// Holds value's ref for session in group: its objectId. A window is
 	// its node and holds nothing; past kMaxObjects the value goes.
 	std::string holdObject(Command& cmd, EvalResult& value, const std::string& group)
@@ -144,21 +167,19 @@ namespace
 			value.ref = 0;
 			return std::string();
 		}
+		syncObjects(cmd);
 		cmd.session.objectGroupOf[value.ref] = group;
-		return "lua:" + std::to_string(value.ref);
+		return "lua:" + std::to_string(scripts.generation()) + ":" + std::to_string(value.ref);
 	}
 
 	// value's RemoteObject, with an objectId (and for a table a preview)
 	// when it is held or is a window.
 	json objectFor(Command& cmd, EvalResult& value, const std::string& group)
 	{
-		if (!value.windowPath.empty())
+		if (const std::shared_ptr<WindowBase> wnd = value.window.lock())
 		{
-			if (WindowBase* wnd = cmd.core.system().find(value.windowPath))
-			{
-				holdObject(cmd, value, group);
-				return windowObject(cmd.core, *wnd);
-			}
+			holdObject(cmd, value, group);
+			return windowObject(cmd.core, *wnd);
 		}
 		json object = remoteObject(value);
 		const std::string id = holdObject(cmd, value, group);
@@ -208,7 +229,9 @@ namespace
 			return { { "result", list } };
 		if (id.compare(0, 4, "lua:") == 0)
 		{
-			const int ref = std::atoi(id.c_str() + 4);
+			syncObjects(cmd);
+			const ScriptSystem::FieldBudget budget(cmd.core.system().getScriptSystem(), 1.0);
+			const int ref = luaRef(cmd, id);
 			const auto held = cmd.session.objectGroupOf.find(ref);
 			std::vector<ValueField> fields;
 			if (held == cmd.session.objectGroupOf.end() || !cmd.core.system().getScriptSystem().fields(ref, fields, true))
@@ -249,8 +272,9 @@ namespace
 		const std::string id = cmd.string("objectId");
 		if (id.compare(0, 4, "lua:") == 0)
 		{
-			const int ref = std::atoi(id.c_str() + 4);
-			if (cmd.session.objectGroupOf.erase(ref))
+			syncObjects(cmd);
+			const int ref = luaRef(cmd, id);
+			if (ref && cmd.session.objectGroupOf.erase(ref))
 				cmd.core.system().getScriptSystem().releaseValue(ref);
 		}
 		return json::object();
@@ -261,6 +285,7 @@ namespace
 	{
 		const std::string group = cmd.string("objectGroup", std::string());
 		ScriptSystem& scripts = cmd.core.system().getScriptSystem();
+		syncObjects(cmd);
 		for (auto it = cmd.session.objectGroupOf.begin(); it != cmd.session.objectGroupOf.end();)
 		{
 			if (it->second == group)
@@ -294,7 +319,8 @@ namespace
 		// window comes back as an object to expand
 		const std::string group = cmd.has("objectGroup") ? cmd.string("objectGroup") : std::string();
 		const bool keep = !group.empty() && !cmd.boolean("returnByValue", false);
-		EvalResult value = cmd.core.system().getScriptSystem().Evaluate(expression, "console", 5.0, keep);
+		ScriptSystem& scripts = cmd.core.system().getScriptSystem();
+		EvalResult value = scripts.Evaluate(expression, "console", 5.0, keep);
 		if (!value.ok)
 		{
 			const std::string error = jsonSafe(value.error);
@@ -303,6 +329,7 @@ namespace
 				{ "exceptionDetails", exceptionDetails(cmd.session, error) },
 			};
 		}
+		const ScriptSystem::FieldBudget budget(scripts, 1.0);
 		return { { "result", keep ? objectFor(cmd, value, group) : remoteObject(value) } };
 	}
 
@@ -335,8 +362,10 @@ void Core::printed(const std::string& text)
 void objectsClosed(Core& core, Session& session)
 {
 	ScriptSystem& scripts = core.system().getScriptSystem();
-	for (const auto& held : session.objectGroupOf)
-		scripts.releaseValue(held.first);
+	// refs from before the scripts' last reset died with them
+	if (session.objectGeneration == scripts.generation())
+		for (const auto& held : session.objectGroupOf)
+			scripts.releaseValue(held.first);
 	session.objectGroupOf.clear();
 }
 

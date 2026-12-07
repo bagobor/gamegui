@@ -119,6 +119,9 @@ namespace gui::devtools
 		/// kMaxObjects: past them a value goes out with no objectId.
 		static constexpr size_t kMaxObjects = 10000;
 		std::map<int, std::string> objectGroupOf;
+		/// the ScriptSystem::generation the refs above belong to: after a
+		/// reset they name nothing of this connection's
+		unsigned objectGeneration = 0;
 
 		// Page.startScreencast (domain_page.cpp)
 
@@ -136,6 +139,9 @@ namespace gui::devtools
 		/// it got a frame, and the System::frameVersion of the last
 		bool frameSent = false;
 		uint64_t sentVersion = 0;
+		/// counts the captures asked for: an answer to an older one is not
+		/// the frame waited for
+		int screencastAsk = 0;
 		/// the sessionId of the last frame sent
 		int screencastFrameId = 0;
 		/// the frame being encoded off the main thread, and its metadata;
