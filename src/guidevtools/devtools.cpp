@@ -105,6 +105,7 @@ bool Core::start(std::string& error)
 	WebSocketServer::Options serverOptions;
 	serverOptions.port = m_options.port;
 	serverOptions.token = m_options.token;
+	serverOptions.allowHostedFrontend = m_options.allowHostedFrontend;
 	serverOptions.httpGet = [this](const std::string& path) { return httpGet(path); };
 	m_serverRunning = m_server.start(serverOptions, error);
 	return m_serverRunning;

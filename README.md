@@ -449,6 +449,7 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 | `--pixel-scale <s>` | With `--headless`: pixels per GUI unit (default 1; a window takes the display's) |
 | `--devtools [port]` | Serve [DevTools](#devtools) on 127.0.0.1 (default port 9223, 0 for any free one) and print its address; a client can end the run, as closing the window does |
 | `--devtools-token <t>` | With `--devtools`: clients must name the token in the URL (letters, digits and `-`, `.`, `_`, `~`) |
+| `--devtools-hosted` | With `--devtools`: let the frontend Google hosts (`chrome-devtools-frontend.appspot.com`) connect |
 
 `bin/data/guitest/controls.script` drives every control of the gallery and checks the result:
 

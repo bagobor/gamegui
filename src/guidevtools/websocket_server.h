@@ -98,6 +98,10 @@ namespace gui::devtools
 			std::function<std::string(const std::string& path)> httpGet;
 			/// how long a new connection has for its request head
 			int headTimeoutMs = kHeadTimeoutMs;
+			/// accept the Origin https://chrome-devtools-frontend.appspot.com,
+			/// the frontend Google hosts: off by default, as any page of that
+			/// site could then reach the server
+			bool allowHostedFrontend = false;
 		};
 
 		/// What happened on a WebSocket connection. Every Opened is followed

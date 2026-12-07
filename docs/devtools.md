@@ -135,10 +135,13 @@ Chrome can also find the target. In `chrome://inspect`, turn on "Discover networ
 `DevToolsOptions::title` (`guitest` for the sample). Discovery reads `/json/list` with no token, so
 with a token set, paste the `devtools://` URL instead.
 
-Google's hosted copy of the frontend works too, with the same `ws=` query:
+Google's hosted copy of the frontend, which `chrome://inspect` opens for "inspect fallback", gets
+403 unless the host allows it: guitest's `--devtools-hosted`, `DevToolsOptions::allowHostedFrontend`.
+Chrome does the same and wants `--remote-allow-origins` for it, since any page of that site could
+then reach the server. Without it the hosted Console shows nothing and runs nothing, with no error.
+With it, open
 `https://chrome-devtools-frontend.appspot.com/serve_rev/@<revision>/inspector.html?ws=127.0.0.1:9223/0`.
-`chrome://inspect` opens it for "inspect fallback". Chrome asks once whether that site may reach
-devices on your local network: allow it, or the Console stays empty and runs nothing.
+Chrome asks once whether that site may reach devices on your local network: allow it.
 
 Luau typed in the Console runs in the shared script environment with a layout script's rights:
 it sees every global and binding, and changes nothing the sandbox locks. The Console runs a line
@@ -163,9 +166,9 @@ and send any input.
   to the same port number there: the Host check below names the port.
 - A request must name the server in its `Host` header: `localhost:<port>`, `127.0.0.1:<port>` or
   `[::1]:<port>`. Any other gets 403, so a site that points its DNS name at 127.0.0.1 reads nothing.
-- A request with an `Origin` header gets 403 unless the origin is `devtools://devtools`, starts
-  with `chrome-devtools://`, or is `https://chrome-devtools-frontend.appspot.com`, the frontend
-  Google hosts. Test clients send no Origin, and `chrome://inspect` sends none or an
+- A request with an `Origin` header gets 403 unless the origin is `devtools://devtools` or starts
+  with `chrome-devtools://`. `https://chrome-devtools-frontend.appspot.com`, the frontend Google
+  hosts, passes only with `allowHostedFrontend` (`--devtools-hosted`); set a token with it. Test clients send no Origin, and `chrome://inspect` sends none or an
   empty one. A web page open in your browser can neither connect nor read `/json`.
 - With a token (`--devtools-token`, `DevToolsOptions::token`: letters, digits, `-`, `.`, `_` and
   `~`), every route carries it: `ws://127.0.0.1:<port>/<token>/0`, `/<token>/json/list` and
