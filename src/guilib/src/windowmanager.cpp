@@ -372,6 +372,9 @@ FontPtr WindowManager::createFont(const std::string& filename, bool bold, bool i
 		if (!emoji.empty() && emoji != "system")
 			emoji = "font\\" + emoji;
 
+		// fonts for the characters this one lacks, see FreeTypeFont
+		const std::string fallback = fontnode["Fallback"].value();
+
 		// A bold or italic face: the file the font names for it, or the
 		// nearest one it names with the rest made by the font (a Bold
 		// file slanted, an Italic file thickened, the plain file both).
@@ -403,12 +406,15 @@ FontPtr WindowManager::createFont(const std::string& filename, bool bold, bool i
 		{
 			try
 			{
-				retval = m_system.getRenderer().createFont(fontname, "font\\" + (named.empty() ? fontfile : named), fontsize, emoji, style);
+				retval = m_system.getRenderer().createFont(fontname, "font\\" + (named.empty() ? fontfile : named), fontsize, emoji, style, fallback);
 				// "system" may find no font and say nothing: a file that was
 				// named and cannot be read is a mistake in the data
 				if (retval && !emoji.empty() && emoji != "system" && !retval->hasEmojiFont())
 					m_system.logEvent(log::warning, "The font " + fontname + " draws its emoji itself: the emoji font "
 						+ emoji + " could not be read.");
+				if (retval)
+					for (const std::string& unread : retval->unreadFallbacks())
+						m_system.logEvent(log::warning, "The font " + fontname + " cannot read the fallback font " + unread + ".");
 			}
 			catch(std::exception& e)
 			{

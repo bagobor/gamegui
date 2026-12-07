@@ -32,16 +32,42 @@ namespace
 // A handle to the FreeType library
 static FT_Library ft_lib;
 
+namespace
+{
+    // Copies a rendered FreeType bitmap into an A8 buffer of the same width.
+    void copyBitmap (const FT_Bitmap& bitmap, uint8_t* out)
+    {
+        for (unsigned int i = 0; i < bitmap.rows; ++i)
+        {
+            const unsigned char* src = bitmap.buffer + (ptrdiff_t)i * bitmap.pitch;
+            uint8_t* dst = out + (size_t)i * bitmap.width;
+            switch (bitmap.pixel_mode)
+            {
+            case FT_PIXEL_MODE_GRAY:
+                memcpy (dst, src, bitmap.width);
+                break;
+            case FT_PIXEL_MODE_MONO:
+                for (unsigned int j = 0; j < bitmap.width; ++j)
+                    dst [j] = (src [j / 8] & (0x80 >> (j & 7))) ? 0xFF : 0x00;
+                break;
+            default:
+                throw std::runtime_error("Font::drawGlyphToBuffer - The glyph could not be drawn because the pixel mode is unsupported.");
+            }
+        }
+    }
+}
+
 namespace gui
 {
 
 FreeTypeFont::FreeTypeFont (const std::string& name, const std::string& filename, unsigned int size, Renderer& r,
-        const std::string& emoji, unsigned int style) :
+        const std::string& emoji, unsigned int style, const std::string& fallback) :
     Font (name, filename, size, r),
     m_style (style),
     m_antiAliased (true),
     m_fontFace (nullptr),
-    m_emoji (emoji)
+    m_emoji (emoji),
+    m_fallbackList (fallback)
 	//,m_fontData(0),
 	//m_fontSize(0)
 {
@@ -67,19 +93,68 @@ void FreeTypeFont::rasterize (uint32_t start_glyph, uint32_t end_glyph)
     rasterizeGlyphs (glyphs, false);
 }
 
+void FreeTypeFont::uploadShelf (ShelfAtlas& atlas, Texture::PixelFormat format, bool& changed)
+{
+    if (changed)
+        m_render.updateTexture (atlas.texture, atlas.pixels.data (), atlas.pixels.size (), atlas.size, atlas.size, format);
+    changed = false;
+}
+
+const Image* FreeTypeFont::addToShelf (ShelfAtlas& atlas, const uint8_t* pixels, unsigned int w, unsigned int h,
+    Texture::PixelFormat format, const std::string& name, bool& changed)
+{
+    const unsigned int max_size = std::max (64u, m_render.getMaxTextureSize ());
+    const unsigned int pad = INTER_GLYPH_PAD_SPACE;
+    const size_t texel = format == Texture::PF_A8 ? 1 : 4;
+    if (w + 2 * pad > max_size || h + 2 * pad > max_size)
+        return nullptr;
+
+    // its place on the current shelf, the next shelf, or a new atlas
+    if (atlas.images && atlas.x + w + pad > atlas.size)
+    {
+        atlas.x = pad;
+        atlas.y = atlas.shelf;
+    }
+    if (!atlas.images || atlas.y + h + pad > atlas.size || w + 2 * pad > atlas.size)
+    {
+        uploadShelf (atlas, format, changed);
+        // room for some sixty glyphs of this size
+        unsigned int size = 256;
+        while (size < max_size && size < 8 * (std::max (w, h) + pad))
+            size *= 2;
+        size = std::min (size, max_size);
+        atlas = ShelfAtlas ();
+        atlas.size = size;
+        atlas.texture = m_render.createTexture (size, size, format);
+        atlas.images = new Imageset (format == Texture::PF_A8 ? "glyphfallbackset" : "glyphcolourset");
+        atlas.ordinal = atlas.images->AppendTexture (atlas.texture);
+        m_glyphImages.push_back (atlas.images);
+        atlas.pixels.assign ((size_t)size * size * texel, 0);
+        atlas.x = atlas.y = atlas.shelf = pad;
+    }
+
+    for (unsigned int row = 0; row < h; ++row)
+        memcpy (&atlas.pixels [((size_t)(atlas.y + row) * atlas.size + atlas.x) * texel],
+            pixels + (size_t)row * w * texel, (size_t)w * texel);
+    changed = true;
+
+    const Rect src ((float)atlas.x, (float)atlas.y, (float)(atlas.x + w), (float)(atlas.y + h));
+    SubImage info;
+    info.m_ordinal = atlas.ordinal;
+    info.m_src = src;
+    Image::SubImages data;
+    data.push_back (info);
+    atlas.images->DefineImage (name, src.getSize (), data);
+
+    atlas.x += w + pad;
+    atlas.shelf = std::max (atlas.shelf, atlas.y + h + pad);
+    return atlas.images->GetImage (name);
+}
+
 void FreeTypeFont::rasterizeEmoji (const std::vector<uint32_t>& glyphs)
 {
     const float to_units = 1.0f / m_pixelScale;
-    EmojiAtlas& atlas = m_emojiAtlas;
     bool changed = false;
-    auto upload = [&] ()
-    {
-        if (changed)
-            m_render.updateTexture (atlas.texture, atlas.pixels.data (), atlas.pixels.size (), atlas.size, atlas.size, Texture::PF_RGBA8888);
-        changed = false;
-    };
-    const unsigned int max_size = std::max (64u, m_render.getMaxTextureSize ());
-
     for (uint32_t index : glyphs)
     {
         if (index < m_emojiBase || index >= m_glyphs.size ())
@@ -88,59 +163,142 @@ void FreeTypeFont::rasterizeEmoji (const std::vector<uint32_t>& glyphs)
         if (!m_shaper.drawEmojiGlyph (index - m_emojiBase, m_emojiPixels, picture))
             continue;
         const unsigned int w = (unsigned int)picture.width, h = (unsigned int)picture.height;
-        const unsigned int pad = INTER_GLYPH_PAD_SPACE;
-        if (w + 2 * pad > max_size || h + 2 * pad > max_size)
+        const Image* image = addToShelf (m_emojiAtlas, picture.rgba.data (), w, h, Texture::PF_RGBA8888,
+            std::to_string (index), changed);
+        if (!image)
             continue;
-
-        // its place on the current shelf, the next shelf, or a new atlas
-        if (atlas.images && atlas.x + w + pad > atlas.size)
-        {
-            atlas.x = pad;
-            atlas.y = atlas.shelf;
-        }
-        if (!atlas.images || atlas.y + h + pad > atlas.size || w + 2 * pad > atlas.size)
-        {
-            upload ();
-            // room for some sixty glyphs of this size
-            unsigned int size = 256;
-            while (size < max_size && size < 8 * (std::max (w, h) + pad))
-                size *= 2;
-            size = std::min (size, max_size);
-            atlas = EmojiAtlas ();
-            atlas.size = size;
-            atlas.texture = m_render.createTexture (size, size, Texture::PF_RGBA8888);
-            atlas.images = new Imageset ("glyphcolourset");
-            atlas.ordinal = atlas.images->AppendTexture (atlas.texture);
-            m_glyphImages.push_back (atlas.images);
-            atlas.pixels.assign ((size_t)size * size * 4, 0);
-            atlas.x = atlas.y = atlas.shelf = pad;
-        }
-
-        for (unsigned int row = 0; row < h; ++row)
-            memcpy (&atlas.pixels [((size_t)(atlas.y + row) * atlas.size + atlas.x) * 4],
-                &picture.rgba [(size_t)row * w * 4], (size_t)w * 4);
-        changed = true;
-
-        const Rect src ((float)atlas.x, (float)atlas.y, (float)(atlas.x + w), (float)(atlas.y + h));
-        SubImage info;
-        info.m_ordinal = atlas.ordinal;
-        info.m_src = src;
-        Image::SubImages data;
-        data.push_back (info);
-        const std::string name = std::to_string (index);
-        atlas.images->DefineImage (name, src.getSize (), data);
 
         FontGlyph& glyph = m_glyphs [index];
         glyph.setOffsetX (picture.left * to_units);
         glyph.setOffsetY (picture.top * to_units);
-        glyph.setImage (atlas.images->GetImage (name));
+        glyph.setImage (image);
         glyph.SetSize (w * to_units, h * to_units);
         glyph.setColoured (picture.coloured);
-
-        atlas.x += w + pad;
-        atlas.shelf = std::max (atlas.shelf, atlas.y + h + pad);
     }
-    upload ();
+    uploadShelf (m_emojiAtlas, Texture::PF_RGBA8888, changed);
+}
+
+void FreeTypeFont::rasterizeFallback (const std::vector<uint32_t>& glyphs)
+{
+    const float to_units = 1.0f / m_pixelScale;
+    bool changed = false;
+    for (uint32_t index : glyphs)
+    {
+        FontGlyph* glyph = findGlyph (index);
+        if (!glyph || !renderGlyph (index, false))
+            continue;
+        const FT_GlyphSlot slot = faceOf (index)->glyph;
+        const unsigned int w = slot->bitmap.width, h = slot->bitmap.rows;
+        std::vector<uint8_t> pixels ((size_t)w * h);
+        if (!pixels.empty ())
+            copyBitmap (slot->bitmap, pixels.data ());
+        const Image* image = addToShelf (m_fallbackAtlas, pixels.data (), w, h, Texture::PF_A8,
+            std::to_string (index), changed);
+        if (!image)
+            continue;
+
+        glyph->setOffsetX (slot->metrics.horiBearingX * float(FT_POS_COEF) * to_units);
+        glyph->setOffsetY (-slot->metrics.horiBearingY * float(FT_POS_COEF) * to_units);
+        glyph->setAdvance (slot->metrics.horiAdvance * float(FT_POS_COEF) * to_units);
+        glyph->setImage (image);
+        glyph->SetSize (w * to_units, h * to_units);
+    }
+    uploadShelf (m_fallbackAtlas, Texture::PF_A8, changed);
+}
+
+FT_Face FreeTypeFont::faceOf (uint32_t glyph_index) const
+{
+    const uint32_t font = glyph_index / TextShaper::FallbackBase;
+    if (!font)
+        return m_fontFace;
+    return font <= m_fallbackFaces.size () ? m_fallbackFaces [font - 1].face : nullptr;
+}
+
+bool FreeTypeFont::addFallback (const data_ptr& data, const std::string& file)
+{
+    FT_Face face = nullptr;
+    const FT_Error error = data
+        ? FT_New_Memory_Face (ft_lib, (const FT_Byte*)data->ptr, static_cast<FT_Long>(data->size), 0, &face)
+        : FT_New_Face (ft_lib, file.c_str (), 0, &face);
+    if (error)
+        return false;
+    const uint32_t base = ((uint32_t)m_fallbackFaces.size () + 1) * TextShaper::FallbackBase;
+    // glyph indices have room for 255 fonts
+    if (m_fallbackFaces.size () >= 255 || !face->charmap || !setFaceSize (face)
+        || !m_shaper.addFallbackFont (data ? data->ptr : nullptr, data ? data->size : 0,
+            data ? nullptr : file.c_str (), base))
+    {
+        FT_Done_Face (face);
+        return false;
+    }
+    m_fallbackFaces.push_back (FallbackFace{ face, data });
+    return true;
+}
+
+// The Fallback list: font files of the GUI's, and "system", in the order a
+// character is looked for in them.
+void FreeTypeFont::addFallbackFonts ()
+{
+    bool system = false;
+    m_unreadFallbacks.clear ();
+    size_t start = 0;
+    while (start < m_fallbackList.size ())
+    {
+        size_t end = m_fallbackList.find (',', start);
+        if (end == std::string::npos)
+            end = m_fallbackList.size ();
+        std::string name = m_fallbackList.substr (start, end - start);
+        start = end + 1;
+        name.erase (0, name.find_first_not_of (" \t"));
+        name.erase (name.find_last_not_of (" \t") + 1);
+        if (name.empty ())
+            continue;
+        // the system's fonts are looked at after every file named
+        if (name == "system")
+        {
+            system = true;
+            continue;
+        }
+        const data_ptr data = m_render.filesystem ()->load_binary ("font\\" + name);
+        if (!data || !addFallback (data, name))
+            m_unreadFallbacks.push_back (name);
+    }
+    // they are large: mapped when a text first needs one
+    if (system)
+    {
+        for (const std::string& file : systemFallbackFonts ())
+            m_systemFonts.push_back (SystemFont{ file, nullptr });
+        m_shaper.setFallbackLoader ([this] (uint32_t codepoint) { addSystemFallbacks (codepoint); });
+    }
+}
+
+// The fonts are added in the list's order, which is the order they are asked
+// in: so every one before the first that has the character is added with it.
+void FreeTypeFont::addSystemFallbacks (uint32_t codepoint)
+{
+    if (m_nowhere.count (codepoint))
+        return;
+    size_t needed = 0;
+    for (size_t i = 0; i < m_systemFonts.size () && !needed; ++i)
+    {
+        SystemFont& font = m_systemFonts [i];
+        if (!font.probe && FT_New_Face (ft_lib, font.file.c_str (), 0, &font.probe) != 0)
+            font.probe = nullptr;
+        if (font.probe && FT_Get_Char_Index (font.probe, codepoint))
+            needed = i + 1;
+    }
+    if (!needed)
+    {
+        m_nowhere.insert (codepoint);
+        return;
+    }
+    for (size_t i = 0; i < needed; ++i)
+    {
+        if (m_systemFonts [i].probe)
+            FT_Done_Face (m_systemFonts [i].probe);
+        addFallback (data_ptr (), m_systemFonts [i].file);
+    }
+    m_systemFonts.erase (m_systemFonts.begin (), m_systemFonts.begin () + (std::ptrdiff_t)needed);
 }
 
 void FreeTypeFont::rasterizeDistanceFields (const std::vector<uint32_t>& glyphs)
@@ -165,16 +323,20 @@ static FT_Int32 glyphLoadFlags (bool antialiased)
 bool FreeTypeFont::renderGlyph (uint32_t glyph_index, bool field)
 {
     const FT_Int32 target = glyphLoadFlags (m_antiAliased);
+    const FT_Face face = faceOf (glyph_index);
+    if (!face)
+        return false;
+    glyph_index %= TextShaper::FallbackBase;
     if (m_style != FontPlain)
     {
         // A bold or a slant the file does not have: the outline is slanted
         // by FreeType's 12 degrees and thickened by a 24th of an em before
         // it is drawn, image and field alike. The shaper spaces the
         // characters of a bold by as much (updateFont).
-        const FT_Int32 outlines = (m_fontFace->face_flags & FT_FACE_FLAG_SCALABLE) ? FT_LOAD_NO_BITMAP : 0;
-        if (FT_Load_Glyph (m_fontFace, glyph_index, FT_LOAD_DEFAULT | target | outlines) != 0)
+        const FT_Int32 outlines = (face->face_flags & FT_FACE_FLAG_SCALABLE) ? FT_LOAD_NO_BITMAP : 0;
+        if (FT_Load_Glyph (face, glyph_index, FT_LOAD_DEFAULT | target | outlines) != 0)
             return false;
-        FT_GlyphSlot slot = m_fontFace->glyph;
+        FT_GlyphSlot slot = face->glyph;
         if (m_style & FontSynthItalic)
             FT_GlyphSlot_Oblique (slot);
         if (m_style & FontSynthBold)
@@ -199,7 +361,7 @@ bool FreeTypeFont::renderGlyph (uint32_t glyph_index, bool field)
             || FT_Render_Glyph (slot, FT_LOAD_TARGET_MODE (target)) == 0;
     }
     if (!field)
-        return FT_Load_Glyph (m_fontFace, glyph_index, FT_LOAD_RENDER | target) == 0;
+        return FT_Load_Glyph (face, glyph_index, FT_LOAD_RENDER | target) == 0;
 
     // The field comes from the same hinted outline as the glyph image, so
     // the two line up. FreeType's spread is a library-wide setting: set it
@@ -207,9 +369,9 @@ bool FreeTypeFont::renderGlyph (uint32_t glyph_index, bool field)
     FT_Int spread = (FT_Int)m_fieldSpread;
     FT_Property_Set (ft_lib, "sdf", "spread", &spread);
     FT_Property_Set (ft_lib, "bsdf", "spread", &spread);
-    return FT_Load_Glyph (m_fontFace, glyph_index, FT_LOAD_DEFAULT | target) == 0
-        && FT_Render_Glyph (m_fontFace->glyph, FT_RENDER_MODE_SDF) == 0
-        && m_fontFace->glyph->bitmap.buffer != nullptr;
+    return FT_Load_Glyph (face, glyph_index, FT_LOAD_DEFAULT | target) == 0
+        && FT_Render_Glyph (face->glyph, FT_RENDER_MODE_SDF) == 0
+        && face->glyph->bitmap.buffer != nullptr;
 }
 
 namespace
@@ -225,28 +387,6 @@ namespace
         std::vector<uint8_t> pixels;			// width * height, one byte each
         unsigned int x = 0, y = 0;				// its place in the atlas
     };
-
-    // Copies a rendered FreeType bitmap into an A8 buffer of the same width.
-    void copyBitmap (const FT_Bitmap& bitmap, uint8_t* out)
-    {
-        for (unsigned int i = 0; i < bitmap.rows; ++i)
-        {
-            const unsigned char* src = bitmap.buffer + (ptrdiff_t)i * bitmap.pitch;
-            uint8_t* dst = out + (size_t)i * bitmap.width;
-            switch (bitmap.pixel_mode)
-            {
-            case FT_PIXEL_MODE_GRAY:
-                memcpy (dst, src, bitmap.width);
-                break;
-            case FT_PIXEL_MODE_MONO:
-                for (unsigned int j = 0; j < bitmap.width; ++j)
-                    dst [j] = (src [j / 8] & (0x80 >> (j & 7))) ? 0xFF : 0x00;
-                break;
-            default:
-                throw std::runtime_error("Font::drawGlyphToBuffer - The glyph could not be drawn because the pixel mode is unsupported.");
-            }
-        }
-    }
 
     // The distance field of a picture, from its alpha: 128 on the outline,
     // changing by 128 over 'spread' texels, more inside. The field is
@@ -353,15 +493,16 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
     std::vector<RenderedGlyph> rendered;
     for (uint32_t index : glyphs)
     {
-        if (index >= m_glyphs.size ())
+        FontGlyph* entry = findGlyph (index);
+        if (!entry)
             continue;
-        FontGlyph& glyph = m_glyphs [index];
+        FontGlyph& glyph = *entry;
         if (field ? glyph.getDistanceField () != nullptr : glyph.getImage () != nullptr)
             continue;
 
         RenderedGlyph g;
         g.index = index;
-        if (index >= m_emojiBase)
+        if (index >= m_emojiBase && index < TextShaper::FallbackBase)
         {
             // an emoji's image is made by rasterizeEmoji; its field comes
             // from the picture, and reaches the spread past it
@@ -377,7 +518,7 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
         }
         else if (renderGlyph (index, field))
         {
-            const FT_GlyphSlot slot = m_fontFace->glyph;
+            const FT_GlyphSlot slot = faceOf (index)->glyph;
             g.width = slot->bitmap.width;
             g.height = slot->bitmap.rows;
             g.bearingX = slot->metrics.horiBearingX * float(FT_POS_COEF);
@@ -441,7 +582,7 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
             const Image* img = is->GetImage (name);
             assert (img);
 
-            FontGlyph& glyph = m_glyphs [g.index];
+            FontGlyph& glyph = *findGlyph (g.index);
             if (field)
             {
                 // The glyph image is placed by its bearings; the field's
@@ -481,7 +622,10 @@ size_t FreeTypeFont::memoryUsage() const
 		bytes += m_font_data->size;
 	if (m_emoji_data)
 		bytes += m_emoji_data->size;
-	bytes += m_emojiAtlas.pixels.capacity();
+	bytes += m_emojiAtlas.pixels.capacity() + m_fallbackAtlas.pixels.capacity();
+	for (const FallbackFace& fallback : m_fallbackFaces)
+		if (fallback.data)
+			bytes += fallback.data->size;
 	return bytes;
 }
 
@@ -493,8 +637,17 @@ void FreeTypeFont::free ()
 	// the shaper reads the font data: let go of it first
 	m_shaper.clear();
 	setGlyphCount(0);
-	m_emojiAtlas = EmojiAtlas();
+	m_emojiAtlas = ShelfAtlas();
+	m_fallbackAtlas = ShelfAtlas();
 	m_emoji_data.reset();
+	for (const FallbackFace& fallback : m_fallbackFaces)
+		FT_Done_Face (fallback.face);
+	m_fallbackFaces.clear();
+	for (const SystemFont& font : m_systemFonts)
+		if (font.probe)
+			FT_Done_Face (font.probe);
+	m_systemFonts.clear();
+	m_nowhere.clear();
 
 	ImagesetVector::iterator i = m_glyphImages.begin();
 	ImagesetVector::iterator end = m_glyphImages.end();
@@ -511,6 +664,34 @@ void FreeTypeFont::free ()
 	m_font_data.reset();	
 }
 
+
+bool FreeTypeFont::setFaceSize (FT_Face face) const
+{
+    unsigned int horzdpi = (unsigned int)(m_render.getHorzScreenDPI () * m_pixelScale + 0.5f);
+    unsigned int vertdpi = (unsigned int)(m_render.getVertScreenDPI () * m_pixelScale + 0.5f);
+
+    float hps = (float)(m_size * 64);
+    float vps = (float)(m_size * 64);
+
+    if (!FT_Set_Char_Size (face, FT_F26Dot6 (hps), FT_F26Dot6 (vps), horzdpi, vertdpi))
+        return true;
+    // For bitmap fonts we can render only at specific point sizes.
+    // Try to find nearest point size and use it, if that is possible
+    float ptSize_72 = (m_size * 72.0f) / vertdpi;
+    float best_delta = 99999;
+    float best_size = 0;
+    for (int i = 0; i < face->num_fixed_sizes; i++)
+    {
+        float size = face->available_sizes [i].size * float(FT_POS_COEF);
+        float delta = fabs (size - ptSize_72);
+        if (delta < best_delta)
+        {
+            best_delta = delta;
+            best_size = size;
+        }
+    }
+    return best_size > 0 && !FT_Set_Char_Size (face, 0, FT_F26Dot6 (best_size * 64), 0, 0);
+}
 
 void FreeTypeFont::updateFont()
 {
@@ -547,36 +728,8 @@ void FreeTypeFont::updateFont()
         ? std::min (32.f, std::max (2.f, ceilf (FIELD_REACH * m_pixelScale) + 1.f))
         : 0.f;
 
-    unsigned int horzdpi = (unsigned int)(m_render.getHorzScreenDPI () * m_pixelScale + 0.5f);
-    unsigned int vertdpi = (unsigned int)(m_render.getVertScreenDPI () * m_pixelScale + 0.5f);
-
-    float hps = (float)(m_size * 64);
-    float vps = (float)(m_size * 64);
-
-    if (FT_Set_Char_Size (m_fontFace, FT_F26Dot6 (hps), FT_F26Dot6 (vps), horzdpi, vertdpi))
-    {
-        // For bitmap fonts we can render only at specific point sizes.
-        // Try to find nearest point size and use it, if that is possible
-        float ptSize_72 = (m_size * 72.0f) / vertdpi;
-        float best_delta = 99999;
-        float best_size = 0;
-        for (int i = 0; i < m_fontFace->num_fixed_sizes; i++)
-        {
-            float size = m_fontFace->available_sizes [i].size * float(FT_POS_COEF);
-            float delta = fabs (size - ptSize_72);
-            if (delta < best_delta)
-            {
-                best_delta = delta;
-                best_size = size;
-            }
-        }
-
-        if ((best_size <= 0) ||
-            FT_Set_Char_Size (m_fontFace, 0, FT_F26Dot6 (best_size * 64), 0, 0))
-        {
-			throw std::runtime_error("FreeTypeFont::load - The font cannot be rasterized at a size of points, and cannot be used.");
-        }
-    }
+    if (!setFaceSize (m_fontFace))
+		throw std::runtime_error("FreeTypeFont::load - The font cannot be rasterized at a size of points, and cannot be used.");
 
     if (m_fontFace->face_flags & FT_FACE_FLAG_SCALABLE)
     {
@@ -630,6 +783,7 @@ void FreeTypeFont::updateFont()
             setGlyphCount (own, m_shaper.emojiGlyphCount ());
             m_emojiPixels = em_units * m_pixelScale;
         }
+        addFallbackFonts ();
     }
     else
     {

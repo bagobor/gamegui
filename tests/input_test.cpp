@@ -161,6 +161,14 @@ namespace
 		gui::point linePoint(size_t line, float x) { return m_area.getPosition() + gui::point(4.f + x, LinesMargin + (line + 0.5f) * lineHeight() - m_scrollY); }
 		float lineWidth(size_t line) { const Line l = lines()[line]; return lineX(l, l.end); }
 		size_t undoDepth() const { return m_undo.size(); }
+		/// Where the caret is drawn, from the text's left edge.
+		float caretX() { gui::point at; float h = 0.f; caretPlace(at, h); return at.x - 4.f - m_editOffset; }
+		std::vector<std::pair<float, float> > spans(size_t from, size_t to) const
+		{
+			std::vector<std::pair<float, float> > out;
+			m_font->getTextSpans(shownText(), from, to, out);
+			return out;
+		}
 	};
 
 	/// A focused edit box 300 wide at the top left of the root window.
@@ -1427,6 +1435,63 @@ namespace
 		fx.system.getScriptSystem().ExecuteString(
 			"local box = to_editbox(gui:find('Edit')); assert(box.canUndo and not box.canRedo); box:undo(); assert(box.canRedo)", "input_test");
 		CHECK(edit.getText().empty(), "undo: scripts undo");
+	}
+
+	void test_editbox_right_to_left()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+		// "shalom", and the widths of its first letters
+		const std::string shalom = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D";
+		edit.setText(shalom);
+		const float width = edit.extent(shalom);
+		const float first = edit.extent("\xD7\xA9");
+
+		fx.key(K::K_HOME);
+		CHECK(near(edit.caretX(), width, 0.6f), "rtl: the caret before the text stands at its right");
+		fx.key(K::K_LEFT);
+		CHECK(edit.caret() == 1 && near(edit.caretX(), width - first, 0.6f), "rtl: Left goes on, past the first letter");
+		fx.key(K::K_RIGHT);
+		CHECK(edit.caret() == 0, "rtl: Right goes back");
+		fx.key(K::K_END);
+		CHECK(near(edit.caretX(), 0.f, 0.6f), "rtl: the caret after the text stands at its left");
+
+		fx.hold(K::K_SHIFT);
+		fx.key(K::K_RIGHT);
+		fx.release(K::K_SHIFT);
+		CHECK(edit.selStart() == 3 && edit.selEnd() == 4, "rtl: Shift+Right selects the letter before");
+		const auto last = edit.spans(3, 4);
+		CHECK(last.size() == 1 && near(last[0].first, 0.f, 0.6f) && last[0].second > 2.f, "rtl: which is at the left");
+		fx.key(K::K_RIGHT);
+		CHECK(edit.caret() == 3, "rtl: a plain Right leaves the caret at the selection's right edge");
+
+		const gui::point right = edit.textPoint(width + 20.f);
+		fx.click(right.x, right.y);
+		CHECK(edit.caret() == 0, "rtl: a click right of the text goes to its start");
+		const gui::point inFirst = edit.textPoint(width - first / 2.f);
+		fx.click(inFirst.x, inFirst.y);
+		CHECK(edit.caret() == 0, "rtl: a click on the first letter goes before it");
+
+		// left-to-right text with a Hebrew word: a selection over both is
+		// two stretches on the screen
+		const std::string mixed = "ab " + shalom;
+		edit.setText(mixed);
+		const auto split = edit.spans(1, 4);
+		CHECK(split.size() == 2, "bidi: a selection into the word is two stretches");
+		CHECK(split.size() == 2 && near(split[1].second, edit.extent(mixed), 0.6f), "bidi: its first letter is the rightmost");
+		fx.key(K::K_HOME);
+		fx.key(K::K_RIGHT);
+		CHECK(edit.caret() == 1, "bidi: in a left-to-right line Right goes on");
+
+		// a box too narrow for the text shows its start, at the right
+		std::string line;
+		for (int i = 0; i < 20; ++i)
+			line += shalom + " ";
+		edit.setText(line);
+		fx.key(K::K_HOME);
+		gui::Rect at;
+		CHECK(fx.system.getTextInputRect(at) && at.m_left > 250.f && at.m_left <= 300.f, "rtl: a long text scrolls to the caret");
+		CHECK(near(edit.caretX(), edit.extent(line), 1.f), "rtl: at the text's right end");
 	}
 
 	void test_editbox_composition()
@@ -2717,6 +2782,7 @@ int main(int argc, char** argv)
 	test_editbox_clipboard();
 	test_editbox_undo();
 	test_editbox_composition();
+	test_editbox_right_to_left();
 	test_editbox_text_field();
 	test_text_input_areas();
 	test_editbox_multiline();

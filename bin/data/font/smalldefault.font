@@ -1,2 +1,2 @@
 <?xml version="1.0" ?>
-<Font Name="SmallDefault" Filename="DejaVuSans.ttf" Bold="DejaVuSans-Bold.ttf" Type="FreeType" Emoji="system" Size="8" />
+<Font Name="SmallDefault" Filename="DejaVuSans.ttf" Bold="DejaVuSans-Bold.ttf" Type="FreeType" Emoji="system" Fallback="system" Size="8" />

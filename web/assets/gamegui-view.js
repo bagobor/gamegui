@@ -75,6 +75,11 @@ export class GameGuiView {
 		this.fieldPending = false;	// the field waits for its box's text
 		this.tap = null;		// where the finger that may tap went down
 
+		// A canvas takes no input method: while a box has the focus, a
+		// second hidden field has the physical keyboard.
+		this.keys = null;
+		this.pointer = "mouse";	// what last pressed on the preview
+
 		this.engine = new URL(options.engine || "engine/", location.href).href;
 		this.files = new Map();  // what setFile() holds, for an engine started again
 		this.stopped = false;
@@ -188,6 +193,7 @@ export class GameGuiView {
 		case "text":
 			this.textState = JSON.parse(m.json);
 			this.syncField();
+			this.syncKeys();
 			break;
 		case "stopped":
 			// An engine that never started is create()'s or restart()'s to report.
@@ -286,7 +292,7 @@ export class GameGuiView {
 		}
 		// At rest the GUI still ticks (carets blink, scripts animate), but a
 		// page nobody is pointing at need not redraw sixty times a second.
-		const focused = document.activeElement === this.canvas || (this.field && document.activeElement === this.field);
+		const focused = this.hasKeyboard() || (this.field && document.activeElement === this.field);
 		const resting = !this.hovered && !focused && time - this.lastInput > 3000;
 		if (resting && ++this.skipped < 4)
 			return;
@@ -310,7 +316,7 @@ export class GameGuiView {
 	/// held steps again after 0.4 s and then eight times a second.
 	pollPad(dt) {
 		let pad = null;
-		if (document.activeElement === this.canvas && navigator.getGamepads) {
+		if (this.hasKeyboard() && navigator.getGamepads) {
 			for (const p of navigator.getGamepads()) {
 				if (p && p.connected && p.mapping === "standard") {
 					pad = p;
@@ -366,6 +372,8 @@ export class GameGuiView {
 	}
 
 	show(m) {
+		// a click on the preview moves the keyboard to the canvas
+		this.syncKeys();
 		this.waiting = false;
 		this.frameMs = m.ms;
 		if (m.width) {
@@ -411,6 +419,9 @@ export class GameGuiView {
 			this.send({ op: "mouseMove", ...this.point(e) });
 		});
 		c.addEventListener("pointerdown", (e) => {
+			this.pointer = e.pointerType;
+			if (e.pointerType === "touch")
+				this.dropKeys();
 			this.touch();
 			const p = this.point(e);
 			// keep the keyboard up for a finger on a text box
@@ -466,7 +477,7 @@ export class GameGuiView {
 		});
 		c.addEventListener("contextmenu", (e) => e.preventDefault());
 		c.addEventListener("wheel", (e) => {
-			if (document.activeElement !== c && !e.ctrlKey)
+			if (!this.hasKeyboard() && !e.ctrlKey)
 				return;	// the page scrolls until the preview is clicked
 			this.touch();
 			if (e.deltaY !== 0)
@@ -474,40 +485,8 @@ export class GameGuiView {
 			e.preventDefault();
 		}, { passive: false });
 
-		c.addEventListener("keydown", (e) => {
-			this.touch();
-			if (e.key === "Escape") {
-				// Escape goes to the GUI and also hands the keyboard back to
-				// the page, so Tab is never trapped in the canvas.
-				this.send({ op: "key", key: e.keyCode, down: 1 });
-				c.blur();
-				return;
-			}
-			if (KEYS_LEFT_TO_THE_PAGE.has(e.key))
-				return;
-			// AltGr types characters, and Windows reports it as Ctrl+Alt.
-			const shortcut = (e.metaKey || e.ctrlKey) && !e.getModifierState("AltGraph")
-				&& !MODIFIERS.has(e.key);
-			if (shortcut && !SHORTCUTS_FOR_THE_GUI.has(e.key.toLowerCase()))
-				return;
-			// a copy or cut shortcut: what the GUI copies on this key press
-			// may go to the browser's clipboard, and nothing else may
-			const k = e.key.toLowerCase();
-			const copies = (shortcut && (k === "c" || k === "x" || k === "insert"))
-				|| (e.shiftKey && k === "delete");
-			if (copies)
-				this.copyUntil = performance.now() + 1000;
-			this.send({ op: "key", key: keyCodeOf(e), down: 1, copies });
-			if (!shortcut && [...e.key].length === 1)
-				this.send({ op: "char", code: e.key.codePointAt(0) });
-			e.preventDefault();
-		});
-		c.addEventListener("paste", (e) => {
-			const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
-			if (text)
-				this.send({ op: "paste", text });
-			e.preventDefault();
-		});
+		c.addEventListener("keydown", (e) => this.keyDown(e, true));
+		c.addEventListener("paste", (e) => this.paste(e));
 		c.addEventListener("keyup", (e) => {
 			this.send({ op: "key", key: keyCodeOf(e), down: 0 });
 		});
@@ -515,8 +494,8 @@ export class GameGuiView {
 		// does; from then on it drags what is under it. Pinching still zooms.
 		c.addEventListener("focus", () => { c.style.touchAction = "pinch-zoom"; });
 		c.addEventListener("blur", (e) => {
-			// focus moved to the field: keep GUI focus and touch-action
-			if (this.field && e.relatedTarget === this.field)
+			// focus moved to a field: keep GUI focus and touch-action
+			if (e.relatedTarget && (e.relatedTarget === this.field || e.relatedTarget === this.keys))
 				return;
 			c.style.touchAction = "";
 			this.send({ op: "blur" });
@@ -528,6 +507,152 @@ export class GameGuiView {
 		});
 		if (window.visualViewport)
 			window.visualViewport.addEventListener("resize", () => this.revealField());
+	}
+
+	/// A key press on the canvas, or in the keyboard field: there the
+	/// characters come from the field's input, which dead keys and input
+	/// methods go through (typed false).
+	keyDown(e, typed) {
+		this.touch();
+		if (e.key === "Escape") {
+			// Escape goes to the GUI and also hands the keyboard back to
+			// the page, so Tab is never trapped in the canvas.
+			this.send({ op: "key", key: e.keyCode, down: 1 });
+			e.target.blur();
+			return;
+		}
+		if (KEYS_LEFT_TO_THE_PAGE.has(e.key))
+			return;
+		// AltGr types characters, and Windows reports it as Ctrl+Alt.
+		const shortcut = (e.metaKey || e.ctrlKey) && !e.getModifierState("AltGraph")
+			&& !MODIFIERS.has(e.key);
+		if (shortcut && !SHORTCUTS_FOR_THE_GUI.has(e.key.toLowerCase()))
+			return;
+		// a copy or cut shortcut: what the GUI copies on this key press
+		// may go to the browser's clipboard, and nothing else may
+		const k = e.key.toLowerCase();
+		const copies = (shortcut && (k === "c" || k === "x" || k === "insert"))
+			|| (e.shiftKey && k === "delete");
+		if (copies)
+			this.copyUntil = performance.now() + 1000;
+		this.send({ op: "key", key: keyCodeOf(e), down: 1, copies });
+		const character = !shortcut && [...e.key].length === 1;
+		if (character && !typed)
+			return;
+		if (character)
+			this.send({ op: "char", code: e.key.codePointAt(0) });
+		e.preventDefault();
+	}
+
+	paste(e) {
+		const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+		if (text)
+			this.send({ op: "paste", text });
+		e.preventDefault();
+	}
+
+	/// Whether the preview has the physical keyboard.
+	hasKeyboard() {
+		const active = document.activeElement;
+		return active === this.canvas || (!!this.keys && active === this.keys);
+	}
+
+	/// Moves the keyboard to its field while a text box has the focus, and
+	/// back to the canvas when none has.
+	syncKeys() {
+		const state = this.textState;
+		const wanted = !!state && state.wants && !this.field && this.pointer !== "touch" && this.hasKeyboard();
+		if (!wanted) {
+			this.dropKeys();
+			return;
+		}
+		// a password field keeps input methods off
+		const tag = state.password ? "input" : "textarea";
+		if (this.keys && this.keys.tagName.toLowerCase() !== tag)
+			this.dropKeys();
+		if (!this.keys)
+			this.makeKeys(tag);
+		// the input method's window opens at the caret
+		if (!this.keysComposing)
+			this.placeOver(this.keys, state.rect);
+		if (document.activeElement !== this.keys)
+			this.keys.focus({ preventScroll: true });
+	}
+
+	makeKeys(tag) {
+		const keys = document.createElement(tag);
+		if (tag === "input")
+			keys.type = "password";
+		keys.autocomplete = "off";
+		keys.spellcheck = false;
+		keys.setAttribute("autocorrect", "off");
+		keys.setAttribute("autocapitalize", "off");
+		keys.setAttribute("aria-label", "Keyboard input of the GUI preview");
+		this.hide(keys);
+		this.keysComposing = false;
+		const send = (text) => {
+			for (const character of text)
+				this.send({ op: "char", code: character.codePointAt(0) });
+		};
+		const compose = () => {
+			const caret = [...keys.value.slice(0, keys.selectionStart)].length;
+			this.send({ op: "composition", text: keys.value, caret });
+		};
+		keys.addEventListener("keydown", (e) => {
+			// the input method's own keys; 229 is what some browsers report
+			if (e.isComposing || e.keyCode === 229 || e.key === "Dead" || e.key === "Process")
+				return;
+			this.keyDown(e, false);
+		});
+		keys.addEventListener("keyup", (e) => {
+			this.send({ op: "key", key: keyCodeOf(e), down: 0 });
+		});
+		keys.addEventListener("paste", (e) => this.paste(e));
+		keys.addEventListener("compositionstart", () => { this.keysComposing = true; });
+		keys.addEventListener("input", () => {
+			this.touch();
+			if (this.keysComposing) {
+				compose();
+				return;
+			}
+			send(keys.value);
+			keys.value = "";
+		});
+		keys.addEventListener("compositionend", (e) => {
+			this.keysComposing = false;
+			this.send({ op: "compositionEnd" });
+			send(e.data || "");
+			keys.value = "";
+		});
+		keys.addEventListener("blur", (e) => {
+			if (keys !== this.keys || e.relatedTarget === this.canvas || (this.field && e.relatedTarget === this.field))
+				return;
+			// another tab or window: the field keeps the keyboard for the return
+			if (document.activeElement === keys)
+				return;
+			// the page took the keyboard
+			this.keys = null;
+			keys.remove();
+			this.canvas.style.touchAction = "";
+			this.send({ op: "blur" });
+		});
+		document.body.appendChild(keys);
+		this.keys = keys;
+	}
+
+	dropKeys() {
+		const keys = this.keys;
+		if (!keys)
+			return;
+		const hadFocus = document.activeElement === keys;
+		// first, so that its blur is not taken for the page's
+		this.keys = null;
+		if (hadFocus)
+			this.canvas.focus({ preventScroll: true });
+		keys.remove();
+		if (this.keysComposing)
+			this.send({ op: "compositionEnd" });
+		this.keysComposing = false;
 	}
 
 	/// The text box under a point, from the engine's last list, or null.
@@ -586,13 +711,7 @@ export class GameGuiView {
 		field.setAttribute("autocorrect", kind.password || kind.numeric ? "off" : "on");
 		field.setAttribute("autocapitalize", kind.password || kind.numeric ? "off" : "sentences");
 		field.setAttribute("aria-label", "Text box of the GUI preview");
-		// invisible, at the caret so the page scrolls it into view; 16px stops iOS zoom
-		Object.assign(field.style, {
-			position: "absolute", margin: "0", padding: "0", border: "0",
-			outline: "none", resize: "none", overflow: "hidden", opacity: "0",
-			color: "transparent", background: "transparent", caretColor: "transparent",
-			fontSize: "16px", lineHeight: "1", pointerEvents: "none", whiteSpace: "pre",
-		});
+		this.hide(field);
 		field.addEventListener("input", () => this.fieldInput());
 		field.addEventListener("compositionstart", () => { this.composing = true; });
 		field.addEventListener("compositionend", () => {
@@ -626,13 +745,29 @@ export class GameGuiView {
 		return field;
 	}
 
+	/// Invisible, at the caret so the page scrolls it into view; 16px stops
+	/// iOS zoom.
+	hide(field) {
+		Object.assign(field.style, {
+			position: "absolute", margin: "0", padding: "0", border: "0",
+			outline: "none", resize: "none", overflow: "hidden", opacity: "0",
+			color: "transparent", background: "transparent", caretColor: "transparent",
+			fontSize: "16px", lineHeight: "1", pointerEvents: "none", whiteSpace: "pre",
+		});
+	}
+
 	/// Moves the field over a GUI-unit rect.
 	placeField(rect) {
-		if (!this.field || !rect)
+		if (this.field)
+			this.placeOver(this.field, rect);
+	}
+
+	placeOver(field, rect) {
+		if (!rect)
 			return;
 		const r = this.canvas.getBoundingClientRect();
 		const sx = r.width / this.width, sy = r.height / this.height;
-		Object.assign(this.field.style, {
+		Object.assign(field.style, {
 			left: `${r.left + window.scrollX + rect[0] * sx}px`,
 			top: `${r.top + window.scrollY + rect[1] * sy}px`,
 			width: `${Math.max(1, rect[2] * sx)}px`,
@@ -642,6 +777,7 @@ export class GameGuiView {
 
 	/// Forgets the old engine's text boxes: a new one counts its edits from 0.
 	resetText() {
+		this.dropKeys();
 		const hadFocus = this.field && document.activeElement === this.field;
 		this.dropField();
 		if (hadFocus)

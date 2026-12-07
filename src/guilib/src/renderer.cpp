@@ -83,8 +83,8 @@ void Renderer::addCallback(AfterRenderCallbackFunc callback, WindowBase* window,
 
 
 
-FontPtr	Renderer::createFont(const std::string& name, const std::string& fontname, unsigned int size, const std::string& emoji, unsigned int style) {
-	return FontPtr(new FreeTypeFont(name, fontname, size, *this, emoji, style));
+FontPtr	Renderer::createFont(const std::string& name, const std::string& fontname, unsigned int size, const std::string& emoji, unsigned int style, const std::string& fallback) {
+	return FontPtr(new FreeTypeFont(name, fontname, size, *this, emoji, style, fallback));
 }
 
 void Renderer::doRender() {

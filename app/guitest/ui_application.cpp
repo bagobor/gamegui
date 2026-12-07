@@ -3,6 +3,8 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include "ime.h"
+
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -58,6 +60,8 @@ ApplicationGUI::ApplicationGUI(int w, int h, const char* title, const std::strin
 ApplicationGUI::~ApplicationGUI()
 {
 	m_fileWatcher.removeWatch(m_watchID);
+	// the handler points here
+	imeAttach(window, ImeHandler());
 	// the swatches' textures must go before their render device
 	m_formatSwatches.clear();
 	m_formatImages.reset();
@@ -163,6 +167,29 @@ void ApplicationGUI::createGUISystem()
 	// what the user has copied. Headless, there is no system clipboard.
 	if (!m_replaying && window)
 		m_system->setClipboard(std::make_shared<GlfwClipboard>(window));
+	// composed text comes from the window; a replay has its own
+	if (!m_replaying && window)
+	{
+		ImeHandler ime;
+		ime.compose = [this](const std::string& text, int caret) {
+			if (m_system)
+				m_system->handleComposition(text, caret);
+		};
+		ime.end = [this]() {
+			if (m_system)
+				m_system->handleCompositionEnd();
+		};
+		ime.caret = [this](float& x, float& y, float& height) {
+			gui::Rect rect;
+			if (!m_system || !m_system->getTextInputRect(rect))
+				return false;
+			x = rect.m_left;
+			y = rect.m_top;
+			height = rect.getHeight();
+			return true;
+		};
+		imeAttach(window, ime);
+	}
 
 	if(m_system)
 	{
@@ -731,6 +758,9 @@ bool ApplicationGUI::handleMouseButton(EventArgs::MouseButtons btn, EventArgs::B
 }
 
 void ApplicationGUI::onMousebutton(int button, int action) {
+	// the GUI drops composed text on a click: the platform has to as well
+	if (!m_replaying && action == GLFW_PRESS)
+		imeCancel(window);
 	if (!m_system || m_replaying || button > 2 || action > 1) return;
 
 	int gui_buttons_map[] = { gui::button_left, gui::button_right, gui::button_middle };

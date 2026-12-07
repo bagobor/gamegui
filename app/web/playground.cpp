@@ -484,6 +484,23 @@ EMSCRIPTEN_KEEPALIVE void gg_char(unsigned int codepoint)
 	});
 }
 
+/// An input method's unfinished text, shown at the caret; caret counts its
+/// characters. 0 when the focused box shows none.
+EMSCRIPTEN_KEEPALIVE int gg_composition(const char* text, int caret)
+{
+	bool shown = false;
+	if (g.system)
+		guarded("composition", [&] { shown = g.system->handleComposition(text ? text : "", caret); });
+	return shown ? 1 : 0;
+}
+
+/// The composing ended: the final text follows as characters.
+EMSCRIPTEN_KEEPALIVE void gg_composition_end()
+{
+	if (g.system)
+		guarded("composition end", [&] { g.system->handleCompositionEnd(); });
+}
+
 /// mac: the page runs on an Apple system, where shortcuts take Command and
 /// words take Option.
 EMSCRIPTEN_KEEPALIVE void gg_set_keys(int mac)

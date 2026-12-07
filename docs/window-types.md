@@ -100,6 +100,23 @@ effects follow its shape. Fonts with outline layers (COLR, versions 0 and 1) and
 skin tone) are one picture when the emoji font has them. An emoji the emoji font has no glyph
 for is drawn by the font itself, in the text's colour, where the font has one. The fonts in `bin/data/font` all ask for `system`.
 
+`Fallback` names fonts for the characters the font lacks (DejaVu Sans has no Chinese, Japanese,
+Korean, Thai or Indic scripts), separated by commas and looked through in that order:
+
+```xml
+<Font Name="Default" Filename="DejaVuSans.ttf" Type="FreeType" Fallback="NotoSansJP.ttf, system" Size="9" />
+```
+
+A file name is a font in the `font` directory, loaded with the font; one that cannot be read is
+logged as a warning. `system` stands for the system's fonts for those scripts, always looked at
+after the files named. They are mapped the first time a text needs a character no other font has,
+so a game that stays within its own font pays nothing. Which fonts there are depends on the system:
+a web page has none, and a Linux system has the Noto fonts it installed. Ship the fonts of the
+languages your game supports to have the same text everywhere. Chinese, Japanese and Korean share
+characters and draw some differently, so list the player's language first. A fallback's glyphs
+stand on the font's line: the line's height stays the font's. The shipped fonts, other than the
+test ones, ask for `system`.
+
 **Imagery sections.** Controls that are drawn from images take a section such as `<FrameImagery>`
 or `<States>`. Its `imageset` attribute names an imageset in `bin/data/imageset` (`material`,
 `skin` or `Cursors`); left out or empty, it means the scheme's default imageset: `material` for the

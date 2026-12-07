@@ -1,0 +1,3 @@
+<?xml version="1.0" ?>
+<!-- For the tests: the characters DejaVu lacks come from a tiny font of squares. -->
+<Font Name="FallbackTest" Filename="DejaVuSans.ttf" Bold="DejaVuSans-Bold.ttf" Type="FreeType" Fallback="test\fallback-cjk.ttf" Size="24" />

@@ -1,0 +1,23 @@
+<?xml version="1.0" ?>
+<!-- international_test: characters from the fallback test font, plain and with a shadow. -->
+<root>
+	<Children>
+		<Label name="Plain" file="base\label.xml">
+			<Properties>
+				<Area>20 20 300 60</Area>
+				<Font>fallbacktest</Font>
+				<Forecolor>0 1 0 1</Forecolor>
+				<Text>日本</Text>
+			</Properties>
+		</Label>
+		<Label name="Shadow" file="base\label.xml">
+			<Properties>
+				<Area>20 120 300 80</Area>
+				<Font>fallbacktest</Font>
+				<Forecolor>0 1 0 1</Forecolor>
+				<TextShadow offset="4 4" softness="0">1 1 1 1</TextShadow>
+				<Text>日</Text>
+			</Properties>
+		</Label>
+	</Children>
+</root>

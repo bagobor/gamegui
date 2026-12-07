@@ -1,0 +1,110 @@
+<?xml version="1.0" ?>
+<!-- Text in other scripts: type into the boxes, or look at what they hold. -->
+<root>
+	<Children>
+		<Label name="JapaneseLabel" file="base\label.xml">
+			<Properties>
+				<Area>20 24 110 20</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Text>Japanese</Text>
+			</Properties>
+		</Label>
+		<Editbox name="Japanese" file="base\editbox.xml">
+			<Properties>
+				<Area>140 20 300 26</Area>
+				<Text>日本語のテキスト、かなと漢字</Text>
+			</Properties>
+		</Editbox>
+		<Label name="ChineseLabel" file="base\label.xml">
+			<Properties>
+				<Area>20 60 110 20</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Text>Chinese</Text>
+			</Properties>
+		</Label>
+		<Editbox name="Chinese" file="base\editbox.xml">
+			<Properties>
+				<Area>140 56 300 26</Area>
+				<Text>你好，世界。输入法测试</Text>
+			</Properties>
+		</Editbox>
+		<Label name="KoreanLabel" file="base\label.xml">
+			<Properties>
+				<Area>20 96 110 20</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Text>Korean</Text>
+			</Properties>
+		</Label>
+		<Editbox name="Korean" file="base\editbox.xml">
+			<Properties>
+				<Area>140 92 300 26</Area>
+				<Text>한국어 입력 테스트</Text>
+			</Properties>
+		</Editbox>
+		<Label name="ThaiLabel" file="base\label.xml">
+			<Properties>
+				<Area>20 132 110 20</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Text>Thai</Text>
+			</Properties>
+		</Label>
+		<Editbox name="Thai" file="base\editbox.xml">
+			<Properties>
+				<Area>140 128 300 26</Area>
+				<Text>ภาษาไทยพิมพ์ได้</Text>
+			</Properties>
+		</Editbox>
+		<Label name="HindiLabel" file="base\label.xml">
+			<Properties>
+				<Area>20 168 110 20</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Text>Hindi</Text>
+			</Properties>
+		</Label>
+		<Editbox name="Hindi" file="base\editbox.xml">
+			<Properties>
+				<Area>140 164 300 26</Area>
+				<Text>हिन्दी में लिखना</Text>
+			</Properties>
+		</Editbox>
+		<Label name="HebrewLabel" file="base\label.xml">
+			<Properties>
+				<Area>20 204 110 20</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Text>Hebrew</Text>
+			</Properties>
+		</Label>
+		<Editbox name="Hebrew" file="base\editbox.xml">
+			<Properties>
+				<Area>140 200 300 26</Area>
+				<Text>שלום עולם abc 123</Text>
+			</Properties>
+		</Editbox>
+		<Label name="ArabicLabel" file="base\label.xml">
+			<Properties>
+				<Area>20 240 110 20</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Text>Arabic</Text>
+			</Properties>
+		</Label>
+		<Editbox name="Arabic" file="base\editbox.xml">
+			<Properties>
+				<Area>140 236 300 26</Area>
+				<Text>مرحبا بالعالم</Text>
+			</Properties>
+		</Editbox>
+		<Label name="GreekLabel" file="base\label.xml">
+			<Properties>
+				<Area>20 276 110 20</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Text>Greek, Cyrillic</Text>
+			</Properties>
+		</Label>
+		<Editbox name="Greek" file="base\editbox.xml">
+			<Properties>
+				<Area>140 272 300 26</Area>
+				<Text>Καλημέρα · Привет · Zażółć</Text>
+			</Properties>
+		</Editbox>
+	</Children>
+</root>

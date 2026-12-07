@@ -6,6 +6,8 @@
 #include <skribidi/skb_font_collection.h>
 #include <skribidi/skb_layout.h>
 #include <skribidi/skb_rasterizer.h>
+// for the weight and style Skribidi matches a font by, see addFallbackFont
+#include <skb_font_collection_internal.h>
 
 #include <hb.h>
 #include <hb-ot.h>
@@ -170,6 +172,8 @@ namespace gui
 		m_index.clear();
 		m_bytes = 0;
 		m_fallback = nullptr;
+		m_fallbacks.clear();
+		m_loadFallbacks = nullptr;
 		m_mainFont = 0;
 		m_selfEmoji = m_emojiFont = 0;
 		m_emojiBase = m_emojiGlyphs = 0;
@@ -232,6 +236,82 @@ namespace gui
 		m_index.clear();
 		m_bytes = 0;
 		return true;
+	}
+
+	bool TextShaper::addFallbackFont(const void* data, size_t size, const char* file, uint32_t glyph_base)
+	{
+		if (!m_collection)
+			return false;
+		skb_font_handle_t handle = 0;
+		if (data && size)
+			handle = skb_font_collection_add_font_from_data(m_collection, "fallback", data, size,
+				nullptr, nullptr, SKB_FONT_FAMILY_DEFAULT, nullptr);
+		else if (file && *file)
+			handle = skb_font_collection_add_font(m_collection, file, SKB_FONT_FAMILY_DEFAULT, nullptr);
+		if (!handle)
+			return false;
+		// Among the fonts of a script Skribidi keeps those nearest in
+		// stretch, style and weight before it looks at their order. Given
+		// the font's own, a fallback never displaces it (a regular one
+		// beside a bold face), and the order the fallbacks were added in
+		// decides between them.
+		const skb_font_t* main = skb_font_collection_get_font(m_collection, m_mainFont);
+		if (skb_font_t* added = skb_font_collection_get_font(m_collection, handle))
+		{
+			added->stretch = main->stretch;
+			added->style = main->style;
+			added->weight = main->weight;
+		}
+		m_fallbacks.push_back(Fallback{ handle, glyph_base });
+		// texts laid out before lack these glyphs
+		m_entries.clear();
+		m_index.clear();
+		m_bytes = 0;
+		return true;
+	}
+
+	void TextShaper::loadMissingFallbacks(const uint32_t* cps, int32_t count)
+	{
+		auto has = [&](uint32_t font, uint32_t c)
+		{
+			return font && skb_font_collection_font_has_codepoint(m_collection, font, c);
+		};
+		for (int32_t i = 0; i < count; ++i)
+		{
+			const uint32_t c = cps[i];
+			// controls, spaces and the selectors of a sequence draw nothing
+			if (c < 0x80 || isSpace(c) || isIgnorable(c) || has(m_mainFont, c) || has(m_emojiFont, c))
+				continue;
+			bool found = false;
+			for (const Fallback& fallback : m_fallbacks)
+				found = found || has(fallback.font, c);
+			if (!found)
+				m_loadFallbacks(c);
+		}
+	}
+
+	// Skribidi stays with a font for as long as it has the next character:
+	// one fullwidth bracket would draw the English after it in a CJK font.
+	// A new content run makes it choose afresh, so one starts wherever the
+	// text comes back to a character the font itself has.
+	std::vector<int32_t> TextShaper::returnsToFont(const uint32_t* cps, int32_t count) const
+	{
+		std::vector<int32_t> starts(1, 0);
+		hb_unicode_funcs_t* unicode = hb_unicode_funcs_get_default();
+		bool away = false;
+		for (int32_t i = 0; i < count; ++i)
+		{
+			const hb_unicode_general_category_t kind = hb_unicode_general_category(unicode, cps[i]);
+			// marks and joiners stay with what they follow
+			if (isIgnorable(cps[i]) || kind == HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK
+				|| kind == HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK || kind == HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK)
+				continue;
+			const bool own = skb_font_collection_font_has_codepoint(m_collection, m_mainFont, cps[i]);
+			if (own && away)
+				starts.push_back(i);
+			away = !own;
+		}
+		return starts;
 	}
 
 	bool TextShaper::drawEmojiGlyph(uint32_t glyph, float pixels_per_em, ColorGlyphImage& out)
@@ -454,6 +534,9 @@ namespace gui
 			return result;
 		}
 
+		if (m_loadFallbacks)
+			loadMissingFallbacks(cps, count);
+
 		const bool wrap = wrap_width > 0.f;
 		skb_attribute_t attributes[4] = {
 			skb_attribute_make_font_size(m_emSize),
@@ -471,7 +554,19 @@ namespace gui
 		params.layout_height = -1.f;
 		params.layout_attributes = layout_attributes;
 
-		skb_layout_t* layout = skb_layout_create_utf32(m_temp, &params, cps, count, skb_attribute_set_t{});
+		std::vector<skb_content_run_t> content;
+		if (!m_fallbacks.empty())
+		{
+			const std::vector<int32_t> starts = returnsToFont(cps, count);
+			for (size_t i = 0; i < starts.size(); ++i)
+			{
+				const int32_t end = i + 1 < starts.size() ? starts[i + 1] : count;
+				content.push_back(skb_content_run_make_utf32(cps + starts[i], end - starts[i], skb_attribute_set_t{}, 0));
+			}
+		}
+		skb_layout_t* layout = content.size() > 1
+			? skb_layout_create_from_runs(m_temp, &params, content.data(), (int32_t)content.size())
+			: skb_layout_create_utf32(m_temp, &params, cps, count, skb_attribute_set_t{});
 		skb_temp_alloc_reset(m_temp);
 		if (!layout)
 		{
@@ -509,6 +604,7 @@ namespace gui
 			ShapedLine shaped;
 			shaped.firstGlyph = (uint32_t)result->glyphs.size();
 			shaped.begin = toUnits(start);
+			shaped.rtl = skb_is_rtl(skb_layout_get_resolved_direction(layout));
 			shaped.end = toUnits(end);
 
 			float left = FLT_MAX;
@@ -518,7 +614,11 @@ namespace gui
 				if (run.type != SKB_CONTENT_RUN_UTF8 && run.type != SKB_CONTENT_RUN_UTF32)
 					continue;
 				// the emoji font's glyphs follow the font's own in the glyph table
-				const uint32_t glyph_base = (m_emojiFont && run.font_handle == m_emojiFont) ? m_emojiBase : 0;
+				const bool emoji_run = m_emojiFont && run.font_handle == m_emojiFont;
+				uint32_t glyph_base = emoji_run ? m_emojiBase : 0;
+				for (const Fallback& fallback : m_fallbacks)
+					if (run.font_handle == fallback.font)
+						glyph_base = fallback.glyphBase;
 				const bool rtl = skb_is_rtl((skb_text_direction_t)run.direction);
 				int32_t missing_cluster = -1, missing_next = 0;
 				for (int32_t gi = run.glyph_range.start; gi < run.glyph_range.end; ++gi)
@@ -538,7 +638,7 @@ namespace gui
 					// width take the missing glyph's place. In a sequence
 					// the missing glyphs stand for the characters the emoji
 					// font lacks, in the order the run is drawn in.
-					if (glyph_base && !g.gid && main_font && emoji_font)
+					if (emoji_run && !g.gid && main_font && emoji_font)
 					{
 						if (g.cluster_idx != missing_cluster)
 						{
@@ -567,6 +667,7 @@ namespace gui
 					}
 					out.offset = toUnits(offset);
 					out.space = isSpace(cps[offset]);
+					out.rtl = rtl;
 					result->glyphs.push_back(out);
 					// marks hang off their base and do not start the line
 					if (g.advance_x != 0.f || left == FLT_MAX)

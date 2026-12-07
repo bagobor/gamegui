@@ -190,6 +190,12 @@ namespace gui
 		const std::vector<Line>& lines();
 		size_t	lineAt(size_t shown);
 		float	lineX(const Line& line, size_t shown);
+		// the line the caret is on reads right to left
+		bool	readsRightToLeft();
+		// where, from the line's left edge, the characters [from, to) of the
+		// shown text are on the line that starts at 'begin'
+		void	selectedStretches(const std::wstring& line, size_t begin, size_t from, size_t to,
+					std::vector<std::pair<float, float> >& out);
 		float	lineHeight() const;
 		/// The height the lines are shown in, and the width they wrap to.
 		float	viewHeight() const;
