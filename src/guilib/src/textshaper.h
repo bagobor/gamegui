@@ -28,6 +28,7 @@ namespace gui
 		uint32_t glyph = 0;		// glyph index in the font
 		uint32_t offset = 0;
 		bool space = false;		// a space or a tab: justified text widens it
+		bool rtl = false;		// of a right-to-left run
 	};
 
 	/// One line of a shaped text: its glyphs in visual order, left to right.
@@ -41,9 +42,22 @@ namespace gui
 		uint32_t end = 0;
 		/// from the left edge to where the pen stops after the last glyph
 		float advance = 0.f;
+		/// the paragraph reads right to left
+		bool rtl = false;
 	};
 
 	/// A text laid out once and kept: every line and glyph of it.
+	/// A character's place on its line, from the line's left edge.
+	/// Characters drawn by one glyph (a ligature, a cluster) share its
+	/// width evenly.
+	struct CharBox
+	{
+		size_t begin, end;		// offsets into the text
+		uint32_t cluster;		// the 'offset' of the glyphs that draw it
+		float left, right;
+		bool rtl;
+	};
+
 	struct ShapedText
 	{
 		std::vector<ShapedGlyph> glyphs;
@@ -51,6 +65,8 @@ namespace gui
 		/// set by the font: the width with every glyph image's right edge,
 		/// which can lie past the advance (an italic's overhang)
 		mutable std::vector<float> inkWidths;
+		/// set by the font, the first time a caret or a selection asks
+		mutable std::vector<CharBox> charBoxes;
 	};
 
 	typedef std::shared_ptr<const ShapedText> ShapedTextPtr;
@@ -107,6 +123,22 @@ namespace gui
 		/// at pixels_per_em. False for a glyph that draws nothing.
 		bool drawEmojiGlyph(uint32_t glyph, float pixels_per_em, ColorGlyphImage& out);
 
+		/// The glyph indices of fallback fonts start here, each font's
+		/// 'glyph_base' a multiple of it: above every glyph of the font
+		/// and of the emoji font.
+		static const uint32_t FallbackBase = 1u << 24;
+
+		/// Draws the characters the font lacks with another one: the font in
+		/// 'data', which the caller keeps while the shaper lives, or, with no
+		/// data, the font file 'file' (mapped, not read). Fonts are asked in
+		/// the order they were added. Its glyphs come back from shape() with
+		/// glyph_base added to their index. Call after setFont. Returns false
+		/// if it cannot be read.
+		bool addFallbackFont(const void* data, size_t size, const char* file, uint32_t glyph_base);
+		/// Calls 'load', before laying a text out, with each of its characters
+		/// neither the font nor a fallback has: it adds fallbacks that do.
+		void setFallbackLoader(std::function<void(uint32_t codepoint)> load) { m_loadFallbacks = std::move(load); }
+
 		/// A character's glyph index (0 when the font has none) and its
 		/// advance in GUI units
 		typedef std::function<uint32_t(uint32_t codepoint, float& advance)> GlyphLookup;
@@ -126,6 +158,9 @@ namespace gui
 		ShapedTextPtr layout(const wchar_t* text, size_t length, float wrap_width);
 		// the fallback layout; 'units' maps code points to wchar_t offsets
 		// (empty when they are the same)
+		void loadMissingFallbacks(const uint32_t* cps, int32_t count);
+		// where in the text the choice of font has to start again
+		std::vector<int32_t> returnsToFont(const uint32_t* cps, int32_t count) const;
 		void layoutSimple(const uint32_t* cps, int32_t count, const std::vector<uint32_t>& units,
 			size_t length, float wrap_width, ShapedText& out) const;
 
@@ -139,6 +174,9 @@ namespace gui
 		uint32_t m_emojiGlyphs = 0;
 		float m_emSize = 0.f;
 		float m_letterSpacing = 0.f;
+		struct Fallback { uint32_t font; uint32_t glyphBase; };
+		std::vector<Fallback> m_fallbacks;
+		std::function<void(uint32_t)> m_loadFallbacks;
 		GlyphLookup m_fallback;
 
 		// The cache, most recently used first. Entries are found by the hash

@@ -43,6 +43,8 @@ async function start(engine) {
 		nav: c("gg_nav", null, ["number", "number"]),
 		key: c("gg_key", null, ["number", "number"]),
 		char: c("gg_char", null, ["number"]),
+		composition: c("gg_composition", "number", ["string", "number"]),
+		compositionEnd: c("gg_composition_end", null, []),
 		blur: c("gg_blur", null, []),
 		setKeys: c("gg_set_keys", null, ["number"]),
 		paste: c("gg_paste", null, ["string"]),
@@ -157,6 +159,8 @@ function handle(m) {
 		break;
 	case "paste": api.paste(m.text); break;
 	case "char": api.char(m.code); break;
+	case "composition": api.composition(m.text, m.caret); break;
+	case "compositionEnd": api.compositionEnd(); break;
 	case "blur": api.blur(); break;
 	case "textEdit": api.textEdit(m.start, m.end, m.text, m.anchor, m.caret, m.seq); break;
 	case "textSelect": api.textSelect(m.anchor, m.caret, m.seq); break;

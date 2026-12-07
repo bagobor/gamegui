@@ -397,7 +397,9 @@ public:
 	/// emoji: the colour font for emoji: a file, "system" for the system's
 	/// emoji font, or nothing.
 	/// style: FontStyle flags, the bold and slant the font makes itself
-	FontPtr	createFont(const std::string& name, const std::string& fontname, unsigned int size, const std::string& emoji = std::string(), unsigned int style = 0);
+	/// fallback: fonts for the characters the font lacks: files and
+	/// "system", separated by commas
+	FontPtr	createFont(const std::string& name, const std::string& fontname, unsigned int size, const std::string& emoji = std::string(), unsigned int style = 0, const std::string& fallback = std::string());
 
 	const Size&	getOriginalSize(void) const	{ return m_originalsize; }
 	const Size	getSize(void);

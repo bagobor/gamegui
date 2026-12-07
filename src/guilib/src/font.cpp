@@ -1,3 +1,4 @@
+#include <map>
 #include "stdafx.h"
 #include <stdexcept>
 #include "font.h"
@@ -68,6 +69,7 @@ namespace gui
 		size_t bytes = sizeof(*this) + m_name.capacity() + m_fileName.capacity();
 		bytes += m_glyphs.capacity() * sizeof(FontGlyph);
 		bytes += m_glyphPageLoaded.capacity() / 8;
+		bytes += m_fallbackGlyphs.size() * (sizeof(FontGlyph) + 2 * sizeof(void*));
 		bytes += m_shaper.memoryUsage();
 		return bytes;
 	}
@@ -94,8 +96,45 @@ namespace gui
 		return files;
 	}
 
+	std::vector<std::string> Font::systemFallbackFonts ()
+	{
+		std::vector<std::string> files;
+#if defined(__EMSCRIPTEN__)
+		// a page has no system fonts to read
+#elif defined(_WIN32)
+		const char* windows = getenv ("WINDIR");
+		const std::string dir = std::string (windows && *windows ? windows : "C:\\Windows") + "\\Fonts\\";
+		for (const char* name : { "msyh.ttc", "YuGothM.ttc", "msgothic.ttc", "malgun.ttf", "Nirmala.ttc", "Nirmala.ttf",
+				"LeelawUI.ttf", "ebrima.ttf", "segoeui.ttf", "seguisym.ttf" })
+			files.push_back (dir + name);
+#elif defined(__APPLE__)
+		for (const char* name : { "Hiragino Sans GB.ttc", "AppleSDGothicNeo.ttc", "ThonburiUI.ttc", "Kohinoor.ttc",
+				"KohinoorBangla.ttc", "KohinoorGujarati.ttc", "KohinoorTelugu.ttc", "Supplemental/Arial Unicode.ttf" })
+			files.push_back (std::string ("/System/Library/Fonts/") + name);
+#else
+		for (const char* dir : { "/usr/share/fonts/opentype/noto/", "/usr/share/fonts/noto-cjk/",
+				"/usr/share/fonts/google-noto-cjk/" })
+			files.push_back (std::string (dir) + "NotoSansCJK-Regular.ttc");
+		for (const char* dir : { "/usr/share/fonts/truetype/noto/", "/usr/share/fonts/noto/" })
+			for (const char* script : { "Thai", "Devanagari", "Bengali", "Tamil", "Telugu", "Gujarati", "Kannada",
+					"Malayalam", "Khmer", "Myanmar", "Georgian", "Armenian", "Ethiopic" })
+				files.push_back (std::string (dir) + "NotoSans" + script + "-Regular.ttf");
+		files.push_back ("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf");
+#endif
+		files.erase (std::remove_if (files.begin (), files.end (), [] (const std::string& file)
+		{
+			FILE* found = fopen (file.c_str (), "rb");
+			if (found)
+				fclose (found);
+			return !found;
+		}), files.end ());
+		return files;
+	}
+
 	void Font::setGlyphCount (uint32_t glyph_count, uint32_t emoji_count)
 	{
+		if (!glyph_count)
+			m_fallbackGlyphs.clear();
 		m_emojiBase = emoji_count ? glyph_count : 0xFFFFFFFFu;
 		m_emojiLoaded.assign(emoji_count, false);
 		m_glyphs.assign((size_t)glyph_count + emoji_count, FontGlyph());
@@ -104,8 +143,34 @@ namespace gui
 		m_glyphPageLoaded.assign(pages, false);
 	}
 
+	FontGlyph* Font::findGlyph (uint32_t glyph_index)
+	{
+		if (glyph_index < m_glyphs.size())
+			return &m_glyphs[glyph_index];
+		const auto found = m_fallbackGlyphs.find(glyph_index);
+		return found == m_fallbackGlyphs.end() ? nullptr : &found->second;
+	}
+
+	void Font::prepareFallbackGlyphs(const ShapedText& shaped)
+	{
+		std::vector<uint32_t> missing;
+		for (const ShapedGlyph& g : shaped.glyphs)
+			if (g.glyph >= TextShaper::FallbackBase && m_fallbackGlyphs.emplace(g.glyph, FontGlyph()).second)
+				missing.push_back(g.glyph);
+		if (!missing.empty())
+			rasterizeFallback(missing);
+	}
+
 	const FontGlyph *Font::getGlyphData (uint32_t glyph_index)
 	{
+		if (glyph_index >= TextShaper::FallbackBase)
+		{
+			const auto entry = m_fallbackGlyphs.emplace(glyph_index, FontGlyph());
+			if (entry.second)
+				rasterizeFallback(std::vector<uint32_t>(1, glyph_index));
+			return &entry.first->second;
+		}
+
 		if (glyph_index >= m_glyphs.size())
 			return nullptr;
 
@@ -185,6 +250,7 @@ namespace gui
 
 		// Text is as wide as where its pen stops, or as the right edge of a
 		// glyph that reaches past that: an italic's overhang.
+		prepareFallbackGlyphs(shaped);
 		const ShapedLine& l = shaped.lines[line];
 		float width = l.advance;
 		for (uint32_t i = 0; i < l.glyphCount; ++i)
@@ -249,6 +315,91 @@ namespace gui
 		}
 	}
 
+	namespace
+	{
+		// the layout's character boxes, made once and kept with it
+		const std::vector<CharBox>& charBoxes(const ShapedText& shaped, const std::wstring& text)
+		{
+			if (!shaped.charBoxes.empty() || shaped.glyphs.empty())
+				return shaped.charBoxes;
+
+			// each cluster's extent, by where its characters start
+			struct Extent { float left, right; bool rtl; };
+			std::map<uint32_t, Extent> clusters;
+			for (const ShapedGlyph& g : shaped.glyphs)
+			{
+				const auto entry = clusters.emplace(g.offset, Extent{ g.x, g.x + g.advance, g.rtl });
+				if (entry.second || g.advance == 0.f)
+					continue;
+				Extent& e = entry.first->second;
+				// a mark with no width does not say where its cluster starts
+				if (e.left == e.right)
+					e = Extent{ g.x, g.x + g.advance, g.rtl };
+				e.left = (std::min)(e.left, g.x);
+				e.right = (std::max)(e.right, g.x + g.advance);
+			}
+
+			const std::vector<bool> bounds = graphemeBounds(text);
+			std::vector<CharBox>& boxes = shaped.charBoxes;
+			for (auto it = clusters.begin(); it != clusters.end(); ++it)
+			{
+				const auto after = std::next(it);
+				const size_t end = after == clusters.end() ? text.length() : after->first;
+				std::vector<size_t> starts(1, it->first);
+				for (size_t i = it->first + 1; i < end; ++i)
+					if (bounds[i])
+						starts.push_back(i);
+				const Extent& e = it->second;
+				const float each = (e.right - e.left) / (float)starts.size();
+				for (size_t k = 0; k < starts.size(); ++k)
+				{
+					const float left = e.rtl ? e.right - (float)(k + 1) * each : e.left + (float)k * each;
+					boxes.push_back(CharBox{ starts[k], k + 1 < starts.size() ? starts[k + 1] : end, it->first, left, left + each, e.rtl });
+				}
+			}
+			return boxes;
+		}
+	}
+
+	float Font::getCaretX(const std::wstring& line, size_t pos)
+	{
+		const ShapedTextPtr shaped = shapeParagraph(line.data(), line.length(), 0.f);
+		const std::vector<CharBox>& boxes = charBoxes(*shaped, line);
+		for (const CharBox& box : boxes)
+			if (box.begin < pos && pos <= box.end)
+				return box.rtl ? box.left : box.right;
+		if (boxes.empty())
+			return 0.f;
+		return boxes.front().rtl ? boxes.front().right : boxes.front().left;
+	}
+
+	void Font::getTextSpans(const std::wstring& line, size_t from, size_t to, std::vector<std::pair<float, float> >& spans)
+	{
+		spans.clear();
+		const ShapedTextPtr shaped = shapeParagraph(line.data(), line.length(), 0.f);
+		for (const CharBox& box : charBoxes(*shaped, line))
+			if (box.begin < to && box.end > from && box.right > box.left)
+				spans.push_back(std::make_pair(box.left, box.right));
+		std::sort(spans.begin(), spans.end());
+		size_t kept = 0;
+		for (size_t i = 1; i < spans.size(); ++i)
+		{
+			// neighbours become one: kerning leaves a little between or over
+			if (spans[i].first <= spans[kept].second + 0.5f)
+				spans[kept].second = (std::max)(spans[kept].second, spans[i].second);
+			else
+				spans[++kept] = spans[i];
+		}
+		if (!spans.empty())
+			spans.resize(kept + 1);
+	}
+
+	bool Font::isRightToLeft(const std::wstring& line)
+	{
+		ShapedTextPtr shaped = shapeParagraph(line.data(), line.length(), 0.f);
+		return !shaped->lines.empty() && shaped->lines.front().rtl;
+	}
+
 	size_t Font::getCharAtPixel (const std::string& text, float pixel, float x_scale)
 	{
 		return getCharAtPixel(UTF8ToUTF16(text), pixel, x_scale);
@@ -262,25 +413,40 @@ namespace gui
 	size_t Font::getCharAtPixel(const wchar_t* text, size_t char_count, size_t start_char, float pixel, float x_scale)
 	{
 		// handle simple cases
-		if ((pixel <= 0) || (char_count <= start_char) || x_scale <= 0.f)
+		if ((char_count <= start_char) || x_scale <= 0.f)
 			return start_char;
 
-		// The glyph under the pixel, from the left: in right-to-left text
-		// that is a character later in the text than the one after it.
+		// The character under the pixel, from the left: in right-to-left
+		// text that is one later in the text than the one after it. A pixel
+		// on the edge between two belongs to the one whose caret stands
+		// there: the right one, or the left one in right-to-left text.
 		ShapedTextPtr shaped = shapeParagraph(text + start_char, char_count - start_char, 0.f);
 		const float x = pixel / x_scale;
+		// left of a right-to-left line lies its end
+		const bool rtl = !shaped->lines.empty() && shaped->lines.front().rtl;
+		if (x <= 0.f)
+			return rtl ? char_count : start_char;
 		float line_start = 0.f;
 		for (const ShapedLine& line : shaped->lines)
 		{
 			for (uint32_t i = 0; i < line.glyphCount; ++i)
 			{
 				const ShapedGlyph& g = shaped->glyphs[line.firstGlyph + i];
-				if (x < line_start + g.x + g.advance)
+				const float edge = g.rtl ? 0.01f : -0.01f;
+				if (x < line_start + g.x + g.advance + edge)
+				{
+					// which of the characters the glyph's cluster draws
+					const std::wstring part(text + start_char, char_count - start_char);
+					for (const CharBox& box : charBoxes(*shaped, part))
+						if (box.cluster == g.offset && (box.rtl
+								? x - line_start > box.left + 0.01f : x - line_start < box.right - 0.01f))
+							return start_char + box.begin;
 					return start_char + g.offset;
+				}
 			}
 			line_start += line.advance;
 		}
-		return char_count;
+		return rtl ? start_char : char_count;
 	}
 
 	size_t Font::getFormattedLineCount(const std::string& text, const Rect& format_area, TextFormatting fmt, float x_scale)
@@ -445,6 +611,7 @@ namespace gui
 		if (getCullArea(cull_area, x_scale, y_scale).getIntersection(clip_rect).empty())
 			return;
 
+		prepareFallbackGlyphs(shaped);
 		const ShapedLine& l = shaped.lines[line];
 		float extra = 0.f;
 		for (uint32_t i = 0; i < l.glyphCount; ++i)

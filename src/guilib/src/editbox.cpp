@@ -447,28 +447,23 @@ namespace gui
 			switch(key)
 			{
 			case EventArgs::K_LEFT:
+			case EventArgs::K_RIGHT:
+			{
+				// towards the end of the text: Right, or Left where the line
+				// reads right to left
+				const bool forward = (key == EventArgs::K_RIGHT) != readsRightToLeft();
 				if (toEdge)
-					moveCaret(inLines ? lineEdge(false) : 0, shift);
+					moveCaret(inLines ? lineEdge(forward) : (forward ? m_editText.length() : 0), shift);
 				else if (word)
-					moveCaret(wordTarget(false), shift);
+					moveCaret(wordTarget(forward), shift);
 				// a plain arrow leaves the caret at the selection's edge
 				else if (selected && !shift)
-					moveCaret(m_selectionStart, false);
+					moveCaret(forward ? m_selectionEnd : m_selectionStart, false);
 				else
-					moveCaret(prevPos(m_editText, m_caretPos), shift);
+					moveCaret(forward ? nextPos(m_editText, m_caretPos) : prevPos(m_editText, m_caretPos), shift);
 				used = true;
 				break;
-			case EventArgs::K_RIGHT:
-				if (toEdge)
-					moveCaret(inLines ? lineEdge(true) : m_editText.length(), shift);
-				else if (word)
-					moveCaret(wordTarget(true), shift);
-				else if (selected && !shift)
-					moveCaret(m_selectionEnd, false);
-				else
-					moveCaret(nextPos(m_editText, m_caretPos), shift);
-				used = true;
-				break;
+			}
 			case EventArgs::K_UP:
 			case EventArgs::K_DOWN:
 				if (inLines)
@@ -990,9 +985,30 @@ namespace gui
 	float Editbox::lineX(const Line& line, size_t shown)
 	{
 		const size_t to = (std::min)((std::max)(shown, line.begin), line.end);
-		if (!m_font || to <= line.begin)
+		if (!m_font)
 			return 0.f;
-		return m_font->getFormattedTextExtent(m_linesText.substr(line.begin, to - line.begin), Rect(), LeftAligned);
+		return m_font->getCaretX(m_linesText.substr(line.begin, line.end - line.begin), to - line.begin);
+	}
+
+	bool Editbox::readsRightToLeft()
+	{
+		// a password box's masks read left to right
+		if (!m_font || m_password)
+			return false;
+		if (!multi())
+			return m_font->isRightToLeft(m_editText);
+		// the line the caret is on, as it is drawn: wrapped lines are laid
+		// out each on its own
+		const Line& line = lines()[lineAt(m_caretPos)];
+		return m_font->isRightToLeft(m_linesText.substr(line.begin, line.end - line.begin));
+	}
+
+	void Editbox::selectedStretches(const std::wstring& line, size_t begin, size_t from, size_t to,
+		std::vector<std::pair<float, float> >& out)
+	{
+		out.clear();
+		if (to > from && to > begin)
+			m_font->getTextSpans(line, from > begin ? from - begin : 0, to - begin, out);
 	}
 
 	size_t Editbox::lineEdge(bool end)
@@ -1106,8 +1122,7 @@ namespace gui
 			at.y = LinesMargin - m_scrollY + line * height;
 			return;
 		}
-		const std::wstring shown = shownText();
-		at.x += m_editOffset + m_font->getFormattedTextExtent(shown.substr(0, shownCaret()), Rect(), m_format);
+		at.x += m_editOffset + m_font->getCaretX(shownText(), shownCaret());
 		at.y = (m_area.getHeight() - height) / 2.f;
 	}
 
@@ -1418,14 +1433,8 @@ namespace gui
 			return;
 		}
 
-		if(offset == 0 && m_composition.empty())
-		{
-			m_editOffset = 0.f;
-			invalidate();
-			return;
-		}
 		const std::wstring outtext = shownText();
-		float cursor = m_font->getFormattedTextExtent(outtext.substr(0, shownCaret()), Rect(), m_format);
+		float cursor = m_font->getCaretX(outtext, shownCaret());
 		float width = m_area.getWidth() - 6.f;
 		// the caret right of the box: scroll the text left until it shows
 		if(cursor + m_editOffset > width)
@@ -1542,30 +1551,20 @@ namespace gui
 		clip.m_bottom -= 1.f;
 
 		// selection
-		if(m_selectionEnd != m_selectionStart)
+		std::vector<std::pair<float, float> > stretches;
+		if (m_selectImg && m_selectionEnd != m_selectionStart)
 		{
-			float starts = 0.f;
-			float stops = 0.f;
-			if(m_selectionStart > 0)
+			selectedStretches(outtext, 0, shownPos(m_selectionStart), shownPos(m_selectionEnd), stretches);
+			for (const std::pair<float, float>& stretch : stretches)
 			{
-				std::wstring tmp = outtext.substr(0, shownPos(m_selectionStart));
-				starts = m_font->getFormattedTextExtent(tmp, Rect(), m_format);
-			}
-			std::wstring tmp1 = outtext.substr(0, shownPos(m_selectionEnd));
-			stops = m_font->getFormattedTextExtent(tmp1, Rect(), m_format);
-			
-			if(m_selectImg)
-			{
-				imgSize = m_selectImg->size();
-				
 				Rect selrect(dest);
-				selrect.m_left += starts;
-				selrect.m_right = dest.m_left + stops;
-				
+				selrect.m_left += stretch.first;
+				selrect.m_right = dest.m_left + stretch.second;
+
 				//HACK: little tuning
 				selrect.setHeight(clip.getHeight()-1);
 				selrect.offset(point(0.f, 1));
-				
+
 				r.draw(*m_selectImg, selrect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 			}
 		}
@@ -1582,10 +1581,10 @@ namespace gui
 			if (!m_composition.empty() && !m_password && m_caretImg)
 			{
 				const size_t from = shownPos(m_caretPos);
-				const float x0 = m_font->getFormattedTextExtent(outtext.substr(0, from), Rect(), m_format);
-				const float x1 = m_font->getFormattedTextExtent(outtext.substr(0, from + m_composition.length()), Rect(), m_format);
 				const float y = rc.m_top + m_font->getBaseline() + 1.f;
-				r.draw(*m_caretImg, Rect(dest.m_left + x0, y, dest.m_left + x1, y + 1.f), 1.f, clip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+				selectedStretches(outtext, 0, from, from + m_composition.length(), stretches);
+				for (const std::pair<float, float>& stretch : stretches)
+					r.draw(*m_caretImg, Rect(dest.m_left + stretch.first, y, dest.m_left + stretch.second, y + 1.f), 1.f, clip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 			}
 
 			// an empty box says what belongs in it
@@ -1604,12 +1603,7 @@ namespace gui
 
 		if(m_caretImg && m_focus && !m_readOnly && m_caretShown)
 		{
-			float x = 0.f;
-			if(shownCaret())
-			{
-				std::wstring tmp = outtext.substr(0, shownCaret());
-				x = m_font->getFormattedTextExtent(tmp, Rect(), m_format);
-			}
+			const float x = m_font->getCaretX(outtext, shownCaret());
 			imgSize = m_caretImg->size();
 			Rect caretrect(dest);
 			caretrect.m_left += x;
@@ -1645,6 +1639,7 @@ namespace gui
 		const size_t composed = m_composition.empty() ? 0 : shownPos(m_caretPos);
 		const size_t composedEnd = composed + m_composition.length();
 
+		std::vector<std::pair<float, float> > stretches;
 		for (size_t i = first; i < last; ++i)
 		{
 			const Line& line = all[i];
@@ -1654,13 +1649,23 @@ namespace gui
 
 			if (m_selectImg && selectedEnd > selected && selected < next && selectedEnd > line.begin)
 			{
-				const float x0 = lineX(line, selected);
-				float x1 = lineX(line, selectedEnd);
-				// a selected line break shows as a little room after the line
+				const std::wstring part = text.substr(line.begin, line.end - line.begin);
+				selectedStretches(part, line.begin, selected, selectedEnd, stretches);
+				// a selected line break shows as a little room after the
+				// line's end, which is its left where it reads right to left
 				if (selectedEnd >= next && i + 1 < all.size())
-					x1 += h * 0.3f;
-				if (x1 > x0)
-					r.draw(*m_selectImg, Rect(left + x0, y, left + x1, y + h), 1.f, clip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+				{
+					const float end = lineX(line, line.end);
+					if (!m_font->isRightToLeft(part))
+						stretches.push_back(std::make_pair(end, end + h * 0.3f));
+					else
+						// in the margin left of the text, which 'clip' leaves out
+						r.draw(*m_selectImg, Rect(left + end - h * 0.3f, y, left + end, y + h), 1.f,
+							finalClip.getIntersection(Rect(finalRect.m_left, clip.m_top, clip.m_right, clip.m_bottom)),
+							m_backColor, ImageOps::Tile, ImageOps::Stretch);
+				}
+				for (const std::pair<float, float>& stretch : stretches)
+					r.draw(*m_selectImg, Rect(left + stretch.first, y, left + stretch.second, y + h), 1.f, clip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 			}
 
 			if (line.end > line.begin)
@@ -1673,10 +1678,10 @@ namespace gui
 			// text being composed is underlined
 			if (m_caretImg && composedEnd > composed && composed < line.end && composedEnd > line.begin)
 			{
-				const float x0 = lineX(line, composed);
-				const float x1 = lineX(line, composedEnd);
 				const float under = y + m_font->getBaseline() + 1.f;
-				r.draw(*m_caretImg, Rect(left + x0, under, left + x1, under + 1.f), 1.f, clip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
+				selectedStretches(text.substr(line.begin, line.end - line.begin), line.begin, composed, composedEnd, stretches);
+				for (const std::pair<float, float>& stretch : stretches)
+					r.draw(*m_caretImg, Rect(left + stretch.first, under, left + stretch.second, under + 1.f), 1.f, clip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 			}
 		}
 

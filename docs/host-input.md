@@ -69,8 +69,21 @@ box and a loss of focus drop the composed text, so end the platform's composing 
 
 SDL maps onto this one to one (`SDL_EVENT_TEXT_EDITING`, `SDL_EVENT_TEXT_INPUT`,
 `SDL_SetTextInputArea`, `SDL_StartTextInput`). A browser page forwards `compositionupdate` and
-`compositionend`. GLFW 3.4 reports no composed text, so the `guitest` sample shows only the final
-characters; its replay scripts feed composed text with a `compose` line.
+`compositionend`. GLFW 3.4 reports no composed text. On macOS the `guitest` sample asks Cocoa
+itself ([ime_cocoa.mm](../app/guitest/ime_cocoa.mm)); on Windows and Linux it shows only the final
+characters. Its replay scripts feed composed text with a `compose` line.
+
+A canvas in a browser takes no input method and no dead keys. While `wantsTextInput()` is true the
+[web playground](../web/assets/gamegui-view.js) gives a physical keyboard to a hidden field: keys
+go to the GUI as before, characters come from the field's `input` events, and its composition
+events feed the two calls above.
+
+## Other languages
+
+What a player types shows only if a font has it. A font names others for the characters it lacks
+([`Fallback`](window-types.md#how-values-are-written)); the shipped fonts use the system's. An edit box places its caret
+and selection by the shaped glyphs, and on a right-to-left line Left moves forward and Right
+back. Within a line of mixed directions the arrows move in the line's reading order.
 
 ## On-screen keyboards
 

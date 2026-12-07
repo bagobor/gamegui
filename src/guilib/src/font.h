@@ -1,5 +1,6 @@
 #pragma once
 
+#include <unordered_map>
 #include "colorRect.h"
 #include "textformatting.h"
 #include "imagesetmanager.h"
@@ -101,6 +102,13 @@ namespace gui
 
 		/// The system's colour emoji font files to try, likeliest first.
 		static std::vector<std::string> systemEmojiFonts ();
+		/// The system's font files for scripts a GUI font often lacks (CJK,
+		/// Thai, Indic and more), in the order to look through them. Only
+		/// the files that exist.
+		static std::vector<std::string> systemFallbackFonts ();
+
+		/// The fallback files that were named and could not be read.
+		const std::vector<std::string>& unreadFallbacks () const { return m_unreadFallbacks; }
 
 		/// True when a second, colour font draws this font's emoji.
 		bool hasEmojiFont () const { return m_emojiBase != 0xFFFFFFFFu; }
@@ -165,6 +173,17 @@ namespace gui
 
 		void setSpacing(float spacing) { m_spacing = spacing; }
 		float getSpacing() const { return m_spacing; }
+
+		/// Where the parts of one line of text are on the screen, from its left
+		/// edge, by its shaped glyphs: positions are offsets into the text.
+		/// The caret before the character at 'pos': at the trailing edge of
+		/// the one before it, which in right-to-left text is its left.
+		float getCaretX (const std::wstring& line, size_t pos);
+		/// The stretches, left to right, that the characters [from, to) cover:
+		/// more than one where left-to-right and right-to-left text mix.
+		void getTextSpans (const std::wstring& line, size_t from, size_t to, std::vector<std::pair<float, float> >& spans);
+		/// True when the line reads right to left.
+		bool isRightToLeft (const std::wstring& line);
 
 		/// Sets the spacing for as long as it lives, then puts the old one
 		/// back: a font is shared, so a window's own spacing lasts only
@@ -273,6 +292,13 @@ namespace gui
 		// makes the images of these glyphs of the emoji font (indices in the
 		// glyph table), one at a time as text uses them
 		virtual void rasterizeEmoji (const std::vector<uint32_t>& /*glyphs*/) {}
+		// makes the images of these glyphs of fallback fonts, which have
+		// entries in m_fallbackGlyphs
+		virtual void rasterizeFallback (const std::vector<uint32_t>& /*glyphs*/) {}
+		// makes those a laid out text still lacks, all at once
+		void prepareFallbackGlyphs (const ShapedText& shaped);
+		// the glyph's entry, made or not, or null for an index out of range
+		FontGlyph* findGlyph (uint32_t glyph_index);
 		// makes the distance fields of these glyphs, which have none
 		virtual void rasterizeDistanceFields (const std::vector<uint32_t>& /*glyphs*/) {}
 		// makes the fields of every glyph the text draws in one go, before
@@ -293,12 +319,17 @@ namespace gui
 		/// are made one by one, not by the page (a picture each).
 		uint32_t m_emojiBase = 0xFFFFFFFFu;
 		std::vector<bool> m_emojiLoaded;
+		/// The fallback fonts' glyphs that text has used, by glyph index
+		/// (TextShaper::FallbackBase and up). A map: the fonts are large and
+		/// few of their glyphs are drawn, and an entry stays where it is.
+		std::unordered_map<uint32_t, FontGlyph> m_fallbackGlyphs;
 
 		/// shapes and lays out text with the font's own data
 		TextShaper m_shaper;
 
 		std::string m_name;
 		std::string m_fileName;
+		std::vector<std::string> m_unreadFallbacks;
 
 		/// maximal font ascender (pixels above the baseline)
 		float m_ascender;
