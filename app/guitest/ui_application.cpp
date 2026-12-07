@@ -142,13 +142,14 @@ void ApplicationGUI::update()
 	}
 
 	// a style sheet saved in an editor: the sheet swaps in place, the
-	// layout stays
+	// layout stays. Not during a replay, as above: the script checks what
+	// the sheets it started with show.
 	std::vector<std::string> sheets;
 	{
 		std::lock_guard<std::mutex> lock(m_changedSheetsLock);
 		sheets.swap(m_changedSheets);
 	}
-	if (m_system)
+	if (m_system && !m_replaying)
 		for (const std::string& file : sheets)
 			if (m_system->styles().reload(file))
 				printf("Reloaded the style sheet %s\n", file.c_str());
