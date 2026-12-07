@@ -114,7 +114,8 @@ so a game that stays within its own font pays nothing. Which fonts there are dep
 a web page has none, and a Linux system has the Noto fonts it installed. Ship the fonts of the
 languages your game supports to have the same text everywhere. Chinese, Japanese and Korean share
 characters and draw some differently, so list the player's language first. A fallback's glyphs
-stand on the font's line: the line's height stays the font's. The shipped fonts, other than the
+stand on the font's line: the line's height stays the font's. In a bold or italic face a fallback
+without one is thickened or slanted to match. The shipped fonts, other than the
 test ones, ask for `system`.
 
 **Imagery sections.** Controls that are drawn from images take a section such as `<FrameImagery>`

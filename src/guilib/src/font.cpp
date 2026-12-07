@@ -317,17 +317,12 @@ namespace gui
 
 	namespace
 	{
-		// a character's place on its line; characters drawn by one glyph (a
-		// ligature, a cluster) share its width evenly
-		struct CharBox
+		// the layout's character boxes, made once and kept with it
+		const std::vector<CharBox>& charBoxes(const ShapedText& shaped, const std::wstring& text)
 		{
-			size_t begin, end;
-			float left, right;
-			bool rtl;
-		};
+			if (!shaped.charBoxes.empty() || shaped.glyphs.empty())
+				return shaped.charBoxes;
 
-		std::vector<CharBox> charBoxes(const ShapedText& shaped, const std::wstring& text)
-		{
 			// each cluster's extent, by where its characters start
 			struct Extent { float left, right; bool rtl; };
 			std::map<uint32_t, Extent> clusters;
@@ -345,7 +340,7 @@ namespace gui
 			}
 
 			const std::vector<bool> bounds = graphemeBounds(text);
-			std::vector<CharBox> boxes;
+			std::vector<CharBox>& boxes = shaped.charBoxes;
 			for (auto it = clusters.begin(); it != clusters.end(); ++it)
 			{
 				const auto after = std::next(it);
@@ -359,7 +354,7 @@ namespace gui
 				for (size_t k = 0; k < starts.size(); ++k)
 				{
 					const float left = e.rtl ? e.right - (float)(k + 1) * each : e.left + (float)k * each;
-					boxes.push_back(CharBox{ starts[k], k + 1 < starts.size() ? starts[k + 1] : end, left, left + each, e.rtl });
+					boxes.push_back(CharBox{ starts[k], k + 1 < starts.size() ? starts[k + 1] : end, it->first, left, left + each, e.rtl });
 				}
 			}
 			return boxes;
@@ -368,7 +363,8 @@ namespace gui
 
 	float Font::getCaretX(const std::wstring& line, size_t pos)
 	{
-		const std::vector<CharBox> boxes = charBoxes(*shapeParagraph(line.data(), line.length(), 0.f), line);
+		const ShapedTextPtr shaped = shapeParagraph(line.data(), line.length(), 0.f);
+		const std::vector<CharBox>& boxes = charBoxes(*shaped, line);
 		for (const CharBox& box : boxes)
 			if (box.begin < pos && pos <= box.end)
 				return box.rtl ? box.left : box.right;
@@ -380,7 +376,8 @@ namespace gui
 	void Font::getTextSpans(const std::wstring& line, size_t from, size_t to, std::vector<std::pair<float, float> >& spans)
 	{
 		spans.clear();
-		for (const CharBox& box : charBoxes(*shapeParagraph(line.data(), line.length(), 0.f), line))
+		const ShapedTextPtr shaped = shapeParagraph(line.data(), line.length(), 0.f);
+		for (const CharBox& box : charBoxes(*shaped, line))
 			if (box.begin < to && box.end > from && box.right > box.left)
 				spans.push_back(std::make_pair(box.left, box.right));
 		std::sort(spans.begin(), spans.end());
@@ -419,8 +416,10 @@ namespace gui
 		if ((char_count <= start_char) || x_scale <= 0.f)
 			return start_char;
 
-		// The glyph under the pixel, from the left: in right-to-left text
-		// that is a character later in the text than the one after it.
+		// The character under the pixel, from the left: in right-to-left
+		// text that is one later in the text than the one after it. A pixel
+		// on the edge between two belongs to the one whose caret stands
+		// there: the right one, or the left one in right-to-left text.
 		ShapedTextPtr shaped = shapeParagraph(text + start_char, char_count - start_char, 0.f);
 		const float x = pixel / x_scale;
 		// left of a right-to-left line lies its end
@@ -433,8 +432,17 @@ namespace gui
 			for (uint32_t i = 0; i < line.glyphCount; ++i)
 			{
 				const ShapedGlyph& g = shaped->glyphs[line.firstGlyph + i];
-				if (x < line_start + g.x + g.advance)
+				const float edge = g.rtl ? 0.01f : -0.01f;
+				if (x < line_start + g.x + g.advance + edge)
+				{
+					// which of the characters the glyph's cluster draws
+					const std::wstring part(text + start_char, char_count - start_char);
+					for (const CharBox& box : charBoxes(*shaped, part))
+						if (box.cluster == g.offset && (box.rtl
+								? x - line_start > box.left + 0.01f : x - line_start < box.right - 0.01f))
+							return start_char + box.begin;
 					return start_char + g.offset;
+				}
 			}
 			line_start += line.advance;
 		}

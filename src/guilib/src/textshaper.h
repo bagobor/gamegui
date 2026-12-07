@@ -47,6 +47,17 @@ namespace gui
 	};
 
 	/// A text laid out once and kept: every line and glyph of it.
+	/// A character's place on its line, from the line's left edge.
+	/// Characters drawn by one glyph (a ligature, a cluster) share its
+	/// width evenly.
+	struct CharBox
+	{
+		size_t begin, end;		// offsets into the text
+		uint32_t cluster;		// the 'offset' of the glyphs that draw it
+		float left, right;
+		bool rtl;
+	};
+
 	struct ShapedText
 	{
 		std::vector<ShapedGlyph> glyphs;
@@ -54,6 +65,8 @@ namespace gui
 		/// set by the font: the width with every glyph image's right edge,
 		/// which can lie past the advance (an italic's overhang)
 		mutable std::vector<float> inkWidths;
+		/// set by the font, the first time a caret or a selection asks
+		mutable std::vector<CharBox> charBoxes;
 	};
 
 	typedef std::shared_ptr<const ShapedText> ShapedTextPtr;

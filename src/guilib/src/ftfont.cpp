@@ -197,7 +197,12 @@ void FreeTypeFont::rasterizeFallback (const std::vector<uint32_t>& glyphs)
         if (!image)
             continue;
 
-        glyph->setOffsetX (slot->metrics.horiBearingX * float(FT_POS_COEF) * to_units);
+        // A glyph thickened here takes no more room than before (a bold the
+        // font makes itself is spaced for it): keep it in the middle.
+        float thicker = 0.f;
+        if ((styleOf (faceOf (index)) & FontSynthBold) && !(m_style & FontSynthBold))
+            thicker = faceOf (index)->size->metrics.y_ppem / 24.f;
+        glyph->setOffsetX ((slot->metrics.horiBearingX * float(FT_POS_COEF) - thicker / 2.f) * to_units);
         glyph->setOffsetY (-slot->metrics.horiBearingY * float(FT_POS_COEF) * to_units);
         glyph->setAdvance (slot->metrics.horiAdvance * float(FT_POS_COEF) * to_units);
         glyph->setImage (image);
@@ -212,6 +217,25 @@ FT_Face FreeTypeFont::faceOf (uint32_t glyph_index) const
     if (!font)
         return m_fontFace;
     return font <= m_fallbackFaces.size () ? m_fallbackFaces [font - 1].face : nullptr;
+}
+
+// The font's own faces are made bold and slanted as it was asked to. A
+// fallback is made what this font is, its file's bold or italic too, as far
+// as its own file is not.
+unsigned int FreeTypeFont::styleOf (FT_Face face) const
+{
+    if (face == m_fontFace)
+        return m_style;
+    unsigned int style = m_style;
+    if (m_fontFace->style_flags & FT_STYLE_FLAG_BOLD)
+        style |= FontSynthBold;
+    if (m_fontFace->style_flags & FT_STYLE_FLAG_ITALIC)
+        style |= FontSynthItalic;
+    if (face->style_flags & FT_STYLE_FLAG_BOLD)
+        style &= ~(unsigned int)FontSynthBold;
+    if (face->style_flags & FT_STYLE_FLAG_ITALIC)
+        style &= ~(unsigned int)FontSynthItalic;
+    return style;
 }
 
 bool FreeTypeFont::addFallback (const data_ptr& data, const std::string& file)
@@ -327,7 +351,8 @@ bool FreeTypeFont::renderGlyph (uint32_t glyph_index, bool field)
     if (!face)
         return false;
     glyph_index %= TextShaper::FallbackBase;
-    if (m_style != FontPlain)
+    const unsigned int style = styleOf (face);
+    if (style != FontPlain)
     {
         // A bold or a slant the file does not have: the outline is slanted
         // by FreeType's 12 degrees and thickened by a 24th of an em before
@@ -337,9 +362,9 @@ bool FreeTypeFont::renderGlyph (uint32_t glyph_index, bool field)
         if (FT_Load_Glyph (face, glyph_index, FT_LOAD_DEFAULT | target | outlines) != 0)
             return false;
         FT_GlyphSlot slot = face->glyph;
-        if (m_style & FontSynthItalic)
+        if (style & FontSynthItalic)
             FT_GlyphSlot_Oblique (slot);
-        if (m_style & FontSynthBold)
+        if (style & FontSynthBold)
             FT_GlyphSlot_Embolden (slot);
         // The slant moves the outline and leaves the metrics as they were:
         // the bearings the glyph is placed by are read off the new outline.

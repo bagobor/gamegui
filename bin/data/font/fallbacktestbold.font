@@ -1,0 +1,3 @@
+<?xml version="1.0" ?>
+<!-- For the tests: a bold face whose fallback is not bold. -->
+<Font Name="FallbackTestBold" Filename="DejaVuSans-Bold.ttf" Type="FreeType" Fallback="test\fallback-cjk.ttf" Size="24" />

@@ -307,6 +307,9 @@ namespace gui
 				|| kind == HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK || kind == HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK)
 				continue;
 			const bool own = skb_font_collection_font_has_codepoint(m_collection, m_mainFont, cps[i]);
+			// what a joiner joins is one sequence with what came before
+			if (own && i > 0 && cps[i - 1] == 0x200D)
+				continue;
 			if (own && away)
 				starts.push_back(i);
 			away = !own;

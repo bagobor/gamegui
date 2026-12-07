@@ -163,6 +163,7 @@ namespace
 		size_t undoDepth() const { return m_undo.size(); }
 		/// Where the caret is drawn, from the text's left edge.
 		float caretX() { gui::point at; float h = 0.f; caretPlace(at, h); return at.x - 4.f - m_editOffset; }
+		gui::Font& font() const { return *m_font; }
 		std::vector<std::pair<float, float> > spans(size_t from, size_t to) const
 		{
 			std::vector<std::pair<float, float> > out;
@@ -1494,6 +1495,32 @@ namespace
 		CHECK(near(edit.caretX(), edit.extent(line), 1.f), "rtl: at the text's right end");
 	}
 
+	// A click where the caret stands puts it there: the pixel and the position
+	// agree, inside a ligature and in right-to-left text too.
+	void test_editbox_hit_testing()
+	{
+		EditFixture fx;
+		gui::Font& font = fx.edit->font();
+		const wchar_t* texts[] = {
+			L"office fi",				// ffi and fi are single glyphs
+			L"\x05E9\x05DC\x05D5\x05DD",	// Hebrew
+			L"\x0633\x0644\x0627\x0645",	// Arabic with a lam-alef ligature
+		};
+		for (const wchar_t* c : texts)
+		{
+			const std::wstring text = c;
+			for (size_t pos = 0; pos <= text.length(); ++pos)
+			{
+				const float x = font.getCaretX(text, pos);
+				const size_t hit = font.getCharAtPixel(text, x);
+				if (hit != pos)
+					printf("  text %u, position %u: a click at its caret gives %u\n",
+						(unsigned)text[0], (unsigned)pos, (unsigned)hit);
+				CHECK(hit == pos, "hit: the pixel of a caret is that position");
+			}
+		}
+	}
+
 	void test_editbox_composition()
 	{
 		EditFixture fx;
@@ -2783,6 +2810,7 @@ int main(int argc, char** argv)
 	test_editbox_undo();
 	test_editbox_composition();
 	test_editbox_right_to_left();
+	test_editbox_hit_testing();
 	test_editbox_text_field();
 	test_text_input_areas();
 	test_editbox_multiline();

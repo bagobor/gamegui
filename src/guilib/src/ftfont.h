@@ -51,6 +51,8 @@ namespace gui
 		bool setFaceSize(FT_Face face) const;
 		// the face a glyph index is of
 		FT_Face faceOf(uint32_t glyph_index) const;
+		// the bold and slant to make for a face, FontStyle flags
+		unsigned int styleOf(FT_Face face) const;
 		// loads a glyph and renders its image or its distance field
 		bool renderGlyph (uint32_t glyph_index, bool field);
 

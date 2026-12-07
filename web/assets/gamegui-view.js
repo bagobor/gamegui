@@ -609,8 +609,14 @@ export class GameGuiView {
 		});
 		keys.addEventListener("paste", (e) => this.paste(e));
 		keys.addEventListener("compositionstart", () => { this.keysComposing = true; });
-		keys.addEventListener("input", () => {
+		keys.addEventListener("input", (e) => {
 			this.touch();
+			// A password manager may fill a password field, whatever its
+			// autocomplete says: what was not typed does not reach the GUI.
+			if (tag === "input" && (!e.inputType || e.inputType === "insertReplacementText")) {
+				keys.value = "";
+				return;
+			}
 			if (this.keysComposing) {
 				compose();
 				return;

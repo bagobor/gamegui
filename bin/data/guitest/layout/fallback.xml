@@ -19,5 +19,13 @@
 				<Text>日</Text>
 			</Properties>
 		</Label>
+		<Label name="Bold" file="base\label.xml">
+			<Properties>
+				<Area>20 220 300 60</Area>
+				<Font>fallbacktestbold</Font>
+				<Forecolor>0 1 0 1</Forecolor>
+				<Text>日本</Text>
+			</Properties>
+		</Label>
 	</Children>
 </root>

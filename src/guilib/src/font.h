@@ -174,8 +174,6 @@ namespace gui
 		void setSpacing(float spacing) { m_spacing = spacing; }
 		float getSpacing() const { return m_spacing; }
 
-		/// Sets the spacing for as long as it lives, then puts the old one
-		/// back: a font is shared, so a window's own spacing lasts only
 		/// Where the parts of one line of text are on the screen, from its left
 		/// edge, by its shaped glyphs: positions are offsets into the text.
 		/// The caret before the character at 'pos': at the trailing edge of
@@ -187,6 +185,8 @@ namespace gui
 		/// True when the line reads right to left.
 		bool isRightToLeft (const std::wstring& line);
 
+		/// Sets the spacing for as long as it lives, then puts the old one
+		/// back: a font is shared, so a window's own spacing lasts only
 		/// while it measures or draws.
 		class SpacingScope
 		{
