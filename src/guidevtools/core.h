@@ -114,6 +114,10 @@ namespace gui::devtools
 	/// connections' alone. (domain_css.cpp)
 	void forcedStatesClosed(Core& core, Session& session);
 
+	/// A connection that closed: the Luau values it held go.
+	/// (domain_runtime.cpp)
+	void objectsClosed(Core& core, Session& session);
+
 	class Core
 	{
 	public:

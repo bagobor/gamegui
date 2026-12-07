@@ -15,7 +15,12 @@
 #include "session.h"
 
 #include "guilib/src/scripthost.h"
+#include "guilib/src/properties.h"
 #include "guilib/src/system.h"
+#include "guilib/src/window.h"
+
+#include <cstdlib>
+#include <vector>
 
 namespace gui::devtools
 {
@@ -57,6 +62,27 @@ namespace
 		if (value.is_number())
 			return { { "type", "number" }, { "value", value }, { "description", text } };
 		return { { "type", "number" }, { "description", jsonSafe(text) } };
+	}
+
+	// The type the preview names for a value's type.
+	const char* previewType(const std::string& type)
+	{
+		if (type == "nil")
+			return "undefined";
+		if (type == "number" || type == "string" || type == "boolean" || type == "function")
+			return type.c_str();
+		return "object";
+	}
+
+	// The RemoteObject of a window: its node, as the Elements panel has it.
+	json windowObject(Core& core, WindowBase& wnd)
+	{
+		return {
+			{ "type", "object" },
+			{ "className", jsonSafe(wnd.getType()) },
+			{ "description", jsonSafe(std::string(wnd.getType()) + " " + wnd.getPath()) },
+			{ "objectId", "node:" + std::to_string(core.nodeId(wnd)) },
+		};
 	}
 
 	// The RemoteObject of a value Evaluate gave back.
@@ -105,6 +131,149 @@ namespace
 		return json::object();
 	}
 
+	// Holds value's ref for session in group: its objectId. A window is
+	// its node and holds nothing; past kMaxObjects the value goes.
+	std::string holdObject(Command& cmd, EvalResult& value, const std::string& group)
+	{
+		ScriptSystem& scripts = cmd.core.system().getScriptSystem();
+		if (!value.ref)
+			return std::string();
+		if (!value.windowPath.empty() || cmd.session.objectGroupOf.size() >= Session::kMaxObjects)
+		{
+			scripts.releaseValue(value.ref);
+			value.ref = 0;
+			return std::string();
+		}
+		cmd.session.objectGroupOf[value.ref] = group;
+		return "lua:" + std::to_string(value.ref);
+	}
+
+	// value's RemoteObject, with an objectId (and for a table a preview)
+	// when it is held or is a window.
+	json objectFor(Command& cmd, EvalResult& value, const std::string& group)
+	{
+		if (!value.windowPath.empty())
+		{
+			if (WindowBase* wnd = cmd.core.system().find(value.windowPath))
+			{
+				holdObject(cmd, value, group);
+				return windowObject(cmd.core, *wnd);
+			}
+		}
+		json object = remoteObject(value);
+		const std::string id = holdObject(cmd, value, group);
+		if (id.empty())
+			return object;
+		object["objectId"] = id;
+		object["className"] = value.type == "table" ? "table" : jsonSafe(value.type);
+		if (value.type == "table")
+		{
+			std::vector<ValueField> fields;
+			cmd.core.system().getScriptSystem().fields(value.ref, fields, false);
+			json props = json::array();
+			for (size_t i = 0; i < fields.size() && i < 5; ++i)
+			{
+				const EvalResult& v = fields[i].value;
+				props.push_back({ { "name", jsonSafe(fields[i].name) }, { "type", v.ok ? previewType(v.type) : "object" },
+					{ "value", jsonSafe(v.ok ? v.text : v.error) } });
+			}
+			object["preview"] = { { "type", "object" }, { "description", object["description"] }, { "overflow", fields.size() > 5 },
+				{ "properties", std::move(props) } };
+		}
+		return object;
+	}
+
+	// The window objectId names, or the error the Console shows.
+	WindowBase& objectWindow(Command& cmd, const std::string& id)
+	{
+		WindowBase* wnd = cmd.core.automation().window(std::atoi(id.c_str()));
+		if (!wnd)
+			throw ProtocolError{ kServerError, "the object is gone" };
+		return *wnd;
+	}
+
+	json descriptor(const std::string& name, json value)
+	{
+		return { { "name", jsonSafe(name) }, { "value", std::move(value) }, { "enumerable", true }, { "configurable", true },
+			{ "writable", true }, { "isOwn", true } };
+	}
+
+	// Runtime.getProperties {objectId, accessorPropertiesOnly}: a table's
+	// fields, a window's properties and children, or a window's children.
+	json getProperties(Command& cmd)
+	{
+		const std::string id = cmd.string("objectId");
+		json list = json::array();
+		if (cmd.boolean("accessorPropertiesOnly", false))
+			return { { "result", list } };
+		if (id.compare(0, 4, "lua:") == 0)
+		{
+			const int ref = std::atoi(id.c_str() + 4);
+			const auto held = cmd.session.objectGroupOf.find(ref);
+			std::vector<ValueField> fields;
+			if (held == cmd.session.objectGroupOf.end() || !cmd.core.system().getScriptSystem().fields(ref, fields, true))
+				throw ProtocolError{ kServerError, "the object is gone" };
+			const std::string group = held->second;
+			for (ValueField& f : fields)
+				list.push_back(descriptor(f.name, f.value.ok ? objectFor(cmd, f.value, group)
+					: json{ { "type", "object" }, { "subtype", "error" }, { "description", jsonSafe(f.value.error) } }));
+		}
+		else if (id.compare(0, 5, "node:") == 0)
+		{
+			WindowBase& wnd = objectWindow(cmd, id.substr(5));
+			const props::object_ref obj = windowProperties(wnd);
+			for (const props::property* p : propertiesOf(obj))
+				list.push_back(descriptor(p->name, { { "type", "string" }, { "value", jsonSafe(propertyText(*p, obj)) } }));
+			if (!wnd.getChildren().empty())
+			{
+				const std::string count = std::to_string(wnd.getChildren().size());
+				list.push_back(descriptor("children", { { "type", "object" }, { "subtype", "array" }, { "className", "Array" },
+					{ "description", "Array(" + count + ")" }, { "objectId", "children:" + id.substr(5) } }));
+			}
+		}
+		else if (id.compare(0, 9, "children:") == 0)
+		{
+			WindowBase& wnd = objectWindow(cmd, id.substr(9));
+			int i = 0;
+			for (const window_ptr& child : wnd.getChildren())
+				list.push_back(descriptor(std::to_string(i++), windowObject(cmd.core, *child)));
+		}
+		else
+			throw ProtocolError{ kServerError, "the object is gone" };
+		return { { "result", std::move(list) } };
+	}
+
+	// Runtime.releaseObject {objectId}
+	json releaseObject(Command& cmd)
+	{
+		const std::string id = cmd.string("objectId");
+		if (id.compare(0, 4, "lua:") == 0)
+		{
+			const int ref = std::atoi(id.c_str() + 4);
+			if (cmd.session.objectGroupOf.erase(ref))
+				cmd.core.system().getScriptSystem().releaseValue(ref);
+		}
+		return json::object();
+	}
+
+	// Runtime.releaseObjectGroup {objectGroup}
+	json releaseObjectGroup(Command& cmd)
+	{
+		const std::string group = cmd.string("objectGroup", std::string());
+		ScriptSystem& scripts = cmd.core.system().getScriptSystem();
+		for (auto it = cmd.session.objectGroupOf.begin(); it != cmd.session.objectGroupOf.end();)
+		{
+			if (it->second == group)
+			{
+				scripts.releaseValue(it->first);
+				it = cmd.session.objectGroupOf.erase(it);
+			}
+			else
+				++it;
+		}
+		return json::object();
+	}
+
 	// Runtime.evaluate {expression, throwOnSideEffect}
 	json evaluate(Command& cmd)
 	{
@@ -121,7 +290,11 @@ namespace
 			};
 		}
 		// within Evaluate's default limit, whatever timeout the client asks
-		const EvalResult value = cmd.core.system().getScriptSystem().Evaluate(expression, "console");
+		// with an object group (the Console's "console"), a table or
+		// window comes back as an object to expand
+		const std::string group = cmd.has("objectGroup") ? cmd.string("objectGroup") : std::string();
+		const bool keep = !group.empty() && !cmd.boolean("returnByValue", false);
+		EvalResult value = cmd.core.system().getScriptSystem().Evaluate(expression, "console", 5.0, keep);
 		if (!value.ok)
 		{
 			const std::string error = jsonSafe(value.error);
@@ -130,7 +303,7 @@ namespace
 				{ "exceptionDetails", exceptionDetails(cmd.session, error) },
 			};
 		}
-		return { { "result", remoteObject(value) } };
+		return { { "result", keep ? objectFor(cmd, value, group) : remoteObject(value) } };
 	}
 
 	// What the Console sends as one types (compileScript, to check the
@@ -159,13 +332,23 @@ void Core::printed(const std::string& text)
 	emitConsole("Runtime", "Runtime.consoleAPICalled", params);
 }
 
+void objectsClosed(Core& core, Session& session)
+{
+	ScriptSystem& scripts = core.system().getScriptSystem();
+	for (const auto& held : session.objectGroupOf)
+		scripts.releaseValue(held.first);
+	session.objectGroupOf.clear();
+}
+
 void addRuntimeMethods(Methods& m)
 {
+	m["Runtime.getProperties"] = &getProperties;
+	m["Runtime.releaseObject"] = &releaseObject;
 	// Runtime.disable is the stub every domain has
 	m["Runtime.enable"] = &enable;
 	m["Runtime.evaluate"] = &evaluate;
 	m["Runtime.compileScript"] = &nothing;
-	m["Runtime.releaseObjectGroup"] = &nothing;
+	m["Runtime.releaseObjectGroup"] = &releaseObjectGroup;
 	m["Runtime.discardConsoleEntries"] = &discardConsoleEntries;
 	m["Runtime.globalLexicalScopeNames"] = &globalLexicalScopeNames;
 }

@@ -2457,6 +2457,80 @@ namespace
 		CHECK(btn->getForcedStates() == 0, "force: b closes, nothing forced");
 	}
 
+	// Runtime.evaluate with an objectGroup hands out tables and windows as
+	// objects the Console expands (Runtime.getProperties), until released.
+	void test_console_remote_objects()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		gui::ScriptSystem& scripts = f.system.getScriptSystem();
+		const size_t keptBefore = scripts.keptValues();
+		const int c = f.devtools.openLoopback();
+		f.call(c, "Runtime.enable");
+		auto eval = [&](const char* source) {
+			return f.call(c, "Runtime.evaluate", { { "expression", source }, { "objectGroup", "console" } });
+		};
+
+		json reply = eval("{a = 1, b = {c = 2}}");
+		const json table = objectAt(reply, "/result/result");
+		const std::string tableId = table.value("objectId", "");
+		const json previewProps = json::array({ { { "name", "a" }, { "type", "number" }, { "value", "1" } },
+			{ { "name", "b" }, { "type", "object" }, { "value", "table (1 entry)" } } });
+		if (!CHECK(table.value("type", "") == "object" && tableId.compare(0, 4, "lua:") == 0 &&
+					at(table, "/preview/properties") == previewProps && at(table, "/preview/overflow") == false,
+				"objects: a table is an object with an id and a preview"))
+			printf("%s\n", reply.dump().c_str());
+
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", tableId }, { "ownProperties", true } });
+		const json props = at(reply, "/result/result");
+		std::string bId;
+		if (CHECK(props.is_array() && props.size() == 2 && at(props[0], "/name") == "a" && at(props[0], "/value/value") == 1 &&
+					at(props[1], "/name") == "b",
+				"objects: getProperties lists a and b"))
+			bId = textAt(props[1], "/value/objectId");
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", bId } });
+		CHECK(at(reply, "/result/result/0/name") == "c" && at(reply, "/result/result/0/value/value") == 2, "objects: b expands to c");
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", tableId }, { "accessorPropertiesOnly", true } });
+		CHECK(at(reply, "/result/result") == json::array(), "objects: no accessors");
+
+		// a window is its node
+		gui::WindowBase* btn = f.system.find("Root.Btn");
+		const int btnId = f.devtools.automation().nodeId(*btn);
+		reply = eval("gui:find('Root.Btn')");
+		const json wnd = objectAt(reply, "/result/result");
+		CHECK(wnd.value("objectId", "") == "node:" + std::to_string(btnId) && wnd.value("className", "") == btn->getType(),
+			"objects: a window's id is its node's");
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", "node:" + std::to_string(btnId) } });
+		bool hasText = false;
+		for (const json& p : objectAt(reply, "/result").value("result", json::array()))
+			hasText = hasText || p.value("name", "") == "Text";
+		CHECK(hasText, "objects: a window lists its properties");
+		const int rootId = f.devtools.automation().nodeId(f.system.getRootWindow());
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", "node:" + std::to_string(rootId) } });
+		std::string childrenId;
+		for (const json& p : objectAt(reply, "/result").value("result", json::array()))
+			if (p.value("name", "") == "children")
+				childrenId = textAt(p, "/value/objectId");
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", childrenId } });
+		CHECK(!childrenId.empty() && at(reply, "/result/result/0/value/objectId").is_string(), "objects: and its children");
+
+		// gone
+		btn->getParentConst()->remove(btn->ptr());
+		CHECK(isError(f.call(c, "Runtime.getProperties", { { "objectId", "node:" + std::to_string(btnId) } }), -32000),
+			"objects: a destroyed window's object is gone");
+		CHECK(isEmptyResult(f.call(c, "Runtime.releaseObjectGroup", { { "objectGroup", "console" } })), "objects: the group goes");
+		CHECK(isError(f.call(c, "Runtime.getProperties", { { "objectId", tableId } }), -32000), "objects: its table too");
+		CHECK(isError(f.call(c, "Runtime.getProperties", { { "objectId", "lua:999999" } }), -32000), "objects: an unknown id");
+
+		eval("{1}");
+		const json kept = objectAt(eval("{2}"), "/result/result");
+		CHECK(isEmptyResult(f.call(c, "Runtime.releaseObject", { { "objectId", kept.value("objectId", "") } })), "objects: release one");
+		f.devtools.closeLoopback(c);
+		f.devtools.update();
+		CHECK(scripts.keptValues() == keptBefore, "objects: the connection closed, nothing stays kept");
+	}
+
 	// Log.entryAdded's level for each gui::log level, from the host and
 	// from a script.
 	void test_log_entry_added_levels()
@@ -3300,6 +3374,7 @@ int main(int argc, char** argv)
 	test_console_api_called_on_print();
 	test_log_entry_added_levels();
 	test_css_force_pseudo_state();
+	test_console_remote_objects();
 	test_console_replays_earlier_lines();
 	test_input_mouse_click();
 	test_input_key_and_text();

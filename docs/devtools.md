@@ -16,6 +16,9 @@ would a web page:
 - **Pick and highlight:** the inspect button picks a window on the screen, and hovering a row of
   the tree highlights its window.
 - **Console** runs Luau in the GUI's script state and shows what scripts print and the GUI logs.
+  A table or a window it returns expands: a table lists its keys and values (read raw, at most
+  500), a window its properties and its children. The server holds a returned table until the
+  Console clears or disconnects, up to 10 000 values per connection.
 
 Tests and agents drive the same server from outside: they find windows by selector, click, type,
 wait for a state, read and set properties and take screenshots. The Python client in

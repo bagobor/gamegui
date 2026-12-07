@@ -112,6 +112,12 @@ namespace gui::devtools
 		/// the id of the next exceptionDetails it is sent: each connection
 		/// counts its own, from 1
 		int nextException = 1;
+		/// the values it holds (Runtime.evaluate with an objectGroup, and
+		/// what getProperties handed out from them): each kept ref's group;
+		/// released with the group, alone, or when it closes. At most
+		/// kMaxObjects: past them a value goes out with no objectId.
+		static constexpr size_t kMaxObjects = 10000;
+		std::map<int, std::string> objectGroupOf;
 
 		// Input (domain_input.cpp, and GameGUI.touch in domain_gamegui.cpp)
 

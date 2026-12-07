@@ -282,6 +282,7 @@ void Core::close(int conn)
 	overlayClosed(*this, *session);
 	inputClosed(*this, *session);
 	forcedStatesClosed(*this, *session);
+	objectsClosed(*this, *session);
 
 	// Review Focus 2: a client that froze time and went leaves the GUI
 	// running, unless another connection still holds lockstep
