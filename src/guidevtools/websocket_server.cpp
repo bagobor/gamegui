@@ -166,10 +166,13 @@ namespace
 	}
 
 	/// No Origin (or an empty one, as chrome://inspect sends), or the
-	/// DevTools frontend's own.
+	/// DevTools frontend's own: the one Chrome bundles, or the one Google
+	/// hosts, which chrome://inspect's "inspect fallback" and a link to the
+	/// frontend open.
 	bool allowedOrigin(const std::string& origin)
 	{
-		return origin.empty() || origin == "devtools://devtools" || origin.compare(0, 18, "chrome-devtools://") == 0;
+		return origin.empty() || origin == "devtools://devtools" || origin.compare(0, 18, "chrome-devtools://") == 0 ||
+			origin == "https://chrome-devtools-frontend.appspot.com";
 	}
 
 	/// 16 bytes in base64: 22 characters of the alphabet and "==".

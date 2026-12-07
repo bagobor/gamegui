@@ -135,12 +135,21 @@ Chrome can also find the target. In `chrome://inspect`, turn on "Discover networ
 `DevToolsOptions::title` (`guitest` for the sample). Discovery reads `/json/list` with no token, so
 with a token set, paste the `devtools://` URL instead.
 
+Google's hosted copy of the frontend works too, with the same `ws=` query:
+`https://chrome-devtools-frontend.appspot.com/serve_rev/@<revision>/inspector.html?ws=127.0.0.1:9223/0`.
+`chrome://inspect` opens it for "inspect fallback". Chrome asks once whether that site may reach
+devices on your local network: allow it, or the Console stays empty and runs nothing.
+
 Luau typed in the Console runs in the shared script environment with a layout script's rights:
 it sees every global and binding, and changes nothing the sandbox locks. The Console runs a line
 when you press Enter. The previews it asks for while you type run no Luau.
 
 The Console shows what scripts `print` (`Runtime.consoleAPICalled`) and what the GUI logs
-(`Log.entryAdded`); a script error in an event handler arrives as a log entry of level `error`. A
+(`Log.entryAdded`); a script error in an event handler arrives as a log entry of level `error`.
+The GUI's own messages arrive at level `info`, which the Console shows by default. The server keeps
+the last 1000 lines of each: a frontend that connects later gets them when it enables Log or
+Runtime, so the lines logged while the GUI started show too. The Console's clear button
+(`Log.clear`, `Runtime.discardConsoleEntries`) drops them. A
 host that gives the library its own `lua_State` keeps that state's own `print`. Lines printed there
 reach no print listener (`Automation::addPrintListener`), so neither the Console nor a test
 client's messages show them.
@@ -154,8 +163,9 @@ and send any input.
   to the same port number there: the Host check below names the port.
 - A request must name the server in its `Host` header: `localhost:<port>`, `127.0.0.1:<port>` or
   `[::1]:<port>`. Any other gets 403, so a site that points its DNS name at 127.0.0.1 reads nothing.
-- A request with an `Origin` header gets 403 unless the origin is `devtools://devtools` or starts
-  with `chrome-devtools://`. Test clients send no Origin, and `chrome://inspect` sends none or an
+- A request with an `Origin` header gets 403 unless the origin is `devtools://devtools`, starts
+  with `chrome-devtools://`, or is `https://chrome-devtools-frontend.appspot.com`, the frontend
+  Google hosts. Test clients send no Origin, and `chrome://inspect` sends none or an
   empty one. A web page open in your browser can neither connect nor read `/json`.
 - With a token (`--devtools-token`, `DevToolsOptions::token`: letters, digits, `-`, `.`, `_` and
   `~`), every route carries it: `ws://127.0.0.1:<port>/<token>/0`, `/<token>/json/list` and
@@ -241,8 +251,8 @@ if __name__ == "__main__":
   `wait_for_idle()` until nothing on the screen moves by itself.
 - A refused request raises `GameGUIError` with the server's `code` and `message`.
 - `ui.messages` keeps what the GUI said, as `Message(source, level, text)`: source `console` and
-  level `log` for a script's `print`, source `log` for the GUI's log, with level `verbose`, `info`,
-  `warning` or `error`.
+  level `log` for a script's `print`, source `log` for the GUI's log, with level `info`, `warning` or
+  `error`. On connect it also gets the lines the GUI logged and printed before, up to 1000 of each.
   A script error in an event handler arrives through the log alone, so check `ui.errors()`, the
   messages of level `error`, at the end of a test. `ui.messages` and `ui.events` keep the last
   10000 entries; clear `ui.messages` when a test starts, so that each test sees its own.

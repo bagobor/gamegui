@@ -9,6 +9,12 @@
 // both kinds, and each line would show twice. A script's print is
 // no log message (Automation's print listeners hear it): it reaches the
 // Console once, as Runtime.consoleAPICalled (domain_runtime.cpp).
+//
+// The Console shows "info" and up by default and hides "verbose", so the
+// system's own messages go as "info", like a script's log:msg. The last
+// entries are kept: a connection that enables Log hears them first, as
+// Chrome replays its console, so the lines of the start reach a frontend
+// that came later.
 
 #include "core.h"
 #include "domain_common.h"
@@ -27,13 +33,12 @@ namespace
 	{
 		switch (level)
 		{
-		case log::system:
-			return "verbose";
 		case log::warning:
 			return "warning";
 		case log::error:
 		case log::critical:
 			return "error";
+		case log::system:
 		case log::message:
 		case log::log_levels_num:
 			break;
@@ -41,9 +46,21 @@ namespace
 		return "info";
 	}
 
-	// Log.clear: the frontend's Clear button. gamegui keeps no entries.
-	json clear(Command&)
+	// Log.enable: the entries kept, then {}. Again, while enabled: {}.
+	json enable(Command& cmd)
 	{
+		if (cmd.session.domains.count("Log") == 0)
+		{
+			cmd.enableDomain();
+			cmd.core.replayConsole(cmd.session, "Log");
+		}
+		return json::object();
+	}
+
+	// Log.clear: the frontend's Clear button. The entries kept go.
+	json clear(Command& cmd)
+	{
+		cmd.core.clearConsole("Log");
 		return json::object();
 	}
 }
@@ -56,12 +73,13 @@ void Core::logged(log::level level, const std::string& message)
 		{ "text", jsonSafe(message) },
 		{ "timestamp", nowMs() },
 	};
-	emit("Log", "Log.entryAdded", json{ { "entry", entry } });
+	emitConsole("Log", "Log.entryAdded", json{ { "entry", entry } });
 }
 
 void addLogMethods(Methods& m)
 {
-	// Log.enable and Log.disable are the stubs every domain has
+	// Log.disable is the stub every domain has
+	m["Log.enable"] = &enable;
 	m["Log.clear"] = &clear;
 }
 

@@ -386,6 +386,29 @@ void Core::emit(const std::string& domain, const std::string& method, const json
 	}
 }
 
+void Core::emitConsole(const std::string& domain, const std::string& method, const json& params)
+{
+	std::deque<std::pair<std::string, json>>& lines = m_console[domain];
+	lines.emplace_back(method, params);
+	if (lines.size() > kConsoleLines)
+		lines.pop_front();
+	emit(domain, method, params);
+}
+
+void Core::replayConsole(Session& session, const std::string& domain)
+{
+	const auto it = m_console.find(domain);
+	if (it == m_console.end())
+		return;
+	for (const auto& line : it->second)
+		event(session, line.first, line.second);
+}
+
+void Core::clearConsole(const std::string& domain)
+{
+	m_console.erase(domain);
+}
+
 void Core::answer(const Later& later, const json& result)
 {
 	if (firstAnswer(later))

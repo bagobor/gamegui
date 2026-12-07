@@ -558,7 +558,8 @@ namespace
 		const std::string port = std::to_string(s.server.port());
 		const std::string bad[] = {
 			"http://example.com", "null", "http://localhost:" + port, "https://devtools", "devtools://devtools.evil.com",
-			"devtools://devtools/x", "chrome-devtools:/x" };
+			"devtools://devtools/x", "chrome-devtools:/x", "http://chrome-devtools-frontend.appspot.com",
+			"https://chrome-devtools-frontend.appspot.com.evil.com", "https://evil.chrome-devtools-frontend.appspot.com" };
 		for (const std::string& origin : bad)
 			CHECK(s.status(upgradeRequest("/0", s.host(), "Origin: " + origin + "\r\n")) == 403,
 				("Origin " + origin + " gets 403").c_str());
@@ -591,7 +592,10 @@ namespace
 	{
 		printf("accepts_devtools_origin\n");
 		Server s;
-		const std::string origins[] = { "devtools://devtools", "chrome-devtools://devtools", "chrome-devtools://abc" };
+		// the last: the frontend Chrome hosts, as chrome://inspect's
+		// "inspect fallback" and a link to the frontend open it
+		const std::string origins[] = { "devtools://devtools", "chrome-devtools://devtools", "chrome-devtools://abc",
+			"https://chrome-devtools-frontend.appspot.com" };
 		for (const std::string& origin : origins)
 		{
 			Client client;

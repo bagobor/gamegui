@@ -10,6 +10,7 @@
 #include "guilib/src/properties.h"
 
 #include <cstddef>
+#include <deque>
 #include <map>
 #include <memory>
 #include <string>
@@ -149,6 +150,15 @@ namespace gui::devtools
 		void event(Session& session, const std::string& method, const json& params);
 		/// Sends the event to every connection that enabled domain.
 		void emit(const std::string& domain, const std::string& method, const json& params);
+		/// The Console's lines kept for a connection that enables their
+		/// domain later: the last this many of each domain's.
+		static constexpr size_t kConsoleLines = 1000;
+		/// Sends session the lines of domain's console events that came
+		/// before, oldest first: Log.entryAdded for Log,
+		/// Runtime.consoleAPICalled for Runtime.
+		void replayConsole(Session& session, const std::string& domain);
+		/// Forgets domain's console lines: the Console's clear button.
+		void clearConsole(const std::string& domain);
 		/// The reply a handler deferred: sent the first time only.
 		void answer(const Later& later, const json& result);
 		void answerError(const Later& later, int code, const std::string& message);
@@ -206,6 +216,8 @@ namespace gui::devtools
 		// domain_runtime.cpp)
 		void logged(log::level level, const std::string& message);
 		void printed(const std::string& text);
+		// emit, and keeps the line for replayConsole
+		void emitConsole(const std::string& domain, const std::string& method, const json& params);
 
 		System& m_system;
 		const DevToolsOptions m_options;
@@ -225,6 +237,8 @@ namespace gui::devtools
 		int m_exitCode = 0;
 
 		std::map<int, std::unique_ptr<Session>> m_sessions;
+		// each domain's last console lines, as {method, params}
+		std::map<std::string, std::deque<std::pair<std::string, json>>> m_console;
 		// a tree listener of the automation's from the constructor to the
 		// destructor
 		DomEvents m_dom{ *this };
