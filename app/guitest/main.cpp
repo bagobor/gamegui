@@ -29,6 +29,8 @@ namespace
 			"  --scheme <name>      the skin, scheme/<name>.scheme in the data directory: default\n"
 			"                       (the material skin) or classic (the bitmap one)\n"
 			"  --size <w> <h>       window size (default 1024 768)\n"
+			"  --layout <file>      the layout to show, in the data directory (default\n"
+			"                       guitest/test.xml, the gallery; try guitest/shop_demo.xml)\n"
 			"  --frames <n>         draw n frames, then exit\n"
 			"  --screenshot <file>  save the last frame as a PNG before exiting (implies --frames 30)\n"
 			"  --script <file>      replay an input script, then exit; looked up in the data\n"
@@ -125,6 +127,7 @@ int main(int argc, char** argv)
 	size_t bench = 0;
 	bool vsync = true;
 	std::string screenshot;
+	std::string layout;
 	std::string script;
 	std::string data_dir;
 	std::string scheme = "default";
@@ -168,6 +171,9 @@ int main(int argc, char** argv)
 		}
 		else if (arg == "--no-vsync") {
 			vsync = false;
+		}
+		else if (arg == "--layout" && i + 1 < argc) {
+			layout = argv[++i];
 		}
 		else if (arg == "--screenshot" && i + 1 < argc) {
 			screenshot = argv[++i];
@@ -226,6 +232,8 @@ int main(int argc, char** argv)
 		}
 		if (!screenshot.empty())
 			sample.setExitScreenshot(screenshot);
+		if (!layout.empty())
+			sample.setLayout(layout);
 		sample.setFormatCheck(checkFormats);
 		sample.setStill(still);
 		if (movingSlider)

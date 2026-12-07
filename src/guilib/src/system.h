@@ -13,6 +13,7 @@
 namespace gui
 {
 	class WindowBase;
+	struct TextInputState;
 	typedef std::shared_ptr<WindowBase> window_ptr;
 	class RenderHelper;
 	class DragContainer;
@@ -239,6 +240,13 @@ namespace gui
 		size_t getDrawCount() const { return m_drawCount; }
 		void subscribeTick(WindowBase* wnd);
 		void unsubscribeTick(WindowBase* wnd);
+		/// A window that keeps what it shows up to date itself (a
+		/// VirtualList fills its rows) gets WindowBase::prepareDraw() at the
+		/// start of every draw(), before the window tree is walked: the
+		/// handlers it runs may add, remove and move windows. A destroyed
+		/// window is unsubscribed on its own.
+		void subscribeDraw(WindowBase* wnd);
+		void unsubscribeDraw(WindowBase* wnd);
 		void setTickClear() { m_tickClear = true; }
 
 		/// Called by a window that is being destroyed, so the system drops
@@ -305,8 +313,8 @@ namespace gui
 		void countInputTransform(bool on) { if (on) ++m_inputTransforms; else if (m_inputTransforms) --m_inputTransforms; }
 
 		WindowBase&	getRootWindow() const { return *(m_rootWindow.get()); }
-		/// Null while a reset builds the window tree again.
-		WindowBase*	rootWindow() const { return m_rootWindow.get(); }
+		/// The root window, or null while the system is made or torn down.
+		WindowBase*	findRootWindow() const { return m_rootWindow.get(); }
 		window_ptr		getRootPtr();
 
 		WindowBase*	getWindowWithFocus() const { return m_focusWindow; }
@@ -385,6 +393,33 @@ namespace gui
 		/// True while the focus is on a window the user types text into:
 		/// a host with an on-screen keyboard shows it then.
 		bool			wantsTextInput() const;
+
+		/// Focused box's text and selection, for a host that mirrors it in a
+		/// native text field. UTF-16 offsets; password boxes give masks.
+		bool			getTextInputState(TextInputState& out);
+		/// Replaces units [start, end) with UTF-8 text, caret after. False if the
+		/// box refuses it: resync the field from getTextInputState.
+		bool			replaceTextInput(size_t start, size_t end, const std::string& text);
+		/// Selects anchor..caret in the focused box (UTF-16 units).
+		bool			setTextInputSelection(size_t anchor, size_t caret);
+
+		struct TextInputArea
+		{
+			Rect rect;		// in GUI units from the top left of the screen, clipped by what holds it
+			bool multiLine = false;
+			bool numeric = false;
+			bool password = false;
+			bool focused = false;	// the box with the input focus
+			bool cover = false;		// no box: a window over one that takes taps there
+		};
+		/// Visible, enabled text boxes, then the parts of later windows that
+		/// cover them, in the order taps reach them (the last entry under a
+		/// point wins). A web page hit-tests a tap against them and focuses
+		/// its field inside the tap handler, as the keyboard requires.
+		void			getTextInputAreas(std::vector<TextInputArea>& out);
+		/// Keyboard covers the screen below visibleBottom: scroll panes lift
+		/// the caret above it. Returns how far it stays covered, for the host to pan.
+		float			revealTextInput(float visibleBottom);
 		WindowBase*	getCaptureWindow() const { return m_captureWindow; }
 		/// The window the cursor is on, if any.
 		WindowBase*	getMouseWindow() const { return m_containsMouse; }
@@ -539,6 +574,11 @@ namespace gui
 
 		std::vector<WindowBase*>	m_tickedWnd;
 		std::vector<WindowBase*>	m_subscribeTickWnd;
+		// subscribeDraw(); while m_inPrepareDraw a destroyed window blanks
+		// its slot instead of erasing it
+		std::vector<WindowBase*>	m_drawPreparedWnd;
+		bool						m_inPrepareDraw = false;
+		void prepareWindows();
 		bool						m_inTick;
 		bool						m_tickClear;
 		size_t						m_drawCount = 0;

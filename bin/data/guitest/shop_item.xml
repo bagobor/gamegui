@@ -1,0 +1,153 @@
+<?xml version="1.0" ?>
+<!-- One row of a game shop: the good's icon on a slot tinted with its rarity
+     colour, its name in that colour, a description, its main damage type and
+     skill tree, and its price in gold, silver and copper, with a Buy button.
+     The icons come from imageset/shop_icons (tools/make_shop_icons.py).
+     guitest/shop_demo.lua fills it; virtuallist_test and list_memory_bench
+     use it too. -->
+<Panel name="ShopItem" file="base\panel.xml">
+	<Properties>
+		<Area>0 0 380 84</Area>
+	</Properties>
+	<Children>
+		<ImageBox name="Slot">
+			<Properties>
+				<Area>8 10 64 64</Area>
+				<imageset>shop_icons</imageset>
+				<Image>Slot</Image>
+				<HorzFormatting>Stretch</HorzFormatting>
+				<VertFormatting>Stretch</VertFormatting>
+			</Properties>
+		</ImageBox>
+		<ImageBox name="Icon">
+			<Properties>
+				<Area>16 18 48 48</Area>
+				<imageset>shop_icons</imageset>
+				<Image>Sword</Image>
+				<HorzFormatting>Stretch</HorzFormatting>
+				<VertFormatting>Stretch</VertFormatting>
+			</Properties>
+		</ImageBox>
+		<Label name="Name" file="base\label.xml">
+			<Properties>
+				<Area>82 8 190 18</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Text>Item name</Text>
+			</Properties>
+		</Label>
+		<Label name="Description" file="base\label.xml">
+			<Properties>
+				<Area>82 30 190 16</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Font>smalldefault</Font>
+				<Text>What the item does</Text>
+			</Properties>
+		</Label>
+		<ImageBox name="DamageIcon">
+			<Properties>
+				<Area>82 52 20 20</Area>
+				<imageset>shop_icons</imageset>
+				<Image>DamagePhysical</Image>
+				<HorzFormatting>Stretch</HorzFormatting>
+				<VertFormatting>Stretch</VertFormatting>
+			</Properties>
+		</ImageBox>
+		<Label name="Damage" file="base\label.xml">
+			<Properties>
+				<Area>105 54 70 16</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Font>smalldefault</Font>
+				<Text>Physical</Text>
+			</Properties>
+		</Label>
+		<ImageBox name="TreeIcon">
+			<Properties>
+				<Area>178 52 20 20</Area>
+				<imageset>shop_icons</imageset>
+				<Image>TreeWarrior</Image>
+				<HorzFormatting>Stretch</HorzFormatting>
+				<VertFormatting>Stretch</VertFormatting>
+			</Properties>
+		</ImageBox>
+		<Label name="Tree" file="base\label.xml">
+			<Properties>
+				<Area>201 54 70 16</Area>
+				<Formatting>LeftAligned</Formatting>
+				<Font>smalldefault</Font>
+				<Text>Warrior</Text>
+			</Properties>
+		</Label>
+		<Button name="Buy" file="base\button.xml">
+			<Properties>
+				<Area>292 10 80 32</Area>
+				<Text>Buy</Text>
+			</Properties>
+		</Button>
+		<!-- the price: a coin and its count, right-aligned; a coin with a
+		     count of 0 is hidden and the row closes up -->
+		<WindowBase name="Price">
+			<Properties>
+				<Area>268 52 104 20</Area>
+				<Layout>row</Layout>
+				<Gap>2</Gap>
+				<ChildAlign>right | vcenter</ChildAlign>
+			</Properties>
+			<Children>
+				<ImageBox name="GoldIcon">
+					<Properties>
+						<Area>0 0 16 16</Area>
+						<imageset>shop_icons</imageset>
+						<Image>CoinGold</Image>
+						<HorzFormatting>Stretch</HorzFormatting>
+						<VertFormatting>Stretch</VertFormatting>
+					</Properties>
+				</ImageBox>
+				<Label name="Gold" file="base\label.xml">
+					<Properties>
+						<Area>0 0 10 16</Area>
+						<Width>fit</Width>
+						<Formatting>LeftAligned</Formatting>
+						<Font>smalldefault</Font>
+						<Text>0</Text>
+					</Properties>
+				</Label>
+				<ImageBox name="SilverIcon">
+					<Properties>
+						<Area>0 0 16 16</Area>
+						<imageset>shop_icons</imageset>
+						<Image>CoinSilver</Image>
+						<HorzFormatting>Stretch</HorzFormatting>
+						<VertFormatting>Stretch</VertFormatting>
+					</Properties>
+				</ImageBox>
+				<Label name="Silver" file="base\label.xml">
+					<Properties>
+						<Area>0 0 10 16</Area>
+						<Width>fit</Width>
+						<Formatting>LeftAligned</Formatting>
+						<Font>smalldefault</Font>
+						<Text>0</Text>
+					</Properties>
+				</Label>
+				<ImageBox name="CopperIcon">
+					<Properties>
+						<Area>0 0 16 16</Area>
+						<imageset>shop_icons</imageset>
+						<Image>CoinCopper</Image>
+						<HorzFormatting>Stretch</HorzFormatting>
+						<VertFormatting>Stretch</VertFormatting>
+					</Properties>
+				</ImageBox>
+				<Label name="Copper" file="base\label.xml">
+					<Properties>
+						<Area>0 0 10 16</Area>
+						<Width>fit</Width>
+						<Formatting>LeftAligned</Formatting>
+						<Font>smalldefault</Font>
+						<Text>0</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</WindowBase>
+	</Children>
+</Panel>

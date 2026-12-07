@@ -54,6 +54,8 @@ public:
 	/// off, and one edit box focused with a blinking caret, the only thing
 	/// that changes (see --still).
 	void setStill(bool still) { m_still = still; }
+	/// The layout to show in place of the gallery, in the data directory.
+	void setLayout(const std::string& file) { m_filename = file; }
 	/// --still without the caret: the slider, its progress bar and its label
 	/// change every frame, the change lvgl_bench and cegui_bench time (see --moving-slider).
 	void setMovingSlider(bool moving) { m_movingSlider = moving; if (moving) m_still = true; }

@@ -132,8 +132,13 @@ void ApplicationGUI::update()
 {
 	if (m_needReload) {
 		m_needReload = false;
-		resetGUISystem();
-		m_framecount = 0;
+		// A replay must not reload: its own shots land in the watched data
+		// folder when it runs from there, and a reload throws away the state
+		// the next script lines check.
+		if (!m_replaying) {
+			resetGUISystem();
+			m_framecount = 0;
+		}
 	}
 
 	// a style sheet saved in an editor: the sheet swaps in place, the

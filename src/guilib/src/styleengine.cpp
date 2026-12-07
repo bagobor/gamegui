@@ -264,7 +264,7 @@ namespace gui
 		m_matches.clear();
 		// the scheme's sheets load before the root exists; the root's
 		// children are matched as they join it
-		if (WindowBase* root = m_system.rootWindow())
+		if (WindowBase* root = m_system.findRootWindow())
 			queueTree(*root);	// the tooltip, the menu and the drag container are its children
 	}
 

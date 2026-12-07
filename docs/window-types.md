@@ -24,10 +24,12 @@ together.
 | [`Slider`](#slider) | `WindowBase` | `base\slider.xml` | `Slider` |
 | [`ScrollBar`](#scrollbar) | `Slider` | `base\scrollbar.xml` | `ScrollBar` |
 | [`Checkbox`](#checkbox) | `Label` | `base\checkbox.xml` | `Checkbox` |
+| [`RadioButton`](#radiobutton) | `Checkbox` | `base\radiobutton.xml` | `RadioButton` |
 | [`Editbox`](#editbox) | `Label` | `base\editbox.xml` | `Editbox` |
 | [`KeyBinder`](#keybinder) | `Label` | `base\keybinder.xml` | `KeyBinder` |
 | [`FrameWindow`](#framewindow) | `Panel` | `base\framewindow.xml` | `FrameWindow` |
 | [`Panel`](#panel) | `WindowBase` | `base\panel.xml` | `Panel` |
+| [`TabContainer`](#tabcontainer) | `Panel` | `base\tabcontainer.xml` | `TabContainer` |
 | [`Progress`](#progress) | `Label` | none | `Progress` |
 | [`ProgressBar`](#progressbar) | `Progress` | `base\progressbar.xml` | `BaseWindow`, cast to `Progress` |
 | [`ImageBar`](#imagebar) | `Progress` | `base\imagebar.xml` | `BaseWindow`, cast to `Progress` |
@@ -36,6 +38,7 @@ together.
 | [`BaseList`](#baselist) | `Panel` | none | `BaseList` |
 | [`ListBox`](#listbox) | `BaseList` | `base\listbox.xml` | `ListBox` |
 | [`CategorizedList`](#categorizedlist) | `BaseList` | `base\categorizedlist.xml` | `CategorizedList` |
+| [`VirtualList`](#virtuallist) | `Panel` | `base\virtuallist.xml` | `VirtualList` |
 | [`Combobox`](#combobox) | `Editbox` | `base\combobox.xml` | `Combobox` |
 | [`MarkupBase`](#markupbase) | `Label` | `base\markupbase.xml` | `MarkupBase` |
 | [`MarkupText`](#markuptext) | `MarkupBase` | `base\markuptext.xml` | `MarkupText` |
@@ -49,9 +52,9 @@ handler sees in `this` or gets back from `gui:find`; see
 
 Every type also reads the [layout properties](xml-reference.md#layouts) (`Layout`, `Padding`,
 `Gap`, `ChildAlign`, `Width`, `Height`, `LayoutIgnore`). Where a type behaves differently in a
-layout, its section says so: a `Label`, `Button` or `Checkbox` measures its text for `fit`, a
-`FrameWindow` starts its layout below the title bar, and the lists place their own items, so
-`Layout` on them is ignored.
+layout, its section says so: a `Label`, `Button`, `Checkbox` or `RadioButton` measures its text for
+`fit`, a `FrameWindow` starts its layout below the title bar, and the lists and the tab container
+place their own children, so `Layout` on them is ignored.
 
 ## How values are written
 
@@ -371,8 +374,9 @@ A button takes every mouse button event that reaches it, so a click on it never 
 </root>
 ```
 
-`base\tab.xml` is another `Button` template. Its `<FrameImagery>` section with `<State Type="...">`
-children is not something `Button` reads, so a button loaded from it has no background images.
+`base\tab.xml` is the button of the older tab control that `bin/data/base/common.lua` builds in
+script (`Tab.Register`): a `Button` with a grey `Backcolor`, which `Tab.Activate` turns white. New
+layouts should use a [`TabContainer`](#tabcontainer).
 
 ## ImageButton
 
@@ -618,6 +622,54 @@ A check box handles mouse buttons, mouse enter and mouse leave itself, so its `O
 				<On_StateChanged>this.text = this.checked and "Checked" or "Not checked"</On_StateChanged>
 			</Events>
 		</Checkbox>
+	</Children>
+</root>
+```
+
+## RadioButton
+
+A `Checkbox` that belongs to a group, of which one button is checked. Template:
+`base\radiobutton.xml`. The group is the radio buttons under the same parent with the same `Group`
+name; buttons with no `Group` form one group of their own in that parent. Buttons of the same name
+under different parents are separate groups.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Checked` | bool | The state at start. A layout that checks two buttons of a group keeps the one loaded last |
+| `Group` | text | The group's name |
+
+A click, Space or Enter checks the button and unchecks the others of its group. A click on the
+checked button changes nothing. With the focus on a button, Right and Down check the next button
+of the group and move the focus to it, and Left and Up the one before; they go round from the last
+to the first. A step of a D-pad does the same but stops at either end, so the next step takes the
+focus out of the group. A hidden or disabled button is stepped over.
+
+The imagery is that of a check box, with the `Radio…` images of the skin.
+
+| Event | Raised when |
+| --- | --- |
+| `On_StateChanged` | The user checked the button. The button that was unchecked raises nothing |
+
+`setChecked(true)` from code unchecks the other buttons too and raises no event.
+
+```xml
+<root>
+	<Children>
+		<RadioButton name="Easy" file="base\radiobutton.xml">
+			<Properties>
+				<Area>16 16 140 18</Area>
+				<Group>difficulty</Group>
+				<Text>Easy</Text>
+			</Properties>
+		</RadioButton>
+		<RadioButton name="Hard" file="base\radiobutton.xml">
+			<Properties>
+				<Area>16 40 140 18</Area>
+				<Group>difficulty</Group>
+				<Checked>true</Checked>
+				<Text>Hard</Text>
+			</Properties>
+		</RadioButton>
 	</Children>
 </root>
 ```
@@ -878,6 +930,75 @@ child never sees the release.
 				</Label>
 			</Children>
 		</FrameWindow>
+	</Children>
+</root>
+```
+
+## TabContainer
+
+Pages under a row of tabs. Template: `base\tabcontainer.xml`. Every child window is a page: one
+shows at a time, below the row, and the container hides the others and sizes them to the area
+under the tabs. Tabs run from left to right in the order of the children, each as wide as its text
+and `TabPadding` on both sides. A tab shows its page's name, or the title a `<TabTitle>` gives it.
+`base\tabpage.xml` is a page with no look of its own.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `Selected` | whole number | The tab shown at start, from 0. The template shows the first |
+| `TabTitle` | text, with a `page` attribute | The text on the tab of the page of that name, in place of the name. One per page |
+| `TabDisabled` | a `page` attribute, and optionally `true` or `false` as text | Disables the tab of the page of that name. One per page |
+| `Font` | font name | The font of the tabs |
+| `HeaderHeight` | number | Height of the row of tabs. The template sets `28` |
+| `TabPadding` | number | Space on each side of a tab's text. The template sets `12` |
+| `PagePadding` | number | Space between the edges of the page area and a page. The template sets `1`, so the material skin's outline shows round a page |
+| `SelectedTextColor` | colour | The text of the selected tab; the scheme's `selectedTabText` by default, and `Forecolor` for the others |
+
+The page area is drawn with a `Panel`'s `<FrameImagery>`. The tabs are drawn from
+`<TabImagery imageset="...">`, each child with an `Image` attribute: `<Normal>` under every tab,
+`<Selected>` in its place under the selected one, `<Hovered>` and `<Pushed>` over the tab under the
+cursor and the one held down, and `<Indicator>` along the bottom of the selected tab, at the
+image's own height. Any of them may be left out. The material skin has a state layer under the
+cursor and a primary line under the selected tab; the classic skin draws tabs as buttons, the
+selected one pushed.
+
+The row eases from one look to the next as a button does: the state layer fades in and out, the
+selected tab's background and text colour cross-fade, and the indicator slides to the new tab. The
+scheme's `<Transitions>` sets how long that takes; `transition` and `easing` attributes on
+`<TabImagery>` override it, and `0` switches at once.
+
+A click on a tab selects it; a press that ends on another tab selects nothing. With the keyboard
+focus on the container (a press on a tab gives it), Left and Right select the tab before or after,
+and Home and End the first and the last. Ctrl+Tab and Ctrl+Shift+Tab select the next and the
+previous tab, going round from the last to the first, wherever in the container the focus is. A
+Ctrl+Tab that no tab container uses moves the focus as Tab does. When the page that had the focus
+is hidden, the container takes the focus.
+
+A disabled tab (`<TabDisabled>`, or `setTabDisabled` from a script) has faded text and no state
+layer, and clicks and keys pass over it. Its page stays as it was, and code can still select it.
+
+| Event | Raised when |
+| --- | --- |
+| `On_TabChanged` | The user selected another tab. `selected` from a script or `setSelected` from code raises nothing |
+
+The container places its pages itself, so `Layout` on it is ignored; a page can have a layout of its
+own.
+
+```xml
+<root>
+	<Children>
+		<TabContainer name="Options" file="base\tabcontainer.xml">
+			<Properties>
+				<Area>16 16 320 200</Area>
+				<TabTitle page="Audio">Sound</TabTitle>
+			</Properties>
+			<Events>
+				<On_TabChanged>print(to_tabcontainer(this).selectedPage.name)</On_TabChanged>
+			</Events>
+			<Children>
+				<Panel name="General" file="base\tabpage.xml" />
+				<Panel name="Audio" file="base\tabpage.xml" />
+			</Children>
+		</TabContainer>
 	</Children>
 </root>
 ```
@@ -1259,6 +1380,102 @@ Return and Space do whichever applies. A click on a heading makes it the current
 	</Children>
 </root>
 ```
+
+## VirtualList
+
+A list of many rich rows that keeps windows only for the rows in sight. Use it for a
+shop, an inventory or a friends list: 10 000 goods cost what the five or six rows in the pane do.
+Template: `base\virtuallist.xml`, which makes the list a tab stop and draws `ListSelection`
+under the selected row.
+
+The list holds no item data. You tell it how many items there are, and it asks you to fill a row
+window whenever that window starts showing an item: through `On_BindItem` in script, or a C++
+`setBinder(function<void(WindowBase& row, int index)>)`. As the list scrolls, it hands the
+windows that leave the view to the items that come in, and fills only those. Every row window is
+made from one layout file, `ItemTemplate`, holding a single window (not a `<root>`).
+
+Put it in a `ScrollPane` as the pane's target. The list makes itself as tall as all of its rows,
+and the pane scrolls it. Window coordinates are floats: past 2^24 units of list height (about
+200 000 rows of 84) rows land a unit or more off their place, so keep a list shorter than that.
+
+The list fills the rows that came into sight before the window tree is drawn, when it scrolls or
+resizes, and when you call `refresh()`. Your binder and `On_BindItem` may change the list (its
+count, its template) or other windows: a fill under way then stops, and the next one starts again
+from what the list is now.
+
+| Property | Value | Meaning |
+| --- | --- | --- |
+| `ItemTemplate` | file | The layout each row window is made from |
+| `ItemCount` | number | How many items there are. Default `0` |
+| `ItemHeight` | number | The height of a row. `0` (the default) takes the template's height |
+| `Columns` | number | Items per row: more than 1 lays them out as a grid. Default `1` |
+| `ColumnWidth` | number | The width of a grid cell. `0` takes the template's width |
+| `Borders` | rect | Space left free inside the list, as in `BaseList` |
+| `HasFrame` | bool | Draws the `Panel` frame |
+| `SelectImagery` | attributes `imageset` and `Image` | Drawn under the selected row |
+
+In a one-column list each row is as wide as the list less its borders. A row window that has a
+background of its own hides the selection image. The list sets `State::Checked` on the selected
+row's window, so a style or the binder can mark it.
+
+| Event | Raised when | `eventArgs` |
+| --- | --- | --- |
+| `On_BindItem` | A row window starts showing an item, or `refresh()` or `refreshItem()` asks again | `ItemEventArgs`: `index` (from 0) and `item`, the row window |
+| `On_SelectionChanged` | The selection moves | `index`, -1 for none; `item`, the row or `nil` |
+| `On_ItemClicked` | A press and release on the selected item, or Return or Space with one selected | `index` and `item` |
+| `On_Clicked` | With `On_ItemClicked`, as a `ListBox` raises it | `MouseEventArgs` |
+
+A control inside a row takes its own input: a Buy button clicks without selecting the row, and
+`getItemIndex(window)` tells its handler which item it belongs to. A press anywhere else in a row
+selects its item. When a row whose control has the input focus starts showing another item or
+hides, the focus goes back to the list, so a key never works a control for an item it no longer
+shows.
+
+**Keys.** The same as a `ListBox`: Up and Down, Home and End, Page Up and Page Down move the
+selection and scroll it into sight, Left and Right go along a grid's row, Return and Space click
+the selected item. The focus mark goes round the selected row.
+
+In script: `itemTemplate`, `itemCount`, `itemHeight`, `columns`, `columnwidth` and
+`selectedIndex` read and write; `firstShown` and `shownCount` read the items in sight;
+`refresh()` fills every row in sight again after your data changed, `refreshItem(i)` one row;
+`scrollToItem(i)`, `getItemIndex(window)` and `getItemWindow(i)` (`nil` out of sight). Cast with
+`to_virtuallist`.
+
+```xml
+<root>
+	<Children>
+		<ScrollPane name="Pane" file="base\scrollpane.xml">
+			<Properties>
+				<Area>16 16 380 320</Area>
+			</Properties>
+			<Children>
+				<VirtualList name="Goods" file="base\virtuallist.xml">
+					<Properties>
+						<Area>0 0 362 1</Area>
+						<ItemTemplate>guitest\shop_item.xml</ItemTemplate>
+						<ItemCount>10000</ItemCount>
+					</Properties>
+					<Events>
+						<On_BindItem>
+							to_label(eventArgs.item:find("Name")).text = "Good #" .. eventArgs.index
+						</On_BindItem>
+					</Events>
+				</VirtualList>
+			</Children>
+			<Events>
+				<On_Load>to_scrollpane(this):setTarget(this:find("Goods"))</On_Load>
+			</Events>
+		</ScrollPane>
+	</Children>
+</root>
+```
+
+`guitest --layout guitest/shop_demo.xml` shows a shop of 10 000 goods filled from a Lua table:
+each row tints its icon's slot and its name with the good's rarity, shows icons for its main
+damage type and skill tree, and its price in gold, silver and copper coins.
+`guitest/shop_demo.script` drives it. The placeholder icons come from
+`tools/make_shop_icons.py`. `list_memory_bench` (built with the tests) measures the
+heap, windows and time of a long list made each way.
 
 ## Combobox
 

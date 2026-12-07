@@ -21,11 +21,14 @@
 #include "editbox.h"
 #include "button.h"
 #include "checkbox.h"
+#include "radiobutton.h"
+#include "tabcontainer.h"
 #include "framewindow.h"
 #include "progress.h"
 #include "slider.h"
 #include "scrollpane.h"
 #include "list.h"
+#include "virtuallist.h"
 #include "combobox.h"
 #include "markuptext.h"
 #include "propertylist.h"
@@ -56,6 +59,8 @@ WindowManager::WindowManager(System& sys, const std::string& scheme) :
 	m_factory->registerCreator<Slider>();
 	m_factory->registerCreator<ScrollBar>();
 	m_factory->registerCreator<Checkbox>();
+	m_factory->registerCreator<RadioButton>();
+	m_factory->registerCreator<TabContainer>();
 	m_factory->registerCreator<Editbox>();
 	m_factory->registerCreator<KeyBinder>();
 	m_factory->registerCreator<FrameWindow>();
@@ -67,6 +72,7 @@ WindowManager::WindowManager(System& sys, const std::string& scheme) :
 	m_factory->registerCreator<BaseList>();
 	m_factory->registerCreator<ListBox>();
 	m_factory->registerCreator<CategorizedList>();
+	m_factory->registerCreator<VirtualList>();
 	m_factory->registerCreator<Combobox>();
 	m_factory->registerCreator<MarkupBase>();
 	m_factory->registerCreator<MarkupText>();

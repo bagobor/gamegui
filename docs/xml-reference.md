@@ -37,9 +37,9 @@ script `name.lua` next to it, if there is one, before its handlers fire.
 ## Window types
 
 `WindowBase` (draws nothing; groups children), `Label`, `ImageBox`, `Button`, `ImageButton`,
-`Checkbox`, `Editbox`, `KeyBinder`, `Combobox`, `Thumb`, `ScrollThumb`, `Slider`, `ScrollBar`,
-`ScrollPane`, `PropertyList`, `Progress`, `ProgressBar`, `ImageBar`, `Panel`, `FrameWindow`, `BaseList`, `ListBox`,
-`CategorizedList`, `MarkupBase`, `MarkupText`. The system also owns a tooltip window and a context
+`Checkbox`, `RadioButton`, `Editbox`, `KeyBinder`, `Combobox`, `Thumb`, `ScrollThumb`, `Slider`, `ScrollBar`,
+`ScrollPane`, `PropertyList`, `Progress`, `ProgressBar`, `ImageBar`, `Panel`, `FrameWindow`, `TabContainer`, `BaseList`, `ListBox`,
+`CategorizedList`, `VirtualList`, `MarkupBase`, `MarkupText`. The system also owns a tooltip window and a context
 menu (`gui.tooltip`, `gui.menu`).
 
 ## Common properties
@@ -217,7 +217,7 @@ had. Scripts read and set the same properties as `layout`, `padding`, `gap`, `ch
 
 **Natural size.** A `Label` is as wide as its widest line and as tall as its lines; a `Button` is
 its caption's width plus room for its end caps (at least 12 each side), at its current height; a
-`Checkbox` is its box, a 4 unit space and its text. Every other window, including edit boxes, key
+`Checkbox` or `RadioButton` is its box, a 4 unit space and its text. Every other window, including edit boxes, key
 binders, combo boxes, markup text, progress bars and image buttons, reports its current size, so
 `fit` on it keeps that size. A label with no font or no text also keeps its size.
 
@@ -233,7 +233,7 @@ resizes itself to its content on that axis instead, the way `setSize` would: it 
 or, with `Align` right or bottom or with `Stick`, the margin to that edge of its parent. Containers
 inside it take part in the same solve.
 
-**Lists.** `BaseList`, `ListBox` and `CategorizedList` place their own items: `Layout` on them is
+**Lists.** `BaseList`, `ListBox`, `CategorizedList` and `VirtualList` place their own items: `Layout` on them is
 ignored with a warning. Inside a layout they work as ordinary children, and when a list resizes
 itself to its items the layout around it follows.
 
@@ -311,7 +311,8 @@ animation on one of the window's properties has gone; see
 | Event | Raised by |
 | --- | --- |
 | `On_Clicked` | `Button`, `ImageButton`, list items |
-| `On_StateChanged` | `Checkbox` |
+| `On_StateChanged` | `Checkbox`, `RadioButton` |
+| `On_TabChanged` | `TabContainer` |
 | `On_Tracked` | `Slider`, `ScrollBar` |
 | `On_KeyBind` | `KeyBinder` |
 | `On_Move` | `FrameWindow` while dragged |
@@ -547,7 +548,7 @@ On the material skin the two looks blend layer by layer: the shadow rises or sin
 layer fades, the outline thickens. Bitmap images cross-fade. A change turned back part way
 retraces its way from what is on screen. The controls that animate are `Button`, `ImageButton`,
 `ScrollThumb` (and the buttons and thumbs inside scroll bars, combo boxes and frame windows),
-`Checkbox`, and the focus frame of `Editbox` and `KeyBinder`; see
+`Checkbox`, `RadioButton`, and the focus frame of `Editbox` and `KeyBinder`; see
 [Window types](window-types.md#windowbase) for adding it to a control of your own.
 
 ### Focus mark

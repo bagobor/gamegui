@@ -27,11 +27,14 @@
 #include "editbox.h"
 #include "button.h"
 #include "checkbox.h"
+#include "radiobutton.h"
+#include "tabcontainer.h"
 #include "framewindow.h"
 #include "progress.h"
 #include "slider.h"
 #include "scrollpane.h"
 #include "list.h"
+#include "virtuallist.h"
 #include "combobox.h"
 #include "markuptext.h"
 #include "propertylist.h"
@@ -271,6 +274,8 @@ namespace gui
 			registry::class_<ScrollThumb>("ScrollThumb").base<Thumb>();
 			registry::class_<Checkbox>("Checkbox").base<Label>()
 				.reg("Checked", &Checkbox::isChecked, &Checkbox::setChecked);
+			registry::class_<RadioButton>("RadioButton").base<Checkbox>()
+				.reg("Group", &RadioButton::getGroup, &RadioButton::setGroup, "animate=no");
 			registry::class_<Editbox>("Editbox").base<Label>()
 				.reg("MaxLength", &Editbox::getMaxLength, &Editbox::setMaxLength, "animate=no")
 				.reg("Password", &Editbox::getPassword, &Editbox::setPassword, "animate=no")
@@ -301,9 +306,22 @@ namespace gui
 			registry::class_<ImageBar>("ImageBar").base<Progress>();
 
 			registry::class_<ScrollPane>("ScrollPane").base<WindowBase>();
+			void (TabContainer::*setTabFont)(const std::string&) = &TabContainer::setFont;
+			registry::class_<TabContainer>("TabContainer").base<Panel>()
+				.reg("Selected", &TabContainer::getSelected, &TabContainer::setSelected, "min=-1;animate=no")
+				.reg("Font", &TabContainer::getFontName, setTabFont, "kind=font")
+				.reg("HeaderHeight", &TabContainer::getHeaderHeight, &TabContainer::setHeaderHeight, "min=0")
+				.reg("TabPadding", &TabContainer::getTabPadding, &TabContainer::setTabPadding, "min=0")
+				.reg("PagePadding", &TabContainer::getPagePadding, &TabContainer::setPagePadding, "min=0");
 			registry::class_<BaseList>("BaseList").base<Panel>();
 			registry::class_<ListBox>("ListBox").base<BaseList>();
 			registry::class_<CategorizedList>("CategorizedList").base<BaseList>();
+			registry::class_<VirtualList>("VirtualList").base<Panel>()
+				.reg("ItemTemplate", &VirtualList::getItemTemplate, &VirtualList::setItemTemplate)
+				.reg("ItemCount", &VirtualList::getItemCount, &VirtualList::setItemCount, "min=0")
+				.reg("ItemHeight", &VirtualList::getItemHeight, &VirtualList::setItemHeight, "min=0")
+				.reg("Columns", &VirtualList::getColumns, &VirtualList::setColumns, "min=1")
+				.reg("ColumnWidth", &VirtualList::getColumnWidth, &VirtualList::setColumnWidth, "min=0");
 			registry::class_<MarkupBase>("MarkupBase").base<Label>();
 			registry::class_<MarkupText>("MarkupText").base<MarkupBase>();
 

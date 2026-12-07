@@ -57,10 +57,14 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
 
 ## Features
 
-- **Widgets:** labels, buttons and image buttons, check boxes, edit boxes (plain, numeric, password),
-  key binders, combo boxes, sliders, progress and image bars, scroll bars, scroll panes, image boxes,
-  list boxes, categorized lists, markup text with colours, inline images, links and tooltips, frame
-  windows that drag and resize, panels, tooltips and context menus.
+- **Widgets:** labels, buttons and image buttons, check boxes, radio buttons, edit boxes (plain,
+  numeric, password), key binders, combo boxes, sliders, progress and image bars, scroll bars, scroll
+  panes, image boxes, list boxes, categorized lists, markup text with colours, inline images, links and
+  tooltips, frame windows that drag and resize, panels, tab containers, tooltips and context menus.
+- **Long lists:** a [`VirtualList`](docs/window-types.md#virtuallist) keeps row windows only for
+  the rows in sight and asks your code or script to fill each one as it scrolls in. A shop of
+  10 000 goods, each row with a rarity slot, three icons, three coins, six labels and a Buy button,
+  holds 69 windows and 0.17 MB, where one window tree per good takes 170 001 windows and 270 MB.
 - **XML layouts** with templates: a window can inherit its look from a base file
   (`file="base\button.xml"`) and override only what differs. Windows align and stick to their
   parent's edges when it resizes.
@@ -426,6 +430,7 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 | `--data <dir>` | Use another data directory |
 | `--scheme <name>` | Use another scheme (`default`, the material skin, or `classic`, the bitmap one) |
 | `--size <width> <height>` | Window size |
+| `--layout <file>` | Show another layout from the data directory, e.g. `guitest/shop_demo.xml` (10 000 goods in a `VirtualList`) |
 | `--frames <n>` | Exit after `n` frames; exit code 1 if the GUI logged an error |
 | `--screenshot <file.png>` | Save the last frame |
 | `--script <file>` | Replay input from a script, then exit; exit code 1 if a line failed |

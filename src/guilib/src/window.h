@@ -38,6 +38,18 @@ namespace gui
 	struct LayoutAccess;
 	struct StyleData;
 
+	/// A text box as a host mirrors it in a native text field. UTF-16 offsets.
+	struct TextInputState
+	{
+		std::string text;			// UTF-8; a password box gives one '*' per unit instead
+		size_t selectionStart = 0;	// equal to selectionEnd when nothing is selected
+		size_t selectionEnd = 0;
+		size_t caret = 0;			// selectionStart or selectionEnd
+		bool multiLine = false;		// Return breaks the line
+		bool numeric = false;		// digits only
+		bool password = false;
+	};
+
 	namespace events
 	{
 		struct NamedEvent;
@@ -132,6 +144,11 @@ namespace gui
 		void setSize(const Size& sz);
 		const Size getSize(void) const { return m_area.getSize(); }
 
+		/// Called by System::draw() before the window tree is walked, for a
+		/// window that System::subscribeDraw() was given: the last chance
+		/// to bring what it shows up to date. A VirtualList hands its row
+		/// windows to the items in sight here.
+		virtual void prepareDraw() {}
 		void setVisible(bool visible);
 		bool getVisible() const { return m_visible; }
 
@@ -368,6 +385,14 @@ namespace gui
 		virtual bool getTextInputRect(Rect& /*out*/) { return false; }
 		/// True from a window the user types text into.
 		virtual bool wantsTextInput() const { return false; }
+		/// Text and selection; false from a window with none.
+		virtual bool getTextInputState(TextInputState& /*out*/) { return false; }
+		/// getTextInputState without the text: only the kind flags.
+		virtual bool getTextInputKind(TextInputState& /*out*/) { return false; }
+		/// Replaces units [start, end), caret after. False if the window refuses it.
+		virtual bool replaceTextInput(size_t /*start*/, size_t /*end*/, const std::wstring& /*units*/) { return false; }
+		/// Selects anchor..caret (UTF-16 units).
+		virtual bool setTextInputSelection(size_t /*anchor*/, size_t /*caret*/) { return false; }
 		/// True from a window that scrolls what it shows when a finger
 		/// drags over it or over a window inside it.
 		virtual bool scrollsByTouch() const { return false; }
@@ -381,6 +406,11 @@ namespace gui
 		/// windows around the focus are asked from the inside out, so a
 		/// scroll pane pages while a button in it has the focus.
 		virtual bool onUnusedKey(EventArgs::Keys /*key*/, EventArgs::ButtonState /*state*/) { return false; }
+		/// Ctrl+Tab (Ctrl+Shift+Tab: `backward`), offered to the focused
+		/// window and the windows around it, from the inside out, before
+		/// the focused window sees the key. Return true to take it (a tab
+		/// container switches tabs); then Tab moves no focus.
+		virtual bool onCtrlTab(bool /*backward*/, EventArgs::ButtonState /*state*/) { return false; }
 		/// A step of a D-pad or a stick while the window has the focus,
 		/// given as the arrow key that points the same way. Return true
 		/// when the window moved something of its own (a slider its thumb,

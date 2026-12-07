@@ -372,17 +372,20 @@ Every window is a `BaseWindow`. The other classes add members to it or to the cl
 | `Slider` | `BaseWindow` | `to_slider` | `Slider` |
 | `ScrollBar` | `Slider` | `to_scrollbar` | `ScrollBar` |
 | `Checkbox` | `StaticText` | `to_checkbox` | `Checkbox` |
+| `RadioButton` | `Checkbox` | `to_radiobutton` | `RadioButton` |
 | `Editbox` | `StaticText` | `to_editbox` | `Editbox` |
 | `KeyBinder` | `StaticText` | | `KeyBinder` |
 | `Combobox` | `Editbox` | `to_combobox` | `Combobox` |
 | `Panel` | `BaseWindow` | `to_panel` | `Panel` |
 | `FrameWindow` | `Panel` | `to_framewindow` | `FrameWindow` |
+| `TabContainer` | `Panel` | `to_tabcontainer` | `TabContainer` |
 | `Progress` | `StaticText` | `to_progress` | `Progress`, `ProgressBar`, `ImageBar` |
 | `ScrollPane` | `BaseWindow` | `to_scrollpane` | `ScrollPane` |
 | `PropertyList` | `BaseWindow` | `to_propertylist` | `PropertyList` |
 | `BaseList` | `BaseWindow` | `to_list` | `BaseList` |
 | `ListBox` | `BaseList` | `to_listbox` | `ListBox` |
 | `CategorizedList` | `BaseList` | `to_catlist` | `CategorizedList` |
+| `VirtualList` | `Panel` | `to_virtuallist` | `VirtualList` |
 | `MarkupBase` | `StaticText` | `to_markup` | `MarkupBase` |
 | `MarkupText` | `MarkupBase` | | `MarkupText` |
 | `Tooltip` | `BaseWindow` | `to_tooltip` | the system tooltip |
@@ -503,6 +506,8 @@ bar:updateLayout()
 | `ImageButton` | `getStateImage(state)`, `setStateImage(state, image)` | methods | The `Image` drawn for a state |
 | `Checkbox` | `checked` | read/write | Whether the box is checked |
 | | `isChecked()`, `setChecked(bool)` | methods | The same |
+| `RadioButton` | `group` | read/write | The `Group` property: the buttons of a parent with the same group check one at a time |
+| | `checkedInGroup()` | method | The checked button of the group, or `nil` |
 | `Editbox` | `text` | read/write | The text of the box, as UTF-8; bytes that are not UTF-8 read as U+FFFD (�) |
 | | `password`, `numeric` | read/write | The `Password` and `Numeric` properties of the layout |
 | | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted, in UTF-16 units (an emoji counts 2 or more); `setText` cuts longer text, never inside a character |
@@ -527,7 +532,8 @@ bar:updateLayout()
 | | `getProgress()`, `setProgress(number)`, `getTrackarea()`, `setTrackarea(rect)` | methods | The same |
 | `KeyBinder`, `MarkupBase`, `MarkupText`, `ScrollThumb` | | | No members of their own. Markup text is set through `text`; a markup window keeps its text as UTF-8, so bytes that are not UTF-8 read back as U+FFFD (�) |
 
-Assigning `checked` changes the box without raising `On_StateChanged`.
+Assigning `checked` changes the box without raising `On_StateChanged`. On a radio button it
+unchecks the others of the group as well.
 
 #### Images, panels and frame windows
 
@@ -543,6 +549,13 @@ Assigning `checked` changes the box without raising `On_StateChanged`.
 | | `formatting` | read/write | Alignment of the title, a `Font.*` constant |
 | | `captioncolor` | read/write | Colour of the title, a `Color` |
 | | `getCaption()`, `setCaption(text)`, `getMovable()`, `setMovable(bool)`, `getClamp()`, `setClamp(bool)`, `getCaptionFormatting()`, `setCaptionFormatting(format)`, `getCaptionColor()`, `setCaptionColor(colour)` | methods | The properties as methods |
+| `TabContainer` | `selected` | read/write | The index of the tab shown, from 0; -1 with no pages. Assigning it raises no `On_TabChanged` |
+| | `selectedPage` | read-only | The page shown, or `nil` |
+| | `tabCount` | read-only | How many pages there are |
+| | `getPage(index)` | method | The page of a tab, from 0, or `nil` |
+| | `selectPage(name)` | method | Shows the page of that name; `false` when there is none |
+| | `getTabTitle(index)`, `setTabTitle(index, text)` | methods | The text on a tab: its title, or the page's name |
+| | `isTabDisabled(index)`, `setTabDisabled(index, bool)` | methods | Whether clicks and keys pass over a tab |
 | `Tooltip` | `fadein`, `fadeout` | read/write | Fade times of the tooltip window |
 | `DragContainer` | | | No members of its own |
 
@@ -601,6 +614,13 @@ raises `On_Tracked`, just as dragging does.
 | | `getCategoryByIndex(index)` | method | A `Category` |
 | | `getCategoryCount()`, `removeCategory(index)` | methods | Counts and removes categories |
 | | `currentCategory` | read/write | The category the keys act on, from 0, -1 for none |
+| `VirtualList` | `itemTemplate`, `itemCount`, `itemHeight`, `columns`, `columnwidth` | read/write | The layout properties of the same names |
+| | `selectedIndex` | read/write | The selected item from 0, -1 for none. Setting it scrolls the item into sight |
+| | `firstShown`, `shownCount` | read-only | The first item in sight and how many rows show items |
+| | `refresh()`, `refreshItem(index)` | methods | Fill every row in sight, or one item's row, again (`On_BindItem`) |
+| | `scrollToItem(index)` | method | Scrolls the pane around the list as little as it takes to show an item |
+| | `getItemIndex(window)` | method | The item of the row that holds a window, -1 for none |
+| | `getItemWindow(index)` | method | The row window showing an item, `nil` when it is out of sight |
 | `Category` | `add(window)` | method | Adds a window as an item and returns its index |
 | | `remove(index)`, `getWndByIndex(index)`, `getChildrenCount()` | methods | Removes, reads and counts items |
 | | `rename(name)` | method | Changes the heading |
@@ -673,6 +693,7 @@ by several events.
 | `KeyEventArgs` | `EventArgs` | `to_keyargs` | `button`, `state` |
 | `TickEventArgs` | `EventArgs` | `to_tickargs` | `delta` |
 | `AnimationEventArgs` | `EventArgs` | `to_animationargs` | `animation`, `finished` |
+| `ItemEventArgs` | `EventArgs` | `to_itemargs` | `index`, `item` |
 | `DragEventArgs` | `EventArgs` | `to_dragargs` | `offset`, `subj` |
 | `MarkupEventArgs` | `MouseEventArgs` | `to_markupargs` | `id`, `type` |
 | `MenuEventArgs` | `MouseEventArgs` | `to_menuargs` | `id` |
@@ -700,6 +721,7 @@ An event fills only the members that concern it:
 | `On_MarkupMouseButton` | `MarkupEventArgs` | `mbutton`, `mstate`, and `type` and `id` of the `[url]` tag |
 | `On_MarkupTooltipShow`, `On_MarkupTooltipHide` | `MarkupEventArgs` | `id` of the `[tt]` tag |
 | `On_MenuClicked` | `MenuEventArgs` | `mbutton`, `mstate`, `id`: the index of the item |
+| `On_BindItem`, `On_ItemClicked`, `On_SelectionChanged` | `ItemEventArgs` | `index`: the item of a `VirtualList`, from 0; `item`: the row window showing it |
 | `On_KeyBind` | `BinderEventArgs` | `isKbd` and `kbutton` for a key, `isWheel` and `mwheel` for the wheel, otherwise `isMouse`, `mbutton` and `doubleClick`; `systemkey` holds the modifier flags listed under `gui:isSysKeyPressed` |
 | every other event | `EventArgs` | `name` only |
 

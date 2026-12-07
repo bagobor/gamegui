@@ -106,6 +106,33 @@ function Gallery.onEnableAll()
 	end
 end
 
+-- Tabs and radio buttons -------------------------------------------------------
+
+function Gallery.toggleTabs()
+	local tabs = label("TabsWindow")
+	tabs.visible = not tabs.visible
+	if tabs.visible then
+		tabs:moveToFront()
+	end
+end
+
+-- "tab: General, difficulty: Normal": the tab shown and the checked button of
+-- the group on the General page
+function Gallery.tabStatus()
+	local tabs = to_tabcontainer(gui:find("TabsWindow.Tabs"))
+	local checked = to_radiobutton(gui:find("TabsWindow.Tabs.General.Easy")):checkedInGroup()
+	label("TabsWindow.TabStatus").text = "tab: " .. tabs.selectedPage.name
+		.. ", difficulty: " .. (checked and checked.name or "none")
+end
+
+function Gallery.onTab()
+	Gallery.tabStatus()
+end
+
+function Gallery.onRadio()
+	Gallery.tabStatus()
+end
+
 -- Combo box -------------------------------------------------------------------
 
 function Gallery.fillCombo()

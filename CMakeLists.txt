@@ -233,6 +233,28 @@ add_library(gamegui_harfbuzz STATIC "${harfbuzz_SOURCE_DIR}/src/harfbuzz.cc")
 target_include_directories(gamegui_harfbuzz SYSTEM PUBLIC "${harfbuzz_SOURCE_DIR}/src")
 target_compile_options(gamegui_harfbuzz PRIVATE ${GAMEGUI_QUIET_CXX}
 	$<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
+# Skribidi opens the system emoji font with hb_blob_create_from_file. Without
+# mmap, HarfBuzz reads the whole file into the heap, once per font that uses
+# it: Apple Color Emoji is 192 MB. With mmap it maps the file and the system
+# pages in only the glyphs drawn. Windows maps files without these defines; a
+# web page has no system fonts. A target without mmap keeps the heap copy.
+#
+# A mapped file must not shrink while it is mapped: reading a page past its new
+# end raises SIGBUS. macOS keeps system fonts on a read-only volume, and Linux
+# packages replace a font with a new file (the old one stays mapped); copying a
+# smaller font over the same file while an app runs would crash it, as it would
+# any program that maps its fonts. emoji_test checks that the font is mapped
+# where it can measure the heap: macOS and glibc, without ASan, with a system
+# emoji font. It skips on Windows, musl and ASan builds.
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+	include(CheckIncludeFile)
+	include(CheckSymbolExists)
+	check_symbol_exists(mmap "sys/mman.h" GAMEGUI_HAVE_MMAP)
+	check_include_file(unistd.h GAMEGUI_HAVE_UNISTD_H)
+	if(GAMEGUI_HAVE_MMAP AND GAMEGUI_HAVE_UNISTD_H)
+		target_compile_definitions(gamegui_harfbuzz PRIVATE HAVE_MMAP=1 HAVE_SYS_MMAN_H=1 HAVE_UNISTD_H=1)
+	endif()
+endif()
 
 add_library(gamegui_sheenbidi STATIC "${sheenbidi_SOURCE_DIR}/Source/SheenBidi.c")
 target_compile_definitions(gamegui_sheenbidi PRIVATE SB_CONFIG_UNITY)
@@ -618,6 +640,18 @@ if(GAMEGUI_BUILD_TESTS)
 	target_include_directories(draw_cache_test PRIVATE src/guilib)
 	target_link_libraries(draw_cache_test PRIVATE guilib)
 	add_test(NAME draw_cache_test COMMAND draw_cache_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+	add_executable(virtuallist_test tests/virtuallist_test.cpp)
+	gamegui_warnings(virtuallist_test)
+	target_include_directories(virtuallist_test PRIVATE src/guilib)
+	target_link_libraries(virtuallist_test PRIVATE guilib)
+	add_test(NAME virtuallist_test COMMAND virtuallist_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
+
+	# not a test: prints what long lists cost (see the file)
+	add_executable(list_memory_bench tests/list_memory_bench.cpp)
+	gamegui_warnings(list_memory_bench)
+	target_include_directories(list_memory_bench PRIVATE src/guilib)
+	target_link_libraries(list_memory_bench PRIVATE guilib)
 
 	find_package(Threads REQUIRED)
 	add_executable(resource_manager_test tests/resource_manager_test.cpp)

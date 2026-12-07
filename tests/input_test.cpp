@@ -10,6 +10,7 @@
 #include "src/dragcontainer.h"
 #include "src/list.h"
 #include "src/menu.h"
+#include "src/scriptbridge.h"
 #include "src/scrollpane.h"
 #include "src/slider.h"
 #include "src/editbox.h"
@@ -1067,6 +1068,62 @@ namespace
 		menu->setArea(area);
 		CHECK(menu->getScroll() == 0, "menu scroll: an area for every item shows them from the top");
 		CHECK(!menu->onMouseWheel(-1), "menu scroll: a menu that shows every item leaves the wheel to others");
+
+		// Return, Space and a pad's accept choose the item the keys selected,
+		// wherever the cursor rests: on a scroll arrow too. The script records
+		// the item chosen and closes the menu unless `keep` is set.
+		lua_State* L = fx.system.getScriptSystem().getLuaState();
+		auto chosen = [&]() {
+			// a script's globals live in the scripts' environment
+			gui::pushScriptEnvironment(L);
+			lua_getfield(L, -1, "chosen");
+			const int id = lua_isnumber(L, -1) ? (int)lua_tointeger(L, -1) : -100;
+			lua_pop(L, 2);
+			return id;
+		};
+		fx.system.getScriptSystem().ExecuteString("chosen = -1 keep = false function onMenu() local a = to_menuargs(eventArgs) "
+			"if a.mstate == EventArgs.Up then chosen = a.id if not keep then gui.menu:hide() end end a.handled = true end",
+			"menu_scroll");
+		menu->addScriptEventHandler("On_MenuClicked", "onMenu()");
+		// the menu at five and a half rows, scrolled to the top, the cursor on its down arrow
+		auto reopen = [&]() {
+			fx.system.getScriptSystem().ExecuteString("chosen = -1", "menu_scroll");
+			menu->show(at);
+			menu->setArea(area);
+			menu->setScroll(0);
+			fx.mouseMove(right, corner.y + row * 4.5f);
+		};
+		area.setHeight(row * 5.f + row * 0.5f);
+		reopen();
+		fx.key(K::K_DOWN);
+		fx.key(K::K_DOWN);
+		CHECK(menu->getSelected() == 1, "menu scroll: Down selects with the cursor on the down arrow");
+		fx.key(K::K_RETURN);
+		CHECK(menu->getScroll() == 0, "menu scroll: Return on an arrow scrolls nothing");
+		CHECK(!menu->getVisible() && chosen() == 1, "menu scroll: Return on an arrow chooses the selected item");
+		reopen();
+		fx.key(K::K_DOWN, 3);
+		fx.key(K::K_SPACE);
+		CHECK(menu->getScroll() == 0 && chosen() == 2, "menu scroll: Space on an arrow chooses the selected item");
+		reopen();
+		fx.key(K::K_DOWN);
+		fx.system.handleAction(gui::nav_accept, true);
+		fx.system.handleAction(gui::nav_accept, false);
+		CHECK(menu->getScroll() == 0 && chosen() == 0, "menu scroll: a pad's accept on an arrow chooses the selected item");
+
+		// The arrow-press flags stay the mouse's: a button held on an arrow
+		// across a choosing key still lets go choosing nothing.
+		fx.system.getScriptSystem().ExecuteString("keep = true", "menu_scroll");
+		reopen();
+		fx.mouseButton(true);	// held on the down arrow
+		CHECK(menu->getScroll() == 3, "menu scroll: a press on the down arrow scrolls");
+		fx.key(K::K_DOWN);	// from no item to the first, scrolled back to the top
+		fx.key(K::K_RETURN);
+		CHECK(menu->getVisible() && chosen() == 0, "menu scroll: Return with the button held chooses the selected item");
+		fx.system.getScriptSystem().ExecuteString("chosen = -1", "menu_scroll");
+		fx.mouseButton(false);
+		CHECK(chosen() == -1, "menu scroll: the held button's release after Return chooses nothing");
+		fx.system.getScriptSystem().ExecuteString("keep = false", "menu_scroll");
 		menu->clear();
 		CHECK(menu->getScroll() == 0, "menu scroll: clear starts over at the top");
 		menu->reset();
@@ -1458,6 +1515,192 @@ namespace
 		fx.system.draw();
 		fx.system.render();
 		CHECK(composing > fx.device.drawn.size(), "ime: composed text draws as typed text does, with a line under it");
+	}
+
+	// A host with an on-screen keyboard mirrors the focused box in a text
+	// field of the platform's own and passes the field's edits back.
+	void test_editbox_text_field()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+		gui::System& sys = fx.system;
+
+		edit.setText("hello wrld");
+		gui::TextInputState st;
+		CHECK(sys.getTextInputState(st), "field: a focused box has a state");
+		CHECK(st.text == "hello wrld" && st.selectionStart == 10 && st.selectionEnd == 10 && st.caret == 10, "field: its text and caret");
+		CHECK(!st.multiLine && !st.numeric && !st.password, "field: a plain box of one line");
+
+		// single-character inserts count as typing
+		CHECK(sys.replaceTextInput(10, 10, "s"), "field: an insert is taken");
+		CHECK(edit.getText() == "hello wrlds" && edit.caret() == 11, "field: the caret follows what was put in");
+		sys.replaceTextInput(11, 11, "!");
+		const size_t typed = edit.undoDepth();
+		// autocorrect puts a word in place of another
+		CHECK(sys.replaceTextInput(6, 11, "worlds"), "field: a replaced word is taken");
+		CHECK(edit.getText() == "hello worlds!" && edit.caret() == 12, "field: the word is replaced and the caret stands after it");
+		CHECK(edit.undoDepth() == typed + 1, "field: a replacement is an undo step of its own");
+		edit.undo();
+		CHECK(edit.getText() == "hello wrlds!", "field: undo takes the correction back");
+		edit.undo();
+		CHECK(edit.getText() == "hello wrld", "field: and typing goes back as typing");
+
+		// a deleted range, as Android's backspace sends it
+		CHECK(sys.replaceTextInput(9, 10, ""), "field: a deletion is taken");
+		CHECK(edit.getText() == "hello wrl" && edit.caret() == 9, "field: the range is gone");
+
+		// a suggested word inserted whole is an undo step of its own
+		edit.setText("he");
+		sys.replaceTextInput(2, 2, "l");
+		const size_t letters = edit.undoDepth();
+		sys.replaceTextInput(3, 3, "lo world");
+		CHECK(edit.undoDepth() == letters + 1, "field: a longer insert does not join the typing");
+		edit.undo();
+		CHECK(edit.getText() == "hel", "field: undo takes the suggestion back alone");
+		edit.setText("hello wrl");
+		sys.setTextInputSelection(9, 9);
+
+		// the field moves the caret and selects
+		CHECK(sys.setTextInputSelection(2, 5), "field: a selection is taken");
+		CHECK(edit.selStart() == 2 && edit.selEnd() == 5 && edit.caret() == 5, "field: from anchor to caret");
+		sys.setTextInputSelection(5, 2);
+		CHECK(edit.selStart() == 2 && edit.selEnd() == 5 && edit.caret() == 2, "field: a backward selection keeps its caret at the start");
+		sys.getTextInputState(st);
+		CHECK(st.selectionStart == 2 && st.selectionEnd == 5 && st.caret == 2, "field: the state says so");
+		sys.setTextInputSelection(3, 3);
+		CHECK(edit.selStart() == edit.selEnd() && edit.caret() == 3, "field: a caret alone");
+
+		// offsets count UTF-16 units and never split a character
+		edit.setText("a\xF0\x9F\x98\x80" "b");
+		sys.getTextInputState(st);
+		CHECK(st.caret == 4, "field: an emoji is two units");
+		sys.replaceTextInput(2, 2, "x");
+		CHECK(edit.getText() == "ax\xF0\x9F\x98\x80" "b", "field: an offset inside a pair goes to the pair's start");
+
+		// edits the box rejects
+		edit.setText("abc");
+		CHECK(sys.replaceTextInput(3, 3, "d\ne\tf") && edit.getText() == "abcd e f", "field: one line takes no line breaks or tabs");
+		edit.setMaxLength(9);
+		CHECK(!sys.replaceTextInput(8, 8, "xy") && edit.getText() == "abcd e f", "field: text past MaxLength is refused whole");
+		CHECK(sys.replaceTextInput(8, 8, "x") && edit.getText() == "abcd e fx", "field: what fits is taken");
+		edit.setMaxLength(100);
+		edit.setNumeric(true);
+		edit.setText("12");
+		CHECK(!sys.replaceTextInput(2, 2, "a") && edit.getText() == "12", "field: a numeric box refuses letters");
+		CHECK(sys.replaceTextInput(2, 2, "3") && edit.getText() == "123", "field: and takes digits");
+		sys.getTextInputState(st);
+		CHECK(st.numeric, "field: the state says the box is numeric");
+		edit.setNumeric(false);
+
+		// a password box gives masks and still takes edits
+		edit.setPassword(true);
+		edit.setText("s\xF0\x9F\x98\x80");
+		sys.getTextInputState(st);
+		CHECK(st.password && st.text == "***", "field: a password box never hands out its text");
+		sys.replaceTextInput(3, 3, "t");
+		sys.replaceTextInput(0, 1, "");
+		CHECK(edit.getText() == "\xF0\x9F\x98\x80t", "field: edits reach the password itself");
+		edit.setPassword(false);
+
+		// a field edit drops composed text
+		edit.setText("ab");
+		sys.handleComposition("zz");
+		sys.replaceTextInput(2, 2, "c");
+		CHECK(edit.shown() == "abc", "field: an edit ends what was composed");
+
+		// a box of lines takes line breaks
+		edit.setMultiLine(true);
+		edit.setText("one");
+		sys.getTextInputState(st);
+		CHECK(st.multiLine, "field: the state says the box has lines");
+		CHECK(sys.replaceTextInput(3, 3, "\ntwo") && edit.getText() == "one\ntwo", "field: a line break is kept");
+		edit.setMultiLine(false);
+
+		// a read-only box has nothing to mirror
+		edit.setReadOnly(true);
+		CHECK(!sys.getTextInputState(st) && !sys.replaceTextInput(0, 0, "x") && !sys.setTextInputSelection(0, 1), "field: a read-only box takes nothing");
+		edit.setReadOnly(false);
+		sys.queryInputFocus(nullptr);
+		CHECK(!sys.getTextInputState(st) && !sys.replaceTextInput(0, 0, "x"), "field: no focus, no state");
+	}
+
+	// Text box areas for tap hit-testing, and lifting the caret above a
+	// keyboard.
+	void test_text_input_areas()
+	{
+		Fixture fx;
+		gui::System& sys = fx.system;
+		gui::WindowBase& root = sys.getRootWindow();
+
+		gui::Editbox* name = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Name", 10.f, 10.f, 200.f, 24.f);
+		gui::Editbox* code = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Code", 10.f, 40.f, 200.f, 24.f);
+		gui::Editbox* shown = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Shown", 10.f, 70.f, 200.f, 24.f);
+		gui::Editbox* hidden = make<gui::Editbox>(fx, root, "base\\editbox.xml", "Hidden", 10.f, 100.f, 200.f, 24.f);
+		if (!CHECK(name && code && shown && hidden, "areas: loads the boxes")) return;
+		code->setPassword(true);
+		code->setNumeric(true);
+		shown->setReadOnly(true);
+		hidden->setVisible(false);
+
+		std::vector<gui::System::TextInputArea> areas;
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 2, "areas: shown boxes the user can type into, and no others");
+		if (areas.size() == 2)
+		{
+			CHECK(near(areas[0].rect.m_left, 10.f) && near(areas[0].rect.m_top, 10.f) && near(areas[0].rect.getWidth(), 200.f), "areas: where the first box is");
+			CHECK(!areas[0].password && areas[1].password && areas[1].numeric, "areas: what kind of keyboard each needs");
+			CHECK(!areas[0].focused && !areas[0].cover, "areas: no box has the focus yet");
+		}
+		sys.queryInputFocus(code);
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 2 && areas[1].focused && !areas[0].focused, "areas: the focused box is marked");
+
+		// a button drawn over part of a box takes taps there
+		gui::Button* over = make<gui::Button>(fx, root, "base\\button.xml", "Over", 150.f, 0.f, 100.f, 30.f);
+		if (!CHECK(over != nullptr, "areas: loads a button")) return;
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 3 && areas[2].cover, "areas: a window over a box is listed after it");
+		if (areas.size() == 3)
+			CHECK(near(areas[2].rect.m_left, 150.f) && near(areas[2].rect.m_top, 10.f) && near(areas[2].rect.getWidth(), 60.f)
+				&& near(areas[2].rect.getHeight(), 20.f), "areas: only the part it hides");
+		over->setIgnoreInputEvents(true);
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 2, "areas: a window that takes no input covers nothing");
+		over->setVisible(false);
+		sys.queryInputFocus(nullptr);
+		code->setVisible(false);
+		name->setVisible(false);
+
+		// a box at the bottom of a pane, under the keyboard
+		gui::ScrollPane* pane = make<gui::ScrollPane>(fx, root, "base\\scrollpane.xml", "Pane", 300.f, 100.f, 200.f, 300.f);
+		if (!CHECK(pane != nullptr, "reveal: makes a scroll pane")) return;
+		auto page = std::make_shared<gui::WindowBase>(sys, "Page");
+		page->setArea(gui::Rect(gui::point(0.f, 0.f), gui::Size(180.f, 1000.f)));
+		page->setVisible(true);
+		root.add(page);
+		pane->setTarget(page.get());
+		gui::Editbox* low = make<gui::Editbox>(fx, *page, "base\\editbox.xml", "Low", 10.f, 250.f, 150.f, 24.f);
+		if (!CHECK(low != nullptr, "reveal: puts a box in the pane")) return;
+
+		sys.getTextInputAreas(areas);
+		CHECK(areas.size() == 1 && near(areas[0].rect.m_top, 350.f), "areas: a box in a pane is where the pane shows it");
+
+		sys.queryInputFocus(low);
+		gui::Rect caret;
+		sys.getTextInputRect(caret);
+		CHECK(near(sys.revealTextInput(500.f), 0.f), "reveal: a caret above the keyboard needs nothing");
+		sys.getTextInputRect(caret);
+		const float before = caret.m_bottom;
+		CHECK(near(sys.revealTextInput(300.f), 0.f), "reveal: the pane scrolls the caret above the keyboard");
+		sys.getTextInputRect(caret);
+		CHECK(near(caret.m_bottom, 300.f, 0.5f) && caret.m_bottom < before, "reveal: right to its edge");
+		// the pane stops at its own top; the host pans the remainder
+		const float rest = sys.revealTextInput(50.f);
+		sys.getTextInputRect(caret);
+		CHECK(near(caret.m_top, 100.f, 0.5f), "reveal: the caret stays inside the pane");
+		CHECK(near(rest, caret.m_bottom - 50.f, 0.5f) && rest > 0.f, "reveal: what is still covered is reported");
+		sys.queryInputFocus(nullptr);
+		CHECK(near(sys.revealTextInput(0.f), 0.f), "reveal: nothing to show without a focused box");
 	}
 
 	void test_editbox_multiline()
@@ -2135,6 +2378,324 @@ namespace
 		bar->setScrollPosition(0.f);
 		CHECK(go(gui::nav_up) && focus() != pane, "nav: at its top a step up leaves the pane");
 	}
+	/// Counts the StateChangedEvents and TabChangedEvents windows send.
+	struct ChangeCounter : gui::events::listener
+	{
+		int states = 0;
+		int tabs = 0;
+		void watchState(gui::WindowBase* w)
+		{
+			subscribe<gui::events::StateChangedEvent>([this](gui::events::StateChangedEvent) { ++states; }, w);
+		}
+		void watchTabs(gui::WindowBase* w)
+		{
+			subscribe<gui::events::TabChangedEvent>([this](gui::events::TabChangedEvent) { ++tabs; }, w);
+		}
+	};
+
+	void test_radio_buttons()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::RadioButton* a = make<gui::RadioButton>(fx, root, "base\\radiobutton.xml", "A", 10.f, 10.f, 120.f, 18.f);
+		gui::RadioButton* b = make<gui::RadioButton>(fx, root, "base\\radiobutton.xml", "B", 10.f, 30.f, 120.f, 18.f);
+		gui::RadioButton* c = make<gui::RadioButton>(fx, root, "base\\radiobutton.xml", "C", 10.f, 50.f, 120.f, 18.f);
+		gui::RadioButton* other = make<gui::RadioButton>(fx, root, "base\\radiobutton.xml", "Other", 10.f, 80.f, 120.f, 18.f);
+		if (!CHECK(a && b && c && other, "radio: makes the buttons")) return;
+		other->setGroup("second");
+		other->setChecked(true);
+		ChangeCounter counter;
+		counter.watchState(a);
+		counter.watchState(b);
+		counter.watchState(c);
+
+		CHECK(a->groupButtons().size() == 3 && other->groupButtons().size() == 1, "radio: the group is the buttons with the same name");
+		CHECK(a->checkedInGroup() == nullptr, "radio: none checked at first");
+
+		fx.click(14.f, 19.f);
+		CHECK(a->isChecked() && !b->isChecked() && counter.states == 1, "radio: a click checks it and raises one event");
+		fx.click(14.f, 39.f);
+		CHECK(!a->isChecked() && b->isChecked() && counter.states == 2, "radio: checking B unchecks A");
+		CHECK(b->hasState(gui::State::Checked) && !a->hasState(gui::State::Checked), "radio: the Checked bit follows");
+		fx.click(14.f, 39.f);
+		CHECK(b->isChecked() && counter.states == 2, "radio: a click on the checked button keeps it, with no event");
+		CHECK(other->isChecked(), "radio: another group is left alone");
+
+		// the arrows go through the group and round its ends, moving the focus
+		CHECK(fx.system.getWindowWithFocus() == b, "radio: a click focuses the button");
+		fx.key(K::K_DOWN);
+		CHECK(c->isChecked() && !b->isChecked() && fx.system.getWindowWithFocus() == c, "radio: Down checks the next");
+		fx.key(K::K_RIGHT);
+		CHECK(a->isChecked() && fx.system.getWindowWithFocus() == a, "radio: Right goes round to the first");
+		fx.key(K::K_UP);
+		CHECK(c->isChecked(), "radio: Up goes round to the last");
+		fx.key(K::K_LEFT);
+		CHECK(b->isChecked() && counter.states == 6, "radio: Left checks the one before; each step raises an event");
+
+		// a disabled button is stepped over
+		c->setEnabled(false);
+		fx.key(K::K_DOWN);
+		CHECK(a->isChecked(), "radio: a disabled button is stepped over");
+		c->setEnabled(true);
+
+		// Space on a checked button changes nothing
+		fx.key(K::K_SPACE);
+		CHECK(a->isChecked() && counter.states == 7, "radio: Space on the checked button keeps it");
+
+		// a pad's step stops at the ends of the group, so the focus can leave it
+		CHECK(!a->onNavigate(K::K_UP), "radio: a step up from the first leaves the group");
+		CHECK(a->onNavigate(K::K_DOWN) && b->isChecked(), "radio: a step down checks the next");
+
+		// from code: unchecks the others, no event
+		const int events = counter.states;
+		c->setChecked(true);
+		CHECK(c->isChecked() && !a->isChecked() && !b->isChecked() && counter.states == events, "radio: setChecked unchecks the others, with no event");
+		c->setChecked(false);
+		CHECK(c->checkedInGroup() == nullptr, "radio: setChecked(false) leaves none checked");
+
+		// joining a group that has a checked button gives up the check
+		other->setGroup("");
+		c->setChecked(true);
+		CHECK(!other->isChecked() && c->isChecked(), "radio: joined, the button is one of the group");
+	}
+
+	void test_tab_container()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::TabContainer* tabs = make<gui::TabContainer>(fx, root, "base\\tabcontainer.xml", "Tabs", 10.f, 10.f, 300.f, 200.f);
+		if (!CHECK(tabs != nullptr, "tabs: makes one")) return;
+		CHECK(tabs->getSelected() == -1 && tabs->getTabCount() == 0, "tabs: none selected without pages");
+		gui::WindowBase* one = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "One", 0.f, 0.f, 10.f, 10.f);
+		gui::WindowBase* two = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Two", 0.f, 0.f, 10.f, 10.f);
+		gui::WindowBase* three = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Three", 0.f, 0.f, 10.f, 10.f);
+		if (!CHECK(one && two && three, "tabs: makes the pages")) return;
+		gui::Button* inTwo = make<gui::Button>(fx, *two, "base\\button.xml", "InTwo", 10.f, 10.f, 80.f, 24.f);
+		if (!CHECK(inTwo != nullptr, "tabs: makes a button on a page")) return;
+		ChangeCounter counter;
+		counter.watchTabs(tabs);
+
+		// the first page shows, filling the area below the row of tabs
+		CHECK(tabs->getSelected() == 0 && one->getVisible() && !two->getVisible() && !three->getVisible(), "tabs: the first page shows");
+		const float header = tabs->getHeaderHeight();
+		const float pad = tabs->getPagePadding();
+		CHECK(near(two->getArea().m_top, header + pad) && near(two->getArea().getWidth(), 300.f - 2.f * pad)
+			&& near(two->getArea().getHeight(), 200.f - header - 2.f * pad), "tabs: a page fills the area below the tabs");
+
+		// titles: the page's name, or the one set for it
+		CHECK(tabs->getTabTitle(1) == "Two", "tabs: a tab shows its page's name");
+		tabs->setTabTitle(1, "Second");
+		CHECK(tabs->getTabTitle(1) == "Second", "tabs: a title replaces the name");
+		const gui::Rect r0 = tabs->getTabRect(0);
+		const gui::Rect r1 = tabs->getTabRect(1);
+		CHECK(near(r1.m_left, r0.m_right) && r1.getWidth() > 2.f * tabs->getTabPadding(), "tabs: tabs run left to right, text and padding wide");
+		CHECK(tabs->tabAt(gui::point(r1.m_left + 2.f, 5.f)) == 1 && tabs->tabAt(gui::point(5.f, header + 5.f)) == -1, "tabs: tabAt finds the tab, not the page");
+
+		// a click on a tab selects its page
+		const float y = 10.f + header / 2.f;
+		fx.click(10.f + r1.m_left + 4.f, y);
+		CHECK(tabs->getSelected() == 1 && two->getVisible() && !one->getVisible() && counter.tabs == 1, "tabs: a click selects the tab");
+		fx.click(10.f + r1.m_left + 4.f, y);
+		CHECK(counter.tabs == 1, "tabs: a click on the selected tab changes nothing");
+		// a press that leaves the tab selects nothing
+		fx.mouseMove(10.f + r1.m_right + 4.f, y);
+		fx.mouseButton(true);
+		fx.mouseMove(10.f + r0.m_left + 4.f, y);
+		fx.mouseButton(false);
+		CHECK(tabs->getSelected() == 1, "tabs: a press released on another tab selects nothing");
+
+		// keys, with the focus on the container
+		CHECK(fx.system.getWindowWithFocus() == tabs, "tabs: a press on a tab focuses the container");
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 2 && counter.tabs == 2, "tabs: Right selects the next tab");
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 2, "tabs: and stops at the last");
+		fx.key(K::K_HOME);
+		CHECK(tabs->getSelected() == 0, "tabs: Home selects the first");
+		fx.key(K::K_END);
+		CHECK(tabs->getSelected() == 2, "tabs: End the last");
+		fx.key(K::K_LEFT);
+		CHECK(tabs->getSelected() == 1 && counter.tabs == 5, "tabs: Left the one before");
+
+		// the focus leaves a page that is hidden
+		inTwo->setInputFocus(true);
+		CHECK(fx.system.getWindowWithFocus() == inTwo, "tabs: a button on the page takes the focus");
+		tabs->setSelected(0);
+		CHECK(fx.system.getWindowWithFocus() == tabs && counter.tabs == 5, "tabs: setSelected moves the focus out of the hidden page, with no event");
+
+		CHECK(tabs->selectPage("Three") && tabs->getSelectedPage() == three, "tabs: selectPage by name");
+		CHECK(!tabs->selectPage("Four"), "tabs: no page of that name");
+
+		// removing the selected page selects the first
+		tabs->remove(tabs->getChildren()[2]);
+		CHECK(tabs->getSelectedPage() == one && one->getVisible() && tabs->getTabCount() == 2, "tabs: removing the selected page selects the first");
+
+		// a page that leaves the container shows again
+		gui::window_ptr twoPtr = tabs->getChildren()[1];
+		CHECK(!twoPtr->getVisible(), "tabs: an unselected page is hidden");
+		tabs->remove(twoPtr);
+		CHECK(twoPtr->getVisible() && tabs->getTabCount() == 1, "tabs: a removed page shows again");
+
+		// a title set at run time belongs to its page, not to the name
+		gui::WindowBase* a = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Same", 0.f, 0.f, 10.f, 10.f);
+		gui::WindowBase* b = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Same", 0.f, 0.f, 10.f, 10.f);
+		if (!CHECK(a && b && tabs->getTabCount() == 3, "tabs: adds two pages of one name")) return;
+		tabs->setTabTitle(1, "First same");
+		CHECK(tabs->getTabTitle(1) == "First same" && tabs->getTabTitle(2) == "Same", "tabs: setTabTitle names one page only");
+
+		// after load, an index past the end selects nothing and arms nothing
+		tabs->setSelected(4);
+		CHECK(tabs->getSelectedPage() == one, "tabs: setSelected past the end changes nothing");
+		make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Four", 0.f, 0.f, 10.f, 10.f);
+		make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", "Five", 0.f, 0.f, 10.f, 10.f);
+		CHECK(tabs->getTabCount() == 5 && tabs->getSelectedPage() == one, "tabs: a page added later does not take the selection");
+	}
+
+	void test_tab_container_disabled_and_ctrl_tab()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::TabContainer* tabs = make<gui::TabContainer>(fx, root, "base\\tabcontainer.xml", "Tabs", 10.f, 10.f, 300.f, 200.f);
+		if (!CHECK(tabs != nullptr, "tabs2: makes one")) return;
+		gui::WindowBase* pages[4] = {};
+		const char* names[4] = { "A", "B", "C", "D" };
+		for (int i = 0; i < 4; ++i)
+			pages[i] = make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", names[i], 0.f, 0.f, 10.f, 10.f);
+		if (!CHECK(pages[0] && pages[3], "tabs2: makes the pages")) return;
+		gui::Button* inA = make<gui::Button>(fx, *pages[0], "base\\button.xml", "InA", 10.f, 10.f, 80.f, 24.f);
+		if (!CHECK(inA != nullptr, "tabs2: makes a button on a page")) return;
+		ChangeCounter counter;
+		counter.watchTabs(tabs);
+
+		// B and D are disabled
+		tabs->setTabDisabled(1, true);
+		tabs->setTabDisabled(3, true);
+		CHECK(tabs->isTabDisabled(1) && !tabs->isTabDisabled(2) && !tabs->isTabDisabled(9), "tabs2: isTabDisabled");
+
+		// a click on a disabled tab does nothing
+		const float y = 10.f + tabs->getHeaderHeight() / 2.f;
+		const gui::Rect rb = tabs->getTabRect(1);
+		fx.click(10.f + rb.m_left + 4.f, y);
+		CHECK(tabs->getSelected() == 0 && counter.tabs == 0, "tabs2: a click on a disabled tab selects nothing");
+
+		// the keys step over disabled tabs
+		tabs->setInputFocus(true);
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 2, "tabs2: Right skips a disabled tab");
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 2, "tabs2: and stops before a disabled last tab");
+		fx.key(K::K_END);
+		CHECK(tabs->getSelected() == 2, "tabs2: End takes the last tab that is enabled");
+		fx.key(K::K_HOME);
+		CHECK(tabs->getSelected() == 0 && counter.tabs == 2, "tabs2: Home the first");
+
+		// Ctrl+Tab from inside a page goes round, past disabled tabs
+		inA->setInputFocus(true);
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(tabs->getSelected() == 2 && counter.tabs == 3, "tabs2: Ctrl+Tab from a page selects the next enabled tab");
+		CHECK(fx.system.getWindowWithFocus() == tabs, "tabs2: the focus leaves the hidden page for the container");
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(tabs->getSelected() == 0, "tabs2: Ctrl+Tab goes round to the first");
+		fx.chord(K::K_CONTROL, K::K_SHIFT, K::K_TAB);
+		CHECK(tabs->getSelected() == 2 && counter.tabs == 5, "tabs2: Ctrl+Shift+Tab goes back round");
+
+		// code may still select a disabled tab, and enabling one restores it
+		tabs->setSelected(3);
+		CHECK(tabs->getSelected() == 3, "tabs2: setSelected picks a disabled tab");
+		tabs->setTabDisabled(1, false);
+		fx.key(K::K_HOME);
+		fx.key(K::K_RIGHT);
+		CHECK(tabs->getSelected() == 1, "tabs2: an enabled tab takes keys again");
+
+		// a control that takes every key (a key binder) does not hide
+		// Ctrl+Tab from the container
+		gui::KeyBinder* binder = make<gui::KeyBinder>(fx, *tabs->getSelectedPage(), "base\\keybinder.xml", "Bind", 10.f, 40.f, 120.f, 24.f);
+		if (CHECK(binder != nullptr, "tabs2: makes a key binder on a page"))
+		{
+			const int at = tabs->getSelected();
+			binder->setInputFocus(true);
+			fx.chord(K::K_CONTROL, K::K_TAB);
+			CHECK(tabs->getSelected() != at, "tabs2: Ctrl+Tab from a key binder switches tabs");
+		}
+
+		// with no tab container around it, Ctrl+Tab still moves the focus
+		gui::Button* b1 = make<gui::Button>(fx, root, "base\\button.xml", "B1", 400.f, 10.f, 80.f, 24.f);
+		gui::Button* b2 = make<gui::Button>(fx, root, "base\\button.xml", "B2", 400.f, 40.f, 80.f, 24.f);
+		if (!CHECK(b1 && b2, "tabs2: makes two buttons")) return;
+		b1->setInputFocus(true);
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(fx.system.getWindowWithFocus() != b1, "tabs2: an unused Ctrl+Tab moves the focus as Tab does");
+		// a container whose tabs are all disabled leaves Ctrl+Tab to Tab
+		for (size_t i = 0; i < tabs->getTabCount(); ++i)
+			tabs->setTabDisabled(i, true);
+		tabs->setInputFocus(true);
+		const int stays = tabs->getSelected();
+		fx.chord(K::K_CONTROL, K::K_TAB);
+		CHECK(tabs->getSelected() == stays && fx.system.getWindowWithFocus() != tabs, "tabs2: with every tab disabled Ctrl+Tab moves the focus");
+	}
+
+	void test_tab_container_hover()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		gui::TabContainer* tabs = make<gui::TabContainer>(fx, root, "base\\tabcontainer.xml", "Tabs", 10.f, 10.f, 300.f, 200.f);
+		if (!CHECK(tabs != nullptr, "hover: makes one")) return;
+		for (const char* name : { "A", "B", "C" })
+			make<gui::Panel>(fx, *tabs, "base\\tabpage.xml", name, 0.f, 0.f, 10.f, 10.f);
+		if (!CHECK(tabs->getTabCount() == 3, "hover: makes the pages")) return;
+		auto frame = [&](float dt) { fx.system.tick(dt); fx.system.draw(); fx.system.render(); };
+		const float y = 10.f + tabs->getHeaderHeight() / 2.f;
+		auto tabX = [&](size_t i) { return 10.f + tabs->getTabRect(i).m_left + 4.f; };
+		const float duration = tabs->getTransition();
+		if (!CHECK(duration > 0.05f, "hover: the scheme gives a transition")) return;
+		frame(0.f);
+
+		// the hover layer over a tab fades in: the most opaque quad of the
+		// layer's grey (0.110) that covers most of tab C
+		const gui::Rect rc = tabs->getTabRect(2);
+		auto layerAlpha = [&]() {
+			float most = 0.f;
+			for (const gui::QuadInfo& q : fx.device.drawn)
+			{
+				const unsigned long c = q.topLeftCol;
+				const unsigned long r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+				const float width = q.positions[1].x - q.positions[0].x;
+				if (q.sdfEdge > 0.f && r == 0x1c && g == r && b == r && width >= rc.getWidth() * 0.8f)
+					most = (std::max)(most, ((c >> 24) & 0xff) / 255.f);
+			}
+			return most;
+		};
+		CHECK(layerAlpha() < 0.005f, "hover: no layer at rest");
+		fx.mouseMove(tabX(2), y);
+		frame(0.f);
+		frame(duration * 0.4f);
+		const float partWay = layerAlpha();
+		CHECK(partWay > 0.005f && partWay < 0.075f, "hover: part way, the layer is fading in");
+		frame(duration);
+		frame(0.f);
+		CHECK(layerAlpha() > partWay && layerAlpha() > 0.07f, "hover: then it shows in full");
+
+		// a hover over another tab right after a click leaves the change of
+		// tab running as it was: it ends one transition after the click
+		fx.click(tabX(1), y);
+		frame(0.f);
+		CHECK(tabs->getSelected() == 1 && tabs->isTransitioning(), "hover: a click starts the change of tab");
+		frame(duration * 0.2f);
+		fx.mouseMove(tabX(2), y);
+		frame(duration * 0.2f);
+		CHECK(tabs->isTransitioning(), "hover: still changing tab");
+		frame(duration * 0.7f);
+		CHECK(!tabs->isTransitioning(), "hover: moving the cursor did not restart the change of tab");
+
+		// disabling the tab under the cursor drops the Hovered state;
+		// enabling it brings it back
+		CHECK(tabs->hasState(gui::State::Hovered), "hover: the cursor on a tab sets Hovered");
+		tabs->setTabDisabled(2, true);
+		CHECK(!tabs->hasState(gui::State::Hovered), "hover: disabling the tab under the cursor clears Hovered");
+		tabs->setTabDisabled(2, false);
+		CHECK(tabs->hasState(gui::State::Hovered), "hover: enabling it sets Hovered again");
+	}
+
 }
 
 int main(int argc, char** argv)
@@ -2156,6 +2717,8 @@ int main(int argc, char** argv)
 	test_editbox_clipboard();
 	test_editbox_undo();
 	test_editbox_composition();
+	test_editbox_text_field();
+	test_text_input_areas();
 	test_editbox_multiline();
 	test_touch();
 	test_navigation();
@@ -2168,6 +2731,10 @@ int main(int argc, char** argv)
 	test_menu_scroll();
 	test_focus_mark();
 	test_tab_order();
+	test_radio_buttons();
+	test_tab_container();
+	test_tab_container_disabled_and_ctrl_tab();
+	test_tab_container_hover();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;
