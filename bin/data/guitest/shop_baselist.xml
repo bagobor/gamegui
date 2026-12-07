@@ -1,0 +1,22 @@
+<?xml version="1.0" ?>
+<!-- The same shop made the old way, for list_memory_bench: a BaseList
+     in a scroll pane, one window tree per good. -->
+<root>
+	<Children>
+		<ScrollPane name="Pane" file="base\scrollpane.xml">
+			<Properties>
+				<Area>0 0 398 336</Area>
+			</Properties>
+			<Children>
+				<BaseList name="Goods">
+					<Properties>
+						<Area>0 0 380 1</Area>
+					</Properties>
+				</BaseList>
+			</Children>
+			<Events>
+				<On_Load>to_scrollpane(this):setTarget(this:find("Goods"))</On_Load>
+			</Events>
+		</ScrollPane>
+	</Children>
+</root>

@@ -1,0 +1,24 @@
+<?xml version="1.0" ?>
+<!-- A radio button: one of a group, under the same parent and with the same
+     <Group> name, of which one is checked. -->
+<RadioButton name ="" file="" >
+	<Properties>
+		<Font>Default</Font>
+		<Formatting>LeftAligned</Formatting>
+		<Visible>true</Visible>
+		<Text></Text>
+		<TabStop>true</TabStop>
+		<Size>100 12</Size>
+		<StateImagery>
+			<Checked Image="RadioChecked" />
+			<Unchecked Image="RadioUnchecked" />
+			<CheckedHovered Image="RadioCheckedHovered" />
+			<UncheckedHovered Image="RadioUncheckedHovered" />
+			<!-- optional: while the mouse button is held on the button -->
+			<CheckedPushed Image="RadioCheckedPushed" />
+			<UncheckedPushed Image="RadioUncheckedPushed" />
+		</StateImagery>
+	</Properties>
+	<Children />
+	<Events />
+</RadioButton >

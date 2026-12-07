@@ -81,17 +81,10 @@ namespace gui
 			m_pushed = false;
 			m_system.queryCaptureInput(nullptr);
 
-			const bool toggled = isCursorInside();
-			if (toggled)
-				m_checked = !m_checked;
-			// before the handler: it reads the state the box is in now
-			syncStateBits();
-			if (toggled) {
-				EventArgs a;
-				a.name = "On_StateChanged";
-				callHandler(&a);
-				send(events::StateChangedEvent());
-			}
+			if (isCursorInside())
+				activate();
+			else
+				syncStateBits();
 		}
 		invalidate();
 		return true;
@@ -124,12 +117,7 @@ namespace gui
 			else
 			{
 				//m_system.queryCaptureInput(0);
-				m_checked = !m_checked;
-				syncStateBits();
-				EventArgs a;
-				a.name = "On_StateChanged";
-				callHandler(&a);
-				send(events::StateChangedEvent());
+				activate();
 				invalidate();
 			}
 			return true;
@@ -137,6 +125,22 @@ namespace gui
 			break;
 		}
 		return false;
+	}
+
+	void Checkbox::activate()
+	{
+		m_checked = !m_checked;
+		// before the handler: it reads the state the box is in now
+		syncStateBits();
+		notifyStateChanged();
+	}
+
+	void Checkbox::notifyStateChanged()
+	{
+		EventArgs a;
+		a.name = "On_StateChanged";
+		callHandler(&a);
+		send(events::StateChangedEvent());
 	}
 
 	int Checkbox::visualState()

@@ -208,6 +208,31 @@ namespace
 			});
 			p.frame("drift");
 		}
+		// render-only properties: a window that slides, shrinks and fades
+		// repaints where it was and where it is
+		for (int i = 0; i < 12; ++i)
+		{
+			p.both([i](Fixture& f) {
+				if (gui::WindowBase* w = f.find("TestWindow2"))
+					w->setTranslate(gui::point(-3.7f * (float)i, 2.3f * (float)i));
+				if (gui::WindowBase* w = f.find("TestWindow"))
+				{
+					w->setScale(gui::point(1.f - 0.04f * (float)i, 1.f - 0.02f * (float)i));
+					w->setOpacity(1.f - 0.05f * (float)i);
+				}
+			});
+			p.frame("transformed");
+		}
+		p.both([](Fixture& f) {
+			if (gui::WindowBase* w = f.find("TestWindow2"))
+				w->setTranslate(gui::point(0.f, 0.f));
+			if (gui::WindowBase* w = f.find("TestWindow"))
+			{
+				w->setScale(gui::point(1.f, 1.f));
+				w->setOpacity(1.f);
+			}
+		});
+		p.frame("plain again");
 		p.both([](Fixture& f) {
 			if (gui::WindowBase* w = f.find("TestWindow3"))
 				w->setVisible(false);
@@ -321,6 +346,50 @@ namespace
 		CHECK(moved > 0 && moved < whole / 10, "a moving cursor repaints around where it was");
 	}
 
+	// A frame may be skipped (System::draw returns false) while no track
+	// runs, and while the only track is on a hidden window.
+	void test_hidden_track()
+	{
+		Fixture f(true, gui::System::DrawCacheOn);
+		if (!CHECK(f.loaded, "track: loads the gallery"))
+			return;
+		f.stillGallery();
+		f.system.setShowCursor(false);
+		f.frame();
+		f.frame();
+		f.system.tick(0.016f);
+		CHECK(!f.system.draw(), "with no track, a still frame is unchanged");
+		f.system.render();
+
+		// a gallery window that draws, hidden, with a track that would move it
+		gui::WindowBase* w = f.find("TestWindow3");
+		if (!CHECK(w != nullptr, "track: finds a window"))
+			return;
+		w->setVisible(false);
+		f.frame();
+		f.frame();
+
+		gui::Animator& a = f.system.animator();
+		gui::AnimOptions forever;
+		forever.repeats = 0;
+		const gui::PropId pos = gui::PropertyTable::instance().find(*w, "Pos");
+		const gui::point from = w->getPosition();
+		gui::AnimHandle h = a.animateTo(*w, pos, gui::StyleValue::of(gui::point(from.x + 40.f, from.y)), 1.f, gui::Easing::linear(), forever);
+		if (!CHECK(a.isRunning(h), "track: the window's position animates"))
+			return;
+		f.system.tick(0.016f);
+		CHECK(a.stats().paused == 1 && a.stats().writes == 0, "a track on a hidden window waits");
+		CHECK(!f.system.draw(), "and keeps no frame from being skipped");
+		f.system.render();
+
+		w->setVisible(true);
+		f.frame();
+		f.system.tick(0.016f);
+		CHECK(a.stats().writes == 1, "shown, the track writes");
+		CHECK(f.system.draw(), "and the frame changes");
+		f.system.render();
+	}
+
 	// Why the still gallery has the batches it has: each one starts where
 	// the texture or the blend changes (or after a callback). The cache
 	// gives the same batches as building every window, and a still frame
@@ -394,6 +463,7 @@ int main(int argc, char** argv)
 	test_same_pixels(1.5f, 1.f);
 	test_same_pixels(2.f, 2.f);
 	test_full_repaints();
+	test_hidden_track();
 	test_batches();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);

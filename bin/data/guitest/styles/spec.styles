@@ -1,0 +1,17 @@
+<?xml version="1.0" ?>
+<!-- the example sheet of docs/design/2026-12-03-styles-animation-design.md -->
+<Styles>
+	<Style select="Button">
+		<Forecolor>$text</Forecolor>
+		<Transitions properties="Backcolor Forecolor" duration="0.15" easing="standard" />
+	</Style>
+	<Style select="Button:hovered">
+		<Backcolor>0.95 0.95 0.95 1</Backcolor>
+	</Style>
+	<Style select="Button.danger:pressed">
+		<Backcolor>0.8 0.2 0.2 1</Backcolor>
+	</Style>
+	<Style select=".title">
+		<Font>Caption</Font>
+	</Style>
+</Styles>

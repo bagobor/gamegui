@@ -787,6 +787,7 @@
     "On_ResumeLayout",
     "On_TooltipShow",
     "On_TooltipHide",
+    "On_AnimationEnd",
     "On_DragStarted",
     "On_DragStopped",
     "On_DragDropped"
@@ -1066,5 +1067,22 @@
   },
   "rootEvents": [
     "On_Init"
+  ],
+  "windowAttributes": [
+    "name",
+    "file",
+    "class"
+  ],
+  "styleStates": [
+    "checked",
+    "focused",
+    "hovered",
+    "pressed",
+    "open",
+    "disabled",
+    "user1",
+    "user2",
+    "user3",
+    "user4"
   ]
 }
