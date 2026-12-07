@@ -101,6 +101,12 @@ namespace gui::devtools
 		int highlighted = 0;
 		Color highlightFill, highlightBorder;
 
+		// CSS (domain_css.cpp)
+
+		/// the states it forced (CSS.forcePseudoState), State bits by node
+		/// id; a window shows every connection's together
+		std::map<int, unsigned short> forcedStates;
+
 		// Runtime (domain_runtime.cpp)
 
 		/// the id of the next exceptionDetails it is sent: each connection

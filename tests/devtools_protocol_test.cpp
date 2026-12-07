@@ -2415,6 +2415,48 @@ namespace
 			"replay: the last 1000 entries, oldest first");
 	}
 
+	// CSS.forcePseudoState: the :hov box's states, forced on the window
+	// for the style engine alone; each connection's own, dropped when it
+	// closes.
+	void test_css_force_pseudo_state()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		gui::WindowBase* btn = f.system.find("Root.Btn");
+		if (!CHECK(btn != nullptr, "force: the button"))
+			return;
+		const int id = f.devtools.automation().nodeId(*btn);
+		const int a = f.devtools.openLoopback();
+		const int b = f.devtools.openLoopback();
+		auto force = [&](int conn, const json& classes) {
+			return f.call(conn, "CSS.forcePseudoState", { { "nodeId", id }, { "forcedPseudoClasses", classes } });
+		};
+		using gui::State::Hovered;
+		using gui::State::Pressed;
+		using gui::State::Focused;
+		CHECK(isEmptyResult(force(a, { "hover", "active", "focus" })) && btn->getForcedStates() == (Hovered | Pressed | Focused),
+			"force: hover, active and focus");
+		CHECK((btn->getStateMask() & (Hovered | Pressed)) == 0, "force: the window's own bits stay");
+		force(a, { "focus-visible" });
+		CHECK(btn->getForcedStates() == Focused, "force: focus-visible is focused, and the list replaces the last");
+		force(a, { "checked", "disabled" });
+		CHECK(btn->getForcedStates() == (gui::State::Checked | gui::State::Disabled), "force: checked and disabled");
+		CHECK(isEmptyResult(force(a, { "visited" })) && btn->getForcedStates() == 0, "force: a state gamegui has not is ignored");
+		CHECK(isError(f.call(a, "CSS.forcePseudoState", { { "nodeId", id }, { "forcedPseudoClasses", "hover" } }), -32602),
+			"force: the list must be a list");
+
+		force(a, { "hover" });
+		force(b, { "active" });
+		CHECK(btn->getForcedStates() == (Hovered | Pressed), "force: two connections, the union");
+		f.devtools.closeLoopback(a);
+		f.devtools.update();
+		CHECK(btn->getForcedStates() == Pressed, "force: a closes, its hover goes");
+		f.devtools.closeLoopback(b);
+		f.devtools.update();
+		CHECK(btn->getForcedStates() == 0, "force: b closes, nothing forced");
+	}
+
 	// Log.entryAdded's level for each gui::log level, from the host and
 	// from a script.
 	void test_log_entry_added_levels()
@@ -3257,6 +3299,7 @@ int main(int argc, char** argv)
 	test_evaluate_side_effect_preview_not_run();
 	test_console_api_called_on_print();
 	test_log_entry_added_levels();
+	test_css_force_pseudo_state();
 	test_console_replays_earlier_lines();
 	test_input_mouse_click();
 	test_input_key_and_text();

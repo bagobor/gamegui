@@ -8,7 +8,11 @@ would a web page:
   go, and after `System::reset` (guitest's F5, or its reload when a data file changes) it reads
   the new tree.
 - **Styles** lists every registered property of the selected window. An edit there sets the
-  property.
+  property. Its `:hov` box forces states for the window's styles (`CSS.forcePseudoState`):
+  `:hover` is `hovered`, `:active` is `pressed`, `:focus`, `:focus-visible` and `:focus-within`
+  are `focused`, and `:checked` and `:disabled` are their own states. Only the style engine sees a
+  forced state: the control's own state bits and its behaviour stay as they are. A state stays
+  forced until you untick it or the frontend disconnects.
 - **Pick and highlight:** the inspect button picks a window on the screen, and hovering a row of
   the tree highlights its window.
 - **Console** runs Luau in the GUI's script state and shows what scripts print and the GUI logs.

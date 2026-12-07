@@ -545,6 +545,13 @@ void WindowBase::setStateBits(unsigned short bits, bool on)
 	if (m_style) m_system.styles().stateChanged(*this);
 }
 
+void WindowBase::setForcedStates(unsigned short bits)
+{
+	if (bits == m_forcedStates) return;
+	m_forcedStates = bits;
+	if (m_style) m_system.styles().stateChanged(*this);
+}
+
 void WindowBase::addClass(const std::string& name)
 {
 	// a name with spaces adds each word: StyleEngine::setClasses splits it

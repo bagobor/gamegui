@@ -9,6 +9,7 @@
 #include "session.h"
 
 #include "guilib/src/properties.h"
+#include "guilib/src/states.h"
 #include "guilib/src/window.h"
 
 #include <algorithm>
@@ -312,6 +313,57 @@ namespace
 		return out;
 	}
 
+	// A pseudo-class of the :hov box, as a State bit; 0 for one gamegui
+	// has no state for (visited, target, ...).
+	unsigned short forcedState(const std::string& pseudo)
+	{
+		if (pseudo == "hover")
+			return State::Hovered;
+		if (pseudo == "active")
+			return State::Pressed;
+		if (pseudo == "focus" || pseudo == "focus-visible" || pseudo == "focus-within")
+			return State::Focused;
+		if (pseudo == "checked")
+			return State::Checked;
+		if (pseudo == "disabled")
+			return State::Disabled;
+		return 0;
+	}
+
+	// The states every connection but skip forces on node id.
+	unsigned short forcedByAll(Core& core, int id, const Session* skip)
+	{
+		unsigned short bits = 0;
+		core.forEachSession([&](Session& s) {
+			if (&s == skip)
+				return;
+			const auto it = s.forcedStates.find(id);
+			if (it != s.forcedStates.end())
+				bits = (unsigned short)(bits | it->second);
+		});
+		return bits;
+	}
+
+	// CSS.forcePseudoState {nodeId, forcedPseudoClasses}: the window shows
+	// the states as if set, for its styles alone, until the list changes
+	// or the connection closes. A list replaces the connection's last one.
+	json forcePseudoState(Command& cmd)
+	{
+		WindowBase& wnd = cmd.window("nodeId");
+		const json& classes = cmd.array("forcedPseudoClasses");
+		unsigned short bits = 0;
+		for (const json& c : classes)
+			if (c.is_string())
+				bits = (unsigned short)(bits | forcedState(c.get<std::string>()));
+		const int id = cmd.core.nodeId(wnd);
+		if (bits)
+			cmd.session.forcedStates[id] = bits;
+		else
+			cmd.session.forcedStates.erase(id);
+		wnd.setForcedStates(forcedByAll(cmd.core, id, nullptr));
+		return json::object();
+	}
+
 	// CSS.getMatchedStylesForNode {nodeId}: the inline style alone.
 	json getMatchedStylesForNode(Command& cmd)
 	{
@@ -418,8 +470,17 @@ void setProperties(Core& core, WindowBase& wnd, const std::vector<std::pair<std:
 		changed(core, wnd);
 }
 
+void forcedStatesClosed(Core& core, Session& session)
+{
+	for (const auto& entry : session.forcedStates)
+		if (WindowBase* wnd = core.automation().window(entry.first))
+			wnd->setForcedStates(forcedByAll(core, entry.first, &session));
+	session.forcedStates.clear();
+}
+
 void addCssMethods(Methods& m)
 {
+	m["CSS.forcePseudoState"] = &forcePseudoState;
 	m["CSS.getMatchedStylesForNode"] = &getMatchedStylesForNode;
 	m["CSS.getComputedStyleForNode"] = &getComputedStyleForNode;
 	m["CSS.getStyleSheetText"] = &getStyleSheetText;

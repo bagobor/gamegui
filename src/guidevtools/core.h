@@ -109,6 +109,11 @@ namespace gui::devtools
 	/// (domain_input.cpp)
 	void inputClosed(Core& core, Session& session);
 
+	/// A connection that closed: the states it forced
+	/// (CSS.forcePseudoState) go, and each window keeps the other
+	/// connections' alone. (domain_css.cpp)
+	void forcedStatesClosed(Core& core, Session& session);
+
 	class Core
 	{
 	public:
