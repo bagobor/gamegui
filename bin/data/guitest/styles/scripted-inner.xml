@@ -1,0 +1,11 @@
+<?xml version="1.0" ?>
+<!-- style_test: the layout scripted.lua loads; its own value must count as own. -->
+<root>
+	<Children>
+		<Button name="Inner">
+			<Properties>
+				<Forecolor>0 1 0 1</Forecolor>
+			</Properties>
+		</Button>
+	</Children>
+</root>

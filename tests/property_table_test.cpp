@@ -190,6 +190,8 @@ namespace
 		CHECK(t.find(*b, "Position") == gui::InvalidProp && t.find(*s, "Position") != gui::InvalidProp, "a property belongs to its class chain");
 		CHECK(t.find(*b, "Forecolor") != back, "two properties, two ids");
 		CHECK(t.size() >= 3, "counts what it has interned");
+		CHECK(t.entry(gui::InvalidProp).prop == nullptr && t.entry(gui::InvalidProp).name.empty()
+			&& t.entry(static_cast<gui::PropId>(t.size())).prop == nullptr, "an id past the table gives an empty entry");
 
 		CHECK(t.entry(back).kind == gui::ValueKind::Color && (t.entry(back).flags & gui::PropAnimatable), "a colour animates");
 		CHECK(t.entry(back).name == "Backcolor" && t.entry(back).owner.name() == "WindowBase", "an entry knows its name and the class that registered it");

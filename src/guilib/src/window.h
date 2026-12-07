@@ -1,8 +1,11 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include "base.h"
+
+#include <memory>
 
 #include "rect.h"
 #include "color.h"
@@ -33,6 +36,19 @@ namespace gui
 	class System;
 	class ScriptSystem;
 	struct LayoutAccess;
+	struct StyleData;
+
+	/// A text box as a host mirrors it in a native text field. UTF-16 offsets.
+	struct TextInputState
+	{
+		std::string text;			// UTF-8; a password box gives one '*' per unit instead
+		size_t selectionStart = 0;	// equal to selectionEnd when nothing is selected
+		size_t selectionEnd = 0;
+		size_t caret = 0;			// selectionStart or selectionEnd
+		bool multiLine = false;		// Return breaks the line
+		bool numeric = false;		// digits only
+		bool password = false;
+	};
 
 	namespace events
 	{
@@ -128,6 +144,11 @@ namespace gui
 		void setSize(const Size& sz);
 		const Size getSize(void) const { return m_area.getSize(); }
 
+		/// Called by System::draw() before the window tree is walked, for a
+		/// window that System::subscribeDraw() was given: the last chance
+		/// to bring what it shows up to date. A VirtualList hands its row
+		/// windows to the items in sight here.
+		virtual void prepareDraw() {}
 		void setVisible(bool visible);
 		bool getVisible() const { return m_visible; }
 
@@ -158,6 +179,61 @@ namespace gui
 		/// True for a control that sets State::Hovered itself, from the look
 		/// it draws; the system leaves the bit of such a window alone.
 		bool ownsHover() const { return m_ownsHover; }
+		/// The system that made the window.
+		System& getSystem() const { return m_system; }
+
+		// Style classes, as a sheet's .class selectors match them. A change
+		// applies at the next style flush. See docs/styles.md.
+		void addClass(const std::string& name);
+		void removeClass(const std::string& name);
+		/// With spaces in name: true when the window has every word.
+		bool hasClass(const std::string& name) const;
+		/// Sorted, one space apart.
+		std::string getClasses() const;
+		/// Space separated; sorted and without repeats when kept.
+		void setClasses(const std::string& spaceSeparated);
+		/// True while the style engine keeps data for the window: it has a
+		/// class or a sheet's rule matches it.
+		bool hasStyleData() const { return m_style != nullptr; }
+		/// The style engine has the window in its queue.
+		bool styleQueued() const { return m_styleSlot != 0; }
+		/// Renames the window; a sheet's #name rules match it at the next
+		/// flush.
+		void setName(const std::string& name);
+		/// Declared here with setName, so that both name one class.
+		const std::string& getName() const { return TreeNode<WindowBase>::getName(); }
+		/// True while the system's animator runs a track on this window.
+		bool hasTracks() const { return m_hasTracks; }
+
+		// The render-only properties change how this window and everything
+		// in it draws, and nothing else: the area stays, no layout solve
+		// runs, no On_Moved and no On_Sized. A change draws the window and
+		// the windows in it again. See docs/animation.md.
+		/// Multiplies the colours of every quad of the window and of what
+		/// is in it. White by default.
+		Color getModulate() const { return m_renderProps ? m_renderProps->modulate : Color(1.f, 1.f, 1.f, 1.f); }
+		void setModulate(Color c);
+		/// Modulate's alpha, kept within 0..1.
+		float getOpacity() const { return m_renderProps ? m_renderProps->modulate.getAlpha() : 1.f; }
+		void setOpacity(float alpha);
+		/// Moves the drawing, in GUI units.
+		point getTranslate() const { return m_renderProps ? m_renderProps->translate : point(0.f, 0.f); }
+		void setTranslate(point t);
+		/// Scales the drawing about the pivot. A number below 0 counts as
+		/// 0, and nothing of a window scaled to 0 draws.
+		point getScale() const { return m_renderProps ? m_renderProps->scale : point(1.f, 1.f); }
+		void setScale(point s);
+		/// The point Scale leaves in place, as a share of the size: 0.5 0.5,
+		/// the centre, by default.
+		point getPivot() const { return m_renderProps ? m_renderProps->pivot : point(0.5f, 0.5f); }
+		void setPivot(point share);
+		/// Input follows the layout rectangle unless this is set: then the
+		/// window and what is in it take the pointer where they draw.
+		bool getTransformInput() const { return m_renderProps && m_renderProps->transformInput; }
+		void setTransformInput(bool on);
+		/// Whether the window stores a render-only property: it does not
+		/// while every one of them has its default. For tests.
+		bool hasRenderProps() const { return m_renderProps != nullptr; }
 
 		void setBackColor(Color cl)
 		{
@@ -315,6 +391,14 @@ namespace gui
 		virtual bool getTextInputRect(Rect& /*out*/) { return false; }
 		/// True from a window the user types text into.
 		virtual bool wantsTextInput() const { return false; }
+		/// Text and selection; false from a window with none.
+		virtual bool getTextInputState(TextInputState& /*out*/) { return false; }
+		/// getTextInputState without the text: only the kind flags.
+		virtual bool getTextInputKind(TextInputState& /*out*/) { return false; }
+		/// Replaces units [start, end), caret after. False if the window refuses it.
+		virtual bool replaceTextInput(size_t /*start*/, size_t /*end*/, const std::wstring& /*units*/) { return false; }
+		/// Selects anchor..caret (UTF-16 units).
+		virtual bool setTextInputSelection(size_t /*anchor*/, size_t /*caret*/) { return false; }
 		/// True from a window that scrolls what it shows when a finger
 		/// drags over it or over a window inside it.
 		virtual bool scrollsByTouch() const { return false; }
@@ -328,6 +412,11 @@ namespace gui
 		/// windows around the focus are asked from the inside out, so a
 		/// scroll pane pages while a button in it has the focus.
 		virtual bool onUnusedKey(EventArgs::Keys /*key*/, EventArgs::ButtonState /*state*/) { return false; }
+		/// Ctrl+Tab (Ctrl+Shift+Tab: `backward`), offered to the focused
+		/// window and the windows around it, from the inside out, before
+		/// the focused window sees the key. Return true to take it (a tab
+		/// container switches tabs); then Tab moves no focus.
+		virtual bool onCtrlTab(bool /*backward*/, EventArgs::ButtonState /*state*/) { return false; }
 		/// A step of a D-pad or a stick while the window has the focus,
 		/// given as the arrow key that points the same way. Return true
 		/// when the window moved something of its own (a slider its thumb,
@@ -466,8 +555,47 @@ namespace gui
 		void syncDisabledBits(bool parentDisabled);
 		// render(), or the cached quads: see draw()
 		void drawSelf(const Rect& dest, const Rect& clip);
+		// draw() for a visible window. bleed: see m_bleedRegion; null for
+		// the region the parent gives, worked out where draw() always did
+		void drawBody(const point& offset, const Rect& clip, const Rect* bleed);
+		// draw() for a window with render-only properties
+		void drawTransformed(const point& offset, const Rect& clip);
+
+		// The render-only properties, kept apart: few windows set one.
+		struct RenderProps
+		{
+			Color modulate = Color(1.f, 1.f, 1.f, 1.f);
+			point translate = point(0.f, 0.f);
+			point scale = point(1.f, 1.f);
+			point pivot = point(0.5f, 0.5f);
+			bool transformInput = false;
+			// what the last draw() set on the renderer; its id changes
+			// when what it holds does
+			RenderTransform composed;
+
+			bool isWhite() const
+			{
+				return modulate.getAlpha() == 1.f && modulate.getRed() == 1.f && modulate.getGreen() == 1.f && modulate.getBlue() == 1.f;
+			}
+			// draws as a window without any does
+			bool drawsPlain() const { return isWhite() && translate.x == 0.f && translate.y == 0.f && scale.x == 1.f && scale.y == 1.f; }
+			bool isDefault() const { return drawsPlain() && pivot.x == 0.5f && pivot.y == 0.5f && !transformInput; }
+		};
+		RenderProps& renderProps();
+		// after a change: gives the storage up at the defaults; draws again
+		void renderPropsChanged();
+		// A point in the space of m_area, as drawn, to where the layout has
+		// it, through Translate and Scale; and the other way. False, and
+		// the point untouched, for a window scaled to nothing.
+		bool drawnToLayout(point& p) const;
+		// hitTest and transformToWndCoord while a window of the system has
+		// TransformInput; kept out of line so the usual path stays a loop
+		bool hitTestMapped(const point& pt) const;
+		point mappedToWndCoord(const point& global) const;
+		void layoutToDrawn(point& p) const;
 
 		friend struct LayoutAccess;
+		friend class Animator;	// sets m_hasTracks
 		/// What placeByLayout() changed, for notifyLaidOut().
 		enum { LayoutMoved = 1, LayoutResized = 2 };
 		/// The first half of a solve's apply: records the sizes the solve
@@ -529,7 +657,13 @@ namespace gui
 		StateTransition	m_transition;
 		bool			m_visualKnown = false;	// a visualState() was seen
 		bool			m_ownsHover = false;	// the control sets State::Hovered itself
+		bool			m_hasTracks = false;	// the animator runs a track on it
+		// null while every render-only property has its default
+		std::unique_ptr<RenderProps>	m_renderProps;
 		unsigned short	m_stateMask = 0;	// State bits
+		std::uint32_t	m_styleSlot = 0;	// the style engine's: 0, or where the window is in its queue
+		friend class StyleEngine;
+		StyleData*		m_style = nullptr;	// the style engine's; null for an unstyled window
 		// 0 enabled, 1 disabled: the window fades between the two
 		StateTransition	m_enabledFade;
 		float			shownOpacity() const;

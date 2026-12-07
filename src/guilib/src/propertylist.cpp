@@ -7,6 +7,8 @@
 #include "editbox.h"
 #include "checkbox.h"
 #include "properties.h"
+#include "propertytable.h"
+#include "styleengine.h"
 #include "utils.h"
 
 #include <algorithm>
@@ -218,6 +220,19 @@ namespace gui
 		if (!target) return;
 		const props::object_ref obj = windowProperties(*target);
 		const std::string text = propertyText(*r.prop, obj);
+		if (r.name)
+		{
+			// where a styled window's value comes from
+			std::string label = r.prop->name;
+			if (target->hasStyleData())
+			{
+				const StyleExplanation::Origin origin = m_system.styles().origin(*target, PropertyTable::instance().find(*target, label));
+				if (origin == StyleExplanation::Own) label += " (own)";
+				else if (origin == StyleExplanation::Styled) label += " (styled)";
+			}
+			if (r.name->getText() != label)
+				r.name->setText(label);
+		}
 		// before the editor is set: a checkbox reports the change at once
 		r.shown = text;
 		if (r.value)

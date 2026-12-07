@@ -1,0 +1,53 @@
+<?xml version="1.0" ?>
+<!-- A shop of 10 000 goods: guitest --layout guitest/shop_demo.xml. The
+     VirtualList keeps row windows for the goods in sight only and asks
+     shop_demo.lua to fill each row as it scrolls in. -->
+<root>
+	<Children>
+		<FrameWindow name="Shop" file="guitest\testfr.xml">
+			<Properties>
+				<Area>10 10 420 452</Area>
+				<Title>Shop: 10 000 goods</Title>
+			</Properties>
+			<Children>
+				<ScrollPane name="Pane" file="base\scrollpane.xml">
+					<Properties>
+						<Area>12 40 398 342</Area>
+					</Properties>
+					<Children>
+						<VirtualList name="Goods" file="base\virtuallist.xml">
+							<Properties>
+								<Area>0 0 380 1</Area>
+								<ItemTemplate>guitest\shop_item.xml</ItemTemplate>
+								<Borders>0 3 0 3</Borders>
+							</Properties>
+							<Events>
+								<On_BindItem>Shop.bind(eventArgs.index, eventArgs.item)</On_BindItem>
+								<On_SelectionChanged>Shop.selected(eventArgs.index)</On_SelectionChanged>
+								<On_ItemClicked>Shop.picked(eventArgs.index)</On_ItemClicked>
+							</Events>
+						</VirtualList>
+					</Children>
+					<Events>
+						<On_Load>Shop.load(to_scrollpane(this))</On_Load>
+					</Events>
+				</ScrollPane>
+				<Label name="Status" file="base\label.xml">
+					<Properties>
+						<Area>16 392 388 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>nothing selected</Text>
+					</Properties>
+				</Label>
+				<Label name="Windows" file="base\label.xml">
+					<Properties>
+						<Area>16 414 388 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Font>smalldefault</Font>
+						<Text></Text>
+					</Properties>
+				</Label>
+			</Children>
+		</FrameWindow>
+	</Children>
+</root>

@@ -29,6 +29,17 @@ namespace
 	{
 		const gui::Easing lin = gui::Easing::linear();
 		CHECK(near(lin(0.25f), 0.25f) && near(lin(0.75f), 0.75f), "linear is the identity");
+		{
+			// to the last bit: a linear curve costs no search
+			const float times[] = { 0.001f, 0.1f, 0.25f, 1.f / 3.f, 0.5f, 0.7f, 0.9f, 0.999f };
+			const gui::Easing diagonal(0.3f, 0.3f, 0.6f, 0.6f);
+			bool exact = true;
+			for (float t : times)
+				if (lin(t) != t || gui::Easing()(t) != t || diagonal(t) != t)
+					exact = false;
+			CHECK(exact, "a Bezier with its control points on the diagonal returns the time itself");
+			CHECK(lin.inverse(0.3f) == 0.3f && diagonal.inverse(0.7f) == 0.7f, "and so does its inverse");
+		}
 
 		const gui::Easing std_ = gui::Easing::standard();
 		CHECK(std_(0.f) == 0.f && std_(1.f) == 1.f, "standard runs from 0 to 1");
@@ -419,6 +430,9 @@ namespace
 		checkControl("Keys", [](gui::WindowBase& w) { w.setInputFocus(true); }, [](gui::WindowBase& w) { w.resetInputFocus(); });
 		checkControl("Img", hover, leave);
 		checkControl("Thumb", hover, leave);
+		// the selected tab's look, text colour and indicator ease to the next tab
+		checkControl("Tabs", [](gui::WindowBase& w) { static_cast<gui::TabContainer&>(w).setSelected(1); },
+			[](gui::WindowBase& w) { static_cast<gui::TabContainer&>(w).setSelected(0); });
 
 		// a window with one look never animates
 		Fixture f;

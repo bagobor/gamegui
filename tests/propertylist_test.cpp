@@ -384,6 +384,45 @@ namespace
 		CHECK(box->getPosition() == gui::point(3.f, 4.f), "a script edit reaches the window");
 	}
 
+	/// The text of a row's name cell.
+	std::string nameCell(gui::PropertyList& list, const std::string& property)
+	{
+		gui::WindowBase* row = list.findChildWindow("_Row" + property);
+		gui::Label* name = row ? dynamic_cast<gui::Label*>(row->findChildWindow("_Name")) : nullptr;
+		return name ? name->getText() : std::string("(no row)");
+	}
+
+	void test_style_marks()
+	{
+		{
+			Fixture fx;
+			gui::PropertyList* list = fx.list();
+			gui::Checkbox* box = fx.checkbox();
+			if (!CHECK(list && box, "marks: makes a list and a checkbox")) return;
+			fx.system.styles().addSheet(gui::StyleSheet::parseText(fx.system,
+				"<Styles><Style select=\"Checkbox\"><Backcolor>1 0 0 1</Backcolor></Style></Styles>", "marks.styles"));
+			fx.system.styles().setLocalStyle(*box, 0, "Forecolor", "0 1 0 1");
+			fx.system.updateStyles();
+			list->setTarget(box);
+			CHECK(nameCell(*list, "Backcolor") == "Backcolor (styled)", "marks: a styled property");
+			CHECK(nameCell(*list, "Forecolor") == "Forecolor (own)", "marks: an own value");
+			CHECK(nameCell(*list, "Pos") == "Pos", "marks: a property no style touches");
+			CHECK(list->getValue("Backcolor") == "1 0 0 1", "marks: the value cell is unchanged");
+		}
+		{
+			Fixture fx;
+			if (!CHECK(fx.system.loadXml("guitest/test.xml") != nullptr, "marks: the gallery loads")) return;
+			fx.system.getScriptSystem().ExecuteString("Gallery.inspect('Layouts')", "marks");
+			fx.system.draw();
+			gui::PropertyList* list = dynamic_cast<gui::PropertyList*>(fx.system.find("Inspector.Pane.Properties"));
+			if (!CHECK(list && list->getTarget(), "marks: the gallery's inspector has a target")) return;
+			bool plain = !list->getPropertyNames().empty();
+			for (const std::string& name : list->getPropertyNames())
+				plain = plain && nameCell(*list, name) == name;
+			CHECK(plain, "marks: with no style data the gallery's rows read as before");
+		}
+	}
+
 	void test_xml()
 	{
 		Fixture fx;
@@ -421,6 +460,7 @@ int main(int argc, char** argv)
 	test_window_fixes();
 	test_script();
 	test_xml();
+	test_style_marks();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

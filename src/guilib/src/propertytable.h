@@ -77,12 +77,20 @@ namespace gui
 		/// in the chain has the name.
 		PropId find(WindowBase& wnd, const std::string& name);
 		PropId find(const props::class_info& cls, const std::string& name);
-		/// id must be one find() returned.
-		const PropertyEntry& entry(PropId id) const { return m_entries[id]; }
+		/// An empty entry (no property, no name) for InvalidProp and any
+		/// id past the table.
+		const PropertyEntry& entry(PropId id) const
+		{
+			static const PropertyEntry none;
+			return id < m_entries.size() ? m_entries[id] : none;
+		}
 
 		/// An empty object for InvalidProp and for a window whose class
 		/// does not have the property.
 		BoundProp bind(PropId id, WindowBase& wnd) const;
+		/// The same with the window's object as windowProperties gives it,
+		/// for a caller that binds many properties of one window.
+		BoundProp bind(PropId id, const props::object_ref& whole) const;
 		bool get(const BoundProp& p, StyleValue& out) const;
 		/// Calls the property's setter. False for a read-only property, a
 		/// value of another kind, or text the property's type cannot read.

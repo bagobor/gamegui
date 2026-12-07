@@ -27,11 +27,14 @@
 #include "editbox.h"
 #include "button.h"
 #include "checkbox.h"
+#include "radiobutton.h"
+#include "tabcontainer.h"
 #include "framewindow.h"
 #include "progress.h"
 #include "slider.h"
 #include "scrollpane.h"
 #include "list.h"
+#include "virtuallist.h"
 #include "combobox.h"
 #include "markuptext.h"
 #include "propertylist.h"
@@ -230,9 +233,9 @@ namespace gui
 				.reg("IgnoreInputEvents", &WindowBase::getIgnoreInputEvents, &WindowBase::setIgnoreInputEvents)
 				.reg("Layout", &WindowBase::getLayoutDirection, &WindowBase::setLayoutDirection, "layout=yes;help=none, row or column")
 				.reg("Gap", &WindowBase::getLayoutGap, &WindowBase::setLayoutGap, "min=0;layout=yes")
-				.reg("Padding", &WindowBase::getLayoutPadding, &WindowBase::setLayoutPadding, "layout=yes;help=left top right bottom, or one for all")
-				.reg("Width", &WindowBase::getLayoutWidth, &WindowBase::setLayoutWidth, "layout=yes;help=fit, grow, <n>, <n>% or auto")
-				.reg("Height", &WindowBase::getLayoutHeight, &WindowBase::setLayoutHeight, "layout=yes;help=fit, grow, <n>, <n>% or auto")
+				.reg("Padding", &WindowBase::getLayoutPadding, &WindowBase::setLayoutPadding, "min=0;layout=yes;help=left top right bottom, or one for all")
+				.reg("Width", &WindowBase::getLayoutWidth, &WindowBase::setLayoutWidth, "min=0;layout=yes;help=fit, grow, <n>, <n>% or auto")
+				.reg("Height", &WindowBase::getLayoutHeight, &WindowBase::setLayoutHeight, "min=0;layout=yes;help=fit, grow, <n>, <n>% or auto")
 				.reg("LayoutIgnore", &WindowBase::getLayoutIgnore, &WindowBase::setLayoutIgnore, "layout=yes")
 				.reg("ChildAlign", &WindowBase::getChildAlignFlags, &WindowBase::setChildAlignFlags, "layout=yes;help=left, right or hcenter with top, bottom or vcenter")
 				.reg("TextOutlineColor", &WindowBase::getTextOutlineColor, &WindowBase::setTextOutlineColor, "help=red green blue alpha, each 0..1")
@@ -242,7 +245,13 @@ namespace gui
 				.reg("TextShadowColor", &WindowBase::getTextShadowColor, &WindowBase::setTextShadowColor, "help=red green blue alpha, each 0..1")
 				.reg("TextShadowOffset", &WindowBase::getTextShadowOffset, &WindowBase::setTextShadowOffset, "help=x y")
 				.reg("TextShadowSoftness", &WindowBase::getTextShadowSoftness, &WindowBase::setTextShadowSoftness, "min=0")
-				.reg("Transition", &WindowBase::getTransition, &WindowBase::setTransition, "min=0;max=59.999;animate=no;help=seconds, under 60");
+				.reg("Transition", &WindowBase::getTransition, &WindowBase::setTransition, "min=0;max=59.999;animate=no;help=seconds, under 60")
+				.reg("Modulate", &WindowBase::getModulate, &WindowBase::setModulate, "render=yes;help=red green blue alpha, each 0..1")
+				.reg("Opacity", &WindowBase::getOpacity, &WindowBase::setOpacity, "min=0;max=1;render=yes")
+				.reg("Translate", &WindowBase::getTranslate, &WindowBase::setTranslate, "render=yes;help=x y")
+				.reg("Scale", &WindowBase::getScale, &WindowBase::setScale, "min=0;scalar=both;render=yes;help=x y, or one number for both")
+				.reg("Pivot", &WindowBase::getPivot, &WindowBase::setPivot, "render=yes;help=x y, as shares of the size")
+				.reg("TransformInput", &WindowBase::getTransformInput, &WindowBase::setTransformInput, "animate=no;render=yes");
 
 			registry::class_<Panel>("Panel").base<WindowBase>();
 			registry::class_<ImageBox>("ImageBox").base<WindowBase>()
@@ -265,6 +274,8 @@ namespace gui
 			registry::class_<ScrollThumb>("ScrollThumb").base<Thumb>();
 			registry::class_<Checkbox>("Checkbox").base<Label>()
 				.reg("Checked", &Checkbox::isChecked, &Checkbox::setChecked);
+			registry::class_<RadioButton>("RadioButton").base<Checkbox>()
+				.reg("Group", &RadioButton::getGroup, &RadioButton::setGroup, "animate=no");
 			registry::class_<Editbox>("Editbox").base<Label>()
 				.reg("MaxLength", &Editbox::getMaxLength, &Editbox::setMaxLength, "animate=no")
 				.reg("Password", &Editbox::getPassword, &Editbox::setPassword, "animate=no")
@@ -295,9 +306,22 @@ namespace gui
 			registry::class_<ImageBar>("ImageBar").base<Progress>();
 
 			registry::class_<ScrollPane>("ScrollPane").base<WindowBase>();
+			void (TabContainer::*setTabFont)(const std::string&) = &TabContainer::setFont;
+			registry::class_<TabContainer>("TabContainer").base<Panel>()
+				.reg("Selected", &TabContainer::getSelected, &TabContainer::setSelected, "min=-1;animate=no")
+				.reg("Font", &TabContainer::getFontName, setTabFont, "kind=font")
+				.reg("HeaderHeight", &TabContainer::getHeaderHeight, &TabContainer::setHeaderHeight, "min=0")
+				.reg("TabPadding", &TabContainer::getTabPadding, &TabContainer::setTabPadding, "min=0")
+				.reg("PagePadding", &TabContainer::getPagePadding, &TabContainer::setPagePadding, "min=0");
 			registry::class_<BaseList>("BaseList").base<Panel>();
 			registry::class_<ListBox>("ListBox").base<BaseList>();
 			registry::class_<CategorizedList>("CategorizedList").base<BaseList>();
+			registry::class_<VirtualList>("VirtualList").base<Panel>()
+				.reg("ItemTemplate", &VirtualList::getItemTemplate, &VirtualList::setItemTemplate)
+				.reg("ItemCount", &VirtualList::getItemCount, &VirtualList::setItemCount, "min=0")
+				.reg("ItemHeight", &VirtualList::getItemHeight, &VirtualList::setItemHeight, "min=0")
+				.reg("Columns", &VirtualList::getColumns, &VirtualList::setColumns, "min=1")
+				.reg("ColumnWidth", &VirtualList::getColumnWidth, &VirtualList::setColumnWidth, "min=0");
 			registry::class_<MarkupBase>("MarkupBase").base<Label>();
 			registry::class_<MarkupText>("MarkupText").base<MarkupBase>();
 

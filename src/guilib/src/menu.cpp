@@ -431,6 +431,11 @@ bool Menu::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState sta
 		m_arrowPressed = false;
 		return true;
 	}
+	return choose(btn, state);
+}
+
+bool Menu::choose(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
+{
 	if(m_selected < m_items.size())
 	{
 		MenuEventArgs m;
@@ -479,8 +484,11 @@ bool Menu::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 	case EventArgs::K_SPACE:
 		if (none)
 			return false;
-		// the press and the release, as a click on the item sends them
-		onMouseButton(EventArgs::Left, state);
+		// the press and the release, as a click on the item sends them, but
+		// past the scroll arrows: the key means the item it selected, not
+		// whatever the cursor rests on. The arrow-press flags stay the
+		// mouse's: a button held on an arrow still lets go choosing nothing.
+		choose(EventArgs::Left, state);
 		return true;
 	default:
 		return false;

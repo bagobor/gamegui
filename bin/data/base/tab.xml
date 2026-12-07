@@ -8,23 +8,11 @@
         <TabStop>true</TabStop>
         <Size>70 28</Size>
         <Backcolor>0.7 0.7 0.7 1</Backcolor>
-        <FrameImagery>
-            <State Type="Normal">
-                <Background Image="ButtonMiddleNormal" />
-                <Left Image="ButtonLeftNormal" />
-                <Right Image="ButtonRightNormal" />
-            </State>
-            <State Type="Hovered">
-                <Background Image="ButtonMiddleHovered" />
-                <Left Image="ButtonLeftHovered" />
-                <Right Image="ButtonRightHovered" />
-            </State>
-            <State Type="Pushed">
-                <Background Image="ButtonMiddlePushed" />
-                <Left Image="ButtonLeftPushed" />
-                <Right Image="ButtonRightPushed" />
-            </State>
-        </FrameImagery>
+        <States>
+            <Normal Background="ButtonMiddleNormal" Left="ButtonLeftNormal" Right="ButtonRightNormal" />
+            <Hovered Background="ButtonMiddleHovered" Left="ButtonLeftHovered" Right="ButtonRightHovered" />
+            <Pushed Background="ButtonMiddlePushed" Left="ButtonLeftPushed" Right="ButtonRightPushed" />
+        </States>
     </Properties>
     <Children />
     <Events />

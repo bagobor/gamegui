@@ -64,6 +64,17 @@ export class GameGuiView {
 		this.nextId = 1;
 		this.frameWaiters = [];
 
+		// Phone keyboards need a real field focused in the tap handler: a
+		// hidden field over the caret mirrors the box and sends edits back.
+		this.textState = null;	// the engine's last word on its text boxes
+		this.field = null;		// the hidden field, while it has the keyboard
+		this.fieldKind = "";
+		this.fieldValue = "";	// the field's text as the engine has it
+		this.fieldSent = 0;		// the last edit sent from the field
+		this.composing = false;	// an input method composes in the field
+		this.fieldPending = false;	// the field waits for its box's text
+		this.tap = null;		// where the finger that may tap went down
+
 		this.engine = new URL(options.engine || "engine/", location.href).href;
 		this.files = new Map();  // what setFile() holds, for an engine started again
 		this.stopped = false;
@@ -109,6 +120,7 @@ export class GameGuiView {
 	async restart() {
 		this.worker.terminate();
 		this.failReplies();
+		this.resetText();
 		this.stopped = false;
 		this.waiting = false;
 		this.spare = null;
@@ -173,6 +185,10 @@ export class GameGuiView {
 		case "frame":
 			this.show(m);
 			break;
+		case "text":
+			this.textState = JSON.parse(m.json);
+			this.syncField();
+			break;
 		case "stopped":
 			// An engine that never started is create()'s or restart()'s to report.
 			if (this.bootFailed(m.text))
@@ -180,6 +196,7 @@ export class GameGuiView {
 			this.stopped = true;
 			this.canvas.style.cursor = "";
 			this.failReplies();
+			this.resetText();
 			if (this.onStopped)
 				this.onStopped(m.text);
 			break;
@@ -269,7 +286,8 @@ export class GameGuiView {
 		}
 		// At rest the GUI still ticks (carets blink, scripts animate), but a
 		// page nobody is pointing at need not redraw sixty times a second.
-		const resting = !this.hovered && document.activeElement !== this.canvas && time - this.lastInput > 3000;
+		const focused = document.activeElement === this.canvas || (this.field && document.activeElement === this.field);
+		const resting = !this.hovered && !focused && time - this.lastInput > 3000;
 		if (resting && ++this.skipped < 4)
 			return;
 		this.skipped = 0;
@@ -394,9 +412,13 @@ export class GameGuiView {
 		});
 		c.addEventListener("pointerdown", (e) => {
 			this.touch();
-			c.focus({ preventScroll: true });
+			const p = this.point(e);
+			// keep the keyboard up for a finger on a text box
+			if (!(e.pointerType === "touch" && this.field && this.areaAt(p)))
+				c.focus({ preventScroll: true });
 			c.setPointerCapture(e.pointerId);
 			if (e.pointerType === "touch") {
+				this.tap = e.isPrimary ? { id: e.pointerId, x: p.x, y: p.y } : null;
 				finger(e, TOUCH_DOWN);
 			} else {
 				this.send({ op: "mouseMove", ...this.point(e) });
@@ -411,6 +433,15 @@ export class GameGuiView {
 				// takes the pointer away itself.
 				finger(e, TOUCH_UP);
 				this.hovered = false;
+				// focus the field before returning, or iOS shows no keyboard
+				const p = this.point(e);
+				const tap = this.tap;
+				this.tap = null;
+				if (tap && tap.id === e.pointerId && Math.hypot(p.x - tap.x, p.y - tap.y) < 10) {
+					const area = this.areaAt(p);
+					if (area)
+						this.openField(area);
+				}
 				return;
 			}
 			this.send({ op: "mouseMove", ...this.point(e) });
@@ -420,6 +451,7 @@ export class GameGuiView {
 		});
 		c.addEventListener("pointercancel", (e) => {
 			if (e.pointerType === "touch") {
+				this.tap = null;
 				// the browser took the finger to scroll or zoom the page
 				finger(e, TOUCH_CANCEL);
 				this.hovered = false;
@@ -482,10 +514,288 @@ export class GameGuiView {
 		// A finger scrolls the page until the preview is tapped, as the wheel
 		// does; from then on it drags what is under it. Pinching still zooms.
 		c.addEventListener("focus", () => { c.style.touchAction = "pinch-zoom"; });
-		c.addEventListener("blur", () => {
+		c.addEventListener("blur", (e) => {
+			// focus moved to the field: keep GUI focus and touch-action
+			if (this.field && e.relatedTarget === this.field)
+				return;
 			c.style.touchAction = "";
 			this.send({ op: "blur" });
 		});
+
+		document.addEventListener("selectionchange", () => {
+			if (this.field && document.activeElement === this.field && !this.composing)
+				this.sendFieldSelection();
+		});
+		if (window.visualViewport)
+			window.visualViewport.addEventListener("resize", () => this.revealField());
+	}
+
+	/// The text box under a point, from the engine's last list, or null.
+	/// The last entry under the point wins; a window over a box covers it.
+	areaAt(p) {
+		const areas = this.textState ? this.textState.areas : [];
+		for (let i = areas.length - 1; i >= 0; --i) {
+			const [x, y, w, h, flags] = areas[i];
+			if (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h) {
+				if (flags & 16)
+					return null;
+				return {
+					x, y, w, h, multi: !!(flags & 1), numeric: !!(flags & 2),
+					password: !!(flags & 4), focused: !!(flags & 8),
+				};
+			}
+		}
+		return null;
+	}
+
+	/// Focuses a field for the box; call inside the tap handler.
+	openField(kind) {
+		const sameBox = this.field && kind.focused;
+		const field = this.makeField(kind);
+		// another box: wait for its text, hold typing until then
+		if (!sameBox) {
+			field.value = "";
+			this.fieldValue = "";
+			this.fieldPending = true;
+		}
+		this.placeField([kind.x, kind.y, kind.w, kind.h]);
+		this.viewportHeight = window.visualViewport ? window.visualViewport.height : 0;
+		if (document.activeElement !== field)
+			field.focus();
+		// marker: ignore states from before this tap
+		this.send({ op: "textSelect", anchor: -1, caret: -1, seq: ++this.fieldSent });
+	}
+
+	/// Textarea for lines, input otherwise; reused while the kind matches.
+	makeField(kind) {
+		const tag = kind.multi ? "textarea" : "input";
+		const name = tag + (kind.password ? ":password" : "") + (kind.numeric ? ":numeric" : "");
+		if (this.field && this.fieldKind === name)
+			return this.field;
+		const old = this.field;
+		const field = document.createElement(tag);
+		if (!kind.multi)
+			field.type = kind.password ? "password" : "text";
+		if (kind.numeric) {
+			field.inputMode = "numeric";
+			field.pattern = "[0-9]*";
+		}
+		field.enterKeyHint = kind.multi ? "enter" : "done";
+		field.autocomplete = "off";
+		field.spellcheck = false;
+		field.setAttribute("autocorrect", kind.password || kind.numeric ? "off" : "on");
+		field.setAttribute("autocapitalize", kind.password || kind.numeric ? "off" : "sentences");
+		field.setAttribute("aria-label", "Text box of the GUI preview");
+		// invisible, at the caret so the page scrolls it into view; 16px stops iOS zoom
+		Object.assign(field.style, {
+			position: "absolute", margin: "0", padding: "0", border: "0",
+			outline: "none", resize: "none", overflow: "hidden", opacity: "0",
+			color: "transparent", background: "transparent", caretColor: "transparent",
+			fontSize: "16px", lineHeight: "1", pointerEvents: "none", whiteSpace: "pre",
+		});
+		field.addEventListener("input", () => this.fieldInput());
+		field.addEventListener("compositionstart", () => { this.composing = true; });
+		field.addEventListener("compositionend", () => {
+			this.composing = false;
+			this.fieldInput();
+		});
+		field.addEventListener("keydown", (e) => this.fieldKey(e, 1));
+		field.addEventListener("keyup", (e) => this.fieldKey(e, 0));
+		field.addEventListener("blur", (e) => {
+			if (field !== this.field)
+				return;
+			this.dropField();
+			// keyboard dismissed: the GUI loses focus unless the canvas took it
+			if (e.relatedTarget !== this.canvas) {
+				this.canvas.style.touchAction = "";
+				this.send({ op: "blur" });
+			}
+		});
+		document.body.appendChild(field);
+		this.field = field;
+		this.fieldKind = name;
+		this.fieldValue = "";
+		field.value = "";
+		this.composing = false;
+		// move focus without blurring the GUI
+		if (old) {
+			if (document.activeElement === old)
+				field.focus();
+			old.remove();
+		}
+		return field;
+	}
+
+	/// Moves the field over a GUI-unit rect.
+	placeField(rect) {
+		if (!this.field || !rect)
+			return;
+		const r = this.canvas.getBoundingClientRect();
+		const sx = r.width / this.width, sy = r.height / this.height;
+		Object.assign(this.field.style, {
+			left: `${r.left + window.scrollX + rect[0] * sx}px`,
+			top: `${r.top + window.scrollY + rect[1] * sy}px`,
+			width: `${Math.max(1, rect[2] * sx)}px`,
+			height: `${Math.max(16, rect[3] * sy)}px`,
+		});
+	}
+
+	/// Forgets the old engine's text boxes: a new one counts its edits from 0.
+	resetText() {
+		const hadFocus = this.field && document.activeElement === this.field;
+		this.dropField();
+		if (hadFocus)
+			this.canvas.focus({ preventScroll: true });
+		this.textState = null;
+		this.fieldSent = 0;
+		this.tap = null;
+	}
+
+	dropField() {
+		const field = this.field;
+		if (!field)
+			return;
+		this.field = null;
+		this.fieldKind = "";
+		this.composing = false;
+		this.fieldPending = false;
+		field.remove();
+	}
+
+	/// Copies engine state into the field unless edits are in flight or an IME composes.
+	syncField() {
+		const state = this.textState;
+		if (!this.field || !state)
+			return;
+		// edits in flight
+		if (state.seq < this.fieldSent)
+			return;
+		if (!state.wants) {
+			const hadFocus = document.activeElement === this.field;
+			this.dropField();
+			if (hadFocus)
+				this.canvas.focus({ preventScroll: true });
+			return;
+		}
+		// Tab may move to a box of another kind
+		this.makeField({ multi: state.multi, numeric: state.numeric, password: state.password });
+		this.placeField(state.rect);
+		if (this.composing)
+			return;
+		const field = this.field;
+		if (this.fieldPending) {
+			// insert early typing at the box's caret
+			this.fieldPending = false;
+			const typed = field.value;
+			if (typed) {
+				const caret = state.start + typed.length;
+				this.fieldValue = state.text.slice(0, state.start) + typed + state.text.slice(state.end);
+				field.value = this.fieldValue;
+				field.setSelectionRange(caret, caret);
+				this.send({
+					op: "textEdit", start: state.start, end: state.end, text: typed,
+					anchor: caret, caret, seq: ++this.fieldSent,
+				});
+				return;
+			}
+		}
+		if (field.value !== state.text)
+			field.value = state.text;
+		this.fieldValue = state.text;
+		const backward = state.start !== state.end && state.caret === state.start;
+		if (field.selectionStart !== state.start || field.selectionEnd !== state.end)
+			field.setSelectionRange(state.start, state.end, backward ? "backward" : "forward");
+	}
+
+	fieldSelection() {
+		const f = this.field;
+		const backward = f.selectionDirection === "backward";
+		return backward
+			? { anchor: f.selectionEnd, caret: f.selectionStart }
+			: { anchor: f.selectionStart, caret: f.selectionEnd };
+	}
+
+	/// Sends a field change to the box as the range it replaced.
+	fieldInput() {
+		const field = this.field;
+		if (!field || this.fieldPending)
+			return;
+		const now = field.value, before = this.fieldValue;
+		if (now === before) {
+			this.sendFieldSelection();
+			return;
+		}
+		const most = Math.min(now.length, before.length);
+		let head = 0;
+		while (head < most && now.charCodeAt(head) === before.charCodeAt(head))
+			++head;
+		let tail = 0;
+		while (tail < most - head && now.charCodeAt(now.length - 1 - tail) === before.charCodeAt(before.length - 1 - tail))
+			++tail;
+		// don't split surrogate pairs
+		const lead = (c) => c >= 0xD800 && c <= 0xDBFF;
+		const trail = (c) => c >= 0xDC00 && c <= 0xDFFF;
+		if (head > 0 && lead(now.charCodeAt(head - 1)))
+			--head;
+		if (tail > 0 && trail(now.charCodeAt(now.length - tail)))
+			--tail;
+		const { anchor, caret } = this.fieldSelection();
+		this.fieldValue = now;
+		this.touch();
+		this.send({
+			op: "textEdit", start: head, end: before.length - tail,
+			text: now.slice(head, now.length - tail), anchor, caret, seq: ++this.fieldSent,
+		});
+	}
+
+	sendFieldSelection() {
+		if (this.fieldPending)
+			return;
+		const state = this.textState;
+		const { anchor, caret } = this.fieldSelection();
+		if (state && state.wants && state.seq >= this.fieldSent) {
+			const start = Math.min(anchor, caret), end = Math.max(anchor, caret);
+			if (state.start === start && state.end === end && state.caret === caret)
+				return;
+		}
+		this.touch();
+		this.send({ op: "textSelect", anchor, caret, seq: ++this.fieldSent });
+	}
+
+	/// Return (one-line box), Escape and Tab go to the GUI; Return and Escape close the keyboard.
+	fieldKey(e, down) {
+		const lines = this.field && this.field.tagName === "TEXTAREA";
+		const key = e.key === "Enter" && !lines ? 13 : e.key === "Escape" ? 27 : e.key === "Tab" ? 9 : 0;
+		if (!key || e.isComposing)
+			return;
+		e.preventDefault();
+		this.touch();
+		this.send({ op: "key", key, down });
+		if (down && key !== 9) {
+			this.dropField();
+			this.canvas.focus({ preventScroll: true });
+		}
+	}
+
+	/// Keyboard resized the viewport: GUI panes, then the page, scroll to the caret.
+	async revealField() {
+		const vv = window.visualViewport;
+		if (!vv)
+			return;
+		// only a viewport that got shorter by a keyboard's height, not a
+		// pinch zoom or a toolbar
+		const before = this.viewportHeight || vv.height;
+		this.viewportHeight = vv.height;
+		if (!this.field || document.activeElement !== this.field || !this.height
+			|| vv.scale > 1.01 || before - vv.height < 100)
+			return;
+		const r = this.canvas.getBoundingClientRect();
+		const bottom = (vv.offsetTop + vv.height - r.top) * this.height / r.height;
+		if (bottom <= 0 || bottom > this.height)
+			return;
+		const { rest } = await this.ask({ op: "textReveal", bottom });
+		if (rest > 0)
+			window.scrollBy(0, rest * r.height / this.height);
 	}
 
 	leave() {

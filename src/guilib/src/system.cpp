@@ -4,6 +4,8 @@
 #include <stdexcept>
 #include <cstdlib>
 #include "system.h"
+#include "styleengine.h"
+#include "animator.h"
 
 #include "automation.h"
 #include "renderer.h"
@@ -68,6 +70,8 @@ System::System(Renderer& render, const std::string& scheme,
 			logEvent(log::warning, "GAMEGUI_DRAW_CACHE: unknown mode '" + m + "', use 0, 1 or verify");
 	}
 	logEvent(log::system, "GUI system initialization started");
+	m_animator.reset(new Animator(*this));
+	m_styles.reset(new StyleEngine(*this));
 	m_windowMgr.reset(new WindowManager(*this, scheme));
 	m_cursor.setImageset(m_windowMgr->loadImageset("Cursors"));
 	logEvent(log::system, "GUI system initialization ended");
@@ -82,6 +86,7 @@ System::~System(void)
 {
 	// Destroy the window tree while the rest of the system is still alive:
 	// window destructors call back into onWindowDestroyed().
+	m_animator->clear(false);
 	m_tickedWnd.clear();
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
@@ -144,6 +149,7 @@ void System::onWindowDestroyed(WindowBase* wnd)
 		m_automation->destroyed(*wnd);
 
 	// No handlers are called here: the window is already half destroyed.
+	if (wnd->getTransformInput()) countInputTransform(false);
 	if (m_focusWindow == wnd) m_focusWindow = nullptr;
 	if (m_captureWindow == wnd) m_captureWindow = nullptr;
 	if (m_containsMouse == wnd)
@@ -184,8 +190,13 @@ void System::onWindowDestroyed(WindowBase* wnd)
 		m_tickedWnd.erase(std::remove(m_tickedWnd.begin(), m_tickedWnd.end(), wnd), m_tickedWnd.end());
 	}
 	m_subscribeTickWnd.erase(std::remove(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), wnd), m_subscribeTickWnd.end());
+	unsubscribeDraw(wnd);
 	if (m_dirtyLayoutSet.erase(wnd))
 		m_dirtyLayouts.erase(std::remove(m_dirtyLayouts.begin(), m_dirtyLayouts.end(), wnd), m_dirtyLayouts.end());
+	if (wnd->hasTracks())
+		m_animator->forget(*wnd);
+	if (wnd->hasStyleData() || wnd->styleQueued())
+		m_styles->windowDestroyed(*wnd);
 }
 
 void System::reset()
@@ -200,10 +211,16 @@ void System::reset(bool complete)
 
 void System::reset(bool resources, bool scripts)
 {
+	// before the windows and the script state go: no track outlives either
+	m_animator->clear();
 	m_render.cleanup(resources);
 	m_windowMgr->reset(resources);
 
 	logEvent(log::system, "Resetting window tree...");
+	// a window the host keeps across the reset must not keep bits that
+	// name a hover and a focus the system no longer knows
+	if (m_containsMouse) m_containsMouse->setStateBits(State::Hovered, false);
+	if (m_focusWindow) m_focusWindow->resetInputFocus();
 	m_tickedWnd.clear();
 	m_subscribeTickWnd.clear();
 	m_dirtyLayouts.clear();
@@ -704,6 +721,20 @@ bool System::handleKeyboard(EventArgs::Keys key, EventArgs::ButtonState state)
 	// a Tab that moved the focus is a key the interface used, whatever
 	// the window it arrived at makes of it
 	const WindowBase* before = m_focusWindow;
+	// Ctrl+Tab is first offered to the focus and the windows around it
+	// (a tab container switches tabs), ahead of a control that takes every
+	// key; unused, it is a Tab. A window that has all the input, or an
+	// open context menu, gets it as a key.
+	const bool menuOpen = m_isContextMenu && m_menuWindow && m_menuWindow->getVisible();
+	if (key == EventArgs::K_TAB && (m_systemkeys & (CONTROL | RCONTROL)) && !m_exclusiveInputWindow && !menuOpen)
+	{
+		const bool backward = (m_systemkeys & (SHIFT | RSHIFT)) != 0;
+		for (WindowBase* w = m_focusWindow; w; w = w->getParentConst())
+		{
+			if (w->isEnabled() && w->onCtrlTab(backward, state))
+				return true;
+		}
+	}
 	proceedSystemKey(key, state);
 	const bool moved = key == EventArgs::K_TAB && m_focusWindow != before;
 	return routeKey(key, state) || moved;
@@ -980,6 +1011,119 @@ bool System::getTextInputRect(Rect& out)
 bool System::wantsTextInput() const
 {
 	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->wantsTextInput();
+}
+
+bool System::getTextInputState(TextInputState& out)
+{
+	out = TextInputState();
+	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->getTextInputState(out);
+}
+
+bool System::replaceTextInput(size_t start, size_t end, const std::string& text)
+{
+	if (!m_focusWindow || !m_focusWindow->isEnabled())
+		return false;
+	return m_focusWindow->replaceTextInput(start, end, UTF8ToUTF16(text));
+}
+
+bool System::setTextInputSelection(size_t anchor, size_t caret)
+{
+	return m_focusWindow && m_focusWindow->isEnabled() && m_focusWindow->setTextInputSelection(anchor, caret);
+}
+
+namespace
+{
+	struct AreaWalk
+	{
+		std::vector<System::TextInputArea>& out;
+		std::vector<WindowBase*> boxes;	// the window of each box entry in out
+		WindowBase* focus;
+
+		bool inside(const WindowBase* wnd, const WindowBase* box) const
+		{
+			for (; wnd; wnd = wnd->getParent())
+				if (wnd == box)
+					return true;
+			return false;
+		}
+
+		// draw order, which is also tap order: a later window takes taps
+		// over an earlier one (GetTargetWindow)
+		void visit(WindowBase& wnd, const Rect& clip, bool enabled, bool top)
+		{
+			if (!wnd.getVisible() || wnd.getIgnoreInputEvents())
+				return;
+			enabled = enabled && wnd.getEnabled();
+			const Rect area = wnd.getArea();
+			const Rect onScreen(wnd.transformToRootCoord(area.getPosition()), area.getSize());
+			const Rect shown = onScreen.getIntersection(clip);
+			if (shown.getWidth() <= 0.f || shown.getHeight() <= 0.f)
+				return;
+			TextInputState kind;
+			if (enabled && wnd.wantsTextInput() && wnd.getTextInputKind(kind))
+			{
+				System::TextInputArea a;
+				a.rect = shown;
+				a.multiLine = kind.multiLine;
+				a.numeric = kind.numeric;
+				a.password = kind.password;
+				a.focused = &wnd == focus;
+				out.push_back(a);
+				boxes.push_back(&wnd);
+			}
+			else if (!top)
+			{
+				// what this window hides of the boxes before it; a part of
+				// a box (its scroll bar) leaves the tap to the box
+				const size_t count = boxes.size();
+				for (size_t i = 0; i < count; ++i)
+				{
+					if (!boxes[i] || inside(&wnd, boxes[i]))
+						continue;
+					const Rect hidden = shown.getIntersection(out[i].rect);
+					if (hidden.getWidth() <= 0.f || hidden.getHeight() <= 0.f)
+						continue;
+					System::TextInputArea c;
+					c.rect = hidden;
+					c.cover = true;
+					out.push_back(c);
+					boxes.push_back(nullptr);
+				}
+			}
+			for (const auto& child : wnd.getChildren())
+				if (child)
+					visit(*child, shown, enabled, false);
+		}
+	};
+}
+
+void System::getTextInputAreas(std::vector<TextInputArea>& out)
+{
+	out.clear();
+	WindowBase& root = getRootWindow();
+	AreaWalk walk{ out, {}, m_focusWindow };
+	walk.visit(root, Rect(point(0.f, 0.f), root.getArea().getSize()), true, true);
+}
+
+float System::revealTextInput(float visibleBottom)
+{
+	Rect caret;
+	if (!getTextInputRect(caret))
+		return 0.f;
+	// inner panes first; the caret's top stays inside each pane
+	for (WindowBase* outer = m_focusWindow->getParentConst(); outer && caret.m_bottom > visibleBottom; outer = outer->getParentConst())
+	{
+		if (!outer->scrollsByTouch())
+			continue;
+		const float top = outer->transformToRootCoord(outer->getArea().getPosition()).y;
+		const float by = (std::min)(caret.m_bottom - visibleBottom, caret.m_top - top);
+		if (by <= 0.f)
+			continue;
+		outer->onTouchScroll(0.f, -by);
+		if (!getTextInputRect(caret))
+			return 0.f;
+	}
+	return (std::max)(0.f, caret.m_bottom - visibleBottom);
 }
 
 void System::handleViewportChange()
@@ -1494,6 +1638,7 @@ void System::tick(float delta)
 	delta = m_automation ? m_automation->tickDelta(delta) : delta;
 	m_clock += delta;
 	tickTouch(delta);
+	if (m_animator->hasTracks()) m_animator->step(delta);
 	m_inTick = true;
 	// While m_inTick is set nothing adds to or erases from m_tickedWnd:
 	// new subscribers wait in m_subscribeTickWnd and destroyed windows only
@@ -1544,9 +1689,44 @@ void System::tick(float delta)
 		m_automation->afterTick();
 }
 
+void System::subscribeDraw(WindowBase* wnd)
+{
+	if (wnd && std::find(m_drawPreparedWnd.begin(), m_drawPreparedWnd.end(), wnd) == m_drawPreparedWnd.end())
+		m_drawPreparedWnd.push_back(wnd);
+}
+
+void System::unsubscribeDraw(WindowBase* wnd)
+{
+	if (m_inPrepareDraw)
+		std::replace(m_drawPreparedWnd.begin(), m_drawPreparedWnd.end(), wnd, (WindowBase*)nullptr);
+	else
+		m_drawPreparedWnd.erase(std::remove(m_drawPreparedWnd.begin(), m_drawPreparedWnd.end(), wnd), m_drawPreparedWnd.end());
+}
+
+// Index-based, as tick() is: a window subscribed on the way is prepared
+// too, and one destroyed on the way leaves an empty slot.
+void System::prepareWindows()
+{
+	if (m_drawPreparedWnd.empty())
+		return;
+	m_inPrepareDraw = true;
+	for (std::vector<WindowBase*>::size_type n = 0; n < m_drawPreparedWnd.size(); ++n)
+	{
+		if (WindowBase* wnd = m_drawPreparedWnd[n])
+			wnd->prepareDraw();
+	}
+	m_inPrepareDraw = false;
+	m_drawPreparedWnd.erase(std::remove(m_drawPreparedWnd.begin(), m_drawPreparedWnd.end(), (WindowBase*)nullptr), m_drawPreparedWnd.end());
+}
+
 bool System::draw()
 {
 	++m_drawCount;
+	updateLayouts();
+	// Before the walk: what these windows run may change the tree, which
+	// the walk below must not see change under it. What they change is
+	// laid out again here.
+	prepareWindows();
 	updateLayouts();
 	m_render.clearRenderList();
 
@@ -1631,8 +1811,15 @@ namespace
 	}
 }
 
+void System::updateStyles()
+{
+	if (m_styles->pending()) m_styles->flush();
+}
+
 void System::updateLayouts()
 {
+	// styles first: a styled value may change a layout
+	updateStyles();
 	// A handler run by a solve may ask for another flush: what it queues is
 	// solved by the next pass of this one.
 	if (m_flushingLayouts || m_dirtyLayouts.empty()) return;

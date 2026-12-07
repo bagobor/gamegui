@@ -13,6 +13,7 @@ typedef std::shared_ptr<xml::document> XmlDocumentPtr;
 
 namespace gui
 {
+	class StyleSheet;
 
 	class Font;
 	typedef std::shared_ptr<Font> FontPtr;
@@ -83,6 +84,12 @@ namespace gui
 		void loadScheme(const std::string& scheme);
 
 		window_ptr createFromFile(const std::string& file, WindowVector& newWindows);
+		/// createFromFile for a window node's file= link: its nodes mark no
+		/// own values. The template's script runs outside that rule.
+		window_ptr createFromTemplate(const std::string& file, WindowVector& newWindows);
+		window_ptr createFromFile(const std::string& file, WindowVector& newWindows, bool asTemplate);
+		/// The node's class attribute, own values and <Style> children.
+		void loadWindowStyles(window_ptr wnd, xml::node& n);
 		window_ptr createWindow(window_ptr parent, xml::node& n, WindowVector& newWindows);
 		
 		void loadWindowProperties(window_ptr wnd, xml::node& n);
@@ -112,6 +119,8 @@ namespace gui
 		std::map<const Font*, std::string> m_fontSources;	// the .font file each font came from
 		FocusMark m_focusMark;
 		Easing m_transitionEasing = Easing::standard();
+		int m_templateDepth = 0;	// inside a file= link
+		std::vector<std::shared_ptr<StyleSheet> > m_schemeSheets;	// in the engine's scheme layer
 		typedef std::list<std::string> TypesList;
 		TypesList m_registeredTypes;
 

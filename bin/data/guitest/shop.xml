@@ -1,0 +1,24 @@
+<?xml version="1.0" ?>
+<!-- A shop of any number of goods: a VirtualList in a scroll pane keeps a
+     row window only for the goods in sight. The application sets the
+     list's item count and fills the rows (On_BindItem or a C++ binder). -->
+<root>
+	<Children>
+		<ScrollPane name="Pane" file="base\scrollpane.xml">
+			<Properties>
+				<Area>0 0 398 336</Area>
+			</Properties>
+			<Children>
+				<VirtualList name="Goods" file="base\virtuallist.xml">
+					<Properties>
+						<Area>0 0 380 1</Area>
+						<ItemTemplate>guitest\shop_item.xml</ItemTemplate>
+					</Properties>
+				</VirtualList>
+			</Children>
+			<Events>
+				<On_Load>to_scrollpane(this):setTarget(this:find("Goods"))</On_Load>
+			</Events>
+		</ScrollPane>
+	</Children>
+</root>

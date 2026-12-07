@@ -1,0 +1,9 @@
+<?xml version="1.0" ?>
+<!-- A page of a tab container: a window that only holds others. -->
+<Panel name ="" file="" >
+	<Properties>
+		<Visible>true</Visible>
+	</Properties>
+	<Children />
+	<Events />
+</Panel >

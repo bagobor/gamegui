@@ -140,9 +140,27 @@ void ApplicationGUI::update()
 {
 	if (m_needReload) {
 		m_needReload = false;
-		resetGUISystem();
-		m_framecount = 0;
+		// A replay must not reload: its own shots land in the watched data
+		// folder when it runs from there, and a reload throws away the state
+		// the next script lines check.
+		if (!m_replaying) {
+			resetGUISystem();
+			m_framecount = 0;
+		}
 	}
+
+	// a style sheet saved in an editor: the sheet swaps in place, the
+	// layout stays. Not during a replay, as above: the script checks what
+	// the sheets it started with show.
+	std::vector<std::string> sheets;
+	{
+		std::lock_guard<std::mutex> lock(m_changedSheetsLock);
+		sheets.swap(m_changedSheets);
+	}
+	if (m_system && !m_replaying)
+		for (const std::string& file : sheets)
+			if (m_system->styles().reload(file))
+				printf("Reloaded the style sheet %s\n", file.c_str());
 
 	m_framecount++;
 	if(m_system)
@@ -686,7 +704,15 @@ void ApplicationGUI::handleFileAction(efsw::WatchID, const std::string& dir, con
 void ApplicationGUI::onFileAction(const std::string& dir, const std::string& filename, const std::string& oldFilename, efsw::Action action)
 {
 	if (efsw::Actions::Modified == action) {
-		m_needReload = true;
+		const std::string suffix = ".styles";
+		if (filename.size() > suffix.size() && filename.compare(filename.size() - suffix.size(), suffix.size(), suffix) == 0) {
+			// the watcher's thread: the main loop reloads it
+			std::lock_guard<std::mutex> lock(m_changedSheetsLock);
+			const bool slash = !dir.empty() && (dir.back() == '/' || dir.back() == '\\');
+			m_changedSheets.push_back(slash || dir.empty() ? dir + filename : dir + "/" + filename);
+		}
+		else
+			m_needReload = true;
 	}
 	printf("DIR (%s) FILE (%s to %s) has event %s\n", dir.c_str(), oldFilename.c_str(), filename.c_str(), getActionName(action).c_str());
 }

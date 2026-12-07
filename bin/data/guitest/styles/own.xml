@@ -1,0 +1,36 @@
+<?xml version="1.0" ?>
+<!-- style_test: own values, template rank, local <Style> nodes, classes. -->
+<root>
+	<Children>
+		<Button name="Own">
+			<Properties>
+				<Forecolor>0 1 0 1</Forecolor>
+			</Properties>
+		</Button>
+		<Label name="Heading" class="title" file="base/label.xml" />
+		<FrameWindow name="Frame" class="dialog" file="guitest/styles/frame.xml">
+			<Children>
+				<Label name="Title" class="big">
+					<Properties>
+						<Forecolor>0 1 0 1</Forecolor>
+					</Properties>
+				</Label>
+			</Children>
+		</FrameWindow>
+		<Button name="Local">
+			<Style state="hovered">
+				<TextGlowSize>7</TextGlowSize>
+			</Style>
+			<Style>
+				<Backcolor>0 1 0 1</Backcolor>
+			</Style>
+		</Button>
+		<Panel name="Classes" class="b a" />
+		<Button name="Placed">
+			<Properties>
+				<Area>10 10 210 60</Area>
+				<TextGlow size="3">0 1 0 1</TextGlow>
+			</Properties>
+		</Button>
+	</Children>
+</root>

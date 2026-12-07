@@ -57,10 +57,14 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
 
 ## Features
 
-- **Widgets:** labels, buttons and image buttons, check boxes, edit boxes (plain, numeric, password),
-  key binders, combo boxes, sliders, progress and image bars, scroll bars, scroll panes, image boxes,
-  list boxes, categorized lists, markup text with colours, inline images, links and tooltips, frame
-  windows that drag and resize, panels, tooltips and context menus.
+- **Widgets:** labels, buttons and image buttons, check boxes, radio buttons, edit boxes (plain,
+  numeric, password), key binders, combo boxes, sliders, progress and image bars, scroll bars, scroll
+  panes, image boxes, list boxes, categorized lists, markup text with colours, inline images, links and
+  tooltips, frame windows that drag and resize, panels, tab containers, tooltips and context menus.
+- **Long lists:** a [`VirtualList`](docs/window-types.md#virtuallist) keeps row windows only for
+  the rows in sight and asks your code or script to fill each one as it scrolls in. A shop of
+  10 000 goods, each row with a rarity slot, three icons, three coins, six labels and a Buy button,
+  holds 69 windows and 0.17 MB, where one window tree per good takes 170 001 windows and 270 MB.
 - **XML layouts** with templates: a window can inherit its look from a base file
   (`file="base\button.xml"`) and override only what differs. Windows align and stick to their
   parent's edges when it resizes.
@@ -68,6 +72,17 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
   with padding, gaps and alignment, each child fixed, fitted to its text, a percentage, or growing
   into the space left. Layouts follow resizes, shown and hidden children and changed text, and
   scripts change them at run time. The solver is [Clay](https://github.com/nicbarker/clay).
+- **Styles:** sheets set window properties by type, class, name and state
+  (`.primary:hovered { Backcolor }`), with a cascade where the state comes first, as in LVGL. A
+  window's own values beat the stateless rules, variables (`$accent`) switch a theme at run time,
+  and `<Transitions>` fade between states. A sheet reloads while the program runs, and
+  `gui:explainStyle` says which rule won. See [docs/styles.md](docs/styles.md).
+- **Animation:** any registered property of a window animates through its own setter, from
+  [script](docs/scripting.md#animations) (`wnd:animate{ Opacity = 0, duration = 0.2 }`) or from C++:
+  keys with easings, a delay, repeats, reverse and restore. `Opacity`, `Modulate`, `Translate`,
+  `Scale` and `Pivot` change only how a window draws, so they animate with no layout solve. A
+  track ends when something else sets its property, the tracks of a hidden window wait, and a
+  screen with no track running pays one test a tick. See [docs/animation.md](docs/animation.md).
 - **Luau scripting** through [LuaBridge3](https://github.com/kunitoki/LuaBridge3). Handlers are
   compiled to bytecode once and cached.
 - **Skinning** with imagesets (texture atlases) and nine-slice frame imagery. An image can be
@@ -415,6 +430,7 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 | `--data <dir>` | Use another data directory |
 | `--scheme <name>` | Use another scheme (`default`, the material skin, or `classic`, the bitmap one) |
 | `--size <width> <height>` | Window size |
+| `--layout <file>` | Show another layout from the data directory, e.g. `guitest/shop_demo.xml` (10 000 goods in a `VirtualList`) |
 | `--frames <n>` | Exit after `n` frames; exit code 1 if the GUI logged an error |
 | `--screenshot <file.png>` | Save the last frame |
 | `--script <file>` | Replay input from a script, then exit; exit code 1 if a line failed |
@@ -497,7 +513,7 @@ to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The b
 | `tests` | Headless unit tests |
 | `tools` | `benchmark.py`, which times every renderer a build has; `compare`, the comparison with LVGL and CEGUI ([performance](docs/performance.md)) |
 | `web` | The [site](https://bagobor.github.io/gamegui/): home page, playground and the script that builds them (see [the library in the browser](docs/web-playground.md)) |
-| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md), [performance](docs/performance.md) and README images |
+| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md), [styles](docs/styles.md), [animation](docs/animation.md), [performance](docs/performance.md) and README images |
 
 ## License
 

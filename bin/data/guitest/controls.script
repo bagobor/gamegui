@@ -11,6 +11,72 @@ lua Gallery.expect("TestWindow.ButtonStatus", "clicked 2 time(s)")
 click TestWindow.TestImageButton
 lua Gallery.expect("TestWindow.ImageButtonStatus", "image: clicked 1 time(s)")
 
+# Animation: nothing runs before a click; each button starts one animation on
+# the sample panel. A frame is 1/60 s here, so 30 frames pass every end.
+lua assert(gui:animationStats().tracks == 0, "an animation runs before a click")
+click Animation.Pop
+frames 2
+lua assert(gui:animationStats().tracks == 1, "the pop does not run")
+frames 30
+lua Gallery.expect("Animation.Status", "pop: done")
+lua Gallery.expectProperty("Animation.Sample", "Scale", "1 1")
+click Animation.Fade
+frames 30
+lua Gallery.expect("Animation.Status", "fade: done")
+lua Gallery.expectProperty("Animation.Sample", "Opacity", "0.25")
+click Animation.Slide
+frames 30
+lua Gallery.expect("Animation.Status", "slide: done")
+lua Gallery.expectProperty("Animation.Sample", "Translate", "24 0")
+click Animation.Colour
+frames 30
+lua Gallery.expect("Animation.Status", "colour: done")
+lua Gallery.expectProperty("Animation.Sample", "Backcolor", "0.5 0.75 1 1")
+# a second click plays each one back; the fade and the slide stay for the pictures
+click Animation.Colour
+frames 30
+lua Gallery.expectProperty("Animation.Sample", "Backcolor", "1 1 1 1")
+click Animation.Colour
+frames 30
+lua assert(gui:animationStats().tracks == 0, "an animation still runs")
+
+# Styles: gallery.styles colours the buttons by class, for hover and press
+# too. The colours fade over 0.15 s, so 12 frames pass every fade.
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.5 0.75 1 1")
+lua Gallery.expectProperty("Styles.Stop", "Backcolor", "1 0.5 0.5 1")
+move Styles.Go
+frames 2
+lua assert(gui:animationStats().tracks == 1, "the hover colour does not fade")
+frames 12
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.75 1 1 1")
+down
+frames 12
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.25 0.5 1 1")
+up
+frames 12
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.75 1 1 1")
+move Styles.Stop
+frames 12
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.5 0.75 1 1")
+lua Gallery.expectProperty("Styles.Stop", "Backcolor", "1 0.75 0.75 1")
+down
+frames 12
+lua Gallery.expectProperty("Styles.Stop", "Backcolor", "0.75 0.25 0.25 1")
+up
+move Styles.Glow
+frames 12
+lua Gallery.expectProperty("Styles.Stop", "Backcolor", "1 0.5 0.5 1")
+lua Gallery.expectProperty("Styles.Glow", "TextGlowColor", "1 0.75 0.25 1")
+lua local why = gui:explainStyle(gui:find("Styles.Go"), "Backcolor"); assert(why.origin == "styled" and why.entries[1].selector == ".primary", "explainStyle: " .. tostring(why.origin))
+# Theme swaps $accent: the first button takes the other colour, and back
+click Styles.Theme
+frames 12
+lua Gallery.expectProperty("Styles.Glow", "TextGlowColor", "0 0 0 0")
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.5 1 0.5 1")
+click Styles.Theme
+frames 12
+lua Gallery.expectProperty("Styles.Go", "Backcolor", "0.5 0.75 1 1")
+
 # Check boxes
 click TestWindow.TestCheck 6 6
 lua Gallery.expect("TestWindow.CheckStatus", "checked: both")
@@ -172,7 +238,7 @@ key TAB
 keyup SHIFT
 lua assert(gui:getWindowWithFocus().name == "TestCheck2", "Shift+Tab went to " .. gui:getWindowWithFocus().name)
 # from the last tab stop of the window Tab goes round to the first, never to another window
-lua gui:find("TestWindow.MoreButton"):setInputFocus(true)
+lua gui:find("TestWindow.TabsButton"):setInputFocus(true)
 key TAB
 lua assert(gui:getWindowWithFocus().name == "TestButton", "Tab went to " .. gui:getWindowWithFocus().name)
 
@@ -279,6 +345,57 @@ lua assert(not to_checkbox(gui:find("TestWindow5.DisabledCheck")).checked, "the 
 click TestWindow.MoreButton
 frames 2
 lua assert(not gui:find("TestWindow5").visible, "the Text and states window did not close")
+
+# Tabs and radio buttons: the button opens the window. A radio button checks
+# itself and unchecks the others of its group; a click on a checked one keeps
+# it; the arrows move through the group. A tab shows its page and hides the
+# others; with the focus on the tabs, Right, Home and End pick a tab, and
+# Ctrl+Tab does from anywhere in the container. The Network tab is disabled
+click TestWindow.TabsButton
+frames 2
+lua assert(gui:find("TabsWindow").visible, "the Tabs window did not open")
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
+click TabsWindow.Tabs.General.Hard 8 9
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Hard")
+lua assert(not to_radiobutton(gui:find("TabsWindow.Tabs.General.Normal")).checked, "Normal stayed checked next to Hard")
+click TabsWindow.Tabs.General.Hard 8 9
+lua assert(to_radiobutton(gui:find("TabsWindow.Tabs.General.Hard")).checked, "a second click unchecked Hard")
+key UP
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
+lua assert(gui:getWindowWithFocus().name == "Normal", "Up left the focus on " .. gui:getWindowWithFocus().name)
+lua assert(to_radiobutton(gui:find("TabsWindow.Tabs.Audio.Speakers")).checked, "the other group changed")
+click TabsWindow.Tabs 100 14
+lua Gallery.expect("TabsWindow.TabStatus", "tab: Audio, difficulty: Normal")
+lua assert(not gui:find("TabsWindow.Tabs.General").visible and gui:find("TabsWindow.Tabs.Audio").visible, "the click showed the wrong page")
+key RIGHT
+lua Gallery.expect("TabsWindow.TabStatus", "tab: Video, difficulty: Normal")
+key HOME
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
+key END
+lua Gallery.expect("TabsWindow.TabStatus", "tab: Video, difficulty: Normal")
+lua assert(to_tabcontainer(gui:find("TabsWindow.Tabs")):isTabDisabled(3), "Network is not disabled")
+# Ctrl+Tab goes round past the disabled Network tab, from the page too
+keydown CONTROL
+key TAB
+keyup CONTROL
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
+click TabsWindow.Tabs.General.Hard 8 9
+keydown CONTROL
+key TAB
+keyup CONTROL
+lua Gallery.expect("TabsWindow.TabStatus", "tab: Audio, difficulty: Hard")
+keydown CONTROL
+keydown SHIFT
+key TAB
+keyup SHIFT
+keyup CONTROL
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Hard")
+click TabsWindow.Tabs.General.Normal 8 9
+lua to_tabcontainer(gui:find("TabsWindow.Tabs")).selected = 0 Gallery.tabStatus()
+lua Gallery.expect("TabsWindow.TabStatus", "tab: General, difficulty: Normal")
+click TestWindow.TabsButton
+frames 2
+lua assert(not gui:find("TabsWindow").visible, "the Tabs window did not close")
 
 # Tooltip of the button
 move TestWindow.TestButton

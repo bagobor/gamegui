@@ -162,6 +162,17 @@ namespace
 		if (gui::WindowBase* w = f.find("TestWindow2"))
 			w->setPosition(w->getPosition() + gui::point(13.f, 7.f));
 		onFrame(f.frame());
+		// render-only properties: a window drawn elsewhere, smaller, paler
+		if (gui::WindowBase* w = f.find("TestWindow2"))
+			w->setTranslate(gui::point(-9.f, 4.f));
+		onFrame(f.frame());
+		onFrame(f.frame());
+		if (gui::WindowBase* w = f.find("TestWindow"))
+		{
+			w->setScale(gui::point(0.5f, 0.75f));
+			w->setOpacity(0.5f);
+		}
+		onFrame(f.frame());
 		if (gui::WindowBase* w = f.find("TestWindow3"))
 			w->setVisible(false);
 		onFrame(f.frame());
@@ -264,6 +275,28 @@ namespace
 		CHECK(f.frame(), "a moved window changes the frame");
 		const size_t moved = f.system.getDrawCacheStats().rendered;
 		CHECK(moved > 2 && moved < windows, "it and its children render, not the rest");
+
+		// Translate renders the window and what is in it, once, and asks
+		// for no layout
+		const size_t solves = f.system.layoutSolveCount();
+		CHECK(!f.frame(), "the frame after the move is still");
+		w2->setTranslate(gui::point(3.f, -2.f));
+		CHECK(f.frame(), "a translated window changes the frame");
+		// the windows a draw of it visits: the move above rendered them
+		const size_t subtree = moved;
+		CHECK(f.system.getDrawCacheStats().rendered == subtree, "it and every window in it render, as when it moved");
+		CHECK(f.system.getDrawCacheStats().reused == windows - subtree, "the rest come from their caches");
+		CHECK(!f.frame(), "and the frame after that is still");
+		CHECK(f.system.getDrawCacheStats().rendered == 0 && f.system.getDrawCacheStats().reused == windows, "with every window from its cache");
+		w2->setTranslate(gui::point(3.f, -2.f));
+		CHECK(!f.frame() && f.system.getDrawCacheStats().rendered == 0, "the same Translate again renders nothing");
+		w2->setOpacity(0.5f);
+		CHECK(f.frame() && f.system.getDrawCacheStats().rendered == subtree, "Opacity renders the same windows");
+		w2->setOpacity(1.f);
+		w2->setTranslate(gui::point(0.f, 0.f));
+		CHECK(f.frame() && f.system.getDrawCacheStats().rendered == subtree, "and so does taking both away");
+		CHECK(!f.frame(), "after which the frame is still again");
+		CHECK(f.system.layoutSolveCount() == solves, "none of it ran a layout solve");
 
 		// the cursor moving over nothing changes the frame only when shown
 		f.system.setShowCursor(false);
