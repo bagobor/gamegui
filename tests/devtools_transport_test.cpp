@@ -558,7 +558,7 @@ namespace
 		const std::string port = std::to_string(s.server.port());
 		const std::string bad[] = {
 			"http://example.com", "null", "http://localhost:" + port, "https://devtools", "devtools://devtools.evil.com",
-			"devtools://devtools/x", "chrome-devtools:/x" };
+			"devtools://devtools/x", "chrome-devtools:/x", "https://chrome-devtools-frontend.appspot.com" };
 		for (const std::string& origin : bad)
 			CHECK(s.status(upgradeRequest("/0", s.host(), "Origin: " + origin + "\r\n")) == 403,
 				("Origin " + origin + " gets 403").c_str());
@@ -604,6 +604,28 @@ namespace
 		CHECK(empty.connectTo(s.server.port()) && empty.sendAll(upgradeRequest("/0", s.host(), "Origin: \r\n")),
 			"upgrade sent");
 		CHECK(empty.readResponse() == 101, "an empty Origin gets 101");
+	}
+
+	// The frontend Google hosts (chrome://inspect's "inspect fallback")
+	// connects only when the host allows it, as Chrome itself asks for
+	// --remote-allow-origins: any page of that site could reach the server.
+	void test_hosted_frontend_opt_in()
+	{
+		printf("hosted_frontend_opt_in\n");
+		WebSocketServer::Options options;
+		options.allowHostedFrontend = true;
+		Server s(options);
+		Client client;
+		CHECK(client.connectTo(s.server.port()) &&
+			client.sendAll(upgradeRequest("/0", s.host(), "Origin: https://chrome-devtools-frontend.appspot.com\r\n")),
+			"upgrade sent");
+		CHECK(client.readResponse() == 101, "with allowHostedFrontend, the hosted frontend gets 101");
+		const std::string bad[] = { "http://chrome-devtools-frontend.appspot.com",
+			"https://chrome-devtools-frontend.appspot.com.evil.com", "https://evil.chrome-devtools-frontend.appspot.com",
+			"http://example.com" };
+		for (const std::string& origin : bad)
+			CHECK(s.status(upgradeRequest("/0", s.host(), "Origin: " + origin + "\r\n")) == 403,
+				("with allowHostedFrontend, Origin " + origin + " still gets 403").c_str());
 	}
 
 	void test_token_required()
@@ -1099,6 +1121,7 @@ int main()
 	test_rejects_web_origin();
 	test_get_rejects_web_origin();
 	test_accepts_devtools_origin();
+	test_hosted_frontend_opt_in();
 	test_token_required();
 	test_http_get_routes();
 	test_bad_requests();

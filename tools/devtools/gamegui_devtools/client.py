@@ -22,9 +22,9 @@ after its request timed out is dropped.
 Messages: on connect the client enables the Runtime and Log domains, and
 keeps what they send in ui.messages, a deque of Message(source, level, text):
 source "console" for a script's print (Runtime.consoleAPICalled, level
-"log"), "log" for what the GUI logs (Log.entryAdded: "verbose", "info",
-"warning" or "error"). An event handler's script error comes only through
-Log, so check ui.errors(), the messages of level "error". ui.events keeps
+"log"), "log" for what the GUI logs (Log.entryAdded: "info", "warning" or
+"error"), the lines from before the connection first. An event handler's
+script error comes only through Log, so check ui.errors(), the messages of level "error". ui.events keeps
 the events the server sent, as {"method", "params"}, in order. Both keep
 the last HISTORY (10000) entries, or as many as the history argument of
 connect() or launch() says, so a long-lived client does not grow for ever.

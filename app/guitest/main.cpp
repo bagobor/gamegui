@@ -59,6 +59,8 @@ namespace
 			"                       end the run, as closing the window does\n"
 			"  --devtools-token <t> with --devtools: clients must name the token in the URL\n"
 			"                       (letters, digits and - . _ ~)\n"
+			"  --devtools-hosted    with --devtools: let the frontend Google hosts connect\n"
+			"                       (chrome-devtools-frontend.appspot.com)\n"
 #endif
 			"Exits with 1 if the GUI logged an error and --frames or --script was given,\n"
 			"if a script line failed, or if a texture format swatch came out wrong.\n"
@@ -246,6 +248,9 @@ int main(int argc, char** argv)
 		else if (arg == "--devtools-token" && i + 1 < argc) {
 			devtoolsOptions.token = argv[++i];
 		}
+		else if (arg == "--devtools-hosted") {
+			devtoolsOptions.allowHostedFrontend = true;
+		}
 #endif
 		else {
 			usage();
@@ -268,6 +273,10 @@ int main(int argc, char** argv)
 #ifdef GAMEGUI_HAS_DEVTOOLS
 	if (!devtoolsOptions.token.empty() && !devtools) {
 		fprintf(stderr, "--devtools-token needs --devtools.\n");
+		return 2;
+	}
+	if (devtoolsOptions.allowHostedFrontend && !devtools) {
+		fprintf(stderr, "--devtools-hosted needs --devtools.\n");
 		return 2;
 	}
 #endif

@@ -835,7 +835,7 @@ namespace
 		// the levels, as Log.entryAdded names them
 		f.log.quietErrors = true;
 		const std::pair<gui::log::level, const char*> levels[] = {
-			{ gui::log::system, "verbose" }, { gui::log::message, "info" }, { gui::log::warning, "warning" },
+			{ gui::log::system, "info" }, { gui::log::message, "info" }, { gui::log::warning, "warning" },
 			{ gui::log::error, "error" }, { gui::log::critical, "error" },
 		};
 		for (const auto& l : levels)
@@ -2357,6 +2357,85 @@ namespace
 		CHECK(at(reply, "/result/result/type") == "undefined" && events.empty(), "console: Runtime.disable ends it");
 	}
 
+	// What was logged, and printed, before a connection enabled Log, or
+	// Runtime, reaches it then, as Chrome replays its console: the lines
+	// of the start that came before the frontend.
+	void test_console_replays_earlier_lines()
+	{
+		Fixture f;
+		f.system.getScriptSystem().setPrintEcho(false);
+		f.system.logEvent(gui::log::system, "before anyone");
+		CHECK(f.system.getScriptSystem().ExecuteString("print('printed before')"), "replay: the script runs");
+
+		const int c = f.devtools.openLoopback();
+		std::vector<json> events;
+		json reply = f.call(c, "Log.enable", json::object(), &events);
+		std::vector<json> entries = named(events, "Log.entryAdded");
+		bool found = false;
+		for (const json& m : entries)
+			found = found || (at(m, "/params/entry/text") == "before anyone" && at(m, "/params/entry/level") == "info");
+		if (!CHECK(isEmptyResult(reply) && found, "replay: Log.enable sends what was logged before"))
+			dump(events);
+
+		events.clear();
+		f.call(c, "Log.enable", json::object(), &events);
+		CHECK(events.empty(), "replay: a second Log.enable sends nothing again");
+
+		events.clear();
+		reply = f.call(c, "Runtime.enable", json::object(), &events);
+		if (!CHECK(events.size() == 2 && at(events[0], "/method") == "Runtime.executionContextCreated" &&
+					at(events[1], "/method") == "Runtime.consoleAPICalled" &&
+					at(events[1], "/params/args/0/value") == "printed before" && at(events[1], "/params/executionContextId") == 1,
+				"replay: Runtime.enable sends the context, then what was printed before"))
+			dump(events);
+
+		// the Console's clear button: Log.clear and
+		// Runtime.discardConsoleEntries forget them, for later connections
+		f.call(c, "Log.clear");
+		f.call(c, "Runtime.discardConsoleEntries");
+		const int later = f.devtools.openLoopback();
+		events.clear();
+		f.call(later, "Log.enable", json::object(), &events);
+		f.call(later, "Runtime.enable", json::object(), &events);
+		if (!CHECK(named(events, "Log.entryAdded").empty() && named(events, "Runtime.consoleAPICalled").empty(),
+				"replay: nothing after the clear"))
+			dump(events);
+
+		// it keeps the last lines alone
+		for (int i = 0; i < 1500; ++i)
+			f.system.logEvent(gui::log::message, "line " + std::to_string(i));
+		f.take(c);
+		f.take(later);
+		const int third = f.devtools.openLoopback();
+		events.clear();
+		f.call(third, "Log.enable", json::object(), &events);
+		entries = named(events, "Log.entryAdded");
+		CHECK(entries.size() == 1000 && at(entries.front(), "/params/entry/text") == "line 500" &&
+				at(entries.back(), "/params/entry/text") == "line 1499",
+			"replay: the last 1000 entries, oldest first");
+
+		// and no more than 8 MiB of them: 20 lines of 1 MiB leave 7, and a
+		// line over the 8 MiB is not kept and drops nothing
+		f.system.getScriptSystem().setPrintEcho(false);
+		f.call(third, "Log.clear");
+		f.call(third, "Log.disable");
+		f.call(c, "Log.disable");
+		f.call(later, "Log.disable");
+		const std::string big(1024 * 1024, 'x');
+		for (int i = 0; i < 20; ++i)
+			f.system.logEvent(gui::log::message, std::to_string(i) + " " + big);
+		f.system.logEvent(gui::log::message, std::string(9 * 1024 * 1024, 'y'));
+		const int fourth = f.devtools.openLoopback();
+		events.clear();
+		f.call(fourth, "Log.enable", json::object(), &events);
+		entries = named(events, "Log.entryAdded");
+		const auto starts = [&entries](size_t i, const std::string& with) {
+			return i < entries.size() &&
+				at(entries[i], "/params/entry/text").get<std::string>().compare(0, with.size(), with) == 0;
+		};
+		CHECK(entries.size() == 7 && starts(0, "13 ") && starts(6, "19 "), "replay: at most 8 MiB of lines, the newest");
+	}
+
 	// Log.entryAdded's level for each gui::log level, from the host and
 	// from a script.
 	void test_log_entry_added_levels()
@@ -2366,7 +2445,7 @@ namespace
 		const int c = f.devtools.openLoopback();
 		f.call(c, "Log.enable");
 		const std::pair<gui::log::level, const char*> levels[] = {
-			{ gui::log::system, "verbose" }, { gui::log::message, "info" }, { gui::log::warning, "warning" },
+			{ gui::log::system, "info" }, { gui::log::message, "info" }, { gui::log::warning, "warning" },
 			{ gui::log::error, "error" }, { gui::log::critical, "error" },
 		};
 		for (const auto& l : levels)
@@ -3199,6 +3278,7 @@ int main(int argc, char** argv)
 	test_evaluate_side_effect_preview_not_run();
 	test_console_api_called_on_print();
 	test_log_entry_added_levels();
+	test_console_replays_earlier_lines();
 	test_input_mouse_click();
 	test_input_key_and_text();
 	test_input_touch();

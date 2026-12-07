@@ -27,6 +27,11 @@ namespace gui
 		/// ws://127.0.0.1:<port>/<token>/0 and discovery /<token>/json/list.
 		/// Letters, digits and - . _ ~ only.
 		std::string token;
+		/// Lets the frontend Google hosts connect (Origin
+		/// https://chrome-devtools-frontend.appspot.com), as chrome://inspect's
+		/// "inspect fallback" opens it. Off by default: any page of that site
+		/// could then reach the server. Set a token with it.
+		bool allowHostedFrontend = false;
 	};
 
 	/// The DevTools server: Chrome's DevTools frontend and test clients

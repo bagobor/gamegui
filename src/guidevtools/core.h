@@ -10,6 +10,7 @@
 #include "guilib/src/properties.h"
 
 #include <cstddef>
+#include <deque>
 #include <map>
 #include <memory>
 #include <string>
@@ -149,6 +150,19 @@ namespace gui::devtools
 		void event(Session& session, const std::string& method, const json& params);
 		/// Sends the event to every connection that enabled domain.
 		void emit(const std::string& domain, const std::string& method, const json& params);
+		/// The Console's lines kept for a connection that enables their
+		/// domain later: the last of each domain's, at most this many and
+		/// this many bytes of their events. A line over the bytes is not
+		/// kept. The bytes stay well under what one connection may be sent
+		/// unread (WebSocketServer::kMaxBacklog).
+		static constexpr size_t kConsoleLines = 1000;
+		static constexpr size_t kConsoleBytes = 8 * 1024 * 1024;
+		/// Sends session the lines of domain's console events that came
+		/// before, oldest first: Log.entryAdded for Log,
+		/// Runtime.consoleAPICalled for Runtime.
+		void replayConsole(Session& session, const std::string& domain);
+		/// Forgets domain's console lines: the Console's clear button.
+		void clearConsole(const std::string& domain);
 		/// The reply a handler deferred: sent the first time only.
 		void answer(const Later& later, const json& result);
 		void answerError(const Later& later, int code, const std::string& message);
@@ -206,6 +220,8 @@ namespace gui::devtools
 		// domain_runtime.cpp)
 		void logged(log::level level, const std::string& message);
 		void printed(const std::string& text);
+		// emit, and keeps the line for replayConsole
+		void emitConsole(const std::string& domain, const std::string& method, const json& params);
 
 		System& m_system;
 		const DevToolsOptions m_options;
@@ -225,6 +241,14 @@ namespace gui::devtools
 		int m_exitCode = 0;
 
 		std::map<int, std::unique_ptr<Session>> m_sessions;
+		// each domain's last console lines, as the text of their events, and
+		// the bytes of that text
+		struct ConsoleLines
+		{
+			std::deque<std::string> events;
+			size_t bytes = 0;
+		};
+		std::map<std::string, ConsoleLines> m_console;
 		// a tree listener of the automation's from the constructor to the
 		// destructor
 		DomEvents m_dom{ *this };

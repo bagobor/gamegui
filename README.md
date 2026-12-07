@@ -449,6 +449,7 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 | `--pixel-scale <s>` | With `--headless`: pixels per GUI unit (default 1; a window takes the display's) |
 | `--devtools [port]` | Serve [DevTools](#devtools) on 127.0.0.1 (default port 9223, 0 for any free one) and print its address; a client can end the run, as closing the window does |
 | `--devtools-token <t>` | With `--devtools`: clients must name the token in the URL (letters, digits and `-`, `.`, `_`, `~`) |
+| `--devtools-hosted` | With `--devtools`: let the frontend Google hosts (`chrome-devtools-frontend.appspot.com`) connect |
 
 `bin/data/guitest/controls.script` drives every control of the gallery and checks the result:
 
@@ -539,6 +540,14 @@ with launch(["build/guitest", "--headless", "--renderer", "software", "--devtool
     app.ui.time.lockstep()
     app.ui.click("path:TestWindow.TestButton")
     app.ui.expect("path:TestWindow.ButtonStatus").to_have_text("clicked 1 time(s)")
+```
+
+From the repository root, run the example tests, or check that the MCP server reaches a headless
+sample (this one needs [uv](https://docs.astral.sh/uv/)):
+
+```bash
+GAMEGUI_GUITEST=build/guitest python3 -m unittest discover -s tests/devtools -v
+uv run --no-project --with mcp python tools/devtools/mcp_check.py --launch -- build/guitest --headless --renderer software --devtools 0
 ```
 
 [DevTools](docs/devtools.md) covers turning it on in a host, frame capture, security, lockstep,

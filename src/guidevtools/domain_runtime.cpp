@@ -78,9 +78,11 @@ namespace
 		return { { "type", "object" }, { "description", jsonSafe(value.text) } };
 	}
 
-	// Runtime.enable: the context, then {}.
+	// Runtime.enable: the context, the lines printed before (kept, the
+	// first time this connection enables Runtime), then {}.
 	json enable(Command& cmd)
 	{
+		const bool first = cmd.session.domains.count("Runtime") == 0;
 		cmd.enableDomain();
 		const json context = {
 			{ "id", kContextId },
@@ -90,6 +92,16 @@ namespace
 			{ "auxData", { { "isDefault", true }, { "type", "default" }, { "frameId", kFrameId } } },
 		};
 		cmd.core.event(cmd.session, "Runtime.executionContextCreated", json{ { "context", context } });
+		if (first)
+			cmd.core.replayConsole(cmd.session, "Runtime");
+		return json::object();
+	}
+
+	// Runtime.discardConsoleEntries: the Console's clear button. The
+	// lines kept go.
+	json discardConsoleEntries(Command& cmd)
+	{
+		cmd.core.clearConsole("Runtime");
 		return json::object();
 	}
 
@@ -144,7 +156,7 @@ void Core::printed(const std::string& text)
 		{ "executionContextId", kContextId },
 		{ "timestamp", nowMs() },
 	};
-	emit("Runtime", "Runtime.consoleAPICalled", params);
+	emitConsole("Runtime", "Runtime.consoleAPICalled", params);
 }
 
 void addRuntimeMethods(Methods& m)
@@ -154,7 +166,7 @@ void addRuntimeMethods(Methods& m)
 	m["Runtime.evaluate"] = &evaluate;
 	m["Runtime.compileScript"] = &nothing;
 	m["Runtime.releaseObjectGroup"] = &nothing;
-	m["Runtime.discardConsoleEntries"] = &nothing;
+	m["Runtime.discardConsoleEntries"] = &discardConsoleEntries;
 	m["Runtime.globalLexicalScopeNames"] = &globalLexicalScopeNames;
 }
 

@@ -166,10 +166,12 @@ namespace
 	}
 
 	/// No Origin (or an empty one, as chrome://inspect sends), or the
-	/// DevTools frontend's own.
-	bool allowedOrigin(const std::string& origin)
+	/// DevTools frontend's own: the one Chrome bundles, and, when hosted is
+	/// set, the one Google hosts (chrome://inspect's "inspect fallback").
+	bool allowedOrigin(const std::string& origin, bool hosted)
 	{
-		return origin.empty() || origin == "devtools://devtools" || origin.compare(0, 18, "chrome-devtools://") == 0;
+		return origin.empty() || origin == "devtools://devtools" || origin.compare(0, 18, "chrome-devtools://") == 0 ||
+			(hosted && origin == "https://chrome-devtools-frontend.appspot.com");
 	}
 
 	/// 16 bytes in base64: 22 characters of the alphabet and "==".
@@ -727,7 +729,7 @@ void WebSocketServer::Impl::handleHandshake(Connection& c, size_t got)
 		respond(c, 403, "Host must be localhost:" + p + ", 127.0.0.1:" + p + " or [::1]:" + p + ".\n");
 		return;
 	}
-	if (!allowedOrigin(origin))
+	if (!allowedOrigin(origin, options.allowHostedFrontend))
 	{
 		respond(c, 403, "Only the DevTools frontend may connect from a browser.\n");
 		return;
