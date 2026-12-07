@@ -160,7 +160,8 @@ The Console shows what scripts `print` (`Runtime.consoleAPICalled`) and what the
 The GUI's own messages arrive at level `info`, which the Console shows by default. The server keeps
 the last 1000 lines of each: a frontend that connects later gets them when it enables Log or
 Runtime, so the lines logged while the GUI started show too. The Console's clear button
-(`Log.clear`, `Runtime.discardConsoleEntries`) drops them. A
+(`Log.clear`, `Runtime.discardConsoleEntries`) drops them for every connection: a client that
+connects after someone cleared the Console gets only the lines logged since. A
 host that gives the library its own `lua_State` keeps that state's own `print`. Lines printed there
 reach no print listener (`Automation::addPrintListener`), so neither the Console nor a test
 client's messages show them.

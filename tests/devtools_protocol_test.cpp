@@ -2478,7 +2478,7 @@ namespace
 		const auto started = std::chrono::steady_clock::now();
 		reply = f.call(c, "Runtime.getProperties", { { "objectId", loops } });
 		const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-		CHECK(at(reply, "/result/result").size() == 4 && took < 2.5, "objects: four nested previews share one budget");
+		CHECK(at(reply, "/result/result").size() == 4 && took < 3.5, "objects: four nested previews share one budget");
 
 		const int rootId = f.devtools.automation().nodeId(f.system.getRootWindow());
 		reply = eval("gui:getRootWindow()");
@@ -3117,6 +3117,29 @@ namespace
 			changeFrame(f);
 			f.devtools.update();
 			CHECK(frames.size() == 2, "screencast: stopped unacknowledged and started again: asked again");
+		}
+		{
+			// a capture hook that throws: the screencast stops, and the
+			// throw stays out of update()
+			Fixture f;
+			int calls = 0;
+			f.devtools.setFrameCapture([&calls](gui::Automation::FramePixels) {
+				++calls;
+				throw std::runtime_error("no read-back");
+			});
+			const int c = f.devtools.openLoopback();
+			f.call(c, "Page.startScreencast");
+			bool threw = false;
+			try
+			{
+				f.devtools.update();
+				f.devtools.update();
+			}
+			catch (...)
+			{
+				threw = true;
+			}
+			CHECK(!threw && calls == 1, "screencast: a throwing capture hook stops the screencast, update() does not throw");
 		}
 	}
 

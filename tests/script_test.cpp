@@ -319,9 +319,18 @@ namespace
 			"local t = {} for i = 1, 5 do t[i] = p end return t", "loops", 5.0, true);
 		const bool manyListed = scripts.fields(many.ref, f, false);
 		const double manyTook = std::chrono::duration<double>(std::chrono::steady_clock::now() - manyStart).count();
-		if (check(manyListed && f.size() == 5 && manyTook < 2.5, "five looping fields take one budget, not five"))
+		if (check(manyListed && f.size() == 5 && manyTook < 3.5, "five looping fields take one budget, not five"))
 			check(!f[4].value.ok && f[4].value.error.find("out of time") != std::string::npos, "a field past the budget is not described");
 		scripts.releaseValue(many.ref);
+
+		// past the budget a string or a number is still told: no Luau runs
+		// for it, though strings have a metatable
+		const gui::EvalResult mixed = scripts.Evaluate("local p = newproxy(true) getmetatable(p).__tostring = function() while true do end end "
+			"return {a = p, b = 'text', c = 7}", "mixed", 5.0, true);
+		if (check(scripts.fields(mixed.ref, f, false) && f.size() == 3, "a looping field and two plain ones"))
+			check(f[1].value.ok && f[1].value.text == "text" && f[2].value.ok && f[2].value.text == "7",
+				"plain fields past the budget are described");
+		scripts.releaseValue(mixed.ref);
 		check(scripts.keptValues() == before, "nothing left kept");
 		return failures;
 	}

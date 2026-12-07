@@ -804,7 +804,9 @@ bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
 		else
 		{
 			// no metamethod: the raw type and address, as tostring has them
-			k.name = std::string(luaL_typename(L, -1)) + ": " + numberName((double)(uintptr_t)lua_topointer(L, -1));
+			char address[32];
+			snprintf(address, sizeof(address), "%p", lua_topointer(L, -1));
+			k.name = std::string(luaL_typename(L, -1)) + ": " + address;
 			if (lua_type(L, -1) == LUA_TBOOLEAN)
 				k.name = lua_toboolean(L, -1) ? "true" : "false";
 		}
@@ -827,7 +829,7 @@ bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
 		const double left = std::chrono::duration<double>(budgetEnd - std::chrono::steady_clock::now()).count();
 		// past the budget a value with no metatable is still described: no
 		// Luau runs for it
-		if (left <= 0.0 && lua_getmetatable(L, -1))
+		if (left <= 0.0 && (lua_istable(L, -1) || lua_isuserdata(L, -1)) && lua_getmetatable(L, -1))
 		{
 			field.value.error = "not described: out of time";
 			lua_settop(L, keys);
@@ -842,6 +844,14 @@ bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
 		catch (std::exception& e)
 		{
 			field.value.error = std::string("LUA runtime error: ") + e.what();
+			field.value.ok = false;
+			// a ref taken before the throw names nothing handed out
+			if (field.value.ref)
+			{
+				m_kept.erase(field.value.ref);
+				lua_unref(L, field.value.ref);
+				field.value.ref = 0;
+			}
 		}
 		lua_settop(L, keys);
 		out.push_back(std::move(field));

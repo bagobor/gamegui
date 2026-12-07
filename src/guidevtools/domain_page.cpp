@@ -363,15 +363,27 @@ void screencastUpdate(Core& core)
 		{
 			if (version == s.sentVersion)
 				return;
+			// the changed frames drawn since the last update, however many
 			if (version != s.countedVersion)
 			{
+				const uint64_t since = s.countedVersion < s.sentVersion ? version - s.sentVersion : version - s.countedVersion;
 				s.countedVersion = version;
-				++s.framesSkipped;
+				s.framesSkipped = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(s.framesSkipped) + since, 1u << 20));
 			}
 			if (s.framesSkipped < s.everyNthFrame)
 				return;
 		}
-		if (!askForFrame(core, s))
+		// a host that cannot capture, or whose capture hook throws, ends
+		// the screencast; the throw stays out of update()
+		bool asked = false;
+		try
+		{
+			asked = askForFrame(core, s);
+		}
+		catch (...)
+		{
+		}
+		if (!asked)
 		{
 			s.frameInFlight = false;
 			s.screencast = false;
