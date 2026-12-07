@@ -26,7 +26,8 @@ the server in the session's directory:
 
 <python with mcp> is a python3 that has the mcp package, and <repo> is
 this repository's root. With --launch the command runs in the session's
-directory too: give the host's path in full.
+directory too: give the host's path in full. mcp_check.py, beside this
+file, takes the same options and checks that this server reaches the host.
 
 It needs the mcp package (pip install mcp; 1.x, where the server class is
 FastMCP, or 2.x, where it is MCPServer), and with it Python 3.10 or later;
