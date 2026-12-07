@@ -6,6 +6,7 @@
 #include "system.h"	// EventArgs, touch_phase, nav_code, button_left, event
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -86,7 +87,8 @@ namespace gui
 	/// ran out or it could not run. detail is the state the wait saw last.
 	using WaitDone = std::function<void(bool ok, const std::string& detail)>;
 
-	/// Told when a window joins or leaves a parent, or is destroyed.
+	/// Told when a window joins or leaves a parent, changes its place among
+	/// its siblings, or is destroyed.
 	class TreeObserver
 	{
 	public:
@@ -96,6 +98,13 @@ namespace gui
 		virtual void childAdded(WindowBase& parent, WindowBase& child, size_t index) = 0;
 		/// child has left parent; it may join another or be destroyed next.
 		virtual void childRemoved(WindowBase& parent, WindowBase& child) = 0;
+		/// child, still parent's, changed its place among the children and
+		/// is now child number index, the others keeping their order: a
+		/// window brought to the front or sent to the back. A reorder that
+		/// moves two (the tooltip's rise, a swap) reports two moves, each
+		/// as it is made. One that leaves a child where it was reports
+		/// nothing. By default, nothing is done with it.
+		virtual void childMoved(WindowBase& /*parent*/, WindowBase& /*child*/, size_t /*index*/) {}
 		/// wnd is being destroyed: its derived parts are gone, and only its
 		/// address and name can still be used. A window destroyed with its
 		/// parent reports no childRemoved first.
@@ -194,8 +203,11 @@ namespace gui
 		/// a double click as a host that reports its own sends it: press,
 		/// release, mouse_dbclick, release.
 		ActionResult click(const Target& target, int button = button_left, int count = 1);
-		/// A mouse button going down, or up, where the pointer is.
-		ActionResult buttonDown(int button);
+		/// A mouse button going down, or up, where the pointer is. A press
+		/// with count 2 is the second press of a double click, as a host
+		/// that reports its own sends it: mouse_dbclick in place of the
+		/// press (click's count 2 sends the same).
+		ActionResult buttonDown(int button, int count = 1);
 		ActionResult buttonUp(int button);
 		/// The wheel turning where the pointer is: delta as mouse_wheel
 		/// takes it, below 0 to scroll down.
@@ -225,8 +237,9 @@ namespace gui
 		// timeStep() seconds, one in each host frame (System::tick) while
 		// any is pending; a frame with none ticks with 0, whatever the
 		// host's delta. Each input call above that goes through runs one
-		// step, step() runs more, and a pending wait runs one in each frame
-		// until it ends. In real time the clock moves by the host's delta.
+		// step (the calls a StepBatch holds run one between them), step()
+		// runs more, and a pending wait runs one in each frame until it
+		// ends. In real time the clock moves by the host's delta.
 
 		/// Lockstep turns the system's double-click timer off
 		/// (System::setDoubleClickTime 0), so that two clicks a step apart
@@ -243,6 +256,33 @@ namespace gui
 		/// Steps still to run: at least 1 in lockstep while a wait is
 		/// pending.
 		unsigned pendingSteps() const;
+		/// Steps asked for so far, by step() and by input calls in
+		/// lockstep, and steps run so far, one in each tick that took one
+		/// of them. The steps asked for by the time stepsAsked() gave n
+		/// have all run once stepsRun() reaches n: a DevTools connection
+		/// holds its next command until then. A wait's own steps count in
+		/// neither, nor do steps a detached automation was asked for.
+		uint64_t stepsAsked() const { return m_stepsAsked; }
+		uint64_t stepsRun() const { return m_stepsRun; }
+
+		/// Makes the input calls made while it lives one action: in lockstep
+		/// each call that goes through runs no step of its own, and the
+		/// outermost scope runs one step when it ends if any call went
+		/// through, none if none did. One event a client sends (the
+		/// DevTools' Input events, with the modifier keys around them and
+		/// the move before a press) is one step, as one host event is.
+		/// Scopes nest; it must not outlive the automation.
+		class StepBatch
+		{
+		public:
+			explicit StepBatch(Automation& a);
+			~StepBatch();
+			StepBatch(const StepBatch&) = delete;
+			StepBatch& operator=(const StepBatch&) = delete;
+
+		private:
+			Automation& m_automation;
+		};
 		/// The delta System::tick ticks with, for the host's: called first
 		/// thing in each tick.
 		float tickDelta(float hostDelta);
@@ -380,6 +420,7 @@ namespace gui
 		// after the listeners heard it, so they can still look the id up.
 		void childAdded(WindowBase& parent, WindowBase& child, size_t index) override;
 		void childRemoved(WindowBase& parent, WindowBase& child) override;
+		void childMoved(WindowBase& parent, WindowBase& child, size_t index) override;
 		void destroyed(WindowBase& wnd) override;
 
 	private:
@@ -445,6 +486,11 @@ namespace gui
 		TimeMode m_timeMode = TimeMode::Real;
 		float m_timeStep = 1.f / 60.f;
 		unsigned m_steps = 0;
+		uint64_t m_stepsAsked = 0;
+		uint64_t m_stepsRun = 0;
+		// StepBatch scopes open, and whether a call went through in them
+		unsigned m_batchDepth = 0;
+		bool m_batchActed = false;
 		// the system's double-click time before lockstep turned it off
 		float m_savedDoubleClickTime = 0.f;
 

@@ -123,7 +123,9 @@ void Automation::step(unsigned frames)
 	if (!attached())
 		return;
 	const unsigned room = std::numeric_limits<unsigned>::max() - m_steps;
-	m_steps += frames < room ? frames : room;
+	const unsigned added = frames < room ? frames : room;
+	m_steps += added;
+	m_stepsAsked += added;
 }
 
 unsigned Automation::pendingSteps() const
@@ -137,7 +139,10 @@ float Automation::tickDelta(float hostDelta)
 {
 	const bool stepping = pendingSteps() > 0;
 	if (m_steps > 0)
+	{
 		--m_steps;
+		++m_stepsRun;
+	}
 	if (m_timeMode == TimeMode::Real)
 		return hostDelta;
 	return stepping ? m_timeStep : 0.f;
@@ -146,8 +151,28 @@ float Automation::tickDelta(float hostDelta)
 ActionResult Automation::acted(const ActionResult& result)
 {
 	if (result.ok && m_timeMode == TimeMode::Lockstep)
-		step(1);
+	{
+		// a batch's calls share the step its scope runs when it ends
+		if (m_batchDepth > 0)
+			m_batchActed = true;
+		else
+			step(1);
+	}
 	return result;
+}
+
+Automation::StepBatch::StepBatch(Automation& a)
+	: m_automation(a)
+{
+	++m_automation.m_batchDepth;
+}
+
+Automation::StepBatch::~StepBatch()
+{
+	if (--m_automation.m_batchDepth > 0 || !m_automation.m_batchActed)
+		return;
+	m_automation.m_batchActed = false;
+	m_automation.step(1);
 }
 
 int Automation::wait(const WaitCondition& cond, unsigned timeoutFrames, WaitDone done)
@@ -457,6 +482,11 @@ void Automation::childAdded(WindowBase& parent, WindowBase& child, size_t index)
 void Automation::childRemoved(WindowBase& parent, WindowBase& child)
 {
 	notify([&](TreeObserver& l) { l.childRemoved(parent, child); });
+}
+
+void Automation::childMoved(WindowBase& parent, WindowBase& child, size_t index)
+{
+	notify([&](TreeObserver& l) { l.childMoved(parent, child, index); });
 }
 
 void Automation::destroyed(WindowBase& wnd)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 namespace gui
 {
 	enum Align
