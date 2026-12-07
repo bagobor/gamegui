@@ -4,14 +4,18 @@
 #include "base64.h"
 #include "core.h"
 #include "domain_common.h"
+#include "image_scale.h"
 #include "png_encode.h"
 #include "session.h"
 
 #include "guilib/src/renderer.h"
 #include "guilib/src/system.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -183,6 +187,140 @@ namespace
 	}
 }
 
+namespace
+{
+	// Page.startScreencast {format, quality, maxWidth, maxHeight,
+	// everyNthFrame}: frames of the GUI, with the overlay, as
+	// Page.screencastFrame events, one at a time: the next goes once the
+	// client acknowledged the last and the GUI drew something new. Frames
+	// are PNG whatever the format (the frontend draws either); quality
+	// changes nothing.
+	json startScreencast(Command& cmd)
+	{
+		const std::string format = cmd.string("format", "png");
+		if (format != "png" && format != "jpeg")
+			throw invalid("format must be jpeg or png");
+		Session& s = cmd.session;
+		s.screencastMaxWidth = static_cast<int>(cmd.integer("maxWidth", 0, 0, 1 << 16));
+		s.screencastMaxHeight = static_cast<int>(cmd.integer("maxHeight", 0, 0, 1 << 16));
+		s.everyNthFrame = static_cast<int>(cmd.integer("everyNthFrame", 1, 1, 1000));
+		if (!s.screencast)
+		{
+			s.screencast = true;
+			s.frameSent = false;
+			s.framesSkipped = 0;
+		}
+		return json::object();
+	}
+
+	json stopScreencast(Command& cmd)
+	{
+		cmd.session.screencast = false;
+		return json::object();
+	}
+
+	// Page.screencastFrameAck {sessionId}: the client took that frame; an
+	// older id changes nothing.
+	json screencastFrameAck(Command& cmd)
+	{
+		Session& s = cmd.session;
+		if (cmd.integer("sessionId", 0, 0x7fffffff) == s.screencastFrameId && !s.encoding.valid())
+			s.frameInFlight = false;
+		return json::object();
+	}
+
+	double secondsSinceEpoch()
+	{
+		using namespace std::chrono;
+		return duration_cast<duration<double>>(system_clock::now().time_since_epoch()).count();
+	}
+
+	// Asks the host for the session's next frame; false if it cannot.
+	bool askForFrame(Core& core, Session& s)
+	{
+		s.frameInFlight = true;
+		s.framesSkipped = 0;
+		const int conn = s.conn;
+		const std::weak_ptr<void> alive = core.lifetime();
+		Core* at = &core;
+		return core.automation().captureFrame(
+			[alive, at, conn](bool ok, const std::vector<unsigned char>& rgba, int width, int height) {
+				if (alive.expired())
+					return;
+				Session* session = at->findSession(conn);
+				if (!session || !session->frameInFlight || session->encoding.valid())
+					return;
+				if (!ok || !session->screencast || width <= 0 || height <= 0 ||
+					rgba.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4u)
+				{
+					session->frameInFlight = false;
+					return;
+				}
+				session->sentVersion = at->system().frameVersion();
+				session->frameSent = true;
+				const auto size = at->system().getRenderer().getSize();
+				session->encodingMetadata = { { "offsetTop", 0 }, { "pageScaleFactor", 1 }, { "deviceWidth", size.width },
+					{ "deviceHeight", size.height }, { "scrollOffsetX", 0 }, { "scrollOffsetY", 0 }, { "timestamp", secondsSinceEpoch() } };
+				const int maxWidth = session->screencastMaxWidth;
+				const int maxHeight = session->screencastMaxHeight;
+				session->encoding = std::async(std::launch::async, [rgba, width, height, maxWidth, maxHeight] {
+					int w = 0;
+					int h = 0;
+					const std::vector<unsigned char> scaled = downscaleRgba(rgba.data(), width, height, maxWidth, maxHeight, w, h);
+					return base64Encode(encodePng(scaled.data(), w, h, static_cast<size_t>(w) * 4u));
+				});
+			},
+			true);
+	}
+}
+
+void screencastUpdate(Core& core)
+{
+	const uint64_t version = core.system().frameVersion();
+	core.forEachSession([&core, version](Session& s) {
+		if (s.encoding.valid() && s.encoding.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		{
+			std::string data;
+			try
+			{
+				data = s.encoding.get();
+			}
+			catch (...)
+			{
+				s.frameInFlight = false;
+				return;
+			}
+			if (!s.screencast)
+			{
+				s.frameInFlight = false;
+				return;
+			}
+			core.event(s, "Page.screencastFrame",
+				{ { "data", data }, { "metadata", s.encodingMetadata }, { "sessionId", ++s.screencastFrameId } });
+			return;
+		}
+		if (!s.screencast || s.frameInFlight)
+			return;
+		if (s.frameSent)
+		{
+			if (version == s.sentVersion)
+				return;
+			if (version != s.countedVersion)
+			{
+				s.countedVersion = version;
+				++s.framesSkipped;
+			}
+			if (s.framesSkipped < s.everyNthFrame)
+				return;
+		}
+		if (!askForFrame(core, s))
+		{
+			s.frameInFlight = false;
+			s.screencast = false;
+		}
+	});
+}
+
 void replyWithFrame(Command& cmd, const Clip& clip, bool sized)
 {
 	const auto shot = std::make_shared<PendingShot>(cmd.core, cmd.defer());
@@ -213,6 +351,9 @@ void addPageMethods(Methods& m)
 	// Page.enable and Page.disable are the stubs every domain has
 	m["Page.getResourceTree"] = &getResourceTree;
 	m["Page.captureScreenshot"] = &captureScreenshot;
+	m["Page.startScreencast"] = &startScreencast;
+	m["Page.stopScreencast"] = &stopScreencast;
+	m["Page.screencastFrameAck"] = &screencastFrameAck;
 }
 
 }

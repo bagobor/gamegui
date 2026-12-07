@@ -94,8 +94,7 @@ namespace
 		addInputMethods(m);
 		addGameGuiMethods(m);
 
-		// What Chrome's frontend calls on connect (and the chrome://inspect
-		// window, Page.startScreencast), whose results have no required
+		// What Chrome's frontend calls on connect, whose results have no required
 		// field. Those whose results have one (Debugger.enable,
 		// Runtime.getIsolateId, Page.addScriptToEvaluateOnNewDocument and
 		// others) are not here: -32601 is an answer the frontend takes, {}
@@ -118,7 +117,7 @@ namespace
 			"Target.setAutoAttach", "Target.setDiscoverTargets", "Target.setRemoteLocations",
 			"Runtime.addBinding", "Runtime.runIfWaitingForDebugger",
 			"CSS.trackComputedStyleUpdates",
-			"Page.setAdBlockingEnabled", "Page.startScreencast",
+			"Page.setAdBlockingEnabled",
 		};
 		for (const char* name : kEmpty)
 			m.emplace(name, &answerEmpty);

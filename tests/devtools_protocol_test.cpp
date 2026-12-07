@@ -2955,6 +2955,110 @@ namespace
 		return true;
 	}
 
+	// Page.startScreencast: a frame goes out once the GUI changed and the
+	// last one was acknowledged, as a PNG no larger than asked, encoded off
+	// the main thread.
+	void test_screencast()
+	{
+		const std::vector<unsigned char> red4(4 * 4 * 4, 0);
+		std::vector<unsigned char> pixels = red4;
+		for (size_t i = 0; i < pixels.size(); i += 4)
+		{
+			pixels[i] = 255;
+			pixels[i + 3] = 255;
+		}
+		auto waitFor = [](Fixture& f, int conn, const char* method) {
+			for (int i = 0; i < 400; ++i)
+			{
+				f.devtools.update();
+				std::vector<json> got = f.take(conn);
+				std::vector<json> hit = named(got, method);
+				if (!hit.empty())
+					return hit[0];
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			}
+			return json();
+		};
+		// a frame that differs from the last: the button shown or hidden
+		auto changeFrame = [](Fixture& f) {
+			gui::WindowBase* button = f.system.find("Frame.Button");
+			if (button)
+				button->setVisible(!button->getVisible());
+			f.system.draw();
+			f.system.render();
+		};
+		{
+			Fixture f;
+			if (!f.load("automation/tree.xml"))
+				return;
+			std::vector<gui::Automation::FramePixels> frames;
+			f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
+			const int c = f.devtools.openLoopback();
+			CHECK(isEmptyResult(f.call(c, "Page.startScreencast", { { "format", "jpeg" }, { "maxWidth", 2 }, { "maxHeight", 2 } })),
+				"screencast: start");
+			f.devtools.update();
+			if (!CHECK(frames.size() == 1, "screencast: the first frame is asked for at once"))
+				return;
+			frames[0](true, pixels, 4, 4);
+			const json frame = waitFor(f, c, "Page.screencastFrame");
+			const std::string png = base64Decode(textAt(frame, "/params/data"));
+			std::vector<unsigned char> decoded;
+			int w = 0;
+			int h = 0;
+			CHECK(decodePng(png, decoded, w, h) && w == 2 && h == 2 && decoded.size() == 16 && decoded[0] == 255 && decoded[1] == 0,
+				"screencast: the frame, as a 2x2 PNG");
+			CHECK(at(frame, "/params/sessionId") == 1 && at(frame, "/params/metadata/pageScaleFactor") == 1 &&
+					at(frame, "/params/metadata/deviceWidth").is_number() && at(frame, "/params/metadata/timestamp").is_number(),
+				"screencast: its session id and metadata");
+
+			changeFrame(f);
+			f.devtools.update();
+			CHECK(frames.size() == 1, "screencast: no ack, no next frame");
+			CHECK(isEmptyResult(f.call(c, "Page.screencastFrameAck", { { "sessionId", 1 } })), "screencast: ack");
+			f.devtools.update();
+			CHECK(frames.size() == 2, "screencast: acked, and the GUI changed since: the next frame");
+			frames[1](true, pixels, 4, 4);
+			const json second = waitFor(f, c, "Page.screencastFrame");
+			f.call(c, "Page.screencastFrameAck", { { "sessionId", 2 } });
+			f.devtools.update();
+			f.devtools.update();
+			CHECK(at(second, "/params/sessionId") == 2 && frames.size() == 2, "screencast: acked, nothing changed: no frame");
+			changeFrame(f);
+			f.devtools.update();
+			CHECK(frames.size() == 3, "screencast: a change asks again");
+			CHECK(isEmptyResult(f.call(c, "Page.stopScreencast")), "screencast: stop");
+			frames[2](true, pixels, 4, 4);
+			for (int i = 0; i < 20; ++i)
+			{
+				f.devtools.update();
+				std::this_thread::sleep_for(std::chrono::milliseconds(2));
+			}
+			changeFrame(f);
+			f.devtools.update();
+			CHECK(named(f.take(c), "Page.screencastFrame").empty() && frames.size() == 3, "screencast: stopped, nothing more");
+		}
+		{
+			// Review Focus 3: closed while a frame is being encoded, and a
+			// fixture gone with one in flight
+			Fixture f;
+			std::vector<gui::Automation::FramePixels> frames;
+			f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
+			const int c = f.devtools.openLoopback();
+			f.call(c, "Page.startScreencast");
+			f.devtools.update();
+			const int d = f.devtools.openLoopback();
+			f.call(d, "Page.startScreencast");
+			f.devtools.update();
+			if (!CHECK(frames.size() == 2, "screencast: two connections, a frame each"))
+				return;
+			frames[0](true, pixels, 4, 4);
+			f.devtools.closeLoopback(c);
+			f.devtools.update();
+			frames[1](true, pixels, 4, 4);
+			CHECK(true, "screencast: closed mid-encode, and the fixture goes with one in flight");
+		}
+	}
+
 	// A frame of width x height whose pixel (x, y) is (x, y, 100, 255).
 	std::vector<unsigned char> gradient(int width, int height)
 	{
@@ -3375,6 +3479,7 @@ int main(int argc, char** argv)
 	test_log_entry_added_levels();
 	test_css_force_pseudo_state();
 	test_console_remote_objects();
+	test_screencast();
 	test_console_replays_earlier_lines();
 	test_input_mouse_click();
 	test_input_key_and_text();

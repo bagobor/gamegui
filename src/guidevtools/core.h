@@ -118,6 +118,10 @@ namespace gui::devtools
 	/// (domain_runtime.cpp)
 	void objectsClosed(Core& core, Session& session);
 
+	/// Each update: sends the screencast frames encoded since, and asks
+	/// for the next where one is due. (domain_page.cpp)
+	void screencastUpdate(Core& core);
+
 	class Core
 	{
 	public:
@@ -190,6 +194,13 @@ namespace gui::devtools
 		/// The highest node id handed out (nodeId notes each).
 		int highestNodeId() const { return m_highestNodeId; }
 		void noteNodeId(int id);
+
+		/// conn's session; null once it closed.
+		Session* findSession(int conn)
+		{
+			const auto it = m_sessions.find(conn);
+			return it == m_sessions.end() ? nullptr : it->second.get();
+		}
 
 		/// Calls f with each open connection's session, in the order of
 		/// their ids. f must not open or close connections.

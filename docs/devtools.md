@@ -126,7 +126,7 @@ capture waits: the frame already on the screen does not count.
 
 - If you drop a `done` without calling it, the client gets -32000 `the host dropped the frame`.
 - With no capture function set, a screenshot gets -32000 `this host cannot capture frames`.
-- Captured frames never show the highlight or the pick overlay.
+- Screenshots never show the highlight or the pick overlay; screencast frames do.
 
 guitest reads back with each renderer's code in `app/guitest/graphics_*` and hands the pixels over
 in `ApplicationGUI::onFramePixels`.
@@ -163,6 +163,23 @@ Runtime, so the lines logged while the GUI started show too. The Console's clear
 host that gives the library its own `lua_State` keeps that state's own `print`. Lines printed there
 reach no print listener (`Automation::addPrintListener`), so neither the Console nor a test
 client's messages show them.
+
+## Screencast
+
+The frontend's device toolbar and the `chrome://inspect` window ask for a screencast
+(`Page.startScreencast`): DevTools sends the GUI as it draws, highlight and pick overlay included,
+so you can watch what you hover in Elements light up. It needs the frame capture above, and stops
+with no error on a host without one.
+
+- Frames go one at a time. DevTools asks the host for the next one after the frontend
+  acknowledged the last (`Page.screencastFrameAck`) and `System::draw()` reported a changed frame
+  since. A GUI that sits still costs nothing.
+- Frames are PNG, whatever format the frontend asks for: the frontend draws either. A worker thread
+  scales each frame down to `maxWidth` x `maxHeight` and encodes it, so the GUI thread only copies
+  the pixels.
+- `everyNthFrame` skips changed frames; `quality` changes nothing.
+- Headless hosts screencast too (`guitest --headless --renderer software --devtools`), which
+  makes a CI run watchable from a frontend.
 
 ## Security
 

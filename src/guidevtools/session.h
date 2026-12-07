@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <future>
 #include <map>
 #include <memory>
 #include <set>
@@ -118,6 +119,29 @@ namespace gui::devtools
 		/// kMaxObjects: past them a value goes out with no objectId.
 		static constexpr size_t kMaxObjects = 10000;
 		std::map<int, std::string> objectGroupOf;
+
+		// Page.startScreencast (domain_page.cpp)
+
+		/// it asked for frames, and the limits of their size (0: none)
+		bool screencast = false;
+		int screencastMaxWidth = 0;
+		int screencastMaxHeight = 0;
+		int everyNthFrame = 1;
+		/// frames it could have had since the last it got (everyNthFrame)
+		int framesSkipped = 0;
+		uint64_t countedVersion = 0;
+		/// a frame was asked for, is being encoded, or went and is not
+		/// acknowledged yet: no next one until then
+		bool frameInFlight = false;
+		/// it got a frame, and the System::frameVersion of the last
+		bool frameSent = false;
+		uint64_t sentVersion = 0;
+		/// the sessionId of the last frame sent
+		int screencastFrameId = 0;
+		/// the frame being encoded off the main thread, and its metadata;
+		/// a session that goes waits for it
+		std::future<std::string> encoding;
+		json encodingMetadata;
 
 		// Input (domain_input.cpp, and GameGUI.touch in domain_gamegui.cpp)
 

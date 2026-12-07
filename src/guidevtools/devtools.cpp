@@ -195,6 +195,7 @@ void Core::update()
 
 	// what the commands changed
 	m_dom.compareAttributes();
+	screencastUpdate(*this);
 }
 
 void Core::open(int conn)
