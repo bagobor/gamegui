@@ -492,4 +492,20 @@ namespace gui
 		const std::string after = propertyText(p, owner);
 		return after != before || sameValue(value, before);
 	}
+
+	const props::property* findProperty(const props::object_ref& obj, const std::string& name)
+	{
+		const props::property& exact = obj.type().get(name);
+		if (exact)
+			return &exact;
+		const auto sameLetter = [](char a, char b) {
+			return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+		};
+		const props::property* found = nullptr;
+		obj.type().for_each([&found, &name, &sameLetter](const props::property& p) {
+			if (!found && p.name.size() == name.size() && std::equal(p.name.begin(), p.name.end(), name.begin(), sameLetter))
+				found = &p;
+		});
+		return found;
+	}
 }

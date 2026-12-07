@@ -341,6 +341,11 @@ render:drawText(gui:getWindowManager():getFont("default"),
 | `log:err(text)` | error |
 | `log:crit(text)` | critical |
 
+`print(...)` joins its arguments with tabs and writes the line to stdout and to the host's log, at
+the message level, below `log:msg`'s warning. A [DevTools](devtools.md) Console shows it too. An
+application that gives the library its own `lua_State` keeps that state's own `print`: its lines
+reach neither the log nor DevTools.
+
 ### Fonts and images
 
 `gui:getWindowManager()` returns the window manager.

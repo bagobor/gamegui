@@ -36,7 +36,9 @@ public:
 	virtual void beforeGlfwInit() {}
 	/// GLFW window hints, set before the window is created.
 	virtual void windowHints() = 0;
-	/// Sets the API up on the new window. False if it cannot.
+	/// Sets the API up on the new window. False if it cannot. The software
+	/// API also takes no window (null): it then draws into memory only,
+	/// with GLFW never started (guitest --headless).
 	virtual bool init(GLFWwindow* window) = 0;
 
 	virtual gui::RenderDevicePtr createRenderDevice(gui::filesystem_ptr fs) = 0;
@@ -46,9 +48,10 @@ public:
 	/// there is nothing to draw on this time (a minimised window, say).
 	virtual bool beginFrame(int fb_w, int fb_h) = 0;
 
-	/// Ends the frame begun by beginFrame(): shows it if present is true and,
-	/// if pixels is not null, also copies it there as rows of RGBA8, top row
-	/// first. Returns false if the copy failed.
+	/// Ends the frame begun by beginFrame(): shows it if present is true and
+	/// there is a window to show it in, and, if pixels is not null, also
+	/// copies it there as rows of RGBA8, top row first. Returns false if
+	/// the copy failed.
 	virtual bool endFrame(bool present, std::vector<unsigned char>* pixels) = 0;
 
 	/// Size of the last frame, which endFrame() copied.

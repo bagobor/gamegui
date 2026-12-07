@@ -1,0 +1,53 @@
+<?xml version="1.0" ?>
+<!-- selector_test: two panels, Left and Right, each with an OK and a
+     Cancel button (Right's OK disabled), and a hidden label. -->
+<root>
+	<Children>
+		<Panel name="Left" file="base\panel.xml">
+			<Properties>
+				<Area>20 20 200 100</Area>
+			</Properties>
+			<Children>
+				<Button name="Ok" file="base\button.xml">
+					<Properties>
+						<Area>10 10 80 28</Area>
+						<Text>OK</Text>
+					</Properties>
+				</Button>
+				<Button name="Cancel" file="base\button.xml">
+					<Properties>
+						<Area>100 10 80 28</Area>
+						<Text>Cancel</Text>
+					</Properties>
+				</Button>
+			</Children>
+		</Panel>
+		<Panel name="Right" file="base\panel.xml">
+			<Properties>
+				<Area>240 20 200 100</Area>
+			</Properties>
+			<Children>
+				<Button name="Ok" file="base\button.xml">
+					<Properties>
+						<Area>10 10 80 28</Area>
+						<Text>OK</Text>
+						<Enabled>false</Enabled>
+					</Properties>
+				</Button>
+				<Button name="Cancel" file="base\button.xml">
+					<Properties>
+						<Area>100 10 80 28</Area>
+						<Text>Cancel</Text>
+					</Properties>
+				</Button>
+			</Children>
+		</Panel>
+		<Label name="Hint" file="base\label.xml">
+			<Properties>
+				<Area>20 140 200 20</Area>
+				<Text>Save changes</Text>
+				<Visible>false</Visible>
+			</Properties>
+		</Label>
+	</Children>
+</root>

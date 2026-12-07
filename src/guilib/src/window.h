@@ -289,6 +289,12 @@ namespace gui
 		bool getDisableRise() const { return m_disableRise; }
 
 		WindowBase* findChildWindow(const std::string& name);
+		/// The path System::find takes to this window: the names from the
+		/// window at the top (a child of the root window) down to this one,
+		/// joined by dots, as in "Root.Btn". The root window's path is its
+		/// own name. Out of the root window's tree, the path starts at the
+		/// window with no parent.
+		std::string getPath() const;
 		WindowBase const* getParent() const { return m_parent; }
 		void addChildWindow(WindowBase* wnd);
 
@@ -477,6 +483,13 @@ namespace gui
 		const Easing& getTransitionEasing() const;
 		/// True while a change of look is still showing.
 		bool isTransitioning() const { return m_transition.isRunning(); }
+		/// True while the window fades between its enabled and disabled
+		/// looks (see isEnabled). The fade starts in the first frame drawn
+		/// after the change and takes as long as the window's transition.
+		bool isEnabledFading() const { return m_enabledFade.isRunning(); }
+		/// How far the change of look has come: 0 at its start, 1 when the
+		/// new look shows fully.
+		float shownWeight() const { return m_transition.weight(); }
 
 		bool isUnsubscribePending() { if(m_unsubscribePending) {m_unsubscribePending = false; return true;} return false; }
 
@@ -524,13 +537,16 @@ namespace gui
 		void syncVisualState();
 		int shownFrom() const { return m_transition.isRunning() ? m_transition.from() : m_transition.to(); }
 		int shownTo() const { return m_transition.to(); }
-		float shownWeight() const { return m_transition.weight(); }
 		/// Reads "transition" and "easing" from a control's imagery node.
 		void initTransition(xml::node& imagery);
 
 		// a child added or removed changes this window's layout
 		void onChildAdd(node_ptr& node) override;
 		void onChildRemove(node_ptr& node) override;
+		// tell the system's automation, when one is attached
+		void onChildAdded(WindowBase& child, size_t index) final;
+		void onChildRemoved(WindowBase& child) final;
+		void onChildMoved(WindowBase& child, size_t index) final;
 		// put into a disabled window, or taken out of one: a control that
 		// overrides it calls this one too
 		void onParentChange(WindowBase* old_parent) override;

@@ -1,0 +1,39 @@
+<?xml version="1.0" ?>
+<!-- automation_test: a frame window with a button, a label and a nested
+     panel holding an edit box. -->
+<root>
+	<Children>
+		<FrameWindow name="Frame" file="base\framewindow.xml">
+			<Properties>
+				<Area>20 20 400 300</Area>
+				<Title>Tree</Title>
+			</Properties>
+			<Children>
+				<Button name="Button" file="base\button.xml">
+					<Properties>
+						<Area>10 30 100 28</Area>
+						<Text>OK</Text>
+					</Properties>
+				</Button>
+				<Label name="Label" file="base\label.xml">
+					<Properties>
+						<Area>10 70 200 20</Area>
+						<Text>Name</Text>
+					</Properties>
+				</Label>
+				<Panel name="Panel" file="base\panel.xml">
+					<Properties>
+						<Area>10 100 300 120</Area>
+					</Properties>
+					<Children>
+						<Editbox name="Edit" file="base\editbox.xml">
+							<Properties>
+								<Area>10 10 200 24</Area>
+							</Properties>
+						</Editbox>
+					</Children>
+				</Panel>
+			</Children>
+		</FrameWindow>
+	</Children>
+</root>

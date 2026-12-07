@@ -21,6 +21,7 @@ namespace gui
 	class Menu;
 	class WindowManager;
 	class Size;
+	class Automation;
 	class Animator;
 	class StyleEngine;
 
@@ -218,6 +219,9 @@ namespace gui
 		const Cursor& getCursorConst() const { return m_cursor; }
 		void setShowCursor(bool visible);
 		
+		/// Writes message to the host's log, and passes it on to the
+		/// attached automation's log listeners (Automation::addLogListener).
+		/// An empty message is dropped.
 		void logEvent(log::level level, const std::string& message);
 
 		WindowBase* find(const std::string& name);
@@ -226,7 +230,12 @@ namespace gui
 
 		void init();
 
+		/// Moves the GUI's clock on by delta seconds and ticks the windows
+		/// that asked for it. An attached automation in lockstep sets the
+		/// delta itself (Automation::tickDelta) and checks its waits after.
 		void tick(float delta);
+		/// Seconds ticked so far.
+		double getClock() const { return m_clock; }
 		/// Property animation: tracks on registered properties (animator.h).
 		/// tick() steps it while a track runs.
 		Animator& animator() { return *m_animator; }
@@ -250,16 +259,25 @@ namespace gui
 		void setTickClear() { m_tickClear = true; }
 
 		/// Called by a window that is being destroyed, so the system drops
-		/// every non-owning pointer it still holds to that window.
+		/// every non-owning pointer it still holds to that window. The
+		/// attached automation hears of it first.
 		void onWindowDestroyed(WindowBase* wnd);
+
+		/// The automation core its windows report tree changes to; null, the
+		/// default, for none. Automation's constructor attaches it and its
+		/// destructor detaches it. The automation this replaces forgets the
+		/// ids it gave out: it would not hear of their windows' destruction.
+		void attachAutomation(Automation* a);
+		Automation* automation() const { return m_automation; }
 
 		/// Batches the GUI for render(). Returns whether the frame may look
 		/// different from the last one: false when every window drew the
-		/// same quads from its cache, nothing else drew, no texture changed
-		/// and the cursor did not move. An application may then skip
-		/// render() and keep the last image (only where its device keeps
-		/// it: not on a swap chain that discards). Always true while the
-		/// draw cache is off.
+		/// same quads from its cache, nothing else drew, no texture changed,
+		/// the cursor did not move and the automation's highlight did not
+		/// change (Automation::overlayChanged), nor went with an automation
+		/// that detached. An application may then skip render() and keep
+		/// the last image (only where its device keeps it: not on a swap
+		/// chain that discards). Always true while the draw cache is off.
 		bool draw();
 		/// What the last draw() returned.
 		bool lastDrawChanged() const { return m_lastDrawChanged; }
@@ -571,6 +589,20 @@ namespace gui
 #endif
 
 		log&	m_logger;
+		// What scripts reach as the global log: m_logger by way of
+		// logEvent, so the automation hears a script's log:msg too.
+		struct ScriptLog : log
+		{
+			explicit ScriptLog(System& owner) : sys(owner) {}
+			void write(level lv, const std::string& text) override { sys.logEvent(lv, text); }
+			System& sys;
+		};
+		ScriptLog	m_scriptLog{ *this };
+		// A line a script printed: the host's log has it as a message, the
+		// automation's print listeners hear it, its log listeners do not.
+		void logPrint(const std::string& text);
+
+		Automation*	m_automation = nullptr;
 
 		std::vector<WindowBase*>	m_tickedWnd;
 		std::vector<WindowBase*>	m_subscribeTickWnd;
@@ -592,6 +624,8 @@ namespace gui
 		bool						m_drawnCursorVisible = false;
 		point						m_drawnCursorPos;
 		const Image*				m_drawnCursorImage = nullptr;
+		// an automation left while the last frame showed its overlay
+		bool						m_overlayDropped = false;
 
 		std::vector<WindowBase*>	m_dirtyLayouts;
 		std::unordered_set<WindowBase*>	m_dirtyLayoutSet;	// what m_dirtyLayouts holds

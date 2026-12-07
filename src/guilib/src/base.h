@@ -3,8 +3,11 @@
 #include <string>
 #include <iostream>
 #include <sstream>
+#include <cstddef>
 #include <deque>
 #include <algorithm> // std::remove, std::find in TreeNode
+#include <memory>
+#include <vector>
 
 template<typename T, typename U> 
 T lexical_cast(U in)
@@ -67,9 +70,12 @@ public:
 		{
 			node->resetParent();
 
-			m_children.insert(iwhere, node);
+			// insert() first: it invalidates every iterator, begin() included
+			const child_iter at = m_children.insert(iwhere, node);
+			const size_t index = static_cast<size_t>(at - m_children.begin());
 			onChildAdd(node);
 			node->setParent((T*)this);
+			onChildAdded(*node, index);
 		}
 	}
 
@@ -82,7 +88,30 @@ public:
 			m_children.erase(std::remove(m_children.begin(), m_children.end(), node), m_children.end());
 			onChildRemove(node);
 			node->setParent(nullptr);
+			onChildRemoved(*node);
 		}
+	}
+
+	/// Moves child, one of the children, to index among them (the last
+	/// place when index is past it), the others keeping their order, and
+	/// calls onChildMoved when its place changed. Reorders go through
+	/// here. False when child is not a child.
+	bool moveChild(T& child, size_t index)
+	{
+		const child_iter found = std::find_if(m_children.begin(), m_children.end(),
+			[&child](const node_ptr& c) { return c.get() == &child; });
+		if (found == m_children.end())
+			return false;
+		const size_t last = m_children.size() - 1;
+		const size_t to = index < last ? index : last;
+		if (static_cast<size_t>(found - m_children.begin()) == to)
+			return true;
+		// held here: erase() drops the children's reference
+		const node_ptr held = *found;
+		m_children.erase(found);
+		m_children.insert(m_children.begin() + static_cast<std::ptrdiff_t>(to), held);
+		onChildMoved(child, to);
+		return true;
 	}
 
 	child_iter getOrder(node_ptr node)
@@ -195,6 +224,15 @@ protected:
 	virtual void onParentChange(T* /*old_parent*/)	{}
 	virtual void onChildAdd(node_ptr& /*node*/)	{}
 	virtual void onChildRemove(node_ptr& /*node*/) {}
+	/// After add() put child in the children, at index, and made this its
+	/// parent. Not called when add() changed nothing.
+	virtual void onChildAdded(T& /*child*/, size_t /*index*/) {}
+	/// After remove() took child out of the children and cleared its
+	/// parent. Not called when remove() changed nothing, nor for the
+	/// children a destroyed node drops.
+	virtual void onChildRemoved(T& /*child*/) {}
+	/// After moveChild() moved child to index among the children.
+	virtual void onChildMoved(T& /*child*/, size_t /*index*/) {}
 
 protected:
 	std::string m_name;

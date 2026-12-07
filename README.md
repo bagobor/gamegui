@@ -112,6 +112,10 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
   differs by one colour level in a few pixels of soft distance field edges.
 - **Tested:** a headless test checks the script bindings, and a replay script drives every control
   of the sample on all three platforms in CI.
+- **[DevTools](#devtools):** Chrome's DevTools inspects a running GUI: the live window tree, every
+  property of a window (editable), picking and highlighting windows on the screen, and a Luau
+  console. Tests and agents drive the same server through a Python client on the standard library
+  alone, or an MCP server, in lockstep time so that a test gives the same frames on any machine.
 
 ## Renderers
 
@@ -320,6 +324,7 @@ To get a Visual Studio solution, pick the generator:
 | `GAMEGUI_RENDERER_METAL` | `ON` on Apple platforms | Build the Metal render device (`guiplatform_metal`) |
 | `GAMEGUI_RENDERER_VULKAN` | `AUTO` | Build the Vulkan render device (`guiplatform_vulkan`): `ON`, `OFF`, or `AUTO` to build it when CMake finds the Vulkan headers and loader |
 | `GAMEGUI_RENDERER_SOFTWARE` | `ON` | Build the software render device (`guiplatform_software`) |
+| `GAMEGUI_DEVTOOLS` | `ON`, never under Emscripten | Build the [DevTools](docs/devtools.md) server (`guidevtools`) |
 | `GAMEGUI_WARNINGS_AS_ERRORS` | `ON` when gamegui is the top project, else `OFF` | Fail the build on a compiler warning in gamegui's own code |
 | `GAMEGUI_SANITIZERS` | empty | Sanitizers to build every target with (Clang or GCC), such as `address,undefined` |
 
@@ -440,6 +445,10 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 | `--moving-slider` | `--still` without the caret: the slider, its progress bar and its label change every frame |
 | `--every-frame` | Draw and present every frame, even those that would look the same as the last |
 | `--check-formats` | Draw a swatch of every texture format, read the colours back; exit code 1 if one is wrong |
+| `--headless` | No window: the software renderer draws into memory until `--frames`, `--script` or a DevTools client ends the run; needs `--renderer software` |
+| `--pixel-scale <s>` | With `--headless`: pixels per GUI unit (default 1; a window takes the display's) |
+| `--devtools [port]` | Serve [DevTools](#devtools) on 127.0.0.1 (default port 9223, 0 for any free one) and print its address; a client can end the run, as closing the window does |
+| `--devtools-token <t>` | With `--devtools`: clients must name the token in the URL (letters, digits and `-`, `.`, `_`, `~`) |
 
 `bin/data/guitest/controls.script` drives every control of the gallery and checks the result:
 
@@ -489,6 +498,53 @@ gamegui's own code builds with a strict warning set (`gamegui_warnings()` in `CM
 fails the build. To build past one, configure with
 `-DGAMEGUI_WARNINGS_AS_ERRORS=OFF` or `--compile-no-warning-as-error`.
 
+## DevTools
+
+The `guidevtools` server lets Chrome's DevTools inspect a running GUI over the Chrome DevTools
+Protocol, and lets tests and agents drive it from outside. Start the sample with it:
+
+```bash
+build/guitest --devtools
+```
+
+It prints a `devtools://` address; paste it into Chrome's address bar.
+
+![Chrome DevTools: the gallery's window tree in Elements, and the selected button's properties in Styles](docs/images/devtools-elements.png)
+
+Elements shows the gallery's window tree, and Styles lists every property of the selected button.
+Its text was edited there to "Edited".
+
+<table>
+  <tr>
+    <td><img src="docs/images/devtools-highlight.png" alt="The button highlighted in the sample while its row is hovered in Elements" width="340"></td>
+    <td><img src="docs/images/devtools-pick.png" alt="Pick mode: the check box under the pointer highlighted" width="340"></td>
+  </tr>
+  <tr>
+    <td align="center">Hovering a row in Elements highlights its window</td>
+    <td align="center">Pick mode highlights the window under the pointer; a click selects it</td>
+  </tr>
+</table>
+
+![The Console with the Luau context: 1+1 gives 2](docs/images/devtools-console.png)
+
+The Console evaluates Luau in the GUI's script state.
+
+A test starts a headless sample in lockstep time, where the clock moves only in the steps the test
+asks for, and asserts on what the GUI shows:
+
+```python
+from gamegui_devtools import launch   # tools/devtools on sys.path
+
+with launch(["build/guitest", "--headless", "--renderer", "software", "--devtools", "0"]) as app:
+    app.ui.time.lockstep()
+    app.ui.click("path:TestWindow.TestButton")
+    app.ui.expect("path:TestWindow.ButtonStatus").to_have_text("clicked 1 time(s)")
+```
+
+[DevTools](docs/devtools.md) covers turning it on in a host, frame capture, security, lockstep,
+the Python client, screenshot references and the MCP server, and the
+[protocol reference](docs/devtools-protocol.md) lists the `GameGUI` methods.
+
 ## Scripting notes
 
 Luau is close to Lua 5.1 but sandboxed: there is no `loadstring`, `io` or `os.execute`, and the GUI
@@ -507,13 +563,14 @@ to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The b
 | --- | --- |
 | `src/guilib` | The widget library: windows, layout, input, fonts, scripting |
 | `src/guiplatform` | Render devices: OpenGL 3.3 core (`src`), Metal (`metal`), Vulkan (`vulkan`), software (`software`), and the image decoding and quad layout they share (`common`) |
+| `src/guidevtools` | The [DevTools](docs/devtools.md) server: WebSocket transport and the protocol's domains |
 | `app/guitest` | Sample host application (GLFW) with input replay |
 | `app/web` | The library's entry points for a WebAssembly build, which the playground runs |
 | `bin/data` | Skins, fonts, base window templates and the sample layout |
-| `tests` | Headless unit tests |
-| `tools` | `benchmark.py`, which times every renderer a build has; `compare`, the comparison with LVGL and CEGUI ([performance](docs/performance.md)) |
+| `tests` | Headless unit tests; `devtools`, the example tests that drive the sample through DevTools |
+| `tools` | `benchmark.py`, which times every renderer a build has; `compare`, the comparison with LVGL and CEGUI ([performance](docs/performance.md)); `devtools`, the DevTools Python client and MCP server |
 | `web` | The [site](https://bagobor.github.io/gamegui/): home page, playground and the script that builds them (see [the library in the browser](docs/web-playground.md)) |
-| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md), [styles](docs/styles.md), [animation](docs/animation.md), [performance](docs/performance.md) and README images |
+| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md), [styles](docs/styles.md), [animation](docs/animation.md), [DevTools](docs/devtools.md) and its [protocol](docs/devtools-protocol.md), [performance](docs/performance.md) and README images |
 
 ## License
 

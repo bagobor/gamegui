@@ -6,6 +6,7 @@
 #include "utils.h"
 #include "system.h"
 #include "windowmanager.h"
+#include "automation.h"
 
 #include "eventtypes.h"
 
@@ -53,51 +54,36 @@ WindowBase::WindowBase(System& sys, const std::string& name) :
 }
 
 
-struct topmost_ {
-	bool operator()(WindowBase::node_ptr obj)
-	{
-		return obj->getAlwaysOnTop();
-	}
-};
-struct ntopmost_ {
-	bool operator()(WindowBase::node_ptr obj)
-	{
-		return !obj->getAlwaysOnTop();
-	}
-};
-
 void WindowBase::bringToBack(WindowBase* child)
 {
 	if (m_children.size() <= 1 || !child || child->getAlwaysOnTop())
 		return;
-
-	child_iter it = std::find(m_children.begin(), m_children.end(), child->ptr());
-	if (it == m_children.end()) return;
-
-	auto temp = child->ptr();
-	m_children.erase(it);
-	m_children.push_front(temp);
+	moveChild(*child, 0);
 }
 
 void WindowBase::moveToFront(WindowBase* child)
 {
 	if (m_children.size() <= 1 || !child) return;
 
-	child_iter it = std::find(m_children.begin(), m_children.end(), child->ptr());
-	if (it == m_children.end()) return;
-
-	auto temp = child->ptr();
-	m_children.erase(it);
-
-	if (child->getAlwaysOnTop())
+	// in front of every other child, but one not always on top stays
+	// behind those that are: it takes the place of the first of them
+	size_t index = m_children.size() - 1;
+	if (!child->getAlwaysOnTop())
 	{
-		m_children.push_back(temp);
+		size_t place = 0;
+		for (const node_ptr& other : m_children)
+		{
+			if (other.get() == child)
+				continue;
+			if (other->getAlwaysOnTop())
+			{
+				index = place;
+				break;
+			}
+			++place;
+		}
 	}
-	else
-	{
-		child_iter topmost = std::find_if(m_children.begin(), m_children.end(), topmost_());
-		m_children.insert(topmost, temp);
-	}
+	moveChild(*child, index);
 }
 
 
@@ -428,6 +414,24 @@ void WindowBase::onChildRemove(node_ptr& /*node*/)
 	invalidate();
 }
 
+void WindowBase::onChildAdded(WindowBase& child, size_t index)
+{
+	if (Automation* automation = m_system.automation())
+		automation->childAdded(*this, child, index);
+}
+
+void WindowBase::onChildRemoved(WindowBase& child)
+{
+	if (Automation* automation = m_system.automation())
+		automation->childRemoved(*this, child);
+}
+
+void WindowBase::onChildMoved(WindowBase& child, size_t index)
+{
+	if (Automation* automation = m_system.automation())
+		automation->childMoved(*this, child, index);
+}
+
 void WindowBase::setArea(const Rect& rc) 
 { 
 	if (rc != m_area)
@@ -722,6 +726,17 @@ WindowBase* WindowBase::findChildWindow(const std::string& name)
 {
 	window_ptr p = find(name);
 	return p.get();
+}
+
+std::string WindowBase::getPath() const
+{
+	const WindowBase* top = &m_system.getRootWindow();
+	std::string path = getName();
+	if (this == top)
+		return path;
+	for (const WindowBase* a = getParent(); a && a != top; a = a->getParent())
+		path = a->getName() + "." + path;
+	return path;
 }
 
 void WindowBase::addChildWindow(WindowBase* wnd)

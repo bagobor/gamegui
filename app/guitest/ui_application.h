@@ -1,10 +1,15 @@
 #pragma once
 
 #include <guilib/guilib.h>
+#include <guilib/src/automation.h>
 #include <guilib/src/imagesetmanager.h>
+#ifdef GAMEGUI_HAS_DEVTOOLS
+#include <guidevtools/devtools.h>
+#endif
 #include "base_application.h"
 #include <efsw/efsw.hpp>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -22,23 +27,45 @@ class ApplicationGUI : public BaseApplicationGLFW, public efsw::FileWatchListene
 public:
 	/// data_dir holds the GUI data (schemes, imagesets, layouts, scripts).
 	/// scheme names the skin: scheme/<name>.scheme picks the default imageset and font.
-	ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api, bool vsync = true, const std::string& scheme = "default");
+	/// headless and pixelScale: see BaseApplicationGLFW.
+	ApplicationGUI(int w, int h, const char* title, const std::string& data_dir, GraphicsAPI api, bool vsync = true,
+		const std::string& scheme = "default", bool headless = false, float pixelScale = 1.f);
 	~ApplicationGUI();
 
-	/// Runs until the window closes, or for max_frames frames when not zero.
-	void run(size_t max_frames = 0);
+	/// Runs until the window closes, a script ends or a DevTools client
+	/// asks to exit, or for max_frames frames when not zero. False, with
+	/// nothing run, when the DevTools server could not start (the reason
+	/// is printed).
+	bool run(size_t max_frames = 0);
 
 	/// Number of errors the GUI has logged so far.
 	unsigned errorCount() const;
 
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	/// Serves the DevTools while run() runs: it prints the listening line
+	/// on stdout once the server listens.
+	void setDevTools(const gui::DevToolsOptions& options)
+	{
+		m_devtoolsOptions = options;
+		m_devtoolsOn = true;
+	}
+#endif
+	/// Whether a DevTools client asked the sample to exit, and with what
+	/// code.
+	bool exitRequested(int& code) const;
+
 	/// Loads an input script (see bin/data/guitest/controls.script for the
 	/// commands). While one is loaded the sample replays it instead of taking
 	/// input from the window, advances the GUI clock by 1/60 s a frame, and
-	/// run() returns when the script ends.
+	/// run() returns when the script ends. The input goes through the
+	/// system's gui::Automation, its window targets forced (Target::force):
+	/// a click on a hidden or disabled window goes out as a host's would.
 	bool loadInputScript(const std::string& filename);
 
-	/// Number of script lines that failed: unknown commands or windows, and
-	/// 'lua' lines whose chunk raised an error.
+	/// Number of script lines that failed: unknown commands, windows or
+	/// keys (a key code is 10 to 255), input gui::Automation refused (no
+	/// GUI units on the screen yet), and 'lua' lines whose chunk raised an
+	/// error.
 	unsigned scriptFailures() const { return m_scriptFailures; }
 
 	/// Draws a swatch of every texture format over the GUI and checks the
@@ -109,6 +136,7 @@ protected:
 	void applyStill();
 	void moveSlider();
 	void onScreenshot(const std::string& filename, bool ok) override;
+	void onFramePixels(const std::vector<unsigned char>& pixels, int width, int height) override;
 	bool wantsLastFrame() const override { return m_checkFormats; }
 	void onLastFrame(const std::vector<unsigned char>& pixels, int width, int height) override;
 	void createFormatSwatches();
@@ -116,9 +144,12 @@ protected:
 
 	void stepScript();
 	bool runScriptLine(const std::string& line, std::string& error);
-	bool scriptTarget(std::istream& args, gui::point& out, std::string& error);
-	void sendMouseMove(const gui::point& pt);
-	void sendMouseButton(int button, bool down);
+	bool scriptTarget(std::istream& args, gui::Target& out, std::string& error);
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	// Starts the server and prints its listening line; false, with the
+	// reason printed, when it cannot listen.
+	bool startDevTools();
+#endif
 
 	const std::string& getActionName(efsw::Action action);
 	// efsw changed the last parameter of this callback from a string to a
@@ -136,6 +167,19 @@ protected:
 	gui::RenderDevicePtr m_render_device;
 	std::shared_ptr<gui::Renderer> m_render;
 	std::shared_ptr<gui::System> m_system;
+	// the system's one automation: the replay's input and the DevTools'
+	// go through it
+	std::unique_ptr<gui::Automation> m_automation;
+	// Frames the automation asked for (Automation::captureFrame), handed
+	// back with the next frame drawn, which is drawn whether or not it
+	// changed.
+	std::vector<gui::Automation::FramePixels> m_captures;
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	gui::DevToolsOptions m_devtoolsOptions;
+	bool m_devtoolsOn = false;
+	// drives m_automation: the destructor resets it first
+	std::unique_ptr<gui::DevTools> m_devtools;
+#endif
 	std::shared_ptr<gui::platform::log> m_log;
 
 	unsigned int m_framecount;

@@ -84,6 +84,29 @@ jobs:
           ./build/cmake/guitest --renderer metal --layout guitest/shop_demo.xml --script guitest/shop_demo.script
           ./build/cmake/guitest --renderer metal --check-formats
 
+      # The DevTools Python client's own tests, then the example tests,
+      # which drive a headless guitest (software renderer, no display)
+      # through the client. Standard library only: nothing to install.
+      - name: DevTools client tests
+        if: runner.os != 'Windows'
+        run: python3 -m unittest discover -s tools/devtools/tests -v
+
+      - name: DevTools example tests
+        id: example_tests
+        if: runner.os != 'Windows'
+        run: GAMEGUI_GUITEST=./build/cmake/guitest python3 -m unittest discover -s tests/devtools -v
+
+      # A missing screenshot reference is written in the run, and a
+      # differing one leaves .actual.png and .diff.png next to it: take
+      # them from the run's artifacts to review them. Only when the example
+      # tests failed: a failed build leaves nothing to look at.
+      - name: Upload the screenshot references
+        if: failure() && steps.example_tests.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: devtools-references-${{ runner.os }}
+          path: tests/devtools/references/**
+
   # The tests again, built with AddressSanitizer (LeakSanitizer with it) and
   # UndefinedBehaviorSanitizer: a report fails the test that made it. A debug
   # build keeps the asserts; -O1 keeps the two pixel-by-pixel tests short.

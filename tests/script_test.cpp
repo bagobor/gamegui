@@ -10,6 +10,7 @@
 #include "test_support.h"
 
 #include <algorithm>
+#include <chrono>
 #include <clocale>
 #include <cmath>
 #include <cstdio>
@@ -249,6 +250,140 @@ namespace
 				printf("FAIL: gui.cursor.position.x read %g, the cursor is at %g\n", seen, expected);
 				++failures;
 			}
+		}
+		return failures;
+	}
+
+	// ScriptSystem::Evaluate, as the DevTools console runs what is typed:
+	// an expression's value, a statement, an error, a loop that never ends
+	// and the sandbox, which holds for it as for any script.
+	int checkEvaluate(gui::System& system)
+	{
+		int failures = 0;
+		gui::ScriptSystem& scripts = system.getScriptSystem();
+		auto expect = [&](const char* source, bool ok, const char* type, const std::string& text, const char* name) {
+			const gui::EvalResult r = scripts.Evaluate(source, "console");
+			if (r.ok != ok || (ok && (r.type != type || r.text != text)) || (!ok && r.error.empty()))
+			{
+				printf("FAIL: evaluate %s: %s gave ok %d, type %s, text \"%s\", error \"%s\"\n", name, source, r.ok,
+					r.type.c_str(), r.text.c_str(), r.error.c_str());
+				++failures;
+			}
+			return r;
+		};
+		auto expectError = [&](const char* source, const char* part, const char* name, double timeout = 5.0) {
+			const gui::EvalResult r = scripts.Evaluate(source, "console", timeout);
+			if (r.ok || r.error.find(part) == std::string::npos)
+			{
+				printf("FAIL: evaluate %s: %s gave ok %d, error \"%s\", not one with \"%s\"\n", name, source, r.ok,
+					r.error.c_str(), part);
+				++failures;
+			}
+			return r;
+		};
+
+		// evaluate_expression
+		expect("1 + 1", true, "number", "2", "expression");
+		expect("'hi'", true, "string", "hi", "a string");
+		expect("2 > 1", true, "boolean", "true", "a boolean");
+		expect("nil", true, "nil", "nil", "nil");
+		expect("{ 1, 2, x = 3 }", true, "table", "table (3 entries)", "a table");
+		expect("{ 1 }", true, "table", "table (1 entry)", "a table of one");
+		expect("local a = 2 return a * 3", true, "number", "6", "a chunk that returns");
+		expect("1, 2", true, "number", "1", "the first of two values");
+		const gui::EvalResult fn = scripts.Evaluate("string.len", "console");
+		if (!fn.ok || fn.type != "function" || fn.text.compare(0, 10, "function: ") != 0)
+		{
+			printf("FAIL: evaluate a function: ok %d, type %s, text \"%s\"\n", fn.ok, fn.type.c_str(), fn.text.c_str());
+			++failures;
+		}
+		// a table that cannot be told by tostring is still told by its entries
+		expect("setmetatable({ 1 }, { __tostring = function() error('no') end })", true, "table", "table (1 entry)",
+			"a table with a failing __tostring");
+		// a value whose tostring fails is reported as that error
+		expectError("local u = newproxy(true) getmetatable(u).__tostring = function() error('told no') end return u",
+			"told no", "a value whose __tostring fails");
+
+		// evaluate_statement: a statement runs in the scripts' environment
+		expect("x = 5", true, "nil", "nil", "statement");
+		expect("x", true, "number", "5", "the global it set");
+		if (!scripts.ExecuteString("assert(x == 5, 'x is ' .. tostring(x)); EvalFromScript = 'seen'", "evaluate_shared"))
+		{
+			printf("FAIL: evaluate: a script does not see its global: %s\n", scripts.GetLastError().c_str());
+			++failures;
+		}
+		expect("EvalFromScript", true, "string", "seen", "a global a script set");
+
+		// evaluate_error
+		expectError("nil + 1", "attempt to perform arithmetic", "error");
+		expectError("1 +", "console", "a syntax error");
+		expectError("error('raised on purpose')", "raised on purpose", "a raised error");
+
+		// evaluate_runaway: stopped past its time, and the state goes on
+		lua_State* L = scripts.getLuaState();
+		const auto started = std::chrono::steady_clock::now();
+		expectError("while true do end", "took longer than", "runaway", 0.2);
+		const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+		if (took < 0.2 || took > 3.0)
+		{
+			printf("FAIL: evaluate runaway: stopped after %g s, not about 0.2 s\n", took);
+			++failures;
+		}
+		expectError("while true do end", "evaluation took longer than 0.05 s", "the time limit named", 0.05);
+		expectError("local function f() return f() + 1 end return f()", "stack overflow", "a call that recurses for ever", 0.2);
+		expect("1", true, "number", "1", "after a runaway");
+		if (lua_callbacks(L)->interrupt != nullptr)
+		{
+			printf("FAIL: evaluate: the interrupt callback stays set after it\n");
+			++failures;
+		}
+		if (!scripts.ExecuteString("local n = 0 for i = 1, 100000 do n = n + i end assert(n > 0)", "after_runaway"))
+		{
+			printf("FAIL: evaluate: a script after a runaway: %s\n", scripts.GetLastError().c_str());
+			++failures;
+		}
+
+		// evaluate_sandbox_holds
+		expect("getfenv", true, "nil", "nil", "no getfenv");
+		expect("setfenv", true, "nil", "nil", "no setfenv");
+		expectError("string.len = nil", "readonly", "a library is read-only");
+		expectError("rawset(_G, 'print', nil)", "built in", "a built-in cannot be hidden");
+		expect("type(string.len)", true, "string", "function", "the library is as it was");
+
+		// scripts get no clipboard: nothing on the system or an edit box
+		// copies, cuts or pastes, or reads or sets the clipboard
+		const char* const owners[] = { "gui", "gui:find('TestWindow.TestSubWindow.TestSubEditWindow')" };
+		const char* const clipboard[] = { "setClipboardText", "getClipboardText", "clipboard", "copy", "cut", "paste" };
+		for (const char* owner : owners)
+		{
+			for (const char* member : clipboard)
+			{
+				const std::string source = std::string(owner) + "." + member;
+				const gui::EvalResult r = scripts.Evaluate(source, "console");
+				if (!r.ok || r.type != "nil")
+				{
+					printf("FAIL: evaluate: %s gave ok %d, type %s, error \"%s\"\n", source.c_str(), r.ok, r.type.c_str(),
+						r.error.c_str());
+					++failures;
+				}
+			}
+		}
+		return failures;
+	}
+
+	// Evaluate with no state to run in reports it and runs nothing.
+	int checkEvaluateNoState(const gui::filesystem_ptr& fs)
+	{
+		int failures = 0;
+		lua_State* L = luaL_newstate();
+		luaL_openlibs(L);
+		gui::ScriptSystem scripts(fs, L);
+		lua_close(L);
+		const gui::EvalResult r = scripts.Evaluate("1", "console");
+		if (r.ok || r.error.empty())
+		{
+			printf("FAIL: evaluate with the host's state closed: ok %d, error \"%s\"\n", r.ok, r.error.c_str());
+			++failures;
 		}
 		return failures;
 	}
@@ -1867,6 +2002,7 @@ int main(int argc, char** argv)
 		failures += checkAnimation(system, log);
 		failures += checkStyles(system, log);
 		failures += checkSandbox(system);
+		failures += checkEvaluate(system);
 		failures += checkManyBatches(system, renderer, device, window);
 		failures += checkTiledClip(renderer, device);
 		failures += checkEventSubscriptions();
@@ -1886,6 +2022,7 @@ int main(int argc, char** argv)
 	}
 
 	failures += checkHostState(fs);
+	failures += checkEvaluateNoState(fs);
 
 	int checksRan = 0;
 	for (const std::string& m : log.messages)

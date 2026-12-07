@@ -2,6 +2,7 @@
 
 #include "graphics.h"
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -10,15 +11,26 @@
 struct GLFWwindow;
 
 /// A GLFW window drawn with OpenGL, Metal or Vulkan, and a frame loop.
+///
+/// Headless, there is no window and GLFW is never started: the software
+/// API draws into memory, on a framebuffer of w x h units times pixelScale
+/// pixels, and takes no input from a window. Frames then come at 60 a
+/// second, as a display's refresh paces them, or as fast as they are drawn
+/// with vsync off.
 class BaseApplicationGLFW {
 public:
 	/// Exits the program if the window or the graphics API cannot be set up.
-	BaseApplicationGLFW(size_t w, size_t h, const char* title, GraphicsAPI api, bool vsync = true);
+	/// pixelScale counts headless only: with a window, the display decides.
+	BaseApplicationGLFW(size_t w, size_t h, const char* title, GraphicsAPI api, bool vsync = true,
+		bool headless = false, float pixelScale = 1.f);
 	virtual ~BaseApplicationGLFW();
 
-	/// Runs until the window is closed or, when max_frames is not zero,
-	/// until that many frames have been drawn.
+	/// Runs until the window is closed (headless, never), until isFinished()
+	/// or, when max_frames is not zero, until that many frames have been
+	/// drawn.
 	int run(size_t max_frames = 0);
+
+	bool isHeadless() const { return m_headless; }
 
 	/// Window size in screen coordinates: the space the mouse and the GUI use.
 	size_t width() const { return m_width; }
@@ -36,6 +48,11 @@ public:
 	/// Saves the frame being drawn to a PNG file once it is complete, then
 	/// calls onScreenshot(). Call it from update() or render().
 	void requestScreenshot(const std::string& filename);
+	/// Reads the frame being drawn back once it is complete and hands its
+	/// pixels to onFramePixels(). Call it from update() or render().
+	/// The request waits while beginFrame keeps failing (a minimised
+	/// window, for one): no frame is drawn, so none is read back.
+	void requestFramePixels() { m_framePixels = true; }
 
 	/// Saves the last frame run() draws to a PNG file.
 	void setExitScreenshot(const std::string& filename) { m_exitShot = filename; }
@@ -75,13 +92,17 @@ protected:
 	virtual void update() {}
 	/// When true, run() calls update() before Graphics::beginFrame() rather
 	/// than after it, and skips the frame (no beginFrame, render() or
-	/// endFrame(), nothing presented) when frameUnchanged() then says so.
+	/// endFrame(), nothing presented) when frameUnchanged() then says so,
+	/// no frame is asked for and isFinished() is false.
 	virtual bool updateBeforeFrame() const { return false; }
 	virtual bool frameUnchanged() const { return false; }
 	/// The benchmark's warm-up frames are over: counters start again.
 	virtual void benchmarkStarted() {}
 	/// A screenshot requestScreenshot() asked for was written, or not.
 	virtual void onScreenshot(const std::string& /*filename*/, bool /*ok*/) {}
+	/// The frame requestFramePixels() asked for: RGBA pixels, top row
+	/// first, or none if they could not be read.
+	virtual void onFramePixels(const std::vector<unsigned char>& /*pixels*/, int /*width*/, int /*height*/) {}
 	/// When true, run() reads back the last frame and hands its RGBA pixels,
 	/// top row first, to onLastFrame(); empty if they could not be read.
 	virtual bool wantsLastFrame() const { return false; }
@@ -107,12 +128,25 @@ private:
 
 	bool writeScreenshot(const std::string& filename, const std::vector<unsigned char>& pixels);
 
+	// The window system's calls, or what stands for them headless.
+	double now() const;
+	bool shouldClose() const;
+	void readFramebufferSize();
+	// after a frame: input, and headless the wait for the next frame's time
+	void pollEvents(std::chrono::steady_clock::time_point frameStart);
+	// after a frame skipped: wait a little for input or the clock
+	void waitEvents();
+
 	std::unique_ptr<Graphics> m_graphics;
 protected:
-	/// The application reads and sets the system clipboard through it.
+	/// The application reads and sets the system clipboard through it; null
+	/// headless.
 	GLFWwindow* window;
 private:
+	const bool m_headless;
+	const std::chrono::steady_clock::time_point m_started;
 	std::vector<std::string> m_shots;
+	bool m_framePixels = false;
 	std::string m_exitShot;
 	bool m_exitShotSaved = false;
 	bool m_benchmark = false;

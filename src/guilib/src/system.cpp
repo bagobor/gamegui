@@ -7,6 +7,7 @@
 #include "styleengine.h"
 #include "animator.h"
 
+#include "automation.h"
 #include "renderer.h"
 #include "renderhelper.h"
 #include "utils.h"
@@ -75,6 +76,8 @@ System::System(Renderer& render, const std::string& scheme,
 	m_cursor.setImageset(m_windowMgr->loadImageset("Cursors"));
 	logEvent(log::system, "GUI system initialization ended");
 
+	// print goes to the log too (a state of the host's keeps its own print)
+	m_scriptSys.setPrintHandler([this](const std::string& text) { logPrint(text); });
 	// makes the bindings too
 	reset(true);
 }
@@ -99,6 +102,20 @@ System::~System(void)
 	m_dragContainer.reset();
 	m_tooltipWindow.reset();
 	m_menuWindow.reset();
+}
+
+void System::attachAutomation(Automation* a)
+{
+	Automation* old = m_automation;
+	m_automation = a;
+	if (old && old != a)
+	{
+		// its overlay, if the last frame showed one, goes with it: the next
+		// draw() is a change, or a host that keeps the last image keeps it
+		if (old->overlayShown())
+			m_overlayDropped = true;
+		old->detached();
+	}
 }
 
 void System::setMouseHover(WindowBase* wnd, bool on)
@@ -126,6 +143,10 @@ void System::refreshHover()
 void System::onWindowDestroyed(WindowBase* wnd)
 {
 	if (!wnd) return;
+
+	// the automation first, while the system still holds its pointers
+	if (m_automation)
+		m_automation->destroyed(*wnd);
 
 	// No handlers are called here: the window is already half destroyed.
 	if (wnd->getTransformInput()) countInputTransform(false);
@@ -357,6 +378,10 @@ bool System::handle_event(event e)
 	static EventArgs::MouseButtons mouse_button_maping[] = {
 		EventArgs::Left, EventArgs::Middle, EventArgs::Right
 	};
+
+	// pick mode takes the press that picks, and its release
+	if (m_automation && m_automation->handlePickEvent(e))
+		return true;
 
 	int event_type = e.type & event_type_filter;
 	int mouse_event = e.mouse.type & mouse_event_filter;
@@ -1462,8 +1487,19 @@ bool System::isSysKeyPressed(unsigned int key)
 
 void System::logEvent(log::level level, const std::string& message)
 {
-	if (!message.empty())
-		m_logger.write(level, message);
+	if (message.empty())
+		return;
+	m_logger.write(level, message);
+	if (m_automation)
+		m_automation->logged(level, message);
+}
+
+void System::logPrint(const std::string& text)
+{
+	if (!text.empty())
+		m_logger.write(log::message, text);
+	if (m_automation)
+		m_automation->printed(text);
 }
 
 WindowBase* System::find(const std::string& name)
@@ -1581,6 +1617,9 @@ void System::setShowCursor(bool visible) {
 void System::render()
 {	
 	m_render.doRender();
+	// the automation's highlight goes over the GUI, under the cursor
+	if (m_automation)
+		m_automation->drawOverlay(m_render);
 	if(m_cursor.isVisible())
 		getCursor().render();
 }
@@ -1596,6 +1635,7 @@ namespace
 }
 void System::tick(float delta)
 {
+	delta = m_automation ? m_automation->tickDelta(delta) : delta;
 	m_clock += delta;
 	tickTouch(delta);
 	if (m_animator->hasTracks()) m_animator->step(delta);
@@ -1643,6 +1683,10 @@ void System::tick(float delta)
 			hideTooltip(m_containsMouse);
 		}
 	}
+
+	// the automation's waits see the frame as this tick left it
+	if (m_automation)
+		m_automation->afterTick();
 }
 
 void System::subscribeDraw(WindowBase* wnd)
@@ -1707,6 +1751,10 @@ bool System::draw()
 	m_drawnCursorVisible = cursorVisible;
 	m_drawnCursorPos = m_cursor.getPosition();
 	m_drawnCursorImage = m_cursor.getImage();
+	// and so is the automation's highlight, or the last one's that left
+	if ((m_automation && m_automation->overlayChanged()) || m_overlayDropped)
+		changed = true;
+	m_overlayDropped = false;
 
 	m_lastDrawChanged = changed;
 	return changed;

@@ -52,3 +52,10 @@ Release Library
 /build/site*/
 /cmake-build*/
 /out/
+
+# Python bytecode
+__pycache__/
+
+# What a failed DevTools screenshot check leaves next to its reference
+/tests/devtools/references/**/*.actual.png
+/tests/devtools/references/**/*.diff.png

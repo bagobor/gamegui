@@ -1,0 +1,12 @@
+<?xml version="1.0" ?>
+<!-- automation_test, print: a panel; the layout's script (print.lua)
+     prints a line as it loads. -->
+<root>
+	<Children>
+		<Panel name="Printer" file="base\panel.xml">
+			<Properties>
+				<Area>20 20 200 100</Area>
+			</Properties>
+		</Panel>
+	</Children>
+</root>

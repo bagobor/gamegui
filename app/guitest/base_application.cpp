@@ -5,10 +5,13 @@
 
 #include <png.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 namespace
@@ -39,8 +42,10 @@ namespace
 	}
 }
 
-BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title, GraphicsAPI api, bool vsync)
-: window(nullptr), m_width(w), m_height(h), m_fb_width(w), m_fb_height(h) {
+BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title, GraphicsAPI api, bool vsync,
+	bool headless, float pixelScale)
+: window(nullptr), m_headless(headless), m_started(std::chrono::steady_clock::now())
+, m_width(w), m_height(h), m_fb_width(w), m_fb_height(h) {
 	prev_time = time = dt = 0;
 
 	m_graphics = Graphics::create(api);
@@ -49,6 +54,18 @@ BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title, 
 		exit(EXIT_FAILURE);
 	}
 	m_graphics->setVSync(vsync);
+
+	if (m_headless) {
+		// a framebuffer of whole pixels, as a display has, one at least
+		m_fb_width = (size_t)std::max(1L, std::lround((float)w * pixelScale));
+		m_fb_height = (size_t)std::max(1L, std::lround((float)h * pixelScale));
+		if (!m_graphics->init(nullptr)) {
+			fprintf(stderr, "%s cannot draw without a window.\n", Graphics::name(api));
+			exit(EXIT_FAILURE);
+		}
+		return;
+	}
+
 	m_graphics->beforeGlfwInit();
 	initGlfw();
 	m_graphics->windowHints();
@@ -87,7 +104,45 @@ BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title, 
 BaseApplicationGLFW::~BaseApplicationGLFW() {
 	// The API goes before the window it draws on.
 	m_graphics.reset();
-	glfwDestroyWindow(window);
+	if (window)
+		glfwDestroyWindow(window);
+}
+
+double BaseApplicationGLFW::now() const {
+	if (!m_headless)
+		return glfwGetTime();
+	return std::chrono::duration<double>(std::chrono::steady_clock::now() - m_started).count();
+}
+
+bool BaseApplicationGLFW::shouldClose() const {
+	return !m_headless && glfwWindowShouldClose(window);
+}
+
+void BaseApplicationGLFW::readFramebufferSize() {
+	// headless, the size set at the start
+	if (m_headless)
+		return;
+	int fb_w = 0, fb_h = 0;
+	glfwGetFramebufferSize(window, &fb_w, &fb_h);
+	m_fb_width = fb_w;
+	m_fb_height = fb_h;
+}
+
+void BaseApplicationGLFW::pollEvents(std::chrono::steady_clock::time_point frameStart) {
+	if (!m_headless) {
+		glfwPollEvents();
+		return;
+	}
+	// no display: vsync waits for the next frame of a 60 Hz one
+	if (m_graphics->vsync())
+		std::this_thread::sleep_until(frameStart + std::chrono::microseconds(1000000 / 60));
+}
+
+void BaseApplicationGLFW::waitEvents() {
+	if (m_headless)
+		std::this_thread::sleep_for(std::chrono::microseconds(1000000 / 120));
+	else
+		glfwWaitEventsTimeout(1.0 / 120.0);
 }
 
 void BaseApplicationGLFW::onWindowSize(int w, int h) {
@@ -100,7 +155,7 @@ void BaseApplicationGLFW::requestScreenshot(const std::string& filename) {
 }
 
 int BaseApplicationGLFW::run(size_t max_frames) {
-	prev_time = time = glfwGetTime();
+	prev_time = time = now();
 	dt = 0;
 
 	using clock = std::chrono::steady_clock;
@@ -112,7 +167,7 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 
 	size_t frame = 0;
 	std::vector<unsigned char> pixels;
-	while (!glfwWindowShouldClose(window))
+	while (!shouldClose())
 	{
 		const clock::time_point t0 = clock::now();
 		if (timedLast)
@@ -124,23 +179,22 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 		}
 
 		prev_time = time;
-		time = glfwGetTime();
+		time = now();
 		dt = time - prev_time;
 
-		int fb_w = 0, fb_h = 0;
-		glfwGetFramebufferSize(window, &fb_w, &fb_h);
-		m_fb_width = fb_w;
-		m_fb_height = fb_h;
+		readFramebufferSize();
+		const int fb_w = (int)m_fb_width, fb_h = (int)m_fb_height;
 
 		// Nothing changed, at the same size: the window already shows it.
 		const bool early = updateBeforeFrame();
 		if (early) {
 			update();
-			if (frameUnchanged() && m_shots.empty() && !m_refresh && fb_w == m_shown_fb_w && fb_h == m_shown_fb_h) {
+			if (frameUnchanged() && m_shots.empty() && !m_framePixels && !m_refresh
+				&& fb_w == m_shown_fb_w && fb_h == m_shown_fb_h && !isFinished()) {
 				++m_skipped;
 				timedLast = false;
 				// what may change next comes from input or the clock
-				glfwWaitEventsTimeout(1.0 / 120.0);
+				waitEvents();
 				continue;
 			}
 		}
@@ -150,7 +204,7 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 			// nothing shown (minimised, say): the next frame draws
 			m_shown_fb_w = m_shown_fb_h = 0;
 			timedLast = false;
-			glfwPollEvents();
+			pollEvents(t0);
 			continue;
 		}
 		m_shown_fb_w = fb_w;
@@ -167,7 +221,9 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 		const bool last = (max_frames && ++frame >= max_frames) || isFinished();
 		const bool exitShot = last && !m_exitShot.empty();
 		const bool lastFrame = last && wantsLastFrame();
-		const bool capture = !m_shots.empty() || exitShot || lastFrame;
+		const bool framePixels = m_framePixels;
+		m_framePixels = false;
+		const bool capture = !m_shots.empty() || exitShot || lastFrame || framePixels;
 
 		// The last frame is not shown: the program is about to exit.
 		const bool copied = m_graphics->endFrame(!last, capture ? &pixels : nullptr);
@@ -188,10 +244,12 @@ int BaseApplicationGLFW::run(size_t max_frames) {
 			m_exitShotSaved = copied && writeScreenshot(m_exitShot, pixels);
 		if (lastFrame)
 			onLastFrame(copied ? pixels : std::vector<unsigned char>(), m_graphics->frameWidth(), m_graphics->frameHeight());
+		if (framePixels)
+			onFramePixels(copied ? pixels : std::vector<unsigned char>(), m_graphics->frameWidth(), m_graphics->frameHeight());
 
 		if (last)
 			break;
-		glfwPollEvents();
+		pollEvents(t0);
 	}
 
 	if (m_benchmark)
