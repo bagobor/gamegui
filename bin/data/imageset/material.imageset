@@ -116,6 +116,61 @@
 			<Rect texture="field" left="144" top="0" right="216" bottom="72" field="12" x="3" y="3" width="12" height="12" color="1 1 1 1" />
 		</Image>
 
+		<!-- Radio button: an 18 unit circle with a ring 2 thick, "on surface
+		variant" while unchecked and primary when checked, where a primary dot 8
+		across fills its middle. It casts a shadow until it is pressed and gains
+		a round state layer under the cursor, as the check box does. -->
+		<Image id="RadioUnchecked" width="18" height="18" bleed="2 1 2 3">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="18" height="18" shadow="0 0 0 0.3" shadowOffset="0 1" shadowSoftness="1.5" color="0.290 0.290 0.290 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="2" y="2" width="14" height="14" color="1 1 1 1" />
+		</Image>
+		<Image id="RadioUncheckedHovered" width="18" height="18" bleed="7">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="-7" y="-7" width="32" height="32" color="0.110 0.110 0.110 0.08" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="18" height="18" shadow="0 0 0 0.3" shadowOffset="0 1" shadowSoftness="1.5" color="0.110 0.110 0.110 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="2" y="2" width="14" height="14" color="1 1 1 1" />
+		</Image>
+		<Image id="RadioUncheckedPushed" width="18" height="18" bleed="7">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="-7" y="-7" width="32" height="32" color="0.110 0.110 0.110 0.10" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="18" height="18" color="0.110 0.110 0.110 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="2" y="2" width="14" height="14" color="1 1 1 1" />
+		</Image>
+		<Image id="RadioChecked" width="18" height="18" bleed="2 1 2 3">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="18" height="18" shadow="0 0 0 0.3" shadowOffset="0 1" shadowSoftness="1.5" color="0.259 0.455 0.686 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="2" y="2" width="14" height="14" color="1 1 1 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="5" y="5" width="8" height="8" color="0.259 0.455 0.686 1" />
+		</Image>
+		<Image id="RadioCheckedHovered" width="18" height="18" bleed="7">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="-7" y="-7" width="32" height="32" color="0.259 0.455 0.686 0.08" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="18" height="18" shadow="0 0 0 0.3" shadowOffset="0 1" shadowSoftness="1.5" color="0.259 0.455 0.686 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="2" y="2" width="14" height="14" color="1 1 1 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="5" y="5" width="8" height="8" color="0.259 0.455 0.686 1" />
+		</Image>
+		<Image id="RadioCheckedPushed" width="18" height="18" bleed="7">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="-7" y="-7" width="32" height="32" color="0.259 0.455 0.686 0.10" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0" y="0" width="18" height="18" color="0.259 0.455 0.686 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="2" y="2" width="14" height="14" color="1 1 1 1" />
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="5" y="5" width="8" height="8" color="0.259 0.455 0.686 1" />
+		</Image>
+
+		<!-- Tabs (primary tabs): the row has no container of its own; a tab gets a
+		state layer under the cursor (8%) and when pressed (10%), and the selected
+		one an indicator 3 thick in the primary colour along its bottom, with
+		round top corners. The selected tab's text is primary too
+		(selectedTabText in scheme/default.scheme). The page area under the row
+		is an outlined "surface" box with corners of 4. -->
+		<Image id="TabHovered" width="16" height="16">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="0" width="16" height="16" color="0.110 0.110 0.110 0.08" />
+		</Image>
+		<Image id="TabPushed" width="16" height="16">
+			<Rect texture="field" left="0" top="0" right="72" bottom="72" field="12" x="0" y="0" width="16" height="16" color="0.110 0.110 0.110 0.10" />
+		</Image>
+		<Image id="TabIndicator" width="16" height="3">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="2" y="0" width="12" height="6" slice="3" color="0.259 0.455 0.686 1" />
+		</Image>
+		<Image id="TabBody" width="8" height="8">
+			<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12" x="0.5" y="0.5" width="7" height="7" slice="4" outline="0.780 0.780 0.780 1" outlineWidth="1" color="1 1 1 1" />
+		</Image>
+
 		<!-- Button: a filled tonal button, fully round. The circle is sliced down the
 		middle, so it stretches into a pill of any length, and its ends shrink to
 		half the button's height. It stands at elevation level 1 and rises to

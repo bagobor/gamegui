@@ -205,6 +205,9 @@ float Easing::operator()(float p) const
 		return std::floor(p * (float)stepCount) / (float)stepCount;
 	if (type == Shaped)
 		return shapeAt(shape, direction, p);
+	// control points on the diagonal: y is x all the way, and no search
+	if (x1 == y1 && x2 == y2)
+		return p;
 	// x rises with t when x1 and x2 lie in [0, 1]: find the t for p by
 	// halving, which cannot fail on any curve parse() lets through
 	float lo = 0.f, hi = 1.f;
@@ -225,6 +228,8 @@ float Easing::inverse(float v) const
 	// halving finds the time on a curve that only rises; a Bezier is
 	// searched as before, whatever its y values
 	if (type != Bezier && !monotonic())
+		return v;
+	if (type == Bezier && x1 == y1 && x2 == y2)
 		return v;
 	float lo = 0.f, hi = 1.f;
 	for (int i = 0; i < 32; ++i)

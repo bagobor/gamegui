@@ -1,0 +1,21 @@
+<?xml version="1.0" ?>
+<!-- style_test "bad sheet input": three warnings at load, every good rule kept -->
+<Styles>
+	<Style select="Button Label">
+		<Backcolor>1 0 0 1</Backcolor>
+	</Style>
+	<Style select="Button">
+		<NoSuchProp>1</NoSuchProp>
+		<Forecolor>0 0 1 1</Forecolor>
+	</Style>
+	<Style select="Panel">
+		<Backcolor>red</Backcolor>
+	</Style>
+	<Style select="Label">
+		<Backcolor>$undefined</Backcolor>
+	</Style>
+	<Style select=".x">
+		<Backcolour>1 0 0 1</Backcolour>
+		<Forecolor>0 0 1 1</Forecolor>
+	</Style>
+</Styles>

@@ -751,7 +751,143 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 	quad.sdfEdge = m_sdfEdge;
 	quad.sdfSoftness = m_sdfSoftness;
 
+	if (m_transform)
+	{
+		emitTransformedQuad(quad, img.texture, img.isAdditiveBlend);
+		return;
+	}
 	emitQuad(quad, img.texture, img.isAdditiveBlend);
+}
+
+GUI_NOINLINE void Renderer::emitTransformedQuad(QuadInfo& quad, Texture* texture, bool additive)
+{
+	if (transformQuad(quad))
+		emitQuad(quad, texture, additive);
+}
+
+namespace
+{
+	struct Channels { float a, r, g, b; };
+
+	Channels channelsOf(unsigned long argb)
+	{
+		Channels c;
+		c.a = (float)((argb >> 24) & 0xFF);
+		c.r = (float)((argb >> 16) & 0xFF);
+		c.g = (float)((argb >> 8) & 0xFF);
+		c.b = (float)(argb & 0xFF);
+		return c;
+	}
+
+	unsigned long byteOf(float v)
+	{
+		return v <= 0.f ? 0ul : v >= 255.f ? 255ul : (unsigned long)(v + 0.5f);
+	}
+
+	unsigned long argbOf(const Channels& c)
+	{
+		return (byteOf(c.a) << 24) | (byteOf(c.r) << 16) | (byteOf(c.g) << 8) | byteOf(c.b);
+	}
+
+	unsigned long modulated(unsigned long argb, const Color& m)
+	{
+		Channels c = channelsOf(argb);
+		c.a *= m.getAlpha();
+		c.r *= m.getRed();
+		c.g *= m.getGreen();
+		c.b *= m.getBlue();
+		return argbOf(c);
+	}
+
+	Channels mix(const Channels& a, const Channels& b, float t)
+	{
+		Channels c;
+		c.a = a.a + (b.a - a.a) * t;
+		c.r = a.r + (b.r - a.r) * t;
+		c.g = a.g + (b.g - a.g) * t;
+		c.b = a.b + (b.b - a.b) * t;
+		return c;
+	}
+
+	float clamped(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
+}
+
+bool Renderer::transformQuad(QuadInfo& q) const
+{
+	const RenderTransform& t = *m_transform;
+	for (int i = 0; i < 4; ++i)
+	{
+		q.positions[i].x = q.positions[i].x * t.scale.x + t.offset.x;
+		q.positions[i].y = q.positions[i].y * t.scale.y + t.offset.y;
+	}
+
+	const Color& m = t.modulate;
+	if (m.getAlpha() != 1.f || m.getRed() != 1.f || m.getGreen() != 1.f || m.getBlue() != 1.f)
+	{
+		const bool oneColour = q.topLeftCol == q.topRightCol && q.topLeftCol == q.bottomLeftCol && q.topLeftCol == q.bottomRightCol;
+		q.topLeftCol = modulated(q.topLeftCol, m);
+		if (oneColour)
+			q.topRightCol = q.bottomLeftCol = q.bottomRightCol = q.topLeftCol;
+		else
+		{
+			q.topRightCol = modulated(q.topRightCol, m);
+			q.bottomLeftCol = modulated(q.bottomLeftCol, m);
+			q.bottomRightCol = modulated(q.bottomRightCol, m);
+		}
+	}
+
+	// the clip: most quads lie inside it
+	float l = q.positions[0].x, r = l, top = q.positions[0].y, bottom = top;
+	for (int i = 1; i < 4; ++i)
+	{
+		if (q.positions[i].x < l) l = q.positions[i].x;
+		if (q.positions[i].x > r) r = q.positions[i].x;
+		if (q.positions[i].y < top) top = q.positions[i].y;
+		if (q.positions[i].y > bottom) bottom = q.positions[i].y;
+	}
+	const Rect& clip = t.clip;
+	if (l >= clip.m_left && r <= clip.m_right && top >= clip.m_top && bottom <= clip.m_bottom)
+		return true;
+	if (r <= clip.m_left || l >= clip.m_right || bottom <= clip.m_top || top >= clip.m_bottom)
+		return false;
+
+	// A quad with its sides on the axes is cut, its texture rectangle and
+	// its colours in proportion. Any other (a line's) is kept whole.
+	QuadInfo::vec2* p = q.positions;
+	if (p[0].y != p[1].y || p[2].y != p[3].y || p[0].x != p[2].x || p[1].x != p[3].x)
+		return true;
+	const float x0 = p[0].x, x1 = p[1].x, y0 = p[0].y, y1 = p[2].y;
+	const float w = x1 - x0, h = y1 - y0;
+	if (w == 0.f || h == 0.f)
+		return false;
+	const float cx0 = clamped(x0, clip.m_left, clip.m_right), cx1 = clamped(x1, clip.m_left, clip.m_right);
+	const float cy0 = clamped(y0, clip.m_top, clip.m_bottom), cy1 = clamped(y1, clip.m_top, clip.m_bottom);
+	if (cx0 == cx1 || cy0 == cy1)
+		return false;
+	// the shares of the quad the cut sides lie at
+	const float fx0 = (cx0 - x0) / w, fx1 = (cx1 - x0) / w, fy0 = (cy0 - y0) / h, fy1 = (cy1 - y0) / h;
+
+	p[0].x = p[2].x = cx0;
+	p[1].x = p[3].x = cx1;
+	p[0].y = p[1].y = cy0;
+	p[2].y = p[3].y = cy1;
+
+	const Rect tex = q.texPosition;
+	const float tw = tex.m_right - tex.m_left, th = tex.m_bottom - tex.m_top;
+	q.texPosition = Rect(tex.m_left + tw * fx0, tex.m_top + th * fy0, tex.m_left + tw * fx1, tex.m_top + th * fy1);
+
+	if (q.topLeftCol != q.topRightCol || q.topLeftCol != q.bottomLeftCol || q.topLeftCol != q.bottomRightCol)
+	{
+		const Channels tl = channelsOf(q.topLeftCol), tr = channelsOf(q.topRightCol);
+		const Channels bl = channelsOf(q.bottomLeftCol), br = channelsOf(q.bottomRightCol);
+		const Channels topAt0 = mix(tl, tr, fx0), topAt1 = mix(tl, tr, fx1);
+		const Channels bottomAt0 = mix(bl, br, fx0), bottomAt1 = mix(bl, br, fx1);
+		q.topLeftCol = argbOf(mix(topAt0, bottomAt0, fy0));
+		q.topRightCol = argbOf(mix(topAt1, bottomAt1, fy0));
+		q.bottomLeftCol = argbOf(mix(topAt0, bottomAt0, fy1));
+		q.bottomRightCol = argbOf(mix(topAt1, bottomAt1, fy1));
+	}
+	return true;
 }
 
 void Renderer::emitQuad(const QuadInfo& quad, Texture* texture, bool additive)

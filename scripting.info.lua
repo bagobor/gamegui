@@ -78,6 +78,11 @@ type: System
     - loadXml (filename)
     - loadWindow (parent, filename)
     - queryCaptureInput
+    - animationStats() - { tracks, paused, writes, layoutWrites, list = { { window, property, forever }, ... } }
+    - loadStyles(file [, layer]) : bool - layer: "app" when none is given
+    - setVar(name, value) - value: text, as in the XML
+    - explainStyle(window, property) - { origin = "base" | "own" | "styled" | "animated", value, entries = { { source, selector, value, won }, ... } }
+    - resetStyles() - every window with styles
 
 
 type: Cursor
@@ -148,6 +153,12 @@ type: BaseWindow derived from ScriptObjectBase
     - enabled : bool
     - backcolor : color
     - forecolor : color
+    - modulate : color - render-only: multiplies the colours of the window and what is in it
+    - opacity : number - render-only: the alpha of modulate, 0 to 1
+    - translate : Point - render-only: moves the drawing
+    - scale : Point - render-only: scales the drawing about the pivot
+    - pivot : Point - render-only: the point scale leaves in place, as a share of the size
+    - transformInput : bool - the window takes the pointer where it draws
     - tag : number
     - alwaysOnTop : bool
     - draggable : bool
@@ -193,6 +204,24 @@ type: BaseWindow derived from ScriptObjectBase
     -stopTick
     -transformToWndCoord
     -transformToRootCoord
+    -animate{ Property = value, ..., duration, easing, delay, repeats, reverse, repeatDelay, speed, restore, whenHidden, name, onDone } : Animation
+    -stopAnimations
+    -setState(name, on) - name: "User1" to "User4"
+    -hasState(name) : bool
+    -addClass(name)
+    -removeClass(name)
+    -hasClass(name) : bool
+    -setStyle{ Property = value, ..., state = "hovered pressed" }
+    -resetStyles
+
+
+type: Animation - returned by BaseWindow:animate
+---------------------
+###functions:
+    -isRunning : bool
+    -cancel
+    -finish
+    -restore
 
 
 global cast functions: cast a BaseWindow to a specific control type; returns nil if the cast is not possible

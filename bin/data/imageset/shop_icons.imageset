@@ -1,0 +1,79 @@
+<?xml version="1.0" ?>
+<!-- Placeholder icons for the shop prototype (guitest/shop_demo.xml), made by
+     tools/make_shop_icons.py: edit that script, not this file. -->
+<Imageset id="shop_icons">
+  <Textures>
+    <Texture id="0" file="shop_icons.png" />
+  </Textures>
+  <Images>
+    <Image id="Sword" width="64" height="64" >
+      <Rect Texture="0" left="0" top="0" right="64" bottom="64" x="0" y="0" />
+    </Image>
+    <Image id="Shield" width="64" height="64" >
+      <Rect Texture="0" left="64" top="0" right="128" bottom="64" x="0" y="0" />
+    </Image>
+    <Image id="Potion" width="64" height="64" >
+      <Rect Texture="0" left="128" top="0" right="192" bottom="64" x="0" y="0" />
+    </Image>
+    <Image id="Scroll" width="64" height="64" >
+      <Rect Texture="0" left="192" top="0" right="256" bottom="64" x="0" y="0" />
+    </Image>
+    <Image id="Ring" width="64" height="64" >
+      <Rect Texture="0" left="256" top="0" right="320" bottom="64" x="0" y="0" />
+    </Image>
+    <Image id="Helmet" width="64" height="64" >
+      <Rect Texture="0" left="320" top="0" right="384" bottom="64" x="0" y="0" />
+    </Image>
+    <Image id="Bow" width="64" height="64" >
+      <Rect Texture="0" left="384" top="0" right="448" bottom="64" x="0" y="0" />
+    </Image>
+    <Image id="Arrow" width="64" height="64" >
+      <Rect Texture="0" left="448" top="0" right="512" bottom="64" x="0" y="0" />
+    </Image>
+    <Image id="DamagePhysical" width="64" height="64" >
+      <Rect Texture="0" left="0" top="64" right="64" bottom="128" x="0" y="0" />
+    </Image>
+    <Image id="DamageFire" width="64" height="64" >
+      <Rect Texture="0" left="64" top="64" right="128" bottom="128" x="0" y="0" />
+    </Image>
+    <Image id="DamageFrost" width="64" height="64" >
+      <Rect Texture="0" left="128" top="64" right="192" bottom="128" x="0" y="0" />
+    </Image>
+    <Image id="DamageLightning" width="64" height="64" >
+      <Rect Texture="0" left="192" top="64" right="256" bottom="128" x="0" y="0" />
+    </Image>
+    <Image id="DamagePoison" width="64" height="64" >
+      <Rect Texture="0" left="256" top="64" right="320" bottom="128" x="0" y="0" />
+    </Image>
+    <Image id="DamageArcane" width="64" height="64" >
+      <Rect Texture="0" left="320" top="64" right="384" bottom="128" x="0" y="0" />
+    </Image>
+    <Image id="TreeWarrior" width="64" height="64" >
+      <Rect Texture="0" left="384" top="64" right="448" bottom="128" x="0" y="0" />
+    </Image>
+    <Image id="TreeRanger" width="64" height="64" >
+      <Rect Texture="0" left="448" top="64" right="512" bottom="128" x="0" y="0" />
+    </Image>
+    <Image id="TreeMage" width="64" height="64" >
+      <Rect Texture="0" left="0" top="128" right="64" bottom="192" x="0" y="0" />
+    </Image>
+    <Image id="TreeRogue" width="64" height="64" >
+      <Rect Texture="0" left="64" top="128" right="128" bottom="192" x="0" y="0" />
+    </Image>
+    <Image id="TreeCleric" width="64" height="64" >
+      <Rect Texture="0" left="128" top="128" right="192" bottom="192" x="0" y="0" />
+    </Image>
+    <Image id="CoinGold" width="64" height="64" >
+      <Rect Texture="0" left="192" top="128" right="256" bottom="192" x="0" y="0" />
+    </Image>
+    <Image id="CoinSilver" width="64" height="64" >
+      <Rect Texture="0" left="256" top="128" right="320" bottom="192" x="0" y="0" />
+    </Image>
+    <Image id="CoinCopper" width="64" height="64" >
+      <Rect Texture="0" left="320" top="128" right="384" bottom="192" x="0" y="0" />
+    </Image>
+    <Image id="Slot" width="64" height="64" >
+      <Rect Texture="0" left="384" top="128" right="448" bottom="192" x="0" y="0" />
+    </Image>
+  </Images>
+</Imageset>
