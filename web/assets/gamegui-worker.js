@@ -47,10 +47,21 @@ async function start(engine) {
 		setKeys: c("gg_set_keys", null, ["number"]),
 		paste: c("gg_paste", null, ["string"]),
 		takeClipboard: c("gg_take_clipboard", "string", []),
+		textInput: c("gg_text_input", "string", []),
+		textEdit: c("gg_text_edit", null, ["number", "number", "string", "number", "number", "number"]),
+		textSelect: c("gg_text_select", null, ["number", "number", "number"]),
+		textReveal: c("gg_text_reveal", "number", ["number"]),
 	};
 	// Command and Option on Apple systems, Control elsewhere
 	api.setKeys(/Mac|iPhone|iPad/.test(self.navigator && self.navigator.platform || "") ? 1 : 0);
 	self.postMessage({ op: "ready" });
+}
+
+/// Posts the text input state when it changed.
+function textInput() {
+	const json = api.textInput();
+	if (json)
+		self.postMessage({ op: "text", json });
 }
 
 /// Hands text the GUI copied to the page, which owns the clipboard.
@@ -70,6 +81,7 @@ function frame(m) {
 	const size = width * height * 4;
 	if (!size) {
 		self.postMessage({ op: "frame", width: 0, height: 0, ms });
+		textInput();
 		return;
 	}
 	// The page hands the last frame's buffer back, so a frame costs a copy
@@ -79,6 +91,7 @@ function frame(m) {
 		: new Uint8ClampedArray(size);
 	out.set(module.HEAPU8.subarray(pixels, pixels + size));
 	self.postMessage({ op: "frame", width, height, ms, pixels: out.buffer }, [out.buffer]);
+	textInput();
 }
 
 function handle(m) {
@@ -145,6 +158,11 @@ function handle(m) {
 	case "paste": api.paste(m.text); break;
 	case "char": api.char(m.code); break;
 	case "blur": api.blur(); break;
+	case "textEdit": api.textEdit(m.start, m.end, m.text, m.anchor, m.caret, m.seq); break;
+	case "textSelect": api.textSelect(m.anchor, m.caret, m.seq); break;
+	case "textReveal":
+		self.postMessage({ op: "reply", id: m.id, rest: api.textReveal(m.bottom) });
+		break;
 	}
 }
 

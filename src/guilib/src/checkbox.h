@@ -20,7 +20,7 @@ namespace gui
 		void render(const Rect& finalRect, const Rect& finalClip) override;
 
 		bool isChecked() const { return m_checked; }
-		void setChecked(bool check);
+		virtual void setChecked(bool check);
 
 		bool onMouseEnter() override;
 		bool onMouseLeave() override;
@@ -37,6 +37,11 @@ namespace gui
 		Size getPreferredSize() override;
 
 	protected:
+		/// A click or Space/Return: a check box toggles and raises
+		/// On_StateChanged. A radio button checks itself instead.
+		virtual void activate();
+		/// Raises On_StateChanged and sends StateChangedEvent.
+		void notifyStateChanged();
 		/// checked (1), hovered (2), held down with the cursor on it (4)
 		int visualState() override;
 		/// Width of a box image drawn `height` tall, its shape kept.
@@ -51,12 +56,10 @@ namespace gui
 		bool m_hovered;
 		bool m_pushed;
 
-	private:
 		/// Sets Checked, Hovered and Pressed to what visualState() shows.
 		/// Called wherever one of the three can change.
 		void syncStateBits();
 
-	protected:
 
 		ImagesetPtr m_imgset;
 		const Image* m_imgUnchecked;

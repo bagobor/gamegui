@@ -1,0 +1,8 @@
+<?xml version="1.0" ?>
+<!-- style_test: the sheet bin/data/scheme/styletest.scheme loads into the
+     scheme layer. $accent comes from the scheme's <Vars>. -->
+<Styles>
+	<Style select="Button">
+		<Backcolor>$accent</Backcolor>
+	</Style>
+</Styles>

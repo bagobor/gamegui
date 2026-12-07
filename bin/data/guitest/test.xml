@@ -197,6 +197,15 @@
 						<On_Clicked>Gallery.toggleMore()</On_Clicked>
 					</Events>
 				</Button>
+				<Button name="TabsButton" file="base\button.xml">
+					<Properties>
+						<Area>174 392 140 28</Area>
+						<Text>Tabs and radios</Text>
+					</Properties>
+					<Events>
+						<On_Clicked>Gallery.toggleTabs()</On_Clicked>
+					</Events>
+				</Button>
 			</Children>
 		</FrameWindow>
 
@@ -493,6 +502,92 @@
 						<Text>Context menu: nothing chosen</Text>
 					</Properties>
 				</Label>
+			</Children>
+		</WindowBase>
+
+		<!-- Animation: each button starts one animation on the sample panel
+		     (Gallery.onPop and the others in test.lua). Nothing moves before
+		     a click. See docs/animation.md. -->
+		<WindowBase name="Animation">
+			<Properties>
+				<Area>344 486 440 30</Area>
+			</Properties>
+			<Children>
+				<Label name="Title" file="base\label.xml">
+					<Properties>
+						<Area>0 6 64 18</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>Animation</Text>
+					</Properties>
+				</Label>
+				<Button name="Pop" file="base\button.xml">
+					<Properties><Area>66 1 50 28</Area><Text>Pop</Text></Properties>
+					<Events><On_Clicked>Gallery.onPop()</On_Clicked></Events>
+				</Button>
+				<Button name="Fade" file="base\button.xml">
+					<Properties><Area>118 1 50 28</Area><Text>Fade</Text></Properties>
+					<Events><On_Clicked>Gallery.onFade()</On_Clicked></Events>
+				</Button>
+				<Button name="Slide" file="base\button.xml">
+					<Properties><Area>170 1 50 28</Area><Text>Slide</Text></Properties>
+					<Events><On_Clicked>Gallery.onSlide()</On_Clicked></Events>
+				</Button>
+				<Button name="Colour" file="base\button.xml">
+					<Properties><Area>222 1 58 28</Area><Text>Colour</Text></Properties>
+					<Events><On_Clicked>Gallery.onColour()</On_Clicked></Events>
+				</Button>
+				<Panel name="Sample" file="base\panel.xml">
+					<Properties>
+						<Area>288 1 40 28</Area>
+					</Properties>
+				</Panel>
+				<Label name="Status" file="base\label.xml">
+					<Properties>
+						<Area>360 6 80 18</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 0.9 0.5 1</Forecolor>
+						<Text></Text>
+					</Properties>
+				</Label>
+			</Children>
+		</WindowBase>
+
+		<!-- Styles: guitest/styles/gallery.styles (loaded by Gallery.onLoad)
+		     colours the three buttons by their classes, for hover and press
+		     too, and fades between the colours. The third has a local glow
+		     while the cursor is over it; Theme swaps the $accent variable the
+		     first one uses. See docs/styles.md. -->
+		<WindowBase name="Styles">
+			<Properties>
+				<Area>790 486 224 30</Area>
+			</Properties>
+			<Children>
+				<Label name="Title" file="base\label.xml">
+					<Properties>
+						<Area>0 6 42 18</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Forecolor>1 1 1 1</Forecolor>
+						<Text>Styles</Text>
+					</Properties>
+				</Label>
+				<Button name="Go" class="chip primary" file="base\button.xml">
+					<Properties><Area>42 1 42 28</Area><Text>Go</Text></Properties>
+				</Button>
+				<Button name="Stop" class="chip danger" file="base\button.xml">
+					<Properties><Area>86 1 42 28</Area><Text>Stop</Text></Properties>
+				</Button>
+				<Button name="Glow" class="chip" file="base\button.xml">
+					<Properties><Area>130 1 42 28</Area><Text>Glow</Text></Properties>
+					<Style state="hovered">
+						<TextGlowColor>1 0.75 0.25 1</TextGlowColor>
+						<TextGlowSize>6</TextGlowSize>
+					</Style>
+				</Button>
+				<Button name="Theme" file="base\button.xml">
+					<Properties><Area>174 1 50 28</Area><Text>Theme</Text></Properties>
+					<Events><On_Clicked>Gallery.onTheme()</On_Clicked></Events>
+				</Button>
 			</Children>
 		</WindowBase>
 
@@ -850,6 +945,138 @@
 
 		<!-- Text entry and the looks of states: opened by the button in the
 		     first window -->
+		<!-- Tabs and radio buttons -->
+		<FrameWindow name="TabsWindow" file="guitest\testfr.xml" >
+			<Properties>
+				<Area>360 140 360 272</Area>
+				<Title>Tabs and radio buttons</Title>
+				<Visible>false</Visible>
+			</Properties>
+			<Children>
+				<TabContainer name="Tabs" file="base\tabcontainer.xml">
+					<Properties>
+						<Area>12 40 336 190</Area>
+						<TabTitle page="Audio">Sound</TabTitle>
+						<TabDisabled page="Network" />
+					</Properties>
+					<Events>
+						<On_TabChanged>Gallery.onTab()</On_TabChanged>
+					</Events>
+					<Children>
+						<Panel name="General" file="base\tabpage.xml">
+							<Children>
+								<Label name="DifficultyLabel" file="base\label.xml">
+									<Properties>
+										<Area>12 10 200 16</Area>
+										<Formatting>LeftAligned</Formatting>
+										<Text>Difficulty</Text>
+									</Properties>
+								</Label>
+								<RadioButton name="Easy" file="base\radiobutton.xml">
+									<Properties>
+										<Area>12 34 140 18</Area>
+										<Group>difficulty</Group>
+										<Text>Easy</Text>
+									</Properties>
+									<Events>
+										<On_StateChanged>Gallery.onRadio()</On_StateChanged>
+									</Events>
+								</RadioButton>
+								<RadioButton name="Normal" file="base\radiobutton.xml">
+									<Properties>
+										<Area>12 58 140 18</Area>
+										<Group>difficulty</Group>
+										<Checked>true</Checked>
+										<Text>Normal</Text>
+									</Properties>
+									<Events>
+										<On_StateChanged>Gallery.onRadio()</On_StateChanged>
+									</Events>
+								</RadioButton>
+								<RadioButton name="Hard" file="base\radiobutton.xml">
+									<Properties>
+										<Area>12 82 140 18</Area>
+										<Group>difficulty</Group>
+										<Text>Hard</Text>
+									</Properties>
+									<Events>
+										<On_StateChanged>Gallery.onRadio()</On_StateChanged>
+									</Events>
+								</RadioButton>
+							</Children>
+						</Panel>
+						<Panel name="Audio" file="base\tabpage.xml">
+							<Children>
+								<Label name="OutputLabel" file="base\label.xml">
+									<Properties>
+										<Area>12 10 200 16</Area>
+										<Formatting>LeftAligned</Formatting>
+										<Text>Output</Text>
+									</Properties>
+								</Label>
+								<RadioButton name="Speakers" file="base\radiobutton.xml">
+									<Properties>
+										<Area>12 34 140 18</Area>
+										<Group>output</Group>
+										<Checked>true</Checked>
+										<Text>Speakers</Text>
+									</Properties>
+									<Events>
+										<On_StateChanged>Gallery.onRadio()</On_StateChanged>
+									</Events>
+								</RadioButton>
+								<RadioButton name="Headphones" file="base\radiobutton.xml">
+									<Properties>
+										<Area>12 58 140 18</Area>
+										<Group>output</Group>
+										<Text>Headphones</Text>
+									</Properties>
+									<Events>
+										<On_StateChanged>Gallery.onRadio()</On_StateChanged>
+									</Events>
+								</RadioButton>
+								<Checkbox name="Mute" file="base\checkbox.xml">
+									<Properties>
+										<Area>12 92 140 18</Area>
+										<Text>Mute</Text>
+									</Properties>
+								</Checkbox>
+							</Children>
+						</Panel>
+						<Panel name="Video" file="base\tabpage.xml">
+							<Children>
+								<Label name="VideoLabel" file="base\label.xml">
+									<Properties>
+										<Area>12 10 300 16</Area>
+										<Formatting>LeftAligned</Formatting>
+										<Text>A third page, with nothing on it</Text>
+									</Properties>
+								</Label>
+							</Children>
+						</Panel>
+						<Panel name="Network" file="base\tabpage.xml">
+							<Children>
+								<Label name="NetworkLabel" file="base\label.xml">
+									<Properties>
+										<Area>12 10 300 16</Area>
+										<Formatting>LeftAligned</Formatting>
+										<Text>A disabled tab: nobody gets here</Text>
+									</Properties>
+								</Label>
+							</Children>
+						</Panel>
+					</Children>
+				</TabContainer>
+				<Label name="TabStatus" file="base\label.xml">
+					<Properties>
+						<Area>12 240 336 16</Area>
+						<Formatting>LeftAligned</Formatting>
+						<Text>tab: General, difficulty: Normal</Text>
+					</Properties>
+				</Label>
+			</Children>
+		</FrameWindow>
+
 		<FrameWindow name="TestWindow5" file="guitest\testfr.xml" >
 			<Properties>
 				<Area>300 150 424 400</Area>

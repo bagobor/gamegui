@@ -178,10 +178,15 @@ namespace gui
 
 	BoundProp PropertyTable::bind(PropId id, WindowBase& wnd) const
 	{
+		if (id >= m_entries.size()) return BoundProp();
+		return bind(id, windowProperties(wnd));
+	}
+
+	BoundProp PropertyTable::bind(PropId id, const props::object_ref& whole) const
+	{
 		BoundProp out;
-		if (id >= m_entries.size()) return out;
+		if (id >= m_entries.size() || !whole) return out;
 		const PropertyEntry& e = m_entries[id];
-		const props::object_ref whole = windowProperties(wnd);
 		// once here, so that no get or set walks the base chain again
 		const void* asOwner = props::aux::upcast(whole.record(), e.prop->owner_type, whole.data());
 		if (!asOwner) return out;

@@ -1,0 +1,34 @@
+# Drives the 10 000-good shop (guitest/shop_demo.xml):
+#   guitest --layout guitest/shop_demo.xml --script guitest/shop_demo.script
+# Rows are 84 units tall under a 3-unit border.
+frames 5
+lua assert(Shop.list.itemCount == 10000, "10 000 goods")
+lua assert(Shop.list.shownCount <= 6, "row windows for the rows in sight only")
+
+# a click on the second row, away from its Buy button
+click Shop.Pane.Goods 30 100
+lua assert(Shop.list.selectedIndex == 1, "a click selects the good under it")
+lua assert(to_label(gui:find("Shop.Status")).text:find("picked: Shield #2 for ", 1, true), "a click picks it too")
+key DOWN
+key RETURN
+lua assert(to_label(gui:find("Shop.Status")).text:find("picked: Potion #3 for ", 1, true), "Return picks the selected good")
+
+# to the end and back into the middle
+key END
+lua assert(Shop.list.selectedIndex == 9999, "End selects the last good")
+lua assert(Shop.list.firstShown >= 9994, "the end of the list is in sight")
+lua Shop.list.selectedIndex = 5000
+key UP
+key UP
+lua assert(Shop.list.selectedIndex == 4998, "Up moves the selection")
+lua assert(to_label(Shop.list:getItemWindow(4998):find("Name")).text == "Bow #4999", "the row in sight shows its good")
+lua assert(Shop.list.shownCount <= 6, "still only the rows in sight")
+# 12345 copper is 1 gold, 23 silver and 45 copper
+lua local g, s, c = Shop.coins(12345) assert(g == 1 and s == 23 and c == 45, "coins split")
+lua local row = Shop.list:getItemWindow(4998) assert(to_imagebox(row:find("Icon")).image == "Bow", "the row shows the good's icon")
+lua local good = Shop.goods[4999] assert(to_imagebox(Shop.list:getItemWindow(4998):find("TreeIcon")).image == "Tree" .. good.tree, "and its skill tree")
+
+# the first legendary good: its price reaches the gold coin
+lua for i, good in ipairs(Shop.goods) do if good.rarity.name == "Legendary" then Shop.list.selectedIndex = i - 1 break end end
+lua local row = Shop.list:getItemWindow(Shop.list.selectedIndex) assert(row:find("Price.GoldIcon").visible, "a legendary price shows gold")
+frames 5

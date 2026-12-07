@@ -1,0 +1,13 @@
+<?xml version="1.0" ?>
+<!-- style_test's scheme: the default skin, a variable and a style sheet. -->
+<Scheme Name="styletest">
+	<DefaultImageset file="material" />
+	<DefaultFont file="default.font" />
+	<Colors>
+		<Color name="text" value="0.110 0.110 0.110 1" />
+	</Colors>
+	<Vars>
+		<Var name="accent" value="0 0.5 1 1" />
+	</Vars>
+	<Styles file="guitest/styles/test.styles" />
+</Scheme>

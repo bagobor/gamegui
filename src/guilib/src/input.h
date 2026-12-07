@@ -273,6 +273,17 @@ public:
 	float delta;
 };
 
+/// On_AnimationEnd: a track on the window has gone.
+class  AnimationEventArgs : public EventArgs
+{
+public:
+	AnimationEventArgs() : finished(false) {}
+	virtual ~AnimationEventArgs() {}
+
+	std::string animation;	///< the name the track's options gave it
+	bool finished;			///< false when it was cancelled, restored or replaced
+};
+
 class  BinderEventArgs : public EventArgs
 {
 public:

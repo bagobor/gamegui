@@ -14,17 +14,22 @@
 #include "editbox.h"
 #include "button.h"
 #include "checkbox.h"
+#include "radiobutton.h"
+#include "tabcontainer.h"
 #include "framewindow.h"
 #include "progress.h"
 #include "slider.h"
 #include "scrollpane.h"
 #include "list.h"
+#include "virtuallist.h"
 #include "combobox.h"
 #include "markuptext.h"
 #include "propertylist.h"
 
 #include "utils.h"
 #include "scriptbinding.h"
+#include "scriptanimation.h"
+#include "styleengine.h"
 
 #include <LuaBridge/Vector.h>
 
@@ -304,6 +309,20 @@ void System::makeLuaBinding(void)
 				out["total"] = (double)stats.total();
 				return out;
 			})
+			// { tracks, paused, writes, layoutWrites, list = { { window, property, forever }, ... } }
+			.addFunction("animationStats", +[](System* self, lua_State* L) { return script::animationStats(*self, L); })
+			.addFunction("resetStyles", +[](System* self) { self->styles().resetAll(); })
+			// loads a <Styles> file into a layer ("app" when none is given); false when it does not load
+			.addFunction("loadStyles", +[](System* self, const std::string& file, const luabridge::LuaRef& layer) {
+				std::shared_ptr<StyleSheet> sheet = StyleSheet::load(*self, file);
+				if (!sheet) return false;
+				self->styles().loadSheet(sheet, layer.isString() ? layer.unsafe_cast<std::string>() : std::string("app"));
+				return true;
+			})
+			.addFunction("setVar", +[](System* self, const std::string& name, const std::string& value) { self->styles().setVar(name, value); })
+			.addFunction("explainStyle", +[](System*, WindowBase* wnd, const std::string& property, lua_State* L) {
+				return wnd ? script::explainStyle(*wnd, property, L) : luabridge::LuaRef(L);
+			})
 			.addFunction("startDrag", &System::startDrag)
 			.addFunction("stopDrag", &System::stopDrag)
 			.addFunction("freezeDrag", &System::freezeDrag)
@@ -432,6 +451,13 @@ void System::makeLuaBinding(void)
 		.beginClass<ScriptObjectBase>("ScriptObject")
 			.addFunction("scriptState", &ScriptObjectBase::getScriptRepl)
 		.endClass()
+		// what wnd:animate returns
+		.beginClass<script::Animation>("Animation")
+			.addFunction("isRunning", &script::Animation::isRunning)
+			.addFunction("cancel", &script::Animation::cancel)
+			.addFunction("finish", &script::Animation::finish)
+			.addFunction("restore", &script::Animation::restore)
+		.endClass()
 		.deriveClass<WindowBase, ScriptObjectBase>("BaseWindow")
 			// Anything that is not a bound member is a script-defined field of the window.
 			.addIndexMetaMethod(+[](WindowBase& self, const luabridge::LuaRef& key, lua_State* L) {
@@ -447,6 +473,13 @@ void System::makeLuaBinding(void)
 			.addProperty("visible", &WindowBase::getVisible, &WindowBase::setVisible)
 			.addProperty("enabled", &WindowBase::getEnabled, &WindowBase::setEnabled)
 			.addProperty("backcolor", &WindowBase::getBackColor, &WindowBase::setBackColor)
+			// the render-only properties: see docs/animation.md
+			.addProperty("modulate", &WindowBase::getModulate, &WindowBase::setModulate)
+			.addProperty("opacity", &WindowBase::getOpacity, &WindowBase::setOpacity)
+			.addProperty("translate", &WindowBase::getTranslate, &WindowBase::setTranslate)
+			.addProperty("scale", &WindowBase::getScale, &WindowBase::setScale)
+			.addProperty("pivot", &WindowBase::getPivot, &WindowBase::setPivot)
+			.addProperty("transformInput", &WindowBase::getTransformInput, &WindowBase::setTransformInput)
 			.addProperty("forecolor", &WindowBase::getForeColor, &WindowBase::setForeColor)
 			.addProperty("textOutlineColor", &WindowBase::getTextOutlineColor, &WindowBase::setTextOutlineColor)
 			.addProperty("textOutlineWidth", &WindowBase::getTextOutlineWidth, &WindowBase::setTextOutlineWidth)
@@ -537,10 +570,21 @@ void System::makeLuaBinding(void)
 			.addFunction("isTransitioning", &WindowBase::isTransitioning)
 			.addFunction("transformToWndCoord", &WindowBase::transformToWndCoord)
 			.addFunction("transformToRootCoord", &WindowBase::transformToRootCoord)
+			.addFunction("animate", +[](WindowBase* self, const luabridge::LuaRef& spec) { return script::animate(*self, spec); })
+			.addFunction("stopAnimations", +[](WindowBase* self) { self->getSystem().animator().cancelAll(*self); })
+			.addFunction("setState", +[](WindowBase* self, const std::string& name, bool on) { script::setState(*self, name, on); })
+			.addFunction("hasState", +[](WindowBase* self, const std::string& name) { return script::hasState(*self, name); })
+			.addFunction("addClass", +[](WindowBase* self, const std::string& name) { self->addClass(name); })
+			.addFunction("removeClass", +[](WindowBase* self, const std::string& name) { self->removeClass(name); })
+			.addFunction("hasClass", +[](WindowBase* self, const std::string& name) { return self->hasClass(name); })
+			.addFunction("setStyle", +[](WindowBase* self, const luabridge::LuaRef& spec) { script::setStyle(*self, spec); })
+			.addFunction("resetStyles", +[](WindowBase* self) { self->getSystem().styles().resetStyles(*self); })
 		.endClass()
 		.addFunction("to_label", &window_caster<Label>::apply)
 		.addFunction("to_imagebox", &window_caster<ImageBox>::apply)
 		.addFunction("to_checkbox", &window_caster<Checkbox>::apply)
+		.addFunction("to_radiobutton", &window_caster<RadioButton>::apply)
+		.addFunction("to_tabcontainer", &window_caster<TabContainer>::apply)
 		.addFunction("to_editbox", &window_caster<Editbox>::apply)
 		.addFunction("to_button", &window_caster<Button>::apply)
 		.addFunction("to_imagebutton", &window_caster<ImageButton>::apply)
@@ -553,6 +597,7 @@ void System::makeLuaBinding(void)
 		.addFunction("to_scrollpane", &window_caster<ScrollPane>::apply)
 		.addFunction("to_list", &window_caster<BaseList>::apply)
 		.addFunction("to_listbox", &window_caster<ListBox>::apply)
+		.addFunction("to_virtuallist", &window_caster<VirtualList>::apply)
 		.addFunction("to_combobox", &window_caster<Combobox>::apply)
 		.addFunction("to_propertylist", &window_caster<PropertyList>::apply)
 		.addFunction("to_markup", &window_caster<MarkupBase>::apply)
@@ -658,6 +703,10 @@ void System::makeLuaBinding(void)
 			.addFunction("isChecked", &Checkbox::isChecked)
 			.addFunction("setChecked", &Checkbox::setChecked)
 		.endClass()
+		.deriveClass<RadioButton, Checkbox>("RadioButton")
+			.addProperty("group", &RadioButton::getGroup, &RadioButton::setGroup)
+			.addFunction("checkedInGroup", &RadioButton::checkedInGroup)
+		.endClass()
 		.deriveClass<Progress, Label>("Progress")
 			.addProperty("progress", &Progress::getProgress, &Progress::setProgress)
 			.addFunction("getProgress", &Progress::getProgress)
@@ -693,6 +742,17 @@ void System::makeLuaBinding(void)
 		.endClass()
 		.deriveClass<ScrollBar, Slider>("ScrollBar")
 		.endClass()
+		.deriveClass<TabContainer, Panel>("TabContainer")
+			.addProperty("selected", &TabContainer::getSelected, &TabContainer::setSelected)
+			.addProperty("tabCount", &TabContainer::getTabCount)
+			.addProperty("selectedPage", &TabContainer::getSelectedPage)
+			.addFunction("getPage", &TabContainer::getPage)
+			.addFunction("selectPage", &TabContainer::selectPage)
+			.addFunction("getTabTitle", &TabContainer::getTabTitle)
+			.addFunction("setTabTitle", &TabContainer::setTabTitle)
+			.addFunction("isTabDisabled", &TabContainer::isTabDisabled)
+			.addFunction("setTabDisabled", &TabContainer::setTabDisabled)
+		.endClass()
 		.deriveClass<ScrollPane, WindowBase>("ScrollPane")
 			.addFunction("setTarget", &ScrollPane::setTarget)
 			.addFunction("showRect", &ScrollPane::showRect)
@@ -721,6 +781,21 @@ void System::makeLuaBinding(void)
 			.addFunction("getSelectedItem", &ListBox::getSelectedItem)
 			.addProperty("selectedIndex", &ListBox::getSelectedIndex, &ListBox::setSelectedIndex)
 			.addProperty("itemCount", &ListBox::getItemCount)
+		.endClass()
+		.deriveClass<VirtualList, Panel>("VirtualList")
+			.addProperty("itemTemplate", &VirtualList::getItemTemplate, &VirtualList::setItemTemplate)
+			.addProperty("itemCount", &VirtualList::getItemCount, &VirtualList::setItemCount)
+			.addProperty("itemHeight", &VirtualList::getItemHeight, &VirtualList::setItemHeight)
+			.addProperty("columns", &VirtualList::getColumns, &VirtualList::setColumns)
+			.addProperty("columnwidth", &VirtualList::getColumnWidth, &VirtualList::setColumnWidth)
+			.addProperty("selectedIndex", &VirtualList::getSelectedIndex, &VirtualList::setSelectedIndex)
+			.addProperty("firstShown", &VirtualList::getFirstShown)
+			.addProperty("shownCount", &VirtualList::getShownCount)
+			.addFunction("refresh", &VirtualList::refresh)
+			.addFunction("refreshItem", &VirtualList::refreshItem)
+			.addFunction("scrollToItem", &VirtualList::scrollToItem)
+			.addFunction("getItemIndex", &VirtualList::getItemIndex)
+			.addFunction("getItemWindow", &VirtualList::getItemWindow)
 		.endClass()
 		.deriveClass<CategorizedList, BaseList>("CategorizedList")
 			.addFunction("addCategory", &CategorizedList::addCategory)
@@ -799,6 +874,14 @@ void System::makeLuaBinding(void)
 		.deriveClass<TickEventArgs, EventArgs>("TickEventArgs")
 			.addProperty("delta", &TickEventArgs::delta, &TickEventArgs::delta)
 		.endClass()
+		.deriveClass<AnimationEventArgs, EventArgs>("AnimationEventArgs")
+			.addProperty("animation", &AnimationEventArgs::animation, &AnimationEventArgs::animation)
+			.addProperty("finished", &AnimationEventArgs::finished, &AnimationEventArgs::finished)
+		.endClass()
+		.deriveClass<ItemEventArgs, EventArgs>("ItemEventArgs")
+			.addProperty("index", &ItemEventArgs::index, &ItemEventArgs::index)
+			.addProperty("item", &ItemEventArgs::item, &ItemEventArgs::item)
+		.endClass()
 		.deriveClass<BinderEventArgs, EventArgs>("BinderEventArgs")
 			.addProperty("isMouse", &BinderEventArgs::isMouse, &BinderEventArgs::isMouse)
 			.addProperty("isKbd", &BinderEventArgs::isKbd, &BinderEventArgs::isKbd)
@@ -815,6 +898,8 @@ void System::makeLuaBinding(void)
 		.addFunction("to_markupargs", &event_caster<MarkupEventArgs>::apply)
 		.addFunction("to_menuargs", &event_caster<MenuEventArgs>::apply)
 		.addFunction("to_tickargs", &event_caster<TickEventArgs>::apply)
+		.addFunction("to_animationargs", &event_caster<AnimationEventArgs>::apply)
+		.addFunction("to_itemargs", &event_caster<ItemEventArgs>::apply)
 		.addFunction("to_bindargs", &event_caster<BinderEventArgs>::apply);
 
 	registerConstants(state);
@@ -829,6 +914,8 @@ void System::makeLuaBinding(void)
 	script::registerWindowType<KeyBinder>();
 	script::registerWindowType<Combobox>();
 	script::registerWindowType<Checkbox>();
+	script::registerWindowType<RadioButton>();
+	script::registerWindowType<TabContainer>();
 	script::registerWindowType<Progress>();
 	script::registerWindowType<Thumb>();
 	script::registerWindowType<ScrollThumb>();
@@ -841,6 +928,7 @@ void System::makeLuaBinding(void)
 	script::registerWindowType<BaseList>();
 	script::registerWindowType<ListBox>();
 	script::registerWindowType<CategorizedList>();
+	script::registerWindowType<VirtualList>();
 	script::registerWindowType<MarkupBase>();
 	script::registerWindowType<MarkupText>();
 	script::registerWindowType<Menu>();
@@ -851,6 +939,8 @@ void System::makeLuaBinding(void)
 	script::registerEventType<KeyEventArgs>();
 	script::registerEventType<DragEventArgs>();
 	script::registerEventType<TickEventArgs>();
+	script::registerEventType<AnimationEventArgs>();
+	script::registerEventType<ItemEventArgs>();
 	script::registerEventType<BinderEventArgs>();
 
 	luabridge::setGlobal(state, this, "gui");

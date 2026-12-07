@@ -37,9 +37,9 @@ script `name.lua` next to it, if there is one, before its handlers fire.
 ## Window types
 
 `WindowBase` (draws nothing; groups children), `Label`, `ImageBox`, `Button`, `ImageButton`,
-`Checkbox`, `Editbox`, `KeyBinder`, `Combobox`, `Thumb`, `ScrollThumb`, `Slider`, `ScrollBar`,
-`ScrollPane`, `PropertyList`, `Progress`, `ProgressBar`, `ImageBar`, `Panel`, `FrameWindow`, `BaseList`, `ListBox`,
-`CategorizedList`, `MarkupBase`, `MarkupText`. The system also owns a tooltip window and a context
+`Checkbox`, `RadioButton`, `Editbox`, `KeyBinder`, `Combobox`, `Thumb`, `ScrollThumb`, `Slider`, `ScrollBar`,
+`ScrollPane`, `PropertyList`, `Progress`, `ProgressBar`, `ImageBar`, `Panel`, `FrameWindow`, `TabContainer`, `BaseList`, `ListBox`,
+`CategorizedList`, `VirtualList`, `MarkupBase`, `MarkupText`. The system also owns a tooltip window and a context
 menu (`gui.tooltip`, `gui.menu`).
 
 ## Common properties
@@ -217,7 +217,7 @@ had. Scripts read and set the same properties as `layout`, `padding`, `gap`, `ch
 
 **Natural size.** A `Label` is as wide as its widest line and as tall as its lines; a `Button` is
 its caption's width plus room for its end caps (at least 12 each side), at its current height; a
-`Checkbox` is its box, a 4 unit space and its text. Every other window, including edit boxes, key
+`Checkbox` or `RadioButton` is its box, a 4 unit space and its text. Every other window, including edit boxes, key
 binders, combo boxes, markup text, progress bars and image buttons, reports its current size, so
 `fit` on it keeps that size. A label with no font or no text also keeps its size.
 
@@ -233,7 +233,7 @@ resizes itself to its content on that axis instead, the way `setSize` would: it 
 or, with `Align` right or bottom or with `Stick`, the margin to that edge of its parent. Containers
 inside it take part in the same solve.
 
-**Lists.** `BaseList`, `ListBox` and `CategorizedList` place their own items: `Layout` on them is
+**Lists.** `BaseList`, `ListBox`, `CategorizedList` and `VirtualList` place their own items: `Layout` on them is
 ignored with a warning. Inside a layout they work as ordinary children, and when a list resizes
 itself to its items the layout around it follows.
 
@@ -262,6 +262,34 @@ many children.
   windows do not reorder themselves when clicked.
 - A fixed `Width` reads back from script as the bare number: `"fixed 120"` reads `"120"`.
 
+## Classes and local styles
+
+A window element may carry a `class` attribute, a space-separated list of names that a style
+sheet's `.name` selectors match. A template's root may have one too; the two lists add up.
+
+A window element may also hold `<Style>` children: declarations for this window alone, above every
+sheet. Each child of a `<Style>` names a property, as under `<Properties>`. The `state` attribute
+names the states the declarations need, all of them: `checked`, `focused`, `hovered`, `pressed`,
+`open`, `disabled`, `user1` to `user4`.
+
+```xml
+<Button name="Save" class="primary wide" file="base\button.xml">
+	<Properties>
+		<Text>Save</Text>
+	</Properties>
+	<Style state="hovered">
+		<TextGlowSize>6</TextGlowSize>
+	</Style>
+</Button>
+```
+
+A property set under the window's own `<Properties>` is the window's own value: a sheet's rule
+with no state leaves it alone, and a rule with a state shows over it and gives it back when the
+state goes. A `<Style>` with no `state` sets own values the same way. A template's `<Properties>`
+are defaults: every sheet beats them. Sheets that load after a layout do not know which of its
+values are its own, so load the sheets first. [styles.md](styles.md) covers the sheets, the cascade and
+variables.
+
 ## Events
 
 An event element holds a Luau chunk that runs when the event fires. Inside it, `this` is the window
@@ -274,14 +302,17 @@ Typed arguments are reached with a cast, e.g. `to_mouseargs(eventArgs)`.
 `On_Moved`, `On_MouseEnter`, `On_MouseLeave`, `On_MouseMove`, `On_MouseWheel`, `On_MouseButton`,
 `On_MouseDouble`, `On_Char`, `On_KeyboardButton`, `On_FocusGained`, `On_FocusLost`,
 `On_CaptureGained`, `On_CaptureLost`, `On_SuspendLayout`, `On_ResumeLayout`, `On_TooltipShow`,
-`On_TooltipHide`, `On_DragStarted`, `On_DragStopped`, `On_DragDropped`.
+`On_TooltipHide`, `On_DragStarted`, `On_DragStopped`, `On_DragDropped`, `On_AnimationEnd` (an
+animation on one of the window's properties has gone; see
+[scripting.md](scripting.md#event-arguments)).
 
 **Specific windows:**
 
 | Event | Raised by |
 | --- | --- |
 | `On_Clicked` | `Button`, `ImageButton`, list items |
-| `On_StateChanged` | `Checkbox` |
+| `On_StateChanged` | `Checkbox`, `RadioButton` |
+| `On_TabChanged` | `TabContainer` |
 | `On_Tracked` | `Slider`, `ScrollBar` |
 | `On_KeyBind` | `KeyBinder` |
 | `On_Move` | `FrameWindow` while dragged |
@@ -473,6 +504,20 @@ colour at half strength without it). A script reads any of them with `gui:scheme
 1))`, the second argument being what it gets from a scheme that has no such colour, and C++ with
 `System::getSchemeColor`.
 
+Each colour is also a style variable of its name, so a style sheet can write
+`<Forecolor>$text</Forecolor>`. `<Vars>` adds variables that are not colours, and `<Styles>` loads a
+style sheet into the scheme layer, below the application's sheets:
+
+```xml
+<Vars>
+	<Var name="gap" value="8" />
+</Vars>
+<Styles file="skin.styles" />
+```
+
+`StyleEngine::setVar` changes a variable at run time, a theme switch for one: the windows whose
+rules use it are styled again at the next flush.
+
 ### Transitions
 
 Controls ease from one look to the next (a button under the cursor, a box checked, an edit box
@@ -503,7 +548,7 @@ On the material skin the two looks blend layer by layer: the shadow rises or sin
 layer fades, the outline thickens. Bitmap images cross-fade. A change turned back part way
 retraces its way from what is on screen. The controls that animate are `Button`, `ImageButton`,
 `ScrollThumb` (and the buttons and thumbs inside scroll bars, combo boxes and frame windows),
-`Checkbox`, and the focus frame of `Editbox` and `KeyBinder`; see
+`Checkbox`, `RadioButton`, and the focus frame of `Editbox` and `KeyBinder`; see
 [Window types](window-types.md#windowbase) for adding it to a control of your own.
 
 ### Focus mark

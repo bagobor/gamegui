@@ -284,6 +284,11 @@ The global `gui` is the system (class `System`).
 | `freezeDrag()`, `unfreezeDrag()` | While frozen, `stopDrag` does nothing |
 | `log(level, message)` | Writes to the log. Levels: 0 system, 1 message, 2 warning, 3 error, 4 critical |
 | `memoryStats()` | A table of memory use: `textures`, `cachedTextures`, `fonts` and `imagesets` (each `{ count, bytes }`), `scriptBytes` and `total` |
+| `animationStats()` | A table about the animations: `tracks` (running now), then what the last step did: `paused` (tracks that stood still because their window was hidden), `writes` and `layoutWrites` (properties set, and how many of those asked for a layout). `list` holds one `{ window, property, forever }` for each running track. See [Animations](#animations) |
+| `loadStyles(file [, layer])` | Loads a `<Styles>` file into a style layer, `"app"` when none is given, in the place of a sheet loaded from the same file into that layer. Returns `false`, with an error logged, when the file does not load. See [Styles](#styles) |
+| `setVar(name, value)` | Sets the style variable a declaration names as `$name`; the value is text, as in the XML |
+| `explainStyle(window, property)` | Why the property shows what it shows: `{ origin, value, entries }`. `origin` is `"base"`, `"own"`, `"styled"` or `"animated"`; `value` is the value on screen as text; `entries` lists every declaration that applies in the window's state, strongest first, each `{ source, selector, value, won }` |
+| `resetStyles()` | `resetStyles()` for every window with styles |
 
 `gui:loadWindow` is how the gallery fills the tooltip:
 
@@ -372,17 +377,20 @@ Every window is a `BaseWindow`. The other classes add members to it or to the cl
 | `Slider` | `BaseWindow` | `to_slider` | `Slider` |
 | `ScrollBar` | `Slider` | `to_scrollbar` | `ScrollBar` |
 | `Checkbox` | `StaticText` | `to_checkbox` | `Checkbox` |
+| `RadioButton` | `Checkbox` | `to_radiobutton` | `RadioButton` |
 | `Editbox` | `StaticText` | `to_editbox` | `Editbox` |
 | `KeyBinder` | `StaticText` | | `KeyBinder` |
 | `Combobox` | `Editbox` | `to_combobox` | `Combobox` |
 | `Panel` | `BaseWindow` | `to_panel` | `Panel` |
 | `FrameWindow` | `Panel` | `to_framewindow` | `FrameWindow` |
+| `TabContainer` | `Panel` | `to_tabcontainer` | `TabContainer` |
 | `Progress` | `StaticText` | `to_progress` | `Progress`, `ProgressBar`, `ImageBar` |
 | `ScrollPane` | `BaseWindow` | `to_scrollpane` | `ScrollPane` |
 | `PropertyList` | `BaseWindow` | `to_propertylist` | `PropertyList` |
 | `BaseList` | `BaseWindow` | `to_list` | `BaseList` |
 | `ListBox` | `BaseList` | `to_listbox` | `ListBox` |
 | `CategorizedList` | `BaseList` | `to_catlist` | `CategorizedList` |
+| `VirtualList` | `Panel` | `to_virtuallist` | `VirtualList` |
 | `MarkupBase` | `StaticText` | `to_markup` | `MarkupBase` |
 | `MarkupText` | `MarkupBase` | | `MarkupText` |
 | `Tooltip` | `BaseWindow` | `to_tooltip` | the system tooltip |
@@ -410,6 +418,9 @@ Older scripts in `bin/data` call `to_statictext` and `to_staticimage`. Neither i
 | `focusLeft`, `focusRight`, `focusUp`, `focusDown` | read/write | The name of the window a gamepad's step that way goes to from this one; empty for the nearest tab stop |
 | `enabled` | read/write | The window's own setting: `false` disables it and the windows inside it. `isEnabled()` tells whether it takes input now, which also needs every window around it enabled |
 | `backcolor`, `forecolor` | read/write | The two colours of the window, each a `Color` |
+| `opacity`, `modulate` | read/write | The [render-only](animation.md#render-only-properties) fade and tint of the window and what is in it: a number from 0 to 1, and a `Color`. `opacity` is the alpha of `modulate` |
+| `translate`, `scale`, `pivot` | read/write | The render-only move and scale of the drawing, each a `Point`; `pivot` is the point `scale` leaves in place, as a share of the size |
+| `transformInput` | read/write | `true`: the window takes the pointer where it draws |
 | `textEffects` | read/write | All text effects at once, a `TextEffects` |
 | `textOutlineColor`, `textOutlineWidth` | read/write | The outline alone |
 | `textGlowColor`, `textGlowSize` | read/write | The glow alone |
@@ -446,6 +457,13 @@ Any other key is a field of your own: `this.counter = 1` stores a value on the w
 | `setTransition(seconds)`, `getTransition()` | How long the control takes to change its look; 0 switches at once. See [Transitions](xml-reference.md#transitions) |
 | `setTransitionEasing(text)` | The curve of those changes, as `easing` in the XML; false, and no change, for text it cannot read |
 | `isTransitioning()` | True while a change of look is still showing |
+| `animate(table)` | Starts an animation of one or more properties and returns an `Animation`; see [Animations](#animations) |
+| `stopAnimations()` | Cancels every animation of the window: each property keeps the value on screen, except one a style sheet was fading, which takes its styled value at the next frame |
+| `setState(name, on)` | Sets or clears one of the states an application owns, `"User1"` to `"User4"`, in any letter case. Any other name logs a warning and changes nothing: the library sets those |
+| `hasState(name)` | Whether a state is set: `"checked"`, `"focused"`, `"hovered"`, `"pressed"`, `"open"`, `"disabled"` and the four user states. `false`, with a warning, for a name that is none |
+| `addClass(name)`, `removeClass(name)`, `hasClass(name)` | The style classes a selector such as `.primary` matches |
+| `setStyle(table)` | Local style declarations, as a `<Style>` node gives: `{ <Property> = value, ..., state = "hovered pressed" }`. With no `state` the values are the window's own. A property the window lacks, or a value it cannot take, logs a warning and is left out |
+| `resetStyles()` | Cancels the window's animations and applies its styles again at once; the values the animations leave do not become own values, and a property no rule or own value covers keeps the value on screen |
 | `subscribe(name, sender, callback)`, `unsubscribe(name, sender)`, `send(name)` | Named events; see [Named events](#named-events) |
 | `getName()`, `setName(name)`, `getType()`, `getArea()`, `setArea(rect)`, `getVisible()`, `setVisible(bool)`, `getEnabled()`, `setEnabled(bool)`, `getBackColor()`, `setBackColor(colour)`, `getForeColor()`, `setForeColor(colour)`, `getAlwaysOnTop()`, `setAlwaysOnTop(bool)`, `getUserData()`, `setUserData(number)` | The properties above as methods (`tag` is `getUserData` and `setUserData`) |
 | `scriptState()` | The window itself as a script value |
@@ -493,6 +511,8 @@ bar:updateLayout()
 | `ImageButton` | `getStateImage(state)`, `setStateImage(state, image)` | methods | The `Image` drawn for a state |
 | `Checkbox` | `checked` | read/write | Whether the box is checked |
 | | `isChecked()`, `setChecked(bool)` | methods | The same |
+| `RadioButton` | `group` | read/write | The `Group` property: the buttons of a parent with the same group check one at a time |
+| | `checkedInGroup()` | method | The checked button of the group, or `nil` |
 | `Editbox` | `text` | read/write | The text of the box, as UTF-8; bytes that are not UTF-8 read as U+FFFD (�) |
 | | `password`, `numeric` | read/write | The `Password` and `Numeric` properties of the layout |
 | | `getMaxLength()`, `setMaxLength(number)` | methods | The longest text accepted, in UTF-16 units (an emoji counts 2 or more); `setText` cuts longer text, never inside a character |
@@ -517,7 +537,8 @@ bar:updateLayout()
 | | `getProgress()`, `setProgress(number)`, `getTrackarea()`, `setTrackarea(rect)` | methods | The same |
 | `KeyBinder`, `MarkupBase`, `MarkupText`, `ScrollThumb` | | | No members of their own. Markup text is set through `text`; a markup window keeps its text as UTF-8, so bytes that are not UTF-8 read back as U+FFFD (�) |
 
-Assigning `checked` changes the box without raising `On_StateChanged`.
+Assigning `checked` changes the box without raising `On_StateChanged`. On a radio button it
+unchecks the others of the group as well.
 
 #### Images, panels and frame windows
 
@@ -533,6 +554,13 @@ Assigning `checked` changes the box without raising `On_StateChanged`.
 | | `formatting` | read/write | Alignment of the title, a `Font.*` constant |
 | | `captioncolor` | read/write | Colour of the title, a `Color` |
 | | `getCaption()`, `setCaption(text)`, `getMovable()`, `setMovable(bool)`, `getClamp()`, `setClamp(bool)`, `getCaptionFormatting()`, `setCaptionFormatting(format)`, `getCaptionColor()`, `setCaptionColor(colour)` | methods | The properties as methods |
+| `TabContainer` | `selected` | read/write | The index of the tab shown, from 0; -1 with no pages. Assigning it raises no `On_TabChanged` |
+| | `selectedPage` | read-only | The page shown, or `nil` |
+| | `tabCount` | read-only | How many pages there are |
+| | `getPage(index)` | method | The page of a tab, from 0, or `nil` |
+| | `selectPage(name)` | method | Shows the page of that name; `false` when there is none |
+| | `getTabTitle(index)`, `setTabTitle(index, text)` | methods | The text on a tab: its title, or the page's name |
+| | `isTabDisabled(index)`, `setTabDisabled(index, bool)` | methods | Whether clicks and keys pass over a tab |
 | `Tooltip` | `fadein`, `fadeout` | read/write | Fade times of the tooltip window |
 | `DragContainer` | | | No members of its own |
 
@@ -591,6 +619,13 @@ raises `On_Tracked`, just as dragging does.
 | | `getCategoryByIndex(index)` | method | A `Category` |
 | | `getCategoryCount()`, `removeCategory(index)` | methods | Counts and removes categories |
 | | `currentCategory` | read/write | The category the keys act on, from 0, -1 for none |
+| `VirtualList` | `itemTemplate`, `itemCount`, `itemHeight`, `columns`, `columnwidth` | read/write | The layout properties of the same names |
+| | `selectedIndex` | read/write | The selected item from 0, -1 for none. Setting it scrolls the item into sight |
+| | `firstShown`, `shownCount` | read-only | The first item in sight and how many rows show items |
+| | `refresh()`, `refreshItem(index)` | methods | Fill every row in sight, or one item's row, again (`On_BindItem`) |
+| | `scrollToItem(index)` | method | Scrolls the pane around the list as little as it takes to show an item |
+| | `getItemIndex(window)` | method | The item of the row that holds a window, -1 for none |
+| | `getItemWindow(index)` | method | The row window showing an item, `nil` when it is out of sight |
 | `Category` | `add(window)` | method | Adds a window as an item and returns its index |
 | | `remove(index)`, `getWndByIndex(index)`, `getChildrenCount()` | methods | Removes, reads and counts items |
 | | `rename(name)` | method | Changes the heading |
@@ -662,6 +697,8 @@ by several events.
 | `MouseEventArgs` | `EventArgs` | `to_mouseargs` | `mbutton`, `mstate`, `mouseX`, `mouseY`, `wheelDelta` |
 | `KeyEventArgs` | `EventArgs` | `to_keyargs` | `button`, `state` |
 | `TickEventArgs` | `EventArgs` | `to_tickargs` | `delta` |
+| `AnimationEventArgs` | `EventArgs` | `to_animationargs` | `animation`, `finished` |
+| `ItemEventArgs` | `EventArgs` | `to_itemargs` | `index`, `item` |
 | `DragEventArgs` | `EventArgs` | `to_dragargs` | `offset`, `subj` |
 | `MarkupEventArgs` | `MouseEventArgs` | `to_markupargs` | `id`, `type` |
 | `MenuEventArgs` | `MouseEventArgs` | `to_menuargs` | `id` |
@@ -684,10 +721,12 @@ An event fills only the members that concern it:
 | `On_KeyboardButton` | `KeyEventArgs` | `button` (an `EventArgs.K_*` code), `state` (`EventArgs.Down` or `Up`) |
 | `On_Char` | `KeyEventArgs` | nothing a script can read: the character is not bound |
 | `On_Tick` | `TickEventArgs` | `delta`: the time step the application passed to the system |
+| `On_AnimationEnd` | `AnimationEventArgs` | `animation`: the name the animation was given, empty when it has none; `finished`: `true` at its end, `false` when it was cancelled, restored or replaced |
 | `On_DragStarted`, `On_DragStopped`, `On_DragDropped` | `DragEventArgs` | see [Drag and drop](#drag-and-drop) |
 | `On_MarkupMouseButton` | `MarkupEventArgs` | `mbutton`, `mstate`, and `type` and `id` of the `[url]` tag |
 | `On_MarkupTooltipShow`, `On_MarkupTooltipHide` | `MarkupEventArgs` | `id` of the `[tt]` tag |
 | `On_MenuClicked` | `MenuEventArgs` | `mbutton`, `mstate`, `id`: the index of the item |
+| `On_BindItem`, `On_ItemClicked`, `On_SelectionChanged` | `ItemEventArgs` | `index`: the item of a `VirtualList`, from 0; `item`: the row window showing it |
 | `On_KeyBind` | `BinderEventArgs` | `isKbd` and `kbutton` for a key, `isWheel` and `mwheel` for the wheel, otherwise `isMouse`, `mbutton` and `doubleClick`; `systemkey` holds the modifier flags listed under `gui:isSysKeyPressed` |
 | every other event | `EventArgs` | `name` only |
 
@@ -757,6 +796,95 @@ This layout is not part of the gallery. It follows the bindings above:
 	</Children>
 </root>
 ```
+
+### Animations
+
+`wnd:animate{...}` moves properties of a window from the values they have to the values given,
+over a duration. A key that is not one of the options below names a property, as the
+[PropertyList](window-types.md#propertylist) shows them: `Backcolor`, `Pos`, `Opacity`, `Scale`.
+Its value is the property's script type (a number, a boolean, `Color`, `Point`, `Size`, `Rect`)
+or its text form (`"1 0 0 1"`). One number sets both axes of `Scale`.
+[docs/animation.md](animation.md) has the rules in full, the render-only properties and the C++
+calls.
+
+```lua
+-- a press: shrink, then spring back
+local pop = this:animate{ Scale = 0.92, duration = 0.08, easing = "quad-out",
+	onDone = function(finished)
+		if finished then this:animate{ Scale = 1, duration = 0.25, easing = "back-out" } end
+	end }
+
+-- fade and slide in together; the layout does not move
+this.opacity = 0
+this.translate = Point(0, 12)
+this:animate{ Opacity = 1, Translate = Point(0, 0), duration = 0.2 }
+
+-- a pulse until told to stop
+local pulse = this:animate{ Backcolor = Color(1, 0.4, 0.3, 1), duration = 0.6,
+	repeats = "forever", reverse = true }
+pulse:restore()
+```
+
+| Option | Value | Meaning |
+| --- | --- | --- |
+| `duration` | seconds, 0 or more | How long one run takes. Without it, the duration of the scheme's [`<Transitions>`](xml-reference.md#transitions) |
+| `easing` | text | The curve, as `easing` in the XML: `"linear"`, `"ease-out"`, `"back-out"`, `"steps(4)"`, `"cubic-bezier(...)"`. Without it, the scheme's |
+| `delay` | seconds | Time before the first run |
+| `repeats` | a whole number from 1, or `"forever"` | Runs in all. 1 by default |
+| `reverse` | bool | Every second run plays backwards |
+| `repeatDelay` | seconds | Time between runs |
+| `speed` | above 0 | 2 runs twice as fast |
+| `restore` | bool | At its end the property goes back to the value it started from |
+| `whenHidden` | `"run"` or `"pause"` | Whether the animation runs while its window is hidden. `"pause"` by default: it waits and carries on when the window shows again |
+| `name` | text | `On_AnimationEnd` carries it in `eventArgs.animation` once, when the last property of the call has stopped, right after `onDone`. Its `finished` is the one `onDone` gets |
+| `onDone` | `function(finished)` | Called once, when every property of the call has stopped: `true` when each reached its end, `false` when one was cancelled, restored or replaced. `this` is the window while it runs, as in a handler |
+
+The `Animation` a call returns covers every property of the call:
+
+| Method | Description |
+| --- | --- |
+| `isRunning()` | True while one of its properties still animates |
+| `cancel()` | Stops; each property keeps the value on screen |
+| `finish()` | Jumps to the end values; an animation that repeats forever goes to the end of its run |
+| `restore()` | Stops and gives each property the value it started from |
+
+All four are safe after the animation has ended and after its window is gone.
+
+A property the window does not have, a value its property cannot take and an option that cannot
+be read each log one warning; the rest of the call runs. The animator refuses some properties,
+also with a warning: one marked as not animatable (`Name`, `Transition`, `TransformInput`), a
+read-only one, and `Pos` or `Size` of a window that a layout places. Use `Translate` and `Scale`
+there, or the layout's own inputs (`Width`, `Height`, `Gap`, `Padding`).
+
+A second animation of a property replaces the first, whose `onDone` gets `false`. Setting a
+property from a script or from code while it animates ends its animation the same way: the
+value just set stays. `Opacity` is the alpha of `Modulate`, so animate one of the two at a time.
+Neither `onDone` nor `On_AnimationEnd` runs for a window that is being destroyed.
+
+`Opacity`, `Modulate`, `Translate`, `Scale` and `Pivot` change how a window and everything in it
+draws, and nothing else: no layout runs, the area stays, and the pointer still finds the window
+in its area. They are the cheap things to animate.
+
+### Styles
+
+A script reaches the style sheets of [styles.md](styles.md) through classes, local declarations
+and variables. Changes apply at the next frame, all at once.
+
+```lua
+this:addClass("danger")                                  -- .danger rules now match
+this:setStyle{ Backcolor = Color(1, 0.9, 0.9, 1), state = "hovered" }
+gui:setVar("accent", "0 0.5 1 1")                        -- every $accent declaration
+gui:loadStyles("styles/dark.styles", "app")
+
+local why = gui:explainStyle(this, "Backcolor")
+for _, e in ipairs(why.entries) do
+	print(e.source, e.selector, e.value, e.won)
+end
+```
+
+An animation started with `animate` owns its property while it runs, and a value it leaves on
+screen becomes the window's own, as a setter's does. `resetStyles` hands every styled property
+back to the styles instead.
 
 ### Tooltips
 

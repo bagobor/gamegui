@@ -10,6 +10,7 @@
 #include <efsw/efsw.hpp>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -80,6 +81,8 @@ public:
 	/// off, and one edit box focused with a blinking caret, the only thing
 	/// that changes (see --still).
 	void setStill(bool still) { m_still = still; }
+	/// The layout to show in place of the gallery, in the data directory.
+	void setLayout(const std::string& file) { m_filename = file; }
 	/// --still without the caret: the slider, its progress bar and its label
 	/// change every frame, the change lvgl_bench and cegui_bench time (see --moving-slider).
 	void setMovingSlider(bool moving) { m_movingSlider = moving; if (moving) m_still = true; }
@@ -188,6 +191,8 @@ protected:
 	efsw::FileWatcher m_fileWatcher;
 	efsw::WatchID m_watchID;
 	bool m_needReload;
+	std::mutex m_changedSheetsLock;
+	std::vector<std::string> m_changedSheets;	// .styles files the watcher saw change
 
 	std::string m_scriptName;
 	std::vector<std::string> m_script;

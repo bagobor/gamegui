@@ -1,0 +1,11 @@
+<?xml version="1.0" ?>
+<!-- A template for style_test: a frame with a child the layout names again. -->
+<FrameWindow name="" file="" class="framed">
+	<Children>
+		<Label name="Title">
+			<Properties>
+				<Forecolor>1 1 1 1</Forecolor>
+			</Properties>
+		</Label>
+	</Children>
+</FrameWindow>
