@@ -89,7 +89,6 @@ bool ApplicationGUI::run(size_t max_frames)
 #ifdef GAMEGUI_HAS_DEVTOOLS
 bool ApplicationGUI::startDevTools()
 {
-	m_devtools = std::make_unique<gui::DevTools>(*m_system, m_devtoolsOptions);
 	std::string error;
 	if (!m_devtools->start(error))
 	{
@@ -152,6 +151,12 @@ void ApplicationGUI::createGUISystem()
 	m_automation->setFrameCapture([this](gui::Automation::FramePixels done) {
 		m_captures.push_back(std::move(done));
 	});
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	// Made before the layout loads: the Console's history starts here, so a
+	// client that connects later gets the loading's lines. run() starts it.
+	if (m_devtoolsOn)
+		m_devtools = std::make_unique<gui::DevTools>(*m_system, m_devtoolsOptions);
+#endif
 	// GLFW reports presses only: the library pairs them into double clicks
 	m_system->setDoubleClickTime(0.4f);
 	// A replay keeps the library's own clipboard: a test must not replace

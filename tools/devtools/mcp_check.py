@@ -25,8 +25,13 @@ import time
 from gamegui_devtools import mcp_tools
 
 SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_server.py")
-# the server waits for the host's reply up to the client's 30 s
-TIMEOUT = 40.0
+# Longer than the server's own limits: with --launch it may take 30 s for
+# the host's listening line and 30 s more to connect.
+TIMEOUT = 70.0
+# What the server may take to end once its stdin closes (it asks a launched
+# host to exit, then terminates it), and once it is terminated.
+SHUTDOWN_WAIT = 30.0
+TERMINATE_WAIT = 15.0
 PROTOCOL = "2025-06-18"
 
 
@@ -41,7 +46,7 @@ class Session:
     def __init__(self, command: list, timeout: float):
         self.timeout = timeout
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        encoding="utf-8")
+                                        encoding="utf-8", errors="replace")
         self._lines = queue.Queue()
         self._sent = 0
         # a thread reads, so that a server that says nothing can time out
@@ -70,12 +75,19 @@ class Session:
                 raise CheckFailed("no reply to %s in %g s" % (method, self.timeout)) from None
             if line is None:
                 raise CheckFailed("the server exited")
-            reply = json.loads(line)
+            try:
+                reply = json.loads(line)
+            except ValueError:
+                reply = None
+            if not isinstance(reply, dict):
+                raise CheckFailed("the server wrote a line that is no JSON object: %.200r" % line)
             # the server's own requests and notifications carry a method
             if reply.get("id") != self._sent or "method" in reply:
                 continue
             if "error" in reply:
                 raise CheckFailed("%s: %s" % (method, reply["error"].get("message")))
+            if not isinstance(reply.get("result"), dict):
+                raise CheckFailed("%s: a reply with no result: %.200r" % (method, line))
             return reply["result"]
 
     def call(self, tool: str, **arguments) -> list:
@@ -94,11 +106,11 @@ class Session:
         except OSError:
             pass
         try:
-            self.process.wait(10)
+            self.process.wait(SHUTDOWN_WAIT)
         except subprocess.TimeoutExpired:
             self.process.terminate()
             try:
-                self.process.wait(5)
+                self.process.wait(TERMINATE_WAIT)
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
@@ -113,7 +125,7 @@ def check(session: Session) -> None:
     info = session.request("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
                                           "clientInfo": {"name": "mcp_check", "version": "1"}})
     session.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-    print("server: %s" % info["serverInfo"]["name"])
+    print("server: %s" % info.get("serverInfo", {}).get("name"))
 
     names = [tool["name"] for tool in session.request("tools/list", {})["tools"]]
     missing = [tool.__name__ for tool in mcp_tools.TOOLS if tool.__name__ not in names]

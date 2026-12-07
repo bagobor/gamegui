@@ -30,6 +30,8 @@ for line in sys.stdin:
     method = message["method"]
     if mode == "silent":
         continue
+    if mode == "noise":
+        print("a banner on stdout", flush=True)
     if method == "initialize":
         print(json.dumps({"jsonrpc": "2.0", "method": "notifications/message", "params": {}}), flush=True)
         reply(message, {"serverInfo": {"name": "gamegui"}})
@@ -83,6 +85,12 @@ class McpCheckTest(unittest.TestCase):
         code, out = run("no-capture")
         self.assertEqual(code, 0, out)
         self.assertIn("screenshot: skipped", out)
+
+    def test_a_line_that_is_no_json_fails(self):
+        code, out = run("noise")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAILED: the server wrote a line that is no JSON object", out)
+        self.assertIn("a banner on stdout", out)
 
     def test_a_server_that_exits_fails(self):
         code, out = run("exits")

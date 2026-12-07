@@ -2413,6 +2413,27 @@ namespace
 		CHECK(entries.size() == 1000 && at(entries.front(), "/params/entry/text") == "line 500" &&
 				at(entries.back(), "/params/entry/text") == "line 1499",
 			"replay: the last 1000 entries, oldest first");
+
+		// and no more than 8 MiB of them: 20 lines of 1 MiB leave 7, and a
+		// line over the 8 MiB is not kept and drops nothing
+		f.system.getScriptSystem().setPrintEcho(false);
+		f.call(third, "Log.clear");
+		f.call(third, "Log.disable");
+		f.call(c, "Log.disable");
+		f.call(later, "Log.disable");
+		const std::string big(1024 * 1024, 'x');
+		for (int i = 0; i < 20; ++i)
+			f.system.logEvent(gui::log::message, std::to_string(i) + " " + big);
+		f.system.logEvent(gui::log::message, std::string(9 * 1024 * 1024, 'y'));
+		const int fourth = f.devtools.openLoopback();
+		events.clear();
+		f.call(fourth, "Log.enable", json::object(), &events);
+		entries = named(events, "Log.entryAdded");
+		const auto starts = [&entries](size_t i, const std::string& with) {
+			return i < entries.size() &&
+				at(entries[i], "/params/entry/text").get<std::string>().compare(0, with.size(), with) == 0;
+		};
+		CHECK(entries.size() == 7 && starts(0, "13 ") && starts(6, "19 "), "replay: at most 8 MiB of lines, the newest");
 	}
 
 	// CSS.forcePseudoState: the :hov box's states, forced on the window

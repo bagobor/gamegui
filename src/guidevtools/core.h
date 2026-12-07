@@ -164,8 +164,12 @@ namespace gui::devtools
 		/// Sends the event to every connection that enabled domain.
 		void emit(const std::string& domain, const std::string& method, const json& params);
 		/// The Console's lines kept for a connection that enables their
-		/// domain later: the last this many of each domain's.
+		/// domain later: the last of each domain's, at most this many and
+		/// this many bytes of their events. A line over the bytes is not
+		/// kept. The bytes stay well under what one connection may be sent
+		/// unread (WebSocketServer::kMaxBacklog).
 		static constexpr size_t kConsoleLines = 1000;
+		static constexpr size_t kConsoleBytes = 8 * 1024 * 1024;
 		/// Sends session the lines of domain's console events that came
 		/// before, oldest first: Log.entryAdded for Log,
 		/// Runtime.consoleAPICalled for Runtime.
@@ -257,8 +261,14 @@ namespace gui::devtools
 		int m_exitCode = 0;
 
 		std::map<int, std::unique_ptr<Session>> m_sessions;
-		// each domain's last console lines, as {method, params}
-		std::map<std::string, std::deque<std::pair<std::string, json>>> m_console;
+		// each domain's last console lines, as the text of their events, and
+		// the bytes of that text
+		struct ConsoleLines
+		{
+			std::deque<std::string> events;
+			size_t bytes = 0;
+		};
+		std::map<std::string, ConsoleLines> m_console;
 		// a tree listener of the automation's from the constructor to the
 		// destructor
 		DomEvents m_dom{ *this };
