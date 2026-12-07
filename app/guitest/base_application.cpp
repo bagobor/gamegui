@@ -57,8 +57,8 @@ BaseApplicationGLFW::BaseApplicationGLFW(size_t w, size_t h, const char* title, 
 
 	if (m_headless) {
 		// a framebuffer of whole pixels, as a display has, one at least
-		m_fb_width = (size_t)std::max(1L, lroundf((float)w * pixelScale));
-		m_fb_height = (size_t)std::max(1L, lroundf((float)h * pixelScale));
+		m_fb_width = (size_t)std::max(1L, std::lround((float)w * pixelScale));
+		m_fb_height = (size_t)std::max(1L, std::lround((float)h * pixelScale));
 		if (!m_graphics->init(nullptr)) {
 			fprintf(stderr, "%s cannot draw without a window.\n", Graphics::name(api));
 			exit(EXIT_FAILURE);

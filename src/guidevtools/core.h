@@ -7,6 +7,8 @@
 #include "session.h"
 #include "websocket_server.h"
 
+#include "guilib/src/properties.h"
+
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -25,7 +27,9 @@ namespace gui::devtools
 	/// (childNodeInserted, childNodeRemoved; a move is both); under a node
 	/// it holds without its children, the count changes
 	/// (childNodeCountUpdated); elsewhere nothing is sent. Attributes are
-	/// compared with what each copy was told.
+	/// compared with what each copy was told. When the document's child
+	/// goes (System::reset drops the root window), every copy goes and
+	/// the connections that enabled DOM hear documentUpdated.
 	class DomEvents : public TreeObserver
 	{
 	public:
@@ -65,6 +69,34 @@ namespace gui::devtools
 	/// (DOM) and styleSheetChanged (CSS). (domain_css.cpp)
 	void setProperties(Core& core, WindowBase& wnd, const std::vector<std::pair<std::string, std::string>>& values);
 
+	/// The properties of a window's class, the base classes' too, in the
+	/// order a PropertyList shows them: by name, letter case aside.
+	/// (domain_css.cpp)
+	std::vector<const props::property*> propertiesOf(const props::object_ref& obj);
+
+	/// A part of the frame in GUI units, as the DOM's boxes are: a
+	/// screenshot's clip. Unset, the whole frame.
+	struct Clip
+	{
+		bool set = false;
+		double x = 0;
+		double y = 0;
+		double width = 0;
+		double height = 0;
+	};
+
+	/// Defers cmd's reply and asks the host for the next frame it draws in
+	/// full (Automation::captureFrame). The reply is a base64 PNG of the
+	/// frame, or of the clip's part of it at the renderer's pixel scale
+	/// read when the frame comes: {data}, and {data, width, height} (the
+	/// PNG's pixels) when sized. It goes out once, else as -32000: "the
+	/// host could not read the frame back", "the clip holds no pixel of
+	/// the <w>x<h> frame", "the host dropped the frame" (it let go of the
+	/// callback uncalled), "this host cannot capture frames"; a capture
+	/// hook that throws has execute() send what it threw. Screenshots of
+	/// the Page domain and the GameGUI domain alike. (domain_page.cpp)
+	void replyWithFrame(Command& cmd, const Clip& clip, bool sized);
+
 	/// A connection closed: the inspect mode it asked for ends unless
 	/// another asked too, and the highlight it set goes. (domain_overlay.cpp)
 	void overlayClosed(Core& core, Session& session);
@@ -72,7 +104,8 @@ namespace gui::devtools
 	/// A connection closed: the fingers it holds down are taken away
 	/// (touch_cancelled), so that the system hears them end and takes the
 	/// next finger, and the keys it sent down go up, so that no modifier
-	/// stays held for the user. (domain_input.cpp)
+	/// stays held for the user. In lockstep it all runs one step.
+	/// (domain_input.cpp)
 	void inputClosed(Core& core, Session& session);
 
 	class Core
@@ -116,7 +149,7 @@ namespace gui::devtools
 		void event(Session& session, const std::string& method, const json& params);
 		/// Sends the event to every connection that enabled domain.
 		void emit(const std::string& domain, const std::string& method, const json& params);
-		/// The reply a handler deferred.
+		/// The reply a handler deferred: sent the first time only.
 		void answer(const Later& later, const json& result);
 		void answerError(const Later& later, int code, const std::string& message);
 
@@ -165,6 +198,9 @@ namespace gui::devtools
 		void receive(int conn, std::string text);
 		void close(int conn);
 		void pump(Session& session);
+		// A connection that closed: the steps it asked for that have not
+		// run are taken back (Automation::withdrawSteps).
+		void withdrawSteps(const Session& gone);
 		void sendText(int conn, const std::string& text);
 		// the log listener's and the print listener's (domain_log.cpp,
 		// domain_runtime.cpp)
@@ -177,6 +213,9 @@ namespace gui::devtools
 		Automation* m_automation = nullptr;
 		int m_logListener = 0;
 		int m_printListener = 0;
+		// start() started the server, and update() has not seen its
+		// thread end on its own since
+		bool m_serverRunning = false;
 		const std::shared_ptr<void> m_alive = std::make_shared<int>(0);
 		// a connection switched the time from real to lockstep, and it
 		// has not been put back since

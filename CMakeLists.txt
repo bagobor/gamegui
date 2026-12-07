@@ -738,6 +738,17 @@ if(GAMEGUI_BUILD_TESTS)
 		endif()
 		add_test(NAME devtools_protocol_test COMMAND devtools_protocol_test
 			${CMAKE_CURRENT_SOURCE_DIR}/bin/data ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
+
+		# the GameGUI domain through the loopback
+		add_executable(devtools_gamegui_test tests/devtools_gamegui_test.cpp)
+		gamegui_warnings(devtools_gamegui_test)
+		target_include_directories(devtools_gamegui_test PRIVATE src/guilib)
+		# libpng reads the screenshots back, as in devtools_protocol_test
+		target_include_directories(devtools_gamegui_test SYSTEM PRIVATE
+			$<TARGET_PROPERTY:png_static,INTERFACE_INCLUDE_DIRECTORIES>)
+		target_link_libraries(devtools_gamegui_test PRIVATE guidevtools nlohmann_json::nlohmann_json)
+		add_test(NAME devtools_gamegui_test COMMAND devtools_gamegui_test
+			${CMAKE_CURRENT_SOURCE_DIR}/bin/data ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
 	endif()
 
 	if(GAMEGUI_RENDERER_SOFTWARE)

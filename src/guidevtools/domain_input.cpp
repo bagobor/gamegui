@@ -224,9 +224,11 @@ namespace
 
 	// touchEnd (phase touch_ended) and touchCancel (touch_cancelled): every
 	// finger comes up, each where the event lists it or else where it
-	// touched last. They come up also when the params are refused, or when
-	// the system refuses one: a finger left down would leave the system
-	// deaf to every finger after it.
+	// touched last. They come up also when the system refuses one, and when
+	// the params are refused: a finger left down would leave the system
+	// deaf to every finger after it. A refused command does nothing it was
+	// asked for, so then they are taken away (touch_cancelled) and click
+	// nothing.
 	json endTouches(Command& cmd, touch_phase phase)
 	{
 		Automation& a = cmd.core.automation();
@@ -240,7 +242,7 @@ namespace
 		}
 		catch (...)
 		{
-			liftFingers(a, session, phase, [](int) { return false; });
+			liftFingers(a, session, touch_cancelled, [](int) { return false; });
 			throw;
 		}
 		const HeldModifiers held(cmd.core.system(), a, modifiers);
@@ -308,6 +310,8 @@ namespace
 void inputClosed(Core& core, Session& session)
 {
 	Automation& a = core.automation();
+	// in lockstep all of it runs one step, as one event does
+	const Automation::StepBatch batch(a);
 	liftFingers(a, session, touch_cancelled, [](int) { return false; });
 	for (int code : session.keysDown)
 		a.keyUp(static_cast<EventArgs::Keys>(code));

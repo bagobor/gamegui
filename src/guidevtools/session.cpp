@@ -2,7 +2,6 @@
 
 #include "core.h"
 
-#include "guilib/src/selector.h"
 #include "guilib/src/system.h"
 
 #include <climits>
@@ -80,77 +79,6 @@ namespace
 		return json::object();
 	}
 
-	// GameGUI.setTimePolicy {mode: "real" | "lockstep", step = 1/60 s}
-	json setTimePolicy(Command& cmd)
-	{
-		const std::string mode = cmd.string("mode");
-		if (mode == "real")
-			cmd.core.setRealTime();
-		else if (mode == "lockstep")
-			cmd.core.setLockstep(cmd.session, static_cast<float>(cmd.number("step", 1.0 / 60.0, 0.0001, 60.0)));
-		else
-			throw invalid("mode", "must be \"real\" or \"lockstep\"");
-		return json::object();
-	}
-
-	// GameGUI.step {frames}: {} once the frames ran (Core::pump holds it)
-	json step(Command& cmd)
-	{
-		const unsigned frames = static_cast<unsigned>(cmd.integer("frames", 0, UINT_MAX));
-		// a detached automation would take the steps and never run them
-		if (!cmd.core.attached())
-			throw ProtocolError{ kServerError, "the automation is detached from its system: no steps run" };
-		cmd.core.automation().step(frames);
-		return json::object();
-	}
-
-	// GameGUI.waitFor {selector, state = "attached", timeoutFrames = 600}:
-	// {} once the selector's first match is in that state; when the frames
-	// run out, -32000 "timed out after N frames: <what the wait saw last>".
-	json waitFor(Command& cmd)
-	{
-		static const std::pair<const char*, WaitCondition::Kind> kStates[] = {
-			{ "attached", WaitCondition::Attached },
-			{ "detached", WaitCondition::Detached },
-			{ "visible", WaitCondition::Visible },
-			{ "hidden", WaitCondition::Hidden },
-			{ "enabled", WaitCondition::Enabled },
-			{ "disabled", WaitCondition::Disabled },
-			{ "focused", WaitCondition::Focused },
-		};
-		WaitCondition cond;
-		cond.selector = cmd.string("selector");
-		const std::string state = cmd.string("state", "attached");
-		bool known = false;
-		for (const auto& s : kStates)
-		{
-			if (state == s.first)
-			{
-				cond.kind = s.second;
-				known = true;
-			}
-		}
-		if (!known)
-			throw invalid("state", "must be attached, detached, visible, hidden, enabled, disabled or focused");
-		Selector parsed;
-		std::string why;
-		if (!parseSelector(cond.selector, parsed, why))
-			throw ProtocolError{ kInvalidParams, cond.selector + ": " + why };
-		const unsigned frames = static_cast<unsigned>(cmd.integer("timeoutFrames", 600, 1, UINT_MAX));
-
-		Core* core = &cmd.core;
-		const Later later = cmd.defer();
-		const int started = cmd.core.wait(cmd.session, cond, frames, [core, later, frames](bool ok, const std::string& detail) {
-			if (ok)
-				core->answer(later, json::object());
-			else
-				core->answerError(later, kServerError, "timed out after " + std::to_string(frames) + " frames: " + detail);
-		}, why);
-		if (!started)
-			core->answerError(later, kServerError, why);
-		return json();
-	}
-
 	Methods makeMethods()
 	{
 		Methods m;
@@ -164,9 +92,7 @@ namespace
 		addRuntimeMethods(m);
 		addLogMethods(m);
 		addInputMethods(m);
-		m["GameGUI.setTimePolicy"] = &setTimePolicy;
-		m["GameGUI.step"] = &step;
-		m["GameGUI.waitFor"] = &waitFor;
+		addGameGuiMethods(m);
 
 		// What Chrome's frontend calls on connect (and the chrome://inspect
 		// window, Page.startScreencast), whose results have no required
@@ -244,6 +170,15 @@ json execute(Core& core, Session& session, const std::string& text)
 
 	const json none = json::object();
 	Command cmd(core, session, method, *id, noParams ? none : *params);
+	// The error a handler threw. One that deferred its reply answers
+	// through its Later, which drops the error when the reply went already:
+	// a command gets one reply, whatever its handler did before it threw.
+	const auto failure = [&cmd, &id](int code, const std::string& why) {
+		if (!cmd.deferred())
+			return errorReply(*id, code, why);
+		cmd.core.answerError(cmd.later(), code, why);
+		return json();
+	};
 	try
 	{
 		json result = handler->second(cmd);
@@ -255,16 +190,21 @@ json execute(Core& core, Session& session, const std::string& text)
 	}
 	catch (const ProtocolError& e)
 	{
-		return errorReply(*id, e.code, e.message);
+		return failure(e.code, e.message);
 	}
 	catch (const json::exception& e)
 	{
 		// the params helpers throw ProtocolError: this is the handler's bug
-		return errorReply(*id, kInternalError, e.what());
+		return failure(kInternalError, e.what());
 	}
 	catch (const std::exception& e)
 	{
-		return errorReply(*id, kInternalError, e.what());
+		return failure(kInternalError, e.what());
+	}
+	catch (...)
+	{
+		// a host's hook (a frame capture) may throw anything
+		return failure(kInternalError, "unknown exception");
 	}
 }
 
@@ -420,11 +360,13 @@ int Command::nodeId(WindowBase& wnd)
 
 Later Command::defer()
 {
-	m_deferred = true;
-	Later later;
-	later.conn = session.conn;
-	later.id = m_id;
-	return later;
+	if (!m_later.answered)
+	{
+		m_later.conn = session.conn;
+		m_later.id = m_id;
+		m_later.answered = std::make_shared<bool>(false);
+	}
+	return m_later;
 }
 
 }

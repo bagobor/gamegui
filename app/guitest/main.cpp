@@ -278,6 +278,18 @@ int main(int argc, char** argv)
 		frames = benchWarmup + bench + 1;	// the last frame is drawn but not shown
 	if (checkFormats && !frames && script.empty())
 		frames = 3;
+	// with no window to close, something else must end the run
+#ifdef GAMEGUI_HAS_DEVTOOLS
+	if (headless && !frames && script.empty() && !devtools) {
+		fprintf(stderr, "--headless runs until --frames, --script or a DevTools client ends it: give one of them.\n");
+		return 2;
+	}
+#else
+	if (headless && !frames && script.empty()) {
+		fprintf(stderr, "--headless runs until --frames or --script ends it: give one of them.\n");
+		return 2;
+	}
+#endif
 
 	if (data_dir.empty())
 		data_dir = findDataDir();

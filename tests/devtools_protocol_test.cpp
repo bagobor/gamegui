@@ -37,6 +37,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -911,6 +912,67 @@ namespace
 		for (int i = 0; i < 6; ++i)
 			f.frame();
 		CHECK(a.timeMode() == gui::TimeMode::Real && f.take(c).empty(), "steps: closed while held, its queue is dropped");
+	}
+
+	// The steps a connection asked for that had not run when it closed are
+	// taken back: a connection after it sees no frame it did not ask for,
+	// one that asked after it waits for its own steps alone, and one that
+	// asked before it is not freed early.
+	void test_closed_connection_steps_withdrawn()
+	{
+		Fixture f;
+		gui::Automation& a = f.devtools.automation();
+		// the host's lockstep: it stays when the connections close
+		a.setTimeMode(gui::TimeMode::Lockstep);
+		const int gone = f.devtools.openLoopback();
+		f.devtools.sendLoopback(gone, R"({"id":1,"method":"GameGUI.step","params":{"frames":10}})");
+		f.devtools.update();
+		f.frame();
+		f.frame();
+		f.devtools.closeLoopback(gone);
+		f.devtools.update();
+		CHECK(a.pendingSteps() == 0 && a.stepsRun() == a.stepsAsked(), "withdrawn: the eight steps left are taken back");
+		const double clock = f.system.getClock();
+		const int next = f.devtools.openLoopback();
+		f.frame();
+		f.frame();
+		CHECK(f.system.getClock() == clock && f.take(next).empty(), "withdrawn: the next connection sees no frame it did not ask for");
+
+		// one that asked after it: its three steps, no more
+		const int first = f.devtools.openLoopback();
+		const int second = f.devtools.openLoopback();
+		f.devtools.sendLoopback(first, R"({"id":1,"method":"GameGUI.step","params":{"frames":5}})");
+		f.devtools.sendLoopback(second, R"({"id":1,"method":"GameGUI.step","params":{"frames":3}})");
+		f.devtools.update();
+		f.frame();
+		f.frame();
+		f.devtools.closeLoopback(first);
+		f.devtools.update();
+		json reply;
+		int frames = 0;
+		while (reply.is_null() && frames < 10)
+		{
+			f.frame();
+			++frames;
+			reply = replyTo(f.take(second), 1);
+		}
+		if (!CHECK(isEmptyResult(reply) && frames == 3 && a.pendingSteps() == 0,
+				"withdrawn: a connection that asked after it gets its reply after its own three steps"))
+			printf("  frames: %d, pending: %u\n", frames, a.pendingSteps());
+
+		// one that asked before it: its last step still runs first
+		const int before = f.devtools.openLoopback();
+		const int after = f.devtools.openLoopback();
+		f.devtools.sendLoopback(before, R"({"id":1,"method":"GameGUI.step","params":{"frames":3}})");
+		f.devtools.sendLoopback(after, R"({"id":1,"method":"GameGUI.step","params":{"frames":5}})");
+		f.devtools.update();
+		f.frame();
+		f.frame();
+		f.devtools.closeLoopback(after);
+		f.devtools.update();
+		CHECK(f.take(before).empty() && a.pendingSteps() == 1, "withdrawn: one that asked before it still waits for its third step");
+		f.frame();
+		CHECK(isEmptyResult(replyTo(f.take(before), 1)) && a.pendingSteps() == 0, "withdrawn: which runs, and nothing after it");
 	}
 
 	// An automation the host took off its system runs no steps: a command
@@ -2012,6 +2074,68 @@ namespace
 		CHECK(at(results, "/result/nodeIds") == json::array(), "stale: a search result destroyed since is left out");
 	}
 
+	// System::reset (F5, and guitest's reload when a data file changes)
+	// drops the root window and its tree with no childRemoved, and the new
+	// root joins no parent. The copies of the tree go, and the connections
+	// that enabled DOM hear DOM.documentUpdated once, so the frontend asks
+	// for the document again and reads the new tree.
+	void test_document_updated_after_reset()
+	{
+		Fixture f;
+		if (!f.load("automation/tree.xml"))
+			return;
+		gui::Automation& a = f.devtools.automation();
+		const int oldRoot = a.nodeId(f.system.getRootWindow());
+		const int c = f.devtools.openLoopback();
+		const int enabled = f.devtools.openLoopback();	// DOM on, no document
+		const int quiet = f.devtools.openLoopback();	// no DOM
+		f.call(c, "DOM.enable");
+		f.call(enabled, "DOM.enable");
+		f.call(c, "DOM.getDocument", { { "depth", -1 } });
+		f.call(c, "DOM.performSearch", { { "query", "Label" } });
+		f.call(c, "Overlay.highlightNode", { { "highlightConfig", json::object() }, { "nodeId", f.id("Frame.Button") } });
+
+		f.system.reset();
+		if (!f.load("automation/tree.xml"))
+			return;
+		f.frame();
+		std::vector<json> got = f.take(c);
+		if (!CHECK(got.size() == 1 && at(got[0], "/method") == "DOM.documentUpdated" && at(got[0], "/params") == json::object(),
+				"reset: one DOM.documentUpdated, no params"))
+			dump(got);
+		got = f.take(enabled);
+		if (!CHECK(got.size() == 1 && at(got[0], "/method") == "DOM.documentUpdated",
+				"reset: every connection that enabled DOM hears it"))
+			dump(got);
+		CHECK(f.take(quiet).empty(), "reset: a connection without DOM hears nothing");
+		CHECK(a.highlighted() == nullptr, "reset: no highlight stays on the old tree");
+		CHECK(isError(f.call(c, "DOM.getSearchResults", { { "searchId", "1" }, { "fromIndex", 0 }, { "toIndex", 1 } }), -32000),
+			"reset: the searches over the old tree are dropped");
+
+		gui::WindowBase& root = f.system.getRootWindow();
+		const int newRoot = a.nodeId(root);
+		Mirror m;
+		const json doc = at(f.call(c, "DOM.getDocument"), "/result/root");
+		m.add(doc);
+		CHECK(newRoot != oldRoot && at(doc, "/children/0/nodeId") == newRoot, "reset: getDocument holds the new root window");
+		std::vector<json> events;
+		const json reply = f.call(c, "DOM.requestChildNodes", { { "nodeId", newRoot }, { "depth", -1 } }, &events);
+		m.apply(events);
+		if (!CHECK(isEmptyResult(reply) && events.size() == 1 && m.errors.empty() && m.matches(a, root),
+				"reset: requestChildNodes on the new root sends its tree"))
+		{
+			dump(events);
+			m.print();
+		}
+		f.system.createWindow(f.system.find("Frame"), "Added", "Label");
+		got = f.take(c);
+		m.apply(got);
+		if (!CHECK(named(got, "DOM.childNodeInserted").size() == 1 && m.errors.empty() && m.matches(a, root),
+				"reset: the new tree's changes reach the copy"))
+			dump(got);
+		CHECK(isError(f.call(c, "DOM.requestChildNodes", { { "nodeId", oldRoot } }), -32000), "reset: the old root is gone");
+	}
+
 	// Review Focus 3: text that is not UTF-8 reaches the frontend with
 	// U+FFFD for each bad part, and every reply stays valid JSON.
 	void test_invalid_utf8_text()
@@ -2478,18 +2602,22 @@ namespace
 		touch(c, "touchEnd", json::array());
 		CHECK(clicks->getText() == "4", "touch: refused events left no finger down");
 
-		// a touchEnd or touchCancel with params it refuses still lifts every
-		// finger: the end lifts it (a click), the cancel takes it away
+		// a touchEnd or touchCancel with params it refuses still takes every
+		// finger away, with no click: a refused command does nothing it
+		// was asked for
 		touch(c, "touchStart", one);
-		CHECK(isError(touch(c, "touchEnd", json::array({ 7 })), -32602) && clicks->getText() == "5",
-			"touch: a malformed touchEnd lifts the finger");
+		CHECK(isError(touch(c, "touchEnd", json::array({ 7 })), -32602) && clicks->getText() == "4",
+			"touch: a malformed touchEnd takes the finger away, no click");
+		touch(c, "touchStart", one);
+		touch(c, "touchEnd", json::array());
+		CHECK(clicks->getText() == "5", "touch: and the pointer is free for the next finger");
 		touch(c, "touchStart", one);
 		const json cancel = { { "type", "touchCancel" }, { "touchPoints", json::array() }, { "modifiers", 99 } };
 		CHECK(isError(f.call(c, "Input.dispatchTouchEvent", cancel), -32602) && clicks->getText() == "5",
 			"touch: a malformed touchCancel takes the finger away");
 		touch(c, "touchStart", one);
 		touch(c, "touchEnd", json::array());
-		CHECK(clicks->getText() == "6", "touch: and the pointer is free for the next finger");
+		CHECK(clicks->getText() == "6", "touch: and the pointer is free again");
 	}
 
 	// In lockstep one input event runs one step, the modifier keys around
@@ -2557,6 +2685,55 @@ namespace
 		const json box = { { "type", "mousePressed" }, { "button", "left" }, { "x", 1 }, { "y", 1 } };
 		oneStep("DOM.dispatchMouseEvent", { { "nodeId", f.id("Root.Btn") }, { "event", box } });
 		oneStep("DOM.dispatchKeyEvent", { { "nodeId", f.id("Root.Btn") }, { "event", { { "type", "keyPressed" }, { "keyCode", 65 } } } });
+	}
+
+	// A connection that closes in lockstep with keys and a finger down lets
+	// them all go in one step, as one event.
+	void test_close_releases_keys_in_one_step()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		gui::Label* clicks = dynamic_cast<gui::Label*>(f.system.find("Root.Clicks"));
+		if (!CHECK(clicks != nullptr, "close: the layout has Root.Clicks"))
+			return;
+		gui::Automation& a = f.devtools.automation();
+		a.setTimeMode(gui::TimeMode::Lockstep);
+		const int c = f.devtools.openLoopback();
+		f.devtools.sendLoopback(c, R"({"id":1,"method":"Input.dispatchKeyEvent","params":{"type":"rawKeyDown","windowsVirtualKeyCode":16}})");
+		f.devtools.sendLoopback(c, R"({"id":2,"method":"Input.dispatchKeyEvent","params":{"type":"rawKeyDown","windowsVirtualKeyCode":17}})");
+		// a finger down on the edit box, away from the button
+		f.devtools.sendLoopback(c,
+			R"({"id":3,"method":"Input.dispatchTouchEvent","params":{"type":"touchStart","touchPoints":[{"id":4,"x":100,"y":90}]}})");
+		f.devtools.update();
+		for (int i = 0; i < 6; ++i)
+			f.frame();
+		const std::vector<json> held = f.take(c);
+		CHECK(held.size() == 3 && f.system.isSysKeyPressed(gui::SHIFT) && f.system.isSysKeyPressed(gui::CONTROL) && a.pendingSteps() == 0,
+			"close: Shift and Control down, a finger down, their steps run");
+		const uint64_t before = a.stepsAsked();
+		f.devtools.closeLoopback(c);
+		f.devtools.update();
+		const uint64_t after = a.stepsAsked();
+		if (!CHECK(!f.system.isSysKeyPressed(gui::SHIFT | gui::CONTROL) && after == before + 1,
+				"close: the keys go up and the finger is taken away, in one step"))
+			printf("  steps asked: %llu, then %llu\n", static_cast<unsigned long long>(before), static_cast<unsigned long long>(after));
+		for (int i = 0; i < 2; ++i)
+			f.frame();
+
+		// the finger is gone: the system takes the next one, which taps the button
+		const int d = f.devtools.openLoopback();
+		const json btn = { { "id", 0 }, { "x", 80 }, { "y", 44 } };
+		f.devtools.sendLoopback(d, json({ { "id", 1 }, { "method", "Input.dispatchTouchEvent" },
+										{ "params", { { "type", "touchStart" }, { "touchPoints", json::array({ btn }) } } } })
+										.dump());
+		f.devtools.sendLoopback(d, json({ { "id", 2 }, { "method", "Input.dispatchTouchEvent" },
+										{ "params", { { "type", "touchEnd" }, { "touchPoints", json::array() } } } })
+										.dump());
+		for (int i = 0; i < 4; ++i)
+			f.frame();
+		if (!CHECK(clicks->getText() == "1", "close: the next finger taps the button"))
+			printf("  clicks: %s\n", clicks->getText().c_str());
 	}
 
 	// RFC 4648 base64, padded; "" for text that is not.
@@ -2759,6 +2936,38 @@ namespace
 			dump({ reply });
 	}
 
+	// A host whose capture hook throws: the screenshot gets one reply, the
+	// error the hook threw, and the connection goes on.
+	void test_capture_hook_throws()
+	{
+		Fixture f;
+		f.devtools.setFrameCapture([](gui::Automation::FramePixels) { throw std::runtime_error("the readback failed"); });
+		const int c = f.devtools.openLoopback();
+		const std::vector<json> got = f.send(c, R"({"id":1,"method":"Page.captureScreenshot"})");
+		const json reply = replyTo(got, 1);
+		if (!CHECK(got.size() == 1 && isError(reply, -32603) && errorText(reply) == "the readback failed",
+				"hook throws: one reply, -32603 with what the hook threw"))
+			dump(got);
+		CHECK(isEmptyResult(f.call(c, "Runtime.compileScript")), "hook throws: the connection answers its next command");
+
+		// one that throws what is no std::exception
+		f.devtools.setFrameCapture([](gui::Automation::FramePixels) { throw 7; });
+		std::vector<json> other;
+		try
+		{
+			other = f.send(c, R"({"id":2,"method":"Page.captureScreenshot"})");
+		}
+		catch (...)
+		{
+			CHECK(false, "hook throws an int: update() lets nothing out");
+		}
+		const json unknown = replyTo(other, 2);
+		if (!CHECK(other.size() == 1 && isError(unknown, -32603) && errorText(unknown) == "unknown exception",
+				"hook throws an int: one reply, -32603 unknown exception"))
+			dump(other);
+		CHECK(isEmptyResult(f.call(c, "Runtime.compileScript")), "hook throws an int: the connection answers its next command");
+	}
+
 	// The server's connections reach the same sessions: discovery over HTTP,
 	// one command over a WebSocket, and its close.
 	struct RawClient
@@ -2956,6 +3165,7 @@ int main(int argc, char** argv)
 	test_disconnect_restores_real_time();
 	test_two_connections_independent();
 	test_steps_block_own_queue();
+	test_closed_connection_steps_withdrawn();
 	test_detached_automation();
 	test_wait_for_holds();
 	test_queue_limit();
@@ -2981,6 +3191,7 @@ int main(int argc, char** argv)
 	test_computed_style();
 	test_dom_dispatch_mouse_event();
 	test_stale_node_error();
+	test_document_updated_after_reset();
 	test_invalid_utf8_text();
 	test_evaluate_number();
 	test_evaluate_undefined();
@@ -2992,9 +3203,11 @@ int main(int argc, char** argv)
 	test_input_key_and_text();
 	test_input_touch();
 	test_input_lockstep_holds_reply();
+	test_close_releases_keys_in_one_step();
 	test_capture_screenshot_png();
 	test_capture_dropped_by_host();
 	test_capture_without_host_errors();
+	test_capture_hook_throws();
 	test_server_reaches_sessions();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);

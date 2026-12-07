@@ -80,6 +80,7 @@ namespace gui::devtools
 		static constexpr size_t kMaxRequestHead = 16 * 1024;
 		static constexpr int kHeadTimeoutMs = 10000;
 		static constexpr int kCloseTimeoutMs = 5000;
+		static constexpr int kStopFlushMs = 1000;
 		static constexpr size_t kMaxConnections = 64;
 		static constexpr size_t kMaxBacklog = 64 * 1024 * 1024;
 		static constexpr size_t kMaxTotalBacklog = 256 * 1024 * 1024;
@@ -119,10 +120,20 @@ namespace gui::devtools
 		/// option is out of range, or the server already runs. Events of an
 		/// earlier run that poll() did not take are dropped.
 		bool start(const Options& options, std::string& error);
-		/// The port it listens on while it runs, else 0.
+		/// The port it listens on while it runs, else 0. A thread that
+		/// ended on its own leaves it set until stop().
 		int port() const;
-		/// Closes every connection and the listening socket and joins the
-		/// thread. The destructor calls it.
+		/// Whether the server thread runs: from a start() that succeeded
+		/// until stop(), or until the thread ended on its own because its
+		/// listening or wake-up socket broke. Then nobody can connect, and
+		/// the connections it had are Closed.
+		bool running() const;
+		/// Stops taking connections, writes what the host queued (send)
+		/// before the call, for kStopFlushMs at most in all, then closes
+		/// every connection and the listening socket and joins the thread.
+		/// A reply sent just before the stop reaches a peer that reads it;
+		/// a peer that reads nothing holds the stop up kStopFlushMs. The
+		/// destructor calls it.
 		void stop();
 		/// Queues text as one text message to conn. False when conn is not
 		/// an open WebSocket connection (closed, closing or never opened),

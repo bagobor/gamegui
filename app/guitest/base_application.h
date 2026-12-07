@@ -50,6 +50,8 @@ public:
 	void requestScreenshot(const std::string& filename);
 	/// Reads the frame being drawn back once it is complete and hands its
 	/// pixels to onFramePixels(). Call it from update() or render().
+	/// The request waits while beginFrame keeps failing (a minimised
+	/// window, for one): no frame is drawn, so none is read back.
 	void requestFramePixels() { m_framePixels = true; }
 
 	/// Saves the last frame run() draws to a PNG file.

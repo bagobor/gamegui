@@ -984,6 +984,38 @@ namespace
 		CHECK(fx.automation.navigate(gui::nav_accept).ok && fx.check->isChecked(), "navigate: accept ticks the check box");
 	}
 
+	// focus: the focus to a window through System::queryInputFocus, tab
+	// stop or not; refused for one that hands it on, a hidden or disabled
+	// one, and one out of the root window's tree.
+	void test_focus()
+	{
+		HostFixture fx;
+		if (!CHECK(fx.system.loadXml("automation/focus.xml") != nullptr, "loads automation/focus.xml"))
+			return;
+		gui::WindowBase* root = fx.system.find("Root");
+		gui::WindowBase* taker = fx.system.find("Root.Taker");
+		gui::WindowBase* passer = fx.system.find("Root.Passer");
+		if (!CHECK(root && taker && passer, "focus: the layout has its edit boxes"))
+			return;
+		gui::Automation& a = fx.automation;
+		CHECK(a.focus(*taker).ok && fx.system.getWindowWithFocus() == taker, "focus: the edit box takes it");
+		CHECK(a.focus(*taker).ok && fx.system.getWindowWithFocus() == taker, "focus: again, and it keeps it");
+		expectError(a.focus(*passer), "Root.Passer did not take the focus", "focus: a window that hands it on");
+		CHECK(fx.system.getWindowWithFocus() == taker, "focus: Passer handed it to Taker");
+
+		passer->setVisible(false);
+		expectError(a.focus(*passer), "Root.Passer is hidden", "focus: a hidden window");
+		passer->setVisible(true);
+		root->setEnabled(false);
+		expectError(a.focus(*taker), "Root.Taker is disabled", "focus: a window in a disabled panel");
+		root->setEnabled(true);
+
+		// out of the tree, kept alive here
+		const gui::window_ptr kept = root->ptr();
+		fx.system.getRootWindow().remove(kept);
+		expectError(a.focus(*taker), "Root.Taker is hidden", "focus: a window out of the root window's tree");
+	}
+
 	void test_key_names()
 	{
 		gui::EventArgs::Keys key = gui::EventArgs::K_CANCEL;
@@ -1075,14 +1107,16 @@ namespace
 	{
 		bool done = false;
 		bool ok = false;
+		gui::WaitOutcome outcome = gui::WaitOutcome::Held;
 		int calls = 0;
 		std::string detail;
 
 		gui::WaitDone callback()
 		{
-			return [this](bool success, const std::string& state) {
+			return [this](gui::WaitOutcome how, const std::string& state) {
 				done = true;
-				ok = success;
+				ok = how == gui::WaitOutcome::Held;
+				outcome = how;
 				detail = state;
 				++calls;
 			};
@@ -1280,6 +1314,7 @@ namespace
 			{ "touch began", [&] { return a.touch(1, gui::touch_began, on(btn)); } },
 			{ "touch ended", [&] { return a.touch(1, gui::touch_ended, on(btn)); } },
 			{ "navigate", [&] { return a.navigate(gui::nav_down); } },
+			{ "focus", [&] { return a.focus(*btn); } },
 		};
 		for (const Call& call : calls)
 		{
@@ -1378,6 +1413,32 @@ namespace
 		CHECK(a.stepsAsked() == asked + 2 && a.stepsRun() == asked + 2, "steps counted: real-time steps count");
 	}
 
+	// Steps taken back (their asker is gone) never run: the clock moves by
+	// the others alone, and the counts drop as though they were never asked.
+	void test_withdraw_steps()
+	{
+		TimeFixture fx;
+		if (!fx.load()) return;
+		gui::Automation& a = fx.automation;
+		a.setTimeMode(gui::TimeMode::Lockstep);
+		const double start = fx.system.getClock();
+		a.step(5);
+		fx.frame(0.016f);
+		fx.frame(0.016f);
+		CHECK(a.stepsRun() == 2 && a.pendingSteps() == 3, "withdraw: two of five steps ran");
+
+		CHECK(a.withdrawSteps(2) == 2 && a.pendingSteps() == 1 && a.stepsAsked() == 3 && a.stepsRun() == 2,
+			"withdraw: two taken back, one left, three asked for in all");
+		for (int i = 0; i < 4; ++i)
+			fx.frame(0.016f);
+		CHECK(a.pendingSteps() == 0 && a.stepsRun() == 3 && a.stepsAsked() == 3 && fabs(fx.system.getClock() - start - 3 * kStep) < 1e-9,
+			"withdraw: three steps ran in all");
+
+		a.step(2);
+		CHECK(a.withdrawSteps(5) == 2 && a.pendingSteps() == 0 && a.stepsAsked() == 3, "withdraw: no more than are pending");
+		CHECK(a.withdrawSteps(1) == 0 && a.stepsAsked() == 3, "withdraw: none pending, none taken");
+	}
+
 	// Every kind of condition, met.
 	void test_wait_kinds()
 	{
@@ -1468,7 +1529,7 @@ namespace
 		WaitRecord nothing;
 		fx.automation.wait(condition(gui::WaitCondition::Visible, "#Nope"), 3, nothing.callback());
 		framesUntil(fx, nothing, 20);
-		CHECK(nothing.done && !nothing.ok && nothing.detail == "#Nope: matches nothing",
+		CHECK(nothing.done && nothing.outcome == gui::WaitOutcome::TimedOut && nothing.detail == "#Nope: matches nothing",
 			"timeout: a selector that never matched says so");
 
 		gui::WaitCondition text = condition(gui::WaitCondition::PropertyEquals, "#Clicks");
@@ -1479,6 +1540,15 @@ namespace
 		framesUntil(fx, other, 20);
 		CHECK(other.done && !other.ok && other.detail == "Root.Clicks: visible, enabled, Text = \"0\"",
 			"timeout: a property's text other than the one waited for");
+
+		// the name in any letter case, as the props registry spells it in the state
+		text.property = "tEXT";
+		WaitRecord anyCase;
+		fx.automation.wait(text, 2, anyCase.callback());
+		framesUntil(fx, anyCase, 20);
+		if (!CHECK(anyCase.done && !anyCase.ok && anyCase.detail == "Root.Clicks: visible, enabled, Text = \"0\"",
+				"timeout: a property named in another letter case"))
+			printf("  detail: %s\n", anyCase.detail.c_str());
 
 		text.property = "Nope";
 		WaitRecord missing;
@@ -1561,7 +1631,7 @@ namespace
 		fx.system.attachAutomation(nullptr);
 		WaitRecord gone;
 		CHECK(fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 10, gone.callback()) == 0
-				&& gone.done && !gone.ok && gone.detail == notAttached,
+				&& gone.done && gone.outcome == gui::WaitOutcome::Failed && gone.detail == notAttached,
 			"detached waits: refused by one detached from its system");
 		fx.automation.step(5);
 		CHECK(fx.automation.pendingSteps() == 0, "detached waits: and its steps too");
@@ -1577,7 +1647,7 @@ namespace
 		// a wait that cannot run ends before wait() returns
 		WaitRecord bad;
 		const int badId = fx.automation.wait(condition(gui::WaitCondition::Attached, "#"), 10, bad.callback());
-		if (!CHECK(badId == 0 && bad.done && !bad.ok && bad.detail.compare(0, 10, "#: column ") == 0,
+		if (!CHECK(badId == 0 && bad.done && bad.outcome == gui::WaitOutcome::Failed && bad.detail.compare(0, 10, "#: column ") == 0,
 				"refused: a selector that does not parse"))
 			printf("  id %d: %s\n", badId, bad.detail.c_str());
 		CHECK(fx.automation.pendingSteps() == 0, "refused: it keeps no step pending");
@@ -1597,8 +1667,8 @@ namespace
 		// a done may start a wait, cancel one and step
 		WaitRecord first, second, third;
 		int thirdId = 0;
-		fx.automation.wait(condition(gui::WaitCondition::Attached, "#Btn"), 5, [&](bool ok, const std::string& detail) {
-			first.callback()(ok, detail);
+		fx.automation.wait(condition(gui::WaitCondition::Attached, "#Btn"), 5, [&](gui::WaitOutcome outcome, const std::string& detail) {
+			first.callback()(outcome, detail);
 			fx.automation.cancelWait(thirdId);
 			fx.automation.wait(condition(gui::WaitCondition::Attached, "#Tip"), 5, second.callback());
 			fx.automation.step(3);
@@ -1651,14 +1721,15 @@ namespace
 		WaitRecord never;
 		fx.automation.wait(luaCondition("1 > 2"), 3, never.callback());
 		const int frames = framesUntil(fx, never, 10);
-		if (!CHECK(never.done && !never.ok && frames == 3 && never.detail == "1 > 2: false", "lua wait: false until it times out"))
+		if (!CHECK(never.done && never.outcome == gui::WaitOutcome::TimedOut && frames == 3 && never.detail == "1 > 2: false",
+				"lua wait: false until it times out"))
 			printf("  done %d after %d frames, ok %d: %s\n", never.done, frames, never.ok, never.detail.c_str());
 
 		// an error ends it at once, with the error
 		WaitRecord broken;
 		fx.automation.wait(luaCondition("nil + 1"), 30, broken.callback());
 		fx.frame(0.016f);
-		if (!CHECK(broken.done && !broken.ok && broken.detail.compare(0, 9, "nil + 1: ") == 0
+		if (!CHECK(broken.done && broken.outcome == gui::WaitOutcome::Failed && broken.detail.compare(0, 9, "nil + 1: ") == 0
 				&& broken.detail.find("attempt to perform arithmetic") != std::string::npos,
 				"lua wait: an error fails it at once"))
 			printf("  done %d, ok %d: %s\n", broken.done, broken.ok, broken.detail.c_str());
@@ -1667,9 +1738,17 @@ namespace
 		WaitRecord runaway;
 		fx.automation.wait(luaCondition("(function() while true do end end)()"), 30, runaway.callback());
 		fx.frame(0.016f);
-		if (!CHECK(runaway.done && !runaway.ok && runaway.detail.find("took longer than 0.1 s") != std::string::npos,
+		if (!CHECK(runaway.done && runaway.outcome == gui::WaitOutcome::Failed && runaway.detail.find("took longer than 0.1 s") != std::string::npos,
 				"lua wait: a check past its time fails it at once"))
 			printf("  done %d, ok %d: %s\n", runaway.done, runaway.ok, runaway.detail.c_str());
+
+		// an error whose text reads like a value is still a failure
+		WaitRecord nilError;
+		fx.automation.wait(luaCondition("error('nil', 0)"), 30, nilError.callback());
+		fx.frame(0.016f);
+		if (!CHECK(nilError.done && nilError.outcome == gui::WaitOutcome::Failed && nilError.detail == "error('nil', 0): nil",
+				"lua wait: an error with the text nil fails it at once"))
+			printf("  done %d, ok %d: %s\n", nilError.done, nilError.ok, nilError.detail.c_str());
 		CHECK(fx.automation.pendingSteps() == 0, "lua wait: none left pending");
 	}
 
@@ -1944,8 +2023,8 @@ namespace
 		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 2, busy.callback());
 		bool moving = true;
 		WaitRecord rec;
-		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](bool ok, const std::string& detail) {
-			rec.callback()(ok, detail);
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](gui::WaitOutcome outcome, const std::string& detail) {
+			rec.callback()(outcome, detail);
 			moving = fx.btn->isTransitioning() || fx.edit->isTransitioning() || fx.tip->isTransitioning();
 		});
 		const int frames = framesUntil(fx, rec, 60);
@@ -1981,8 +2060,8 @@ namespace
 		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 1, undrawn.callback());
 		bool fading = true;
 		WaitRecord rec;
-		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](bool ok, const std::string& detail) {
-			rec.callback()(ok, detail);
+		fx.automation.wait(condition(gui::WaitCondition::Idle, ""), 60, [&](gui::WaitOutcome outcome, const std::string& detail) {
+			rec.callback()(outcome, detail);
 			fading = label.isEnabledFading();
 		});
 
@@ -2253,6 +2332,26 @@ namespace
 		fx.automation.setPickMode(true, nullptr, nullptr);
 		fx.automation.buttonUp(gui::button_left);
 		CHECK(fx.clicks->getText() == "2", "pick: its release still clicks the button");
+		fx.automation.setPickMode(false, nullptr, nullptr);
+	}
+
+	// Pick mode turned on again while it is on (a second frontend enters
+	// inspect mode) forgets the window hovered: the next move names it to
+	// the new callback, even over the same window.
+	void test_pick_mode_rearmed_hovers_again()
+	{
+		InputFixture fx;
+		if (!fx.load()) return;
+		std::vector<gui::WindowBase*> first, second;
+		fx.automation.setPickMode(true, [&](gui::WindowBase* w) { first.push_back(w); }, nullptr);
+		fx.automation.move(on(fx.btn));
+		CHECK(first.size() == 1 && first[0] == fx.btn, "pick again: the first callback hears the button");
+		fx.automation.setPickMode(true, [&](gui::WindowBase* w) { second.push_back(w); }, nullptr);
+		fx.automation.move(on(fx.btn, 3.f, 3.f));
+		CHECK(second.size() == 1 && second[0] == fx.btn && first.size() == 1 && fx.automation.highlighted() == fx.btn,
+			"pick again: a move over the same button names it to the new callback");
+		fx.automation.move(on(fx.btn, 4.f, 4.f));
+		CHECK(second.size() == 1, "pick again: and then says nothing more over it");
 		fx.automation.setPickMode(false, nullptr, nullptr);
 	}
 
@@ -2585,6 +2684,7 @@ int main(int argc, char** argv)
 	test_double_click_count_2();
 	test_touch_scrolls();
 	test_buttons_wheel_navigate();
+	test_focus();
 	test_key_names();
 	test_lockstep_freezes();
 	test_lockstep_tooltip();
@@ -2594,6 +2694,7 @@ int main(int argc, char** argv)
 	test_lockstep_input_steps();
 	test_step_batch();
 	test_steps_counted();
+	test_withdraw_steps();
 	test_wait_kinds();
 	test_wait_visible_completes();
 	test_wait_times_out_with_state();
@@ -2610,6 +2711,7 @@ int main(int argc, char** argv)
 	test_highlight_empty_box();
 	test_highlight_cleared_on_destroy();
 	test_pick_mode_hover_and_pick();
+	test_pick_mode_rearmed_hovers_again();
 	test_pick_swallows_host_double_click();
 	test_pick_on_scaled_host();
 	test_capture_hides_highlight();
