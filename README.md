@@ -502,6 +502,11 @@ gamegui's own code builds with a strict warning set (`gamegui_warnings()` in `CM
 fails the build. To build past one, configure with
 `-DGAMEGUI_WARNINGS_AS_ERRORS=OFF` or `--compile-no-warning-as-error`.
 
+clang-format (`.clang-format`) and clang-tidy (`.clang-tidy`) check the lines each change adds or
+edits, as [pre-commit](https://pre-commit.com) hooks and in CI's `Lint` job. Run
+`pre-commit install` once per clone; [docs/contributing.md](docs/contributing.md) has the setup
+and the checks.
+
 ## DevTools
 
 The `guidevtools` server lets Chrome's DevTools inspect a running GUI over the Chrome DevTools
@@ -580,9 +585,9 @@ to reach typed properties (`to_progress(gui:find("Bar")).progress = 0.5`). The b
 | `app/web` | The library's entry points for a WebAssembly build, which the playground runs |
 | `bin/data` | Skins, fonts, base window templates and the sample layout |
 | `tests` | Headless unit tests; `devtools`, the example tests that drive the sample through DevTools |
-| `tools` | `benchmark.py`, which times every renderer a build has; `compare`, the comparison with LVGL and CEGUI ([performance](docs/performance.md)); `devtools`, the DevTools Python client and MCP server |
+| `tools` | `benchmark.py`, which times every renderer a build has; `compare`, the comparison with LVGL and CEGUI ([performance](docs/performance.md)); `devtools`, the DevTools Python client and MCP server; `lint`, clang-format and clang-tidy on changed lines ([contributing](docs/contributing.md)) |
 | `web` | The [site](https://bagobor.github.io/gamegui/): home page, playground and the script that builds them (see [the library in the browser](docs/web-playground.md)) |
-| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md), [styles](docs/styles.md), [animation](docs/animation.md), [DevTools](docs/devtools.md) and its [protocol](docs/devtools-protocol.md), [performance](docs/performance.md) and README images |
+| `docs` | [XML layout reference](docs/xml-reference.md), [window types](docs/window-types.md), [scripting](docs/scripting.md), [styles](docs/styles.md), [animation](docs/animation.md), [DevTools](docs/devtools.md) and its [protocol](docs/devtools-protocol.md), [performance](docs/performance.md), [contributing](docs/contributing.md) and README images |
 
 ## License
 

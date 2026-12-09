@@ -1,0 +1,79 @@
+# clang-tidy checks for gamegui's own code. tools/lint/clang_tidy_changed.py
+# runs them on the lines a commit or a pull request changes, so older code
+# is held to them as it is edited. Every enabled check is an error.
+#
+# Left out on purpose:
+#   bugprone-easily-swappable-parameters  (x, y, width, height everywhere)
+#   bugprone-narrowing-conversions        (float pixel maths on int sizes)
+#   bugprone-exception-escape             (Luau reports errors by throwing)
+#   bugprone-crtp-constructor-accessibility, bugprone-parent-virtual-call
+#                                         (TreeNode, ScriptObject and the
+#                                         controls' skip-a-level calls are
+#                                         on purpose)
+#   bugprone-inc-dec-in-conditions        (style)
+#   modernize-use-trailing-return-type, modernize-avoid-c-arrays,
+#   modernize-use-nodiscard               (style, not correctness)
+#   performance-enum-size                 (enums cross the Luau bindings)
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-exception-escape,
+  -bugprone-branch-clone,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-reserved-identifier,
+  -bugprone-macro-parentheses,
+  -bugprone-switch-missing-default-case,
+  -bugprone-crtp-constructor-accessibility,
+  -bugprone-parent-virtual-call,
+  -bugprone-inc-dec-in-conditions,
+  clang-analyzer-*,
+  -clang-analyzer-optin.*,
+  -clang-analyzer-osx.*,
+  -clang-analyzer-security.insecureAPI.*,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-virtual-class-destructor,
+  cppcoreguidelines-missing-std-forward,
+  cppcoreguidelines-prefer-member-initializer,
+  misc-misplaced-const,
+  misc-new-delete-overloads,
+  misc-non-copyable-objects,
+  misc-redundant-expression,
+  misc-static-assert,
+  misc-throw-by-value-catch-by-reference,
+  misc-unconventional-assign-operator,
+  misc-uniqueptr-reset-release,
+  misc-unused-alias-decls,
+  misc-unused-using-decls,
+  modernize-deprecated-headers,
+  modernize-loop-convert,
+  modernize-make-shared,
+  modernize-make-unique,
+  modernize-redundant-void-arg,
+  modernize-use-bool-literals,
+  modernize-use-emplace,
+  modernize-use-equals-default,
+  modernize-use-equals-delete,
+  modernize-use-nullptr,
+  modernize-use-override,
+  performance-*,
+  -performance-enum-size,
+  readability-container-size-empty,
+  readability-delete-null-pointer,
+  readability-duplicate-include,
+  readability-misleading-indentation,
+  readability-redundant-smartptr-get,
+  readability-redundant-string-cstr,
+  readability-static-definition-in-anonymous-namespace,
+  readability-string-compare
+WarningsAsErrors: '*'
+# Headers under the repository's own folders; fetched and vendored code is
+# not ours to fix.
+HeaderFilterRegex: '/(app|src|tests|tools)/'
+ExcludeHeaderFilterRegex: '/(_deps|external)/'
+FormatStyle: file
+CheckOptions:
+  modernize-use-override.IgnoreDestructors: true
+  performance-unnecessary-value-param.AllowedTypes: 'shared_ptr;weak_ptr;function'
+  bugprone-unused-return-value.CheckedReturnTypes: '::std::error_code;::std::error_condition'

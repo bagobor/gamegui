@@ -107,6 +107,65 @@ jobs:
           name: devtools-references-${{ runner.os }}
           path: tests/devtools/references/**
 
+  # The pre-commit hooks on the files the change touches, then clang-format
+  # and clang-tidy on the lines it adds or edits (docs/contributing.md).
+  # The tools are the pinned Python wheels the hooks use.
+  lint:
+    name: Lint (pre-commit, clang-format, clang-tidy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install the tools
+        run: pip install pre-commit==4.7.0 clang-format==21.1.8 clang-tidy==21.1.6
+
+      # A pull request is checked against its base; a push against the
+      # commit before it (the parent when there is none, as for a manual run).
+      - name: Find the base commit
+        id: base
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          base="${PR_BASE:-$PUSH_BEFORE}"
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            base=$(git rev-parse HEAD~1)
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+
+      - name: pre-commit hooks
+        env:
+          SKIP: clang-format,clang-tidy
+        run: pre-commit run --show-diff-on-failure --color=always --from-ref "${{ steps.base.outputs.sha }}" --to-ref HEAD
+
+      - name: clang-format
+        run: python3 tools/lint/clang_format_changed.py --base "${{ steps.base.outputs.sha }}" --check
+
+      - name: Install OpenGL and Vulkan headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl-dev libegl-dev xorg-dev libwayland-dev libxkbcommon-dev \
+            wayland-protocols libvulkan-dev
+
+      # Configured only: clang-tidy needs the compile commands, and libpng's
+      # generated header, not a build.
+      - name: Configure
+        run: |
+          cmake -S . -B build/cmake-tidy -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+          cmake --build build/cmake-tidy --target png_genfiles
+
+      - name: clang-tidy
+        run: python3 tools/lint/clang_tidy_changed.py --base "${{ steps.base.outputs.sha }}" -p build/cmake-tidy
+
   # The tests again, built with AddressSanitizer (LeakSanitizer with it) and
   # UndefinedBehaviorSanitizer: a report fails the test that made it. A debug
   # build keeps the asserts; -O1 keeps the two pixel-by-pixel tests short.
