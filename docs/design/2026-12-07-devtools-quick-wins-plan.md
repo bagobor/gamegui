@@ -16,7 +16,7 @@
 ## Global Constraints
 
 - No new dependencies. PNG only, through `encodePng` (src/guidevtools/png_encode.h).
-- Branch `feat/devtools-quick-wins`, stacked on `fix/devtools-console` (PR 67). Worktree `/Users/ps/dev/gamegui-dtqw-wt`.
+- Branch `feat/devtools-quick-wins`, first stacked on `fix/devtools-console` (PR 67), on master since #67 merged. Worktree `/Users/ps/dev/gamegui-dtqw-wt`.
 - Build: `cmake -S . -B build/rel -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAMEGUI_DEVTOOLS=ON`, then `cmake --build build/rel`. Tests: `ctest --test-dir build/rel --output-on-failure`. All 24 must stay green.
 - Python suites stay green: `GAMEGUI_GUITEST=build/rel/guitest python3 -m unittest discover -s tests/devtools` and `python3 -m unittest discover -s tools/devtools/tests`.
 - Builds use `-Werror` with the repo's warning set (`gamegui_warnings`).

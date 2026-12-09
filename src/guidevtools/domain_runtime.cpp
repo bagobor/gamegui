@@ -161,13 +161,14 @@ namespace
 		ScriptSystem& scripts = cmd.core.system().getScriptSystem();
 		if (!value.ref)
 			return std::string();
+		// refs from before a reset count nothing against the cap
+		syncObjects(cmd);
 		if (!value.windowPath.empty() || cmd.session.objectGroupOf.size() >= Session::kMaxObjects)
 		{
 			scripts.releaseValue(value.ref);
 			value.ref = 0;
 			return std::string();
 		}
-		syncObjects(cmd);
 		cmd.session.objectGroupOf[value.ref] = group;
 		return "lua:" + std::to_string(scripts.generation()) + ":" + std::to_string(value.ref);
 	}

@@ -139,6 +139,12 @@ namespace gui::devtools
 		/// it got a frame, and the System::frameVersion of the last
 		bool frameSent = false;
 		uint64_t sentVersion = 0;
+		/// a capture failed (answered not ok, dropped, or its encode threw)
+		/// while the GUI showed this System::frameVersion: no next ask until
+		/// the version moves, so a host that cannot capture is not asked
+		/// every frame
+		bool captureFailed = false;
+		uint64_t failedVersion = 0;
 		/// counts the captures asked for: an answer to an older one is not
 		/// the frame waited for
 		int screencastAsk = 0;

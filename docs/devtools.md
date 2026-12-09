@@ -193,6 +193,9 @@ with no error on a host without one.
   scales each frame down to `maxWidth` x `maxHeight` and encodes it, so the GUI thread only copies
   the pixels.
 - `everyNthFrame` skips changed frames; `quality` changes nothing.
+- A screenshot hides the highlight for the frame it takes, so a screencast frame drawn while one is
+  taken has none, and the highlight blinks in the screencast.
+- A capture that fails, or that the host drops, is asked for again once the GUI changes.
 - Headless hosts screencast too (`guitest --headless --renderer software --devtools`), which
   makes a CI run watchable from a frontend.
 

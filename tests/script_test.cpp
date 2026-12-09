@@ -326,10 +326,14 @@ namespace
 		// past the budget a string or a number is still told: no Luau runs
 		// for it, though strings have a metatable
 		const gui::EvalResult mixed = scripts.Evaluate("local p = newproxy(true) getmetatable(p).__tostring = function() while true do end end "
-			"return {a = p, b = 'text', c = 7}", "mixed", 5.0, true);
-		if (check(scripts.fields(mixed.ref, f, false) && f.size() == 3, "a looping field and two plain ones"))
+			"return {a = p, b = 'text', c = 7, d = setmetatable({1, 2}, {__tostring = function() while true do end end})}", "mixed", 5.0, true);
+		if (check(scripts.fields(mixed.ref, f, false) && f.size() == 4, "a looping field, two plain ones and a table with a metatable"))
+		{
 			check(f[1].value.ok && f[1].value.text == "text" && f[2].value.ok && f[2].value.text == "7",
 				"plain fields past the budget are described");
+			check(f[3].value.ok && f[3].value.text == "table (2 entries)",
+				"a table with a metatable past the budget is told by its entries: no Luau runs for it");
+		}
 		scripts.releaseValue(mixed.ref);
 		check(scripts.keptValues() == before, "nothing left kept");
 		return failures;

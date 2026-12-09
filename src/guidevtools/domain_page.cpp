@@ -209,6 +209,7 @@ namespace
 			s.screencast = true;
 			s.frameSent = false;
 			s.framesSkipped = 0;
+			s.captureFailed = false;
 			// a frame never acknowledged, or a capture still out, holds
 			// nothing up now: a capture answered later is not used
 			if (!s.encoding.valid())
@@ -242,6 +243,15 @@ namespace
 		return duration_cast<duration<double>>(system_clock::now().time_since_epoch()).count();
 	}
 
+	// A capture that gave no frame: the session asks again once the GUI
+	// changed.
+	void captureFailed(Core& core, Session& s)
+	{
+		s.frameInFlight = false;
+		s.captureFailed = true;
+		s.failedVersion = core.system().frameVersion();
+	}
+
 	// A screencast capture the host was asked for. If the host lets go of
 	// it unanswered (Automation allows that), the session may ask again.
 	class PendingFrame
@@ -258,7 +268,7 @@ namespace
 		~PendingFrame()
 		{
 			if (Session* s = waiting())
-				s->frameInFlight = false;
+				captureFailed(m_core, *s);
 		}
 
 		PendingFrame(const PendingFrame&) = delete;
@@ -298,13 +308,18 @@ namespace
 				Session* session = pending->waiting();
 				if (!session)
 					return;
-				if (!ok || !session->screencast || width <= 0 || height <= 0 ||
-					rgba.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4u)
+				Core& at = pending->core();
+				if (!session->screencast)
 				{
 					session->frameInFlight = false;
 					return;
 				}
-				Core& at = pending->core();
+				if (!ok || width <= 0 || height <= 0 ||
+					rgba.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4u)
+				{
+					captureFailed(at, *session);
+					return;
+				}
 				const auto size = at.system().getRenderer().getSize();
 				const int maxWidth = session->screencastMaxWidth;
 				const int maxHeight = session->screencastMaxHeight;
@@ -320,7 +335,7 @@ namespace
 				catch (...)
 				{
 					// no thread for it: this frame is skipped
-					session->frameInFlight = false;
+					captureFailed(at, *session);
 					return;
 				}
 				session->sentVersion = at.system().frameVersion();
@@ -345,7 +360,7 @@ void screencastUpdate(Core& core)
 			}
 			catch (...)
 			{
-				s.frameInFlight = false;
+				captureFailed(core, s);
 				return;
 			}
 			if (!s.screencast)
@@ -359,6 +374,12 @@ void screencastUpdate(Core& core)
 		}
 		if (!s.screencast || s.frameInFlight)
 			return;
+		if (s.captureFailed)
+		{
+			if (version == s.failedVersion)
+				return;
+			s.captureFailed = false;
+		}
 		if (s.frameSent)
 		{
 			if (version == s.sentVersion)

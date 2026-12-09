@@ -3097,6 +3097,8 @@ namespace
 			// Review Focus 3: closed while a frame is being encoded, and a
 			// fixture gone with one in flight
 			Fixture f;
+			if (!f.load("automation/tree.xml"))
+				return;
 			std::vector<gui::Automation::FramePixels> frames;
 			f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
 			const int c = f.devtools.openLoopback();
@@ -3111,7 +3113,13 @@ namespace
 			f.devtools.closeLoopback(c);
 			f.devtools.update();
 			frames[1](true, pixels, 4, 4);
-			CHECK(true, "screencast: closed mid-encode, and the fixture goes with one in flight");
+			const json other = waitFor(f, d, "Page.screencastFrame");
+			CHECK(at(other, "/params/sessionId") == 1, "screencast: c closed mid-encode, d still gets its own frame");
+			frames.clear();
+			f.call(d, "Page.screencastFrameAck", { { "sessionId", 1 } });
+			changeFrame(f);
+			f.devtools.update();
+			CHECK(frames.size() == 1, "screencast: and only d asks for the next");
 		}
 		{
 			// a capture the host drops, and a stop and start with the last
@@ -3138,6 +3146,31 @@ namespace
 			changeFrame(f);
 			f.devtools.update();
 			CHECK(frames.size() == 2, "screencast: stopped unacknowledged and started again: asked again");
+		}
+		{
+			// a capture that fails is asked again once the GUI changed, not
+			// every update
+			Fixture f;
+			if (!f.load("automation/tree.xml"))
+				return;
+			std::vector<gui::Automation::FramePixels> frames;
+			f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
+			const int c = f.devtools.openLoopback();
+			f.call(c, "Page.startScreencast");
+			f.devtools.update();
+			if (!CHECK(frames.size() == 1, "screencast: asked before a failure"))
+				return;
+			frames[0](false, {}, 0, 0);
+			f.devtools.update();
+			f.devtools.update();
+			CHECK(frames.size() == 1, "screencast: a failed capture, nothing changed: not asked again");
+			changeFrame(f);
+			f.devtools.update();
+			if (CHECK(frames.size() == 2, "screencast: the GUI changed: asked again"))
+			{
+				frames[1](true, pixels, 4, 4);
+				CHECK(!waitFor(f, c, "Page.screencastFrame").is_null(), "screencast: and the frame goes out");
+			}
 		}
 		{
 			// a capture hook that throws: the screencast stops, and the

@@ -1,7 +1,8 @@
 # DevTools quick wins: forced states, expandable Console values, screencast
 
 Approved 2026-12-07. Builds on the DevTools server (docs/devtools.md) and on PR 67
-(fix/devtools-console), which this branch stacks on.
+(fix/devtools-console), which this branch first stacked on; #67 is merged and the branch now
+builds on master.
 
 ## Why
 

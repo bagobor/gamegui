@@ -571,7 +571,9 @@ namespace gui
 		// captures asked for and not handed back yet, shared with the
 		// callbacks the host holds, which may outlive the automation
 		std::shared_ptr<unsigned> m_capturesPending = std::make_shared<unsigned>(0u);
-		// the captures withOverlay pending: counted apart, as they hide nothing
+		// the captures withOverlay pending: counted apart, as they hide
+		// nothing. Nothing reads the count; the callbacks hold it as
+		// m_capturesPending's are held, to tell that the automation is gone
 		std::shared_ptr<unsigned> m_overlayCaptures = std::make_shared<unsigned>(0u);
 	};
 }

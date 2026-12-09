@@ -710,6 +710,14 @@ EvalResult ScriptSystem::Evaluate(const std::string& source, const std::string& 
 	catch (std::exception& e)
 	{
 		result.error = std::string("LUA runtime error: ") + e.what();
+		result.ok = false;
+		// a ref taken before the throw names nothing handed out
+		if (result.ref)
+		{
+			m_kept.erase(result.ref);
+			lua_unref(L, result.ref);
+			result.ref = 0;
+		}
 	}
 
 	lua_settop(L, top);
@@ -827,9 +835,10 @@ bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
 		lua_rawgeti(L, keys, order[i].index);
 		lua_rawget(L, tbl);
 		const double left = std::chrono::duration<double>(budgetEnd - std::chrono::steady_clock::now()).count();
-		// past the budget a value with no metatable is still described: no
-		// Luau runs for it
-		if (left <= 0.0 && (lua_istable(L, -1) || lua_isuserdata(L, -1)) && lua_getmetatable(L, -1))
+		// past the budget a value is still described when no Luau runs for
+		// it: a table is told by its raw entries, so only a userdata's
+		// __tostring can run
+		if (left <= 0.0 && lua_isuserdata(L, -1) && lua_getmetatable(L, -1))
 		{
 			field.value.error = "not described: out of time";
 			lua_settop(L, keys);
