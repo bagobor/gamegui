@@ -6,9 +6,8 @@
 #include <unordered_set>
 #include <vector>
 
-// FreeType's own declaration of FT_Face, so that this header does not pull
-// in all of freetype.h
-typedef struct FT_FaceRec_* FT_Face;
+#include <ft2build.h>
+#include FT_FREETYPE_H
 
 namespace gui
 {
