@@ -203,6 +203,12 @@ void ScriptSystem::forgetCompiled()
 }
 
 void ScriptSystem::reset(lua_State* externalState) {
+	// the kept values go with the state they live in
+	if (m_state && hostStateOpen())
+		for (int ref : m_kept)
+			lua_unref(m_state, ref);
+	m_kept.clear();
+	++m_generation;
 	m_cache.clear();
 	forgetCompiled();
 	unwatchHostState();
@@ -580,7 +586,101 @@ namespace
 	}
 }
 
-EvalResult ScriptSystem::Evaluate(const std::string& source, const std::string& chunkName, double timeoutSeconds)
+namespace
+{
+	// An evaluation's deadline on L, for as long as this lives: the
+	// interrupt callback and the thread's deadline are put back however
+	// the run ends. A run inside another (from a print handler, say)
+	// stops by the outer run's deadline when that comes first, with its
+	// message, and a host's own interrupt goes on being called.
+	class DeadlineScope
+	{
+	public:
+		DeadlineScope(lua_State* L, double timeoutSeconds)
+			: m_callbacks(lua_callbacks(L)), m_interrupt(m_callbacks->interrupt), m_outer(t_deadline)
+		{
+			char message[64];
+			snprintf(message, sizeof(message), "evaluation took longer than %g s", timeoutSeconds);
+			// one not above 0 stops at the first safepoint; a long one is a day
+			const double seconds = timeoutSeconds > 0.0 ? std::min(timeoutSeconds, 86400.0) : 0.0;
+			m_deadline.at = std::chrono::steady_clock::now()
+				+ std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+			m_deadline.message = message;
+			m_deadline.hostInterrupt = m_interrupt == evaluationInterrupt
+				? (m_outer ? m_outer->hostInterrupt : nullptr)
+				: m_interrupt;
+			if (m_outer && m_outer->at < m_deadline.at)
+			{
+				m_deadline.at = m_outer->at;
+				m_deadline.message = m_outer->message;
+			}
+			t_deadline = &m_deadline;
+			m_callbacks->interrupt = evaluationInterrupt;
+		}
+		~DeadlineScope()
+		{
+			m_callbacks->interrupt = m_interrupt;
+			t_deadline = m_outer;
+		}
+		DeadlineScope(const DeadlineScope&) = delete;
+		DeadlineScope& operator=(const DeadlineScope&) = delete;
+
+	private:
+		lua_Callbacks* m_callbacks;
+		void (*m_interrupt)(lua_State*, int);
+		const Deadline* m_outer;
+		Deadline m_deadline;
+	};
+
+	// The value on top of the stack, described into result and popped:
+	// type, text (protected: tostring may run a script's __tostring) and
+	// the window's path for a window. With keep, a table or userdata is
+	// kept in kept, and result.ref names it.
+	void describeTop(lua_State* L, EvalResult& result, bool keep, std::set<int>& kept)
+	{
+		result.type = luaL_typename(L, -1);
+		if (lua_isuserdata(L, -1) && luabridge::Stack<WindowBase*>::isInstance(L, -1))
+		{
+			const luabridge::TypeResult<WindowBase*> wnd = luabridge::Stack<WindowBase*>::get(L, -1);
+			if (wnd && *wnd)
+			{
+				result.windowPath = (*wnd)->getPath();
+				result.window = std::static_pointer_cast<WindowBase>((*wnd)->weak_from_this().lock());
+			}
+		}
+		if (keep && (lua_istable(L, -1) || lua_isuserdata(L, -1)))
+		{
+			result.ref = lua_ref(L, -1);
+			kept.insert(result.ref);
+		}
+		lua_pushcfunction(L, describeValue, "describe");
+		lua_insert(L, -2);
+		if (lua_pcall(L, 1, 1, 0) != 0)
+			result.error = popError(L);
+		else
+		{
+			size_t length = 0;
+			const char* text = lua_tolstring(L, -1, &length);
+			result.text.assign(text ? text : "", text ? length : 0);
+			result.ok = true;
+			lua_pop(L, 1);
+		}
+		if (!result.ok)
+		{
+			result.type.clear();
+			result.windowPath.clear();
+			result.window.reset();
+			if (result.ref)
+			{
+				lua_unref(L, result.ref);
+				kept.erase(result.ref);
+				result.ref = 0;
+			}
+		}
+	}
+}
+
+EvalResult ScriptSystem::Evaluate(const std::string& source, const std::string& chunkName, double timeoutSeconds, bool keep)
 {
 	EvalResult result;
 	if (!m_state || !hostStateOpen())
@@ -599,73 +699,182 @@ EvalResult ScriptSystem::Evaluate(const std::string& source, const std::string& 
 	if (!loadChunk(L, "return " + source, chunkname, unused) && !loadChunk(L, source, chunkname, result.error))
 		return result;
 
-	char message[64];
-	snprintf(message, sizeof(message), "evaluation took longer than %g s", timeoutSeconds);
-	// one not above 0 stops at the first safepoint; a long one is a day
-	const double seconds = timeoutSeconds > 0.0 ? std::min(timeoutSeconds, 86400.0) : 0.0;
-	Deadline deadline;
-	deadline.at = std::chrono::steady_clock::now()
-		+ std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
-	deadline.message = message;
-	// What this changes for the run, put back however the run ends.
-	struct Restore
-	{
-		lua_Callbacks* callbacks;
-		void (*interrupt)(lua_State*, int);
-		const Deadline* outer;
-		~Restore()
-		{
-			callbacks->interrupt = interrupt;
-			t_deadline = outer;
-		}
-	};
-	const Restore restore = { lua_callbacks(L), lua_callbacks(L)->interrupt, t_deadline };
-	// a host's own interrupt goes on being called; an evaluation's own is
-	// the one this replaces for its length
-	deadline.hostInterrupt = restore.interrupt == evaluationInterrupt
-		? (restore.outer ? restore.outer->hostInterrupt : nullptr)
-		: restore.interrupt;
-	// one run inside another (from a print handler, say) stops by the
-	// outer run's deadline when that comes first, with its message
-	if (restore.outer && restore.outer->at < deadline.at)
-	{
-		deadline.at = restore.outer->at;
-		deadline.message = restore.outer->message;
-	}
-	t_deadline = &deadline;
-	restore.callbacks->interrupt = evaluationInterrupt;
-
+	const DeadlineScope deadline(L, timeoutSeconds);
 	try
 	{
 		if (lua_pcall(L, 0, 1, 0) != 0)
 			result.error = popError(L);
 		else
-		{
-			result.type = luaL_typename(L, -1);
-			// tostring may run a script's __tostring: protected, and under
-			// the same deadline
-			lua_pushcfunction(L, describeValue, "describe");
-			lua_insert(L, -2);
-			if (lua_pcall(L, 1, 1, 0) != 0)
-				result.error = popError(L);
-			else
-			{
-				size_t length = 0;
-				const char* text = lua_tolstring(L, -1, &length);
-				result.text.assign(text ? text : "", text ? length : 0);
-				result.ok = true;
-			}
-		}
+			describeTop(L, result, keep, m_kept);
 	}
 	catch (std::exception& e)
 	{
 		result.error = std::string("LUA runtime error: ") + e.what();
+		result.ok = false;
+		// a ref taken before the throw names nothing handed out
+		if (result.ref)
+		{
+			m_kept.erase(result.ref);
+			lua_unref(L, result.ref);
+			result.ref = 0;
+		}
 	}
 
 	lua_settop(L, top);
 	if (!result.ok)
 		result.type.clear();
 	return result;
+}
+
+namespace
+{
+	// fields()'s order: number keys from the lowest, then strings sorted,
+	// then the others by their text.
+	struct FieldKey
+	{
+		int kind;	// 0 number, 1 string, 2 other
+		double number;
+		std::string name;
+		int index;	// in the table of keys
+		bool operator<(const FieldKey& o) const
+		{
+			if (kind != o.kind) return kind < o.kind;
+			if (kind == 0 && number != o.number) return number < o.number;
+			return name < o.name;
+		}
+	};
+
+	std::string numberName(double n)
+	{
+		char text[32];
+		snprintf(text, sizeof(text), "%.14g", n);
+		return text;
+	}
+}
+
+ScriptSystem::FieldBudget::FieldBudget(ScriptSystem& scripts, double seconds)
+	: m_scripts(scripts), m_outer(scripts.m_budgeted)
+{
+	// one inside another keeps the outer one's end
+	if (!m_outer)
+	{
+		m_scripts.m_budgeted = true;
+		m_scripts.m_budgetEnd = std::chrono::steady_clock::now()
+			+ std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+	}
+}
+
+ScriptSystem::FieldBudget::~FieldBudget()
+{
+	if (!m_outer)
+		m_scripts.m_budgeted = false;
+}
+
+bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
+{
+	out.clear();
+	if (ref == 0 || !m_kept.count(ref) || !m_state || !hostStateOpen())
+		return false;
+	lua_State* L = m_state;
+	const int top = lua_gettop(L);
+	lua_rawcheckstack(L, 8);
+	lua_getref(L, ref);
+	if (!lua_istable(L, -1))
+	{
+		lua_settop(L, top);
+		return true;
+	}
+	const int tbl = lua_gettop(L);
+
+	// the keys, raw, into a table of their own; their order in C++
+	lua_newtable(L);
+	const int keys = lua_gettop(L);
+	std::vector<FieldKey> order;
+	int n = 0;
+	lua_pushnil(L);
+	while (lua_next(L, tbl))
+	{
+		lua_pop(L, 1);	// the value
+		FieldKey k{ 2, 0.0, std::string(), ++n };
+		if (lua_type(L, -1) == LUA_TNUMBER)
+		{
+			k.kind = 0;
+			k.number = lua_tonumber(L, -1);
+			k.name = numberName(k.number);
+		}
+		else if (lua_type(L, -1) == LUA_TSTRING)
+		{
+			size_t length = 0;
+			const char* text = lua_tolstring(L, -1, &length);
+			k.kind = 1;
+			k.name.assign(text, length);
+		}
+		else
+		{
+			// no metamethod: the raw type and address, as tostring has them
+			char address[32];
+			snprintf(address, sizeof(address), "%p", lua_topointer(L, -1));
+			k.name = std::string(luaL_typename(L, -1)) + ": " + address;
+			if (lua_type(L, -1) == LUA_TBOOLEAN)
+				k.name = lua_toboolean(L, -1) ? "true" : "false";
+		}
+		lua_pushvalue(L, -1);
+		lua_rawseti(L, keys, n);
+		order.push_back(std::move(k));
+	}
+	const size_t count = std::min(order.size(), kMaxProperties);
+	std::partial_sort(order.begin(), order.begin() + (std::ptrdiff_t)count, order.end());
+
+	// one second for every field together: a metamethod that loops costs
+	// what is left of it, and the fields past it are not described
+	const auto budgetEnd = m_budgeted ? m_budgetEnd : std::chrono::steady_clock::now() + std::chrono::seconds(1);
+	for (size_t i = 0; i < count; ++i)
+	{
+		ValueField field;
+		field.name = order[i].name;
+		lua_rawgeti(L, keys, order[i].index);
+		lua_rawget(L, tbl);
+		const double left = std::chrono::duration<double>(budgetEnd - std::chrono::steady_clock::now()).count();
+		// past the budget a value is still described when no Luau runs for
+		// it: a table is told by its raw entries, so only a userdata's
+		// __tostring can run
+		if (left <= 0.0 && lua_isuserdata(L, -1) && lua_getmetatable(L, -1))
+		{
+			field.value.error = "not described: out of time";
+			lua_settop(L, keys);
+			out.push_back(std::move(field));
+			continue;
+		}
+		const DeadlineScope deadline(L, std::max(left, 0.0));
+		try
+		{
+			describeTop(L, field.value, keep, m_kept);
+		}
+		catch (std::exception& e)
+		{
+			field.value.error = std::string("LUA runtime error: ") + e.what();
+			field.value.ok = false;
+			// a ref taken before the throw names nothing handed out
+			if (field.value.ref)
+			{
+				m_kept.erase(field.value.ref);
+				lua_unref(L, field.value.ref);
+				field.value.ref = 0;
+			}
+		}
+		lua_settop(L, keys);
+		out.push_back(std::move(field));
+	}
+	lua_settop(L, top);
+	return true;
+}
+
+void ScriptSystem::releaseValue(int ref)
+{
+	if (ref == 0 || !m_kept.erase(ref))
+		return;
+	if (m_state && hostStateOpen())
+		lua_unref(m_state, ref);
 }
 
 void ScriptSystem::setPrintHandler(std::function<void(const std::string&)> handler)

@@ -2436,6 +2436,157 @@ namespace
 		CHECK(entries.size() == 7 && starts(0, "13 ") && starts(6, "19 "), "replay: at most 8 MiB of lines, the newest");
 	}
 
+	// CSS.forcePseudoState: the :hov box's states, forced on the window
+	// for the style engine alone; each connection's own, dropped when it
+	// closes.
+	void test_css_force_pseudo_state()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		gui::WindowBase* btn = f.system.find("Root.Btn");
+		if (!CHECK(btn != nullptr, "force: the button"))
+			return;
+		const int id = f.devtools.automation().nodeId(*btn);
+		const int a = f.devtools.openLoopback();
+		const int b = f.devtools.openLoopback();
+		auto force = [&](int conn, const json& classes) {
+			return f.call(conn, "CSS.forcePseudoState", { { "nodeId", id }, { "forcedPseudoClasses", classes } });
+		};
+		using gui::State::Hovered;
+		using gui::State::Pressed;
+		using gui::State::Focused;
+		CHECK(isEmptyResult(force(a, { "hover", "active", "focus" })) && btn->getForcedStates() == (Hovered | Pressed | Focused),
+			"force: hover, active and focus");
+		CHECK((btn->getStateMask() & (Hovered | Pressed)) == 0, "force: the window's own bits stay");
+		force(a, { "focus-visible" });
+		CHECK(btn->getForcedStates() == Focused, "force: focus-visible is focused, and the list replaces the last");
+		force(a, { "checked", "disabled" });
+		CHECK(btn->getForcedStates() == (gui::State::Checked | gui::State::Disabled), "force: checked and disabled");
+		CHECK(isEmptyResult(force(a, { "visited" })) && btn->getForcedStates() == 0, "force: a state gamegui has not is ignored");
+		CHECK(isError(f.call(a, "CSS.forcePseudoState", { { "nodeId", id }, { "forcedPseudoClasses", "hover" } }), -32602),
+			"force: the list must be a list");
+
+		force(a, { "hover" });
+		force(b, { "active" });
+		CHECK(btn->getForcedStates() == (Hovered | Pressed), "force: two connections, the union");
+		f.devtools.closeLoopback(a);
+		f.devtools.update();
+		CHECK(btn->getForcedStates() == Pressed, "force: a closes, its hover goes");
+		f.devtools.closeLoopback(b);
+		f.devtools.update();
+		CHECK(btn->getForcedStates() == 0, "force: b closes, nothing forced");
+	}
+
+	// Runtime.evaluate with an objectGroup hands out tables and windows as
+	// objects the Console expands (Runtime.getProperties), until released.
+	// Review fixes: one expand shares one budget, a window is itself (the
+	// root has no path), and ids from before a script reset are gone.
+	void test_console_objects_review()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		const int c = f.devtools.openLoopback();
+		f.call(c, "Runtime.enable");
+		auto eval = [&](const char* source) {
+			return f.call(c, "Runtime.evaluate", { { "expression", source }, { "objectGroup", "console" } });
+		};
+
+		json reply = eval("local p = newproxy(true) getmetatable(p).__tostring = function() while true do end end "
+						  "local t = {} for i = 1, 4 do t[i] = {p} end return t");
+		const std::string loops = textAt(reply, "/result/result/objectId");
+		const auto started = std::chrono::steady_clock::now();
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", loops } });
+		const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+		CHECK(at(reply, "/result/result").size() == 4 && took < 3.5, "objects: four nested previews share one budget");
+
+		const int rootId = f.devtools.automation().nodeId(f.system.getRootWindow());
+		reply = eval("gui:getRootWindow()");
+		CHECK(textAt(reply, "/result/result/objectId") == "node:" + std::to_string(rootId), "objects: the root window is its node");
+
+		reply = eval("{a = 1}");
+		const std::string before = textAt(reply, "/result/result/objectId");
+		f.system.reset(false, true);
+		// enough new values that one takes the old one's registry number
+		for (int i = 0; i < 64; ++i)
+			eval("{z = 9}");
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", before } });
+		CHECK(isError(reply, -32000), "objects: an id from before the scripts reset is gone");
+	}
+
+	void test_console_remote_objects()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		gui::ScriptSystem& scripts = f.system.getScriptSystem();
+		const size_t keptBefore = scripts.keptValues();
+		const int c = f.devtools.openLoopback();
+		f.call(c, "Runtime.enable");
+		auto eval = [&](const char* source) {
+			return f.call(c, "Runtime.evaluate", { { "expression", source }, { "objectGroup", "console" } });
+		};
+
+		json reply = eval("{a = 1, b = {c = 2}}");
+		const json table = objectAt(reply, "/result/result");
+		const std::string tableId = table.value("objectId", "");
+		const json previewProps = json::array({ { { "name", "a" }, { "type", "number" }, { "value", "1" } },
+			{ { "name", "b" }, { "type", "object" }, { "value", "table (1 entry)" } } });
+		if (!CHECK(table.value("type", "") == "object" && tableId.compare(0, 4, "lua:") == 0 &&
+					at(table, "/preview/properties") == previewProps && at(table, "/preview/overflow") == false,
+				"objects: a table is an object with an id and a preview"))
+			printf("%s\n", reply.dump().c_str());
+
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", tableId }, { "ownProperties", true } });
+		const json props = at(reply, "/result/result");
+		std::string bId;
+		if (CHECK(props.is_array() && props.size() == 2 && at(props[0], "/name") == "a" && at(props[0], "/value/value") == 1 &&
+					at(props[1], "/name") == "b",
+				"objects: getProperties lists a and b"))
+			bId = textAt(props[1], "/value/objectId");
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", bId } });
+		CHECK(at(reply, "/result/result/0/name") == "c" && at(reply, "/result/result/0/value/value") == 2, "objects: b expands to c");
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", tableId }, { "accessorPropertiesOnly", true } });
+		CHECK(at(reply, "/result/result") == json::array(), "objects: no accessors");
+
+		// a window is its node
+		gui::WindowBase* btn = f.system.find("Root.Btn");
+		const int btnId = f.devtools.automation().nodeId(*btn);
+		reply = eval("gui:find('Root.Btn')");
+		const json wnd = objectAt(reply, "/result/result");
+		CHECK(wnd.value("objectId", "") == "node:" + std::to_string(btnId) && wnd.value("className", "") == btn->getType(),
+			"objects: a window's id is its node's");
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", "node:" + std::to_string(btnId) } });
+		bool hasText = false;
+		for (const json& p : objectAt(reply, "/result").value("result", json::array()))
+			hasText = hasText || p.value("name", "") == "Text";
+		CHECK(hasText, "objects: a window lists its properties");
+		const int rootId = f.devtools.automation().nodeId(f.system.getRootWindow());
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", "node:" + std::to_string(rootId) } });
+		std::string childrenId;
+		for (const json& p : objectAt(reply, "/result").value("result", json::array()))
+			if (p.value("name", "") == "children")
+				childrenId = textAt(p, "/value/objectId");
+		reply = f.call(c, "Runtime.getProperties", { { "objectId", childrenId } });
+		CHECK(!childrenId.empty() && at(reply, "/result/result/0/value/objectId").is_string(), "objects: and its children");
+
+		// gone
+		btn->getParentConst()->remove(btn->ptr());
+		CHECK(isError(f.call(c, "Runtime.getProperties", { { "objectId", "node:" + std::to_string(btnId) } }), -32000),
+			"objects: a destroyed window's object is gone");
+		CHECK(isEmptyResult(f.call(c, "Runtime.releaseObjectGroup", { { "objectGroup", "console" } })), "objects: the group goes");
+		CHECK(isError(f.call(c, "Runtime.getProperties", { { "objectId", tableId } }), -32000), "objects: its table too");
+		CHECK(isError(f.call(c, "Runtime.getProperties", { { "objectId", "lua:999999" } }), -32000), "objects: an unknown id");
+
+		eval("{1}");
+		const json kept = objectAt(eval("{2}"), "/result/result");
+		CHECK(isEmptyResult(f.call(c, "Runtime.releaseObject", { { "objectId", kept.value("objectId", "") } })), "objects: release one");
+		f.devtools.closeLoopback(c);
+		f.devtools.update();
+		CHECK(scripts.keptValues() == keptBefore, "objects: the connection closed, nothing stays kept");
+	}
+
 	// Log.entryAdded's level for each gui::log level, from the host and
 	// from a script.
 	void test_log_entry_added_levels()
@@ -2860,6 +3011,192 @@ namespace
 		return true;
 	}
 
+	// Page.startScreencast: a frame goes out once the GUI changed and the
+	// last one was acknowledged, as a PNG no larger than asked, encoded off
+	// the main thread.
+	void test_screencast()
+	{
+		const std::vector<unsigned char> red4(4 * 4 * 4, 0);
+		std::vector<unsigned char> pixels = red4;
+		for (size_t i = 0; i < pixels.size(); i += 4)
+		{
+			pixels[i] = 255;
+			pixels[i + 3] = 255;
+		}
+		auto waitFor = [](Fixture& f, int conn, const char* method) {
+			for (int i = 0; i < 400; ++i)
+			{
+				f.devtools.update();
+				std::vector<json> got = f.take(conn);
+				std::vector<json> hit = named(got, method);
+				if (!hit.empty())
+					return hit[0];
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			}
+			return json();
+		};
+		// a frame that differs from the last: the button shown or hidden
+		auto changeFrame = [](Fixture& f) {
+			gui::WindowBase* button = f.system.find("Frame.Button");
+			if (button)
+				button->setVisible(!button->getVisible());
+			f.system.draw();
+			f.system.render();
+		};
+		{
+			Fixture f;
+			if (!f.load("automation/tree.xml"))
+				return;
+			std::vector<gui::Automation::FramePixels> frames;
+			f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
+			const int c = f.devtools.openLoopback();
+			CHECK(isEmptyResult(f.call(c, "Page.startScreencast", { { "format", "jpeg" }, { "maxWidth", 2 }, { "maxHeight", 2 } })),
+				"screencast: start");
+			f.devtools.update();
+			if (!CHECK(frames.size() == 1, "screencast: the first frame is asked for at once"))
+				return;
+			frames[0](true, pixels, 4, 4);
+			const json frame = waitFor(f, c, "Page.screencastFrame");
+			const std::string png = base64Decode(textAt(frame, "/params/data"));
+			std::vector<unsigned char> decoded;
+			int w = 0;
+			int h = 0;
+			CHECK(decodePng(png, decoded, w, h) && w == 2 && h == 2 && decoded.size() == 16 && decoded[0] == 255 && decoded[1] == 0,
+				"screencast: the frame, as a 2x2 PNG");
+			CHECK(at(frame, "/params/sessionId") == 1 && at(frame, "/params/metadata/pageScaleFactor") == 1 &&
+					at(frame, "/params/metadata/deviceWidth").is_number() && at(frame, "/params/metadata/timestamp").is_number(),
+				"screencast: its session id and metadata");
+
+			changeFrame(f);
+			f.devtools.update();
+			CHECK(frames.size() == 1, "screencast: no ack, no next frame");
+			CHECK(isEmptyResult(f.call(c, "Page.screencastFrameAck", { { "sessionId", 1 } })), "screencast: ack");
+			f.devtools.update();
+			CHECK(frames.size() == 2, "screencast: acked, and the GUI changed since: the next frame");
+			frames[1](true, pixels, 4, 4);
+			const json second = waitFor(f, c, "Page.screencastFrame");
+			f.call(c, "Page.screencastFrameAck", { { "sessionId", 2 } });
+			f.devtools.update();
+			f.devtools.update();
+			CHECK(at(second, "/params/sessionId") == 2 && frames.size() == 2, "screencast: acked, nothing changed: no frame");
+			changeFrame(f);
+			f.devtools.update();
+			CHECK(frames.size() == 3, "screencast: a change asks again");
+			CHECK(isEmptyResult(f.call(c, "Page.stopScreencast")), "screencast: stop");
+			frames[2](true, pixels, 4, 4);
+			for (int i = 0; i < 20; ++i)
+			{
+				f.devtools.update();
+				std::this_thread::sleep_for(std::chrono::milliseconds(2));
+			}
+			changeFrame(f);
+			f.devtools.update();
+			CHECK(named(f.take(c), "Page.screencastFrame").empty() && frames.size() == 3, "screencast: stopped, nothing more");
+		}
+		{
+			// Review Focus 3: closed while a frame is being encoded, and a
+			// fixture gone with one in flight
+			Fixture f;
+			if (!f.load("automation/tree.xml"))
+				return;
+			std::vector<gui::Automation::FramePixels> frames;
+			f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
+			const int c = f.devtools.openLoopback();
+			f.call(c, "Page.startScreencast");
+			f.devtools.update();
+			const int d = f.devtools.openLoopback();
+			f.call(d, "Page.startScreencast");
+			f.devtools.update();
+			if (!CHECK(frames.size() == 2, "screencast: two connections, a frame each"))
+				return;
+			frames[0](true, pixels, 4, 4);
+			f.devtools.closeLoopback(c);
+			f.devtools.update();
+			frames[1](true, pixels, 4, 4);
+			const json other = waitFor(f, d, "Page.screencastFrame");
+			CHECK(at(other, "/params/sessionId") == 1, "screencast: c closed mid-encode, d still gets its own frame");
+			frames.clear();
+			f.call(d, "Page.screencastFrameAck", { { "sessionId", 1 } });
+			changeFrame(f);
+			f.devtools.update();
+			CHECK(frames.size() == 1, "screencast: and only d asks for the next");
+		}
+		{
+			// a capture the host drops, and a stop and start with the last
+			// frame never acknowledged: the screencast goes on
+			Fixture f;
+			if (!f.load("automation/tree.xml"))
+				return;
+			std::vector<gui::Automation::FramePixels> frames;
+			f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
+			const int c = f.devtools.openLoopback();
+			f.call(c, "Page.startScreencast");
+			f.devtools.update();
+			if (!CHECK(frames.size() == 1, "screencast: asked"))
+				return;
+			frames.clear();
+			changeFrame(f);
+			f.devtools.update();
+			if (!CHECK(frames.size() == 1, "screencast: the host dropped the capture: asked again"))
+				return;
+			frames[0](true, pixels, 4, 4);
+			CHECK(!waitFor(f, c, "Page.screencastFrame").is_null(), "screencast: the frame after the drop");
+			f.call(c, "Page.stopScreencast");
+			f.call(c, "Page.startScreencast");
+			changeFrame(f);
+			f.devtools.update();
+			CHECK(frames.size() == 2, "screencast: stopped unacknowledged and started again: asked again");
+		}
+		{
+			// a capture that fails is asked again once the GUI changed, not
+			// every update
+			Fixture f;
+			if (!f.load("automation/tree.xml"))
+				return;
+			std::vector<gui::Automation::FramePixels> frames;
+			f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
+			const int c = f.devtools.openLoopback();
+			f.call(c, "Page.startScreencast");
+			f.devtools.update();
+			if (!CHECK(frames.size() == 1, "screencast: asked before a failure"))
+				return;
+			frames[0](false, {}, 0, 0);
+			f.devtools.update();
+			f.devtools.update();
+			CHECK(frames.size() == 1, "screencast: a failed capture, nothing changed: not asked again");
+			changeFrame(f);
+			f.devtools.update();
+			if (CHECK(frames.size() == 2, "screencast: the GUI changed: asked again"))
+			{
+				frames[1](true, pixels, 4, 4);
+				CHECK(!waitFor(f, c, "Page.screencastFrame").is_null(), "screencast: and the frame goes out");
+			}
+		}
+		{
+			// a capture hook that throws: the screencast stops, and the
+			// throw stays out of update()
+			Fixture f;
+			int calls = 0;
+			f.devtools.setFrameCapture([&calls](gui::Automation::FramePixels) {
+				++calls;
+				throw std::runtime_error("no read-back");
+			});
+			const int c = f.devtools.openLoopback();
+			f.call(c, "Page.startScreencast");
+			bool threw = false;
+			try
+			{
+				f.devtools.update();
+				f.devtools.update();
+			}
+			catch (...)
+			{
+				threw = true;
+			}
+			CHECK(!threw && calls == 1, "screencast: a throwing capture hook stops the screencast, update() does not throw");
+		}
+	}
+
 	// A frame of width x height whose pixel (x, y) is (x, y, 100, 255).
 	std::vector<unsigned char> gradient(int width, int height)
 	{
@@ -3278,6 +3615,10 @@ int main(int argc, char** argv)
 	test_evaluate_side_effect_preview_not_run();
 	test_console_api_called_on_print();
 	test_log_entry_added_levels();
+	test_css_force_pseudo_state();
+	test_console_remote_objects();
+	test_console_objects_review();
+	test_screencast();
 	test_console_replays_earlier_lines();
 	test_input_mouse_click();
 	test_input_key_and_text();

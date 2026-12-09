@@ -447,6 +447,29 @@ namespace
 		return w;
 	}
 
+	// Forced states (DevTools' :hov box): the style engine matches them as
+	// if set, and the window's own state bits never show them.
+	void test_forced_states()
+	{
+		namespace State = gui::State;
+		Fixture f;
+		f.add(rule("Button:hovered", "<Backcolor>1 0 0 1</Backcolor>") + rule("Button", "<Backcolor>0 1 0 1</Backcolor>"));
+		gui::WindowBase* b = f.make("Button");
+		f.system.updateStyles();
+		CHECK(f.shows(*b, "Backcolor", green), "forced: at rest");
+		b->setForcedStates(State::Hovered);
+		f.system.updateStyles();
+		CHECK(f.shows(*b, "Backcolor", red) && (b->getStateMask() & State::Hovered) == 0 && b->getForcedStates() == gui::State::Hovered,
+			"forced: the hovered rule applies, and the state bits do not show it");
+		b->setStateBits(State::Hovered, true);
+		b->setStateBits(State::Hovered, false);
+		f.system.updateStyles();
+		CHECK(f.shows(*b, "Backcolor", red), "forced: a control's own change of the bit leaves it forced");
+		b->setForcedStates(0);
+		f.system.updateStyles();
+		CHECK(f.shows(*b, "Backcolor", green), "forced: cleared, the rest colour is back");
+	}
+
 	void test_own_values()
 	{
 		namespace State = gui::State;
@@ -1006,6 +1029,7 @@ int main(int argc, char** argv)
 	test_sheets();
 	test_cascade();
 	test_own_values();
+	test_forced_states();
 	test_transitions();
 	test_reset_bits();
 	test_variables();

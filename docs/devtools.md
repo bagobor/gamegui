@@ -8,10 +8,17 @@ would a web page:
   go, and after `System::reset` (guitest's F5, or its reload when a data file changes) it reads
   the new tree.
 - **Styles** lists every registered property of the selected window. An edit there sets the
-  property.
+  property. Its `:hov` box forces states for the window's styles (`CSS.forcePseudoState`):
+  `:hover` is `hovered`, `:active` is `pressed`, `:focus`, `:focus-visible` and `:focus-within`
+  are `focused`, and `:checked` and `:disabled` are their own states. Only the style engine sees a
+  forced state: the control's own state bits and its behaviour stay as they are. A state stays
+  forced until you untick it or the frontend disconnects.
 - **Pick and highlight:** the inspect button picks a window on the screen, and hovering a row of
   the tree highlights its window.
 - **Console** runs Luau in the GUI's script state and shows what scripts print and the GUI logs.
+  A table or a window it returns expands: a table lists its keys and values (read raw, at most
+  500), a window its properties and its children. The server holds a returned table until the
+  Console clears or disconnects, up to 10 000 values per connection.
 
 Tests and agents drive the same server from outside: they find windows by selector, click, type,
 wait for a state, read and set properties and take screenshots. The Python client in
@@ -121,7 +128,7 @@ capture waits: the frame already on the screen does not count.
 
 - If you drop a `done` without calling it, the client gets -32000 `the host dropped the frame`.
 - With no capture function set, a screenshot gets -32000 `this host cannot capture frames`.
-- Captured frames never show the highlight or the pick overlay.
+- Screenshots never show the highlight or the pick overlay; screencast frames do.
 
 guitest reads back with each renderer's code in `app/guitest/graphics_*` and hands the pixels over
 in `ApplicationGUI::onFramePixels`.
@@ -164,11 +171,33 @@ The server keeps the last lines of each, at most 1000 and 8 MiB (a line over 8 M
 and a frontend that connects later gets them when it enables Log or Runtime. The history starts
 when the `gui::DevTools` is made: make it before you load your layouts, as guitest does, and their
 lines show too. What the system logged while it was being constructed is not in it. The Console's
-clear button (`Log.clear`, `Runtime.discardConsoleEntries`) drops the history.
+clear button (`Log.clear`, `Runtime.discardConsoleEntries`) drops the history for every
+connection: a client that connects after someone cleared the Console gets only the lines logged
+since.
 
 A host that gives the library its own `lua_State` keeps that state's own `print`. Lines printed
 there reach no print listener (`Automation::addPrintListener`), so neither the Console nor a test
 client's messages show them.
+
+## Screencast
+
+The frontend's device toolbar and the `chrome://inspect` window ask for a screencast
+(`Page.startScreencast`): DevTools sends the GUI as it draws, highlight and pick overlay included,
+so you can watch what you hover in Elements light up. It needs the frame capture above, and stops
+with no error on a host without one.
+
+- Frames go one at a time. DevTools asks the host for the next one after the frontend
+  acknowledged the last (`Page.screencastFrameAck`) and `System::draw()` reported a changed frame
+  since. A GUI that sits still costs nothing.
+- Frames are PNG, whatever format the frontend asks for: the frontend draws either. A worker thread
+  scales each frame down to `maxWidth` x `maxHeight` and encodes it, so the GUI thread only copies
+  the pixels.
+- `everyNthFrame` skips changed frames; `quality` changes nothing.
+- A screenshot hides the highlight for the frame it takes, so a screencast frame drawn while one is
+  taken has none, and the highlight blinks in the screencast.
+- A capture that fails, or that the host drops, is asked for again once the GUI changes.
+- Headless hosts screencast too (`guitest --headless --renderer software --devtools`), which
+  makes a CI run watchable from a frontend.
 
 ## Security
 

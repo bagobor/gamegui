@@ -195,6 +195,7 @@ void Core::update()
 
 	// what the commands changed
 	m_dom.compareAttributes();
+	screencastUpdate(*this);
 }
 
 void Core::open(int conn)
@@ -281,6 +282,8 @@ void Core::close(int conn)
 	withdrawSteps(*session);
 	overlayClosed(*this, *session);
 	inputClosed(*this, *session);
+	forcedStatesClosed(*this, *session);
+	objectsClosed(*this, *session);
 
 	// Review Focus 2: a client that froze time and went leaves the GUI
 	// running, unless another connection still holds lockstep

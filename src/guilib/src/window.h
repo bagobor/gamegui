@@ -176,6 +176,13 @@ namespace gui
 		/// sets it again at its next change. (Not named setState:
 		/// Button::setState(States) would hide it.)
 		void setStateBits(unsigned short bits, bool on);
+		/// States forced from outside (Chrome DevTools' :hov box): the
+		/// style engine matches them as if set, and nothing else sees them,
+		/// getStateMask() included. They stay until set again.
+		unsigned short getForcedStates() const { return m_forcedStates; }
+		void setForcedStates(unsigned short bits);
+		/// What the style engine matches: the state bits and the forced ones.
+		unsigned short styleStateMask() const { return (unsigned short)(m_stateMask | m_forcedStates); }
 		/// True for a control that sets State::Hovered itself, from the look
 		/// it draws; the system leaves the bit of such a window alone.
 		bool ownsHover() const { return m_ownsHover; }
@@ -662,6 +669,7 @@ namespace gui
 		// null while every render-only property has its default
 		std::unique_ptr<RenderProps>	m_renderProps;
 		unsigned short	m_stateMask = 0;	// State bits
+		unsigned short	m_forcedStates = 0;	// State bits forced for styles alone
 		std::uint32_t	m_styleSlot = 0;	// the style engine's: 0, or where the window is in its queue
 		friend class StyleEngine;
 		StyleData*		m_style = nullptr;	// the style engine's; null for an unstyled window

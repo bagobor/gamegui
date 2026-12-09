@@ -1,8 +1,10 @@
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -12,6 +14,7 @@ struct lua_State;
 namespace gui
 {
 	struct  ScriptObjectBase;
+	class WindowBase;
 	struct filesystem;
 	typedef std::shared_ptr<filesystem> filesystem_ptr;
 
@@ -39,6 +42,23 @@ namespace gui
 		/// "<Type> <path>" for a window (the path as System::find takes it)
 		std::string text;
 		std::string error;
+		/// A reference to the value, kept until ScriptSystem::releaseValue,
+		/// when the run asked to keep it and it is a table or userdata;
+		/// else 0.
+		int ref = 0;
+		/// The window's path, as System::find takes it, when the value is a
+		/// window; else empty. For display: siblings may share a path.
+		std::string windowPath;
+		/// The window itself, when the value is one.
+		std::weak_ptr<WindowBase> window;
+	};
+
+	/// One field of a kept table (ScriptSystem::fields): its key as text,
+	/// and its value as Evaluate describes one.
+	struct ValueField
+	{
+		std::string name;
+		EvalResult value;
 	};
 
 	class  ScriptSystem
@@ -93,7 +113,43 @@ namespace gui
 		/// at the outer run's deadline when that comes first, with the
 		/// outer run's error. Not ok, with the reason, when there is no
 		/// Lua state, or the host's has been closed.
-		EvalResult Evaluate(const std::string& source, const std::string& chunkName, double timeoutSeconds = 5.0);
+		/// With keep, a table or userdata result is kept: EvalResult::ref
+		/// names it until releaseValue.
+		EvalResult Evaluate(const std::string& source, const std::string& chunkName, double timeoutSeconds = 5.0, bool keep = false);
+
+		/// The most fields fields() lists.
+		static constexpr size_t kMaxProperties = 500;
+		/// The fields of the table ref names: number keys first, from the
+		/// lowest, then string keys sorted, then the others by tostring; at
+		/// most kMaxProperties. Read raw: no __index or __pairs runs. Each
+		/// value is described as Evaluate describes one, under a deadline
+		/// of its own (1 s), and with keep its table or userdata is kept as
+		/// well. A kept userdata lists no fields. False for a ref not kept.
+		bool fields(int ref, std::vector<ValueField>& out, bool keep);
+		/// Lets the value go. A ref not kept, and 0, change nothing.
+		void releaseValue(int ref);
+		/// How many values are kept.
+		size_t keptValues() const { return m_kept.size(); }
+
+		/// Counts the resets: a kept value's ref means another value, or
+		/// none, after one.
+		unsigned generation() const { return m_generation; }
+
+		/// While one lives, every fields() call shares its budget of
+		/// seconds, in place of a second each: one request that lists
+		/// many tables stays short.
+		class FieldBudget
+		{
+		public:
+			FieldBudget(ScriptSystem& scripts, double seconds);
+			~FieldBudget();
+			FieldBudget(const FieldBudget&) = delete;
+			FieldBudget& operator=(const FieldBudget&) = delete;
+
+		private:
+			ScriptSystem& m_scripts;
+			const bool m_outer;
+		};
 
 		/// Where the global print sends its line, the arguments as tostring
 		/// makes them, joined by tabs; it writes the line to stdout too, as
@@ -121,6 +177,12 @@ namespace gui
 
 		std::function<void(const std::string&)> m_print;
 		bool m_printEcho = true;
+		// the refs Evaluate and fields kept, not released yet
+		std::set<int> m_kept;
+		unsigned m_generation = 0;
+		/// the end of the FieldBudget that lives, if one does
+		bool m_budgeted = false;
+		std::chrono::steady_clock::time_point m_budgetEnd;
 		// the global print, in a state of our own: what calls m_print
 		static int print(lua_State* L);
 		void installPrint();

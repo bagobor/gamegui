@@ -1757,6 +1757,8 @@ bool System::draw()
 	m_overlayDropped = false;
 
 	m_lastDrawChanged = changed;
+	if (changed)
+		++m_frameVersion;
 	return changed;
 }
 

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <future>
 #include <map>
 #include <memory>
 #include <set>
@@ -101,11 +102,58 @@ namespace gui::devtools
 		int highlighted = 0;
 		Color highlightFill, highlightBorder;
 
+		// CSS (domain_css.cpp)
+
+		/// the states it forced (CSS.forcePseudoState), State bits by node
+		/// id; a window shows every connection's together
+		std::map<int, unsigned short> forcedStates;
+
 		// Runtime (domain_runtime.cpp)
 
 		/// the id of the next exceptionDetails it is sent: each connection
 		/// counts its own, from 1
 		int nextException = 1;
+		/// the values it holds (Runtime.evaluate with an objectGroup, and
+		/// what getProperties handed out from them): each kept ref's group;
+		/// released with the group, alone, or when it closes. At most
+		/// kMaxObjects: past them a value goes out with no objectId.
+		static constexpr size_t kMaxObjects = 10000;
+		std::map<int, std::string> objectGroupOf;
+		/// the ScriptSystem::generation the refs above belong to: after a
+		/// reset they name nothing of this connection's
+		unsigned objectGeneration = 0;
+
+		// Page.startScreencast (domain_page.cpp)
+
+		/// it asked for frames, and the limits of their size (0: none)
+		bool screencast = false;
+		int screencastMaxWidth = 0;
+		int screencastMaxHeight = 0;
+		int everyNthFrame = 1;
+		/// frames it could have had since the last it got (everyNthFrame)
+		int framesSkipped = 0;
+		uint64_t countedVersion = 0;
+		/// a frame was asked for, is being encoded, or went and is not
+		/// acknowledged yet: no next one until then
+		bool frameInFlight = false;
+		/// it got a frame, and the System::frameVersion of the last
+		bool frameSent = false;
+		uint64_t sentVersion = 0;
+		/// a capture failed (answered not ok, dropped, or its encode threw)
+		/// while the GUI showed this System::frameVersion: no next ask until
+		/// the version moves, so a host that cannot capture is not asked
+		/// every frame
+		bool captureFailed = false;
+		uint64_t failedVersion = 0;
+		/// counts the captures asked for: an answer to an older one is not
+		/// the frame waited for
+		int screencastAsk = 0;
+		/// the sessionId of the last frame sent
+		int screencastFrameId = 0;
+		/// the frame being encoded off the main thread, and its metadata;
+		/// a session that goes waits for it
+		std::future<std::string> encoding;
+		json encodingMetadata;
 
 		// Input (domain_input.cpp, and GameGUI.touch in domain_gamegui.cpp)
 

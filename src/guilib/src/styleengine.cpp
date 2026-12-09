@@ -654,7 +654,7 @@ namespace gui
 		if (d.matched)
 		{
 			MatchedRules& m = *d.matched;
-			const unsigned short mask = (unsigned short)(wnd.getStateMask() & m.mentioned);
+			const unsigned short mask = (unsigned short)(wnd.styleStateMask() & m.mentioned);
 			std::unique_ptr<Resolved>& slot = m.block(mask);
 			if (!slot)
 			{
@@ -1089,7 +1089,7 @@ namespace gui
 		if (read)
 			out.value = formatStyleValue(field);
 
-		const unsigned short mask = wnd.getStateMask();
+		const unsigned short mask = wnd.styleStateMask();
 		const props::class_info type = windowProperties(wnd).type();
 		std::vector<Found> found;
 		gather(wnd, classes(wnd), found);

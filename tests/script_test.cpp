@@ -254,6 +254,91 @@ namespace
 		return failures;
 	}
 
+	// Evaluate with keep, fields and releaseValue: the DevTools Console's
+	// expandable values.
+	int checkValueHandles(gui::System& system)
+	{
+		int failures = 0;
+		gui::ScriptSystem& scripts = system.getScriptSystem();
+		auto check = [&](bool ok, const char* what) {
+			if (!ok)
+			{
+				printf("FAIL: value handles: %s\n", what);
+				++failures;
+			}
+			return ok;
+		};
+		const size_t before = scripts.keptValues();
+		const gui::EvalResult t = scripts.Evaluate("{b = 2, a = 1, 10, 20}", "t", 5.0, true);
+		check(t.ok && t.type == "table" && t.ref != 0 && scripts.keptValues() == before + 1, "a table is kept");
+		std::vector<gui::ValueField> f;
+		if (check(scripts.fields(t.ref, f, false) && f.size() == 4, "a table's four fields"))
+		{
+			check(f[0].name == "1" && f[1].name == "2" && f[2].name == "a" && f[3].name == "b", "the array part first, then keys sorted");
+			check(f[0].value.text == "10" && f[1].value.text == "20" && f[2].value.text == "1" && f[3].value.text == "2"
+					&& f[0].value.type == "number" && f[0].value.ref == 0,
+				"each field described as Evaluate describes");
+		}
+		scripts.releaseValue(t.ref);
+		check(!scripts.fields(t.ref, f, false) && scripts.keptValues() == before, "a released value is gone");
+		scripts.releaseValue(t.ref);
+		scripts.releaseValue(0);
+		check(scripts.keptValues() == before, "releasing twice, or 0, changes nothing");
+
+		check(scripts.Evaluate("1 + 1", "n", 5.0, true).ref == 0 && scripts.Evaluate("{}", "n").ref == 0,
+			"a number, or a run that keeps nothing, gets no ref");
+
+		const gui::EvalResult self = scripts.Evaluate("local t = {} t.self = t return t", "s", 5.0, true);
+		if (check(scripts.fields(self.ref, f, true) && f.size() == 1, "a table that holds itself"))
+		{
+			check(f[0].name == "self" && f[0].value.type == "table" && f[0].value.ref != 0 && f[0].value.ref != self.ref,
+				"its field gets a ref of its own, and nothing recurses");
+			scripts.releaseValue(f[0].value.ref);
+		}
+		scripts.releaseValue(self.ref);
+
+		const gui::EvalResult big = scripts.Evaluate("local t = {} for i = 1, 100000 do t[i] = i end return t", "big", 5.0, true);
+		check(scripts.fields(big.ref, f, false) && f.size() == gui::ScriptSystem::kMaxProperties && f.back().name == "500",
+			"a big table gives the first kMaxProperties fields");
+		scripts.releaseValue(big.ref);
+
+		const auto start = std::chrono::steady_clock::now();
+		const gui::EvalResult loop = scripts.Evaluate(
+			"local p = newproxy(true) getmetatable(p).__tostring = function() while true do end end return {ok = 1, bad = p}", "loop", 5.0, true);
+		const bool listed = scripts.fields(loop.ref, f, false);
+		const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+		if (check(listed && f.size() == 2 && took < 3.0, "a looping __tostring is cut short"))
+			check(f[0].name == "bad" && !f[0].value.ok && !f[0].value.error.empty() && f[1].name == "ok" && f[1].value.text == "1",
+				"the looping field is an error, the other intact");
+		scripts.releaseValue(loop.ref);
+
+		// many looping fields share one budget: the expand stays short, and
+		// the fields past it say so
+		const auto manyStart = std::chrono::steady_clock::now();
+		const gui::EvalResult many = scripts.Evaluate("local p = newproxy(true) getmetatable(p).__tostring = function() while true do end end "
+			"local t = {} for i = 1, 5 do t[i] = p end return t", "loops", 5.0, true);
+		const bool manyListed = scripts.fields(many.ref, f, false);
+		const double manyTook = std::chrono::duration<double>(std::chrono::steady_clock::now() - manyStart).count();
+		if (check(manyListed && f.size() == 5 && manyTook < 3.5, "five looping fields take one budget, not five"))
+			check(!f[4].value.ok && f[4].value.error.find("out of time") != std::string::npos, "a field past the budget is not described");
+		scripts.releaseValue(many.ref);
+
+		// past the budget a string or a number is still told: no Luau runs
+		// for it, though strings have a metatable
+		const gui::EvalResult mixed = scripts.Evaluate("local p = newproxy(true) getmetatable(p).__tostring = function() while true do end end "
+			"return {a = p, b = 'text', c = 7, d = setmetatable({1, 2}, {__tostring = function() while true do end end})}", "mixed", 5.0, true);
+		if (check(scripts.fields(mixed.ref, f, false) && f.size() == 4, "a looping field, two plain ones and a table with a metatable"))
+		{
+			check(f[1].value.ok && f[1].value.text == "text" && f[2].value.ok && f[2].value.text == "7",
+				"plain fields past the budget are described");
+			check(f[3].value.ok && f[3].value.text == "table (2 entries)",
+				"a table with a metatable past the budget is told by its entries: no Luau runs for it");
+		}
+		scripts.releaseValue(mixed.ref);
+		check(scripts.keptValues() == before, "nothing left kept");
+		return failures;
+	}
+
 	// ScriptSystem::Evaluate, as the DevTools console runs what is typed:
 	// an expression's value, a statement, an error, a loop that never ends
 	// and the sandbox, which holds for it as for any script.
@@ -2003,6 +2088,7 @@ int main(int argc, char** argv)
 		failures += checkStyles(system, log);
 		failures += checkSandbox(system);
 		failures += checkEvaluate(system);
+		failures += checkValueHandles(system);
 		failures += checkManyBatches(system, renderer, device, window);
 		failures += checkTiledClip(renderer, device);
 		failures += checkEventSubscriptions();
