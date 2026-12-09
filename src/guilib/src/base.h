@@ -9,7 +9,7 @@
 #include <memory>
 #include <vector>
 
-template<typename T, typename U> 
+template<typename T, typename U>
 T lexical_cast(U in)
 {
 	std::stringstream ss;
@@ -147,7 +147,7 @@ public:
 		node_ptr node = child(*nodes_names.begin());
 
 		if (!node) return node;
-		
+
 		if (nodes_names.size() == 1)
 			return node;
 
@@ -202,7 +202,7 @@ public:
 	const std::string& getName() const { return m_name; }
 	void setName(const std::string& name) { m_name = name; }
 
-	node_ptr ptr() { 
+	node_ptr ptr() {
 		return std::static_pointer_cast<T>(this->shared_from_this());
 	}
 
@@ -210,7 +210,7 @@ protected:
 	void setParent(T* node)
 	{
 		T* old_parent = m_parent;
-		m_parent = node; 
+		m_parent = node;
 		onParentChange(old_parent);
 	}
 

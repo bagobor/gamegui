@@ -11,7 +11,7 @@
 
 static int get_gl_shader_type(int type) {
 	static const int gl_types[] = {
-		GL_VERTEX_SHADER, 
+		GL_VERTEX_SHADER,
 		GL_FRAGMENT_SHADER,
 		GL_GEOMETRY_SHADER
 	};
@@ -20,7 +20,7 @@ static int get_gl_shader_type(int type) {
 
 static const char* get_shader_typename(int type) {
 	static const char* names[] = {
-		"VERTEX", 
+		"VERTEX",
 		"FRAGMENT",
 		"GEOMETRY"
 	};
@@ -112,7 +112,7 @@ bool gpu_program::load(shader_desc* desc) {
 	return true;
 }
 
-gpu_program::gpu_program(const char* vertex, const char* fragment) 
+gpu_program::gpu_program(const char* vertex, const char* fragment)
 {
 	shader_desc desc[] = {
 		{shader_desc::vertex, vertex, 0},
@@ -273,8 +273,8 @@ void vertex_buffer::unbind() {
 	GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, 0));
 }
 
-gpu_buffer::gpu_buffer(size_t size_in_bytes) : size(size_in_bytes) { 
-	h.id = 0; 
+gpu_buffer::gpu_buffer(size_t size_in_bytes) : size(size_in_bytes) {
+	h.id = 0;
 	GL_CHECK(glGenBuffers(1, &h.id));
 }
 
@@ -327,7 +327,7 @@ void mesh::update_vb(size_t size, void* vb_data, bool is_dynamic) {
 
 void mesh::bind() {
 	GL_CHECK(glBindVertexArray(vdecl.id));
-	ib->bind();	
+	ib->bind();
 }
 
 void mesh::unbind() {

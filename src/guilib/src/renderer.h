@@ -279,7 +279,7 @@ public:
 	void addCallback( AfterRenderCallbackFunc callback,WindowBase* window, const Rect& dest, const Rect& clip);
 
 	void	drawLine(const Image& img, const vec2* p, size_t size, float z, const Rect& clip_rect, const Color& color, float width);
-	
+
 	void	draw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors);
 	void	draw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect, const ColorRect& colors, ImageOps horz, ImageOps vert);
 	// draws a distance field layer of an imageset image (SubImage::isField):
@@ -378,11 +378,11 @@ public:
 	unsigned drawCacheGeneration() const { return Texture::generation(); }
 	void	invalidateDrawCaches() { Texture::touchGeneration(); }
 
-	virtual	void	clearRenderList();	
-	
+	virtual	void	clearRenderList();
+
 	virtual void	beginBatching();
-	virtual void	endBatching();	
-	
+	virtual void	endBatching();
+
 	virtual void	setQueueingEnabled(bool queueing)  { m_isQueueing = queueing; }
 	bool			isQueueingEnabled(void) const { return m_isQueueing; }
 
@@ -429,7 +429,7 @@ public:
 
 	//bool isAutoScale() const { return m_autoScale; }
 	Size getViewportSize() const;
-	
+
 	void cleanup(bool complete);
 
 	filesystem_ptr filesystem() {return m_filesystem;}
@@ -465,18 +465,18 @@ protected:
 
 	void fillQuad(QuadInfo& quad, const Rect& rc, const Rect& uv, float z, const RenderImageInfo& img, const ColorRect& colors);
 	void sortQuads();
-	
+
 	TexturePtr createTextureInstance(const std::string& filename);
 
 protected:
-	TextureCache m_texmanager; 
+	TextureCache m_texmanager;
 
 	Quads m_quads;
 	Batches m_batches;
 
 	size_t m_num_quads;
 	size_t m_num_batches;
-	
+
 	Size m_originalsize;
 	unsigned int m_hdpi;
 	unsigned int m_vdpi;

@@ -41,7 +41,7 @@ ColorRect::ColorRect(void) :
 
 
 /*************************************************************************
-	Set the alpha value to use for all four corners of the ColorRect.	
+	Set the alpha value to use for all four corners of the ColorRect.
 *************************************************************************/
 void ColorRect::setAlpha(float alpha)
 {
@@ -53,7 +53,7 @@ void ColorRect::setAlpha(float alpha)
 
 
 /*************************************************************************
-	Set the alpha value to use for the top edge of the ColorRect.	
+	Set the alpha value to use for the top edge of the ColorRect.
 *************************************************************************/
 void ColorRect::setTopAlpha(float alpha)
 {
@@ -63,7 +63,7 @@ void ColorRect::setTopAlpha(float alpha)
 
 
 /*************************************************************************
-	Set the alpha value to use for the bottom edge of the ColorRect.	
+	Set the alpha value to use for the bottom edge of the ColorRect.
 *************************************************************************/
 void ColorRect::setBottomAlpha(float alpha)
 {
@@ -73,7 +73,7 @@ void ColorRect::setBottomAlpha(float alpha)
 
 
 /*************************************************************************
-	Set the alpha value to use for the left edge of the ColorRect.	
+	Set the alpha value to use for the left edge of the ColorRect.
 *************************************************************************/
 void ColorRect::setLeftAlpha(float alpha)
 {
@@ -83,7 +83,7 @@ void ColorRect::setLeftAlpha(float alpha)
 
 
 /*************************************************************************
-	Set the alpha value to use for the right edge of the ColorRect.	
+	Set the alpha value to use for the right edge of the ColorRect.
 *************************************************************************/
 void ColorRect::setRightAlpha(float alpha)
 {
@@ -126,7 +126,7 @@ ColorRect ColorRect::getSubRectangle( float left, float right, float top, float 
 
 
 /*************************************************************************
-	Set the color of all four corners simultaneously.	
+	Set the color of all four corners simultaneously.
 *************************************************************************/
 void ColorRect::setColors(const Color& col)
 {

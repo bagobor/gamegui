@@ -17,7 +17,7 @@ typedef std::shared_ptr<struct gpu_program> gpu_program_ptr;
 struct gpu_buffer {
 	gpu_buffer(size_t size_in_bytes);
 	virtual ~gpu_buffer();
-		
+
 	platform_handle h;
 	//size in bytes
 	size_t size;
@@ -28,7 +28,7 @@ private:
 	explicit vertex_buffer(size_t size, void* vb_data = nullptr, bool is_dynamic = false);
 public:
 	static vb_ptr create(size_t size, void* data = nullptr, bool is_dynamic = false);
-	
+
 	void update(size_t size, void* vb_data, bool is_dynamic = false);
 	void bind();
 	void unbind();
@@ -104,7 +104,7 @@ struct gpu_program {
 	};
 	// null terminated array of shaders_desc
 	explicit gpu_program(const shader_desc* desc);
-	gpu_program(const char* vertex, const char* fragment);	
+	gpu_program(const char* vertex, const char* fragment);
 	~gpu_program();
 
 	static gpu_program_ptr create(const char* vs, const char* fs);
@@ -130,7 +130,7 @@ struct gpu_program {
 
 	void set(const char* name, gui::ogl_platform::TextureOGL* t, size_t slot);
 	void set(const char* name, gui::ogl_platform::TextureOGL* t);
-	
+
 	void begin();
 	void end();
 
@@ -140,8 +140,8 @@ struct gpu_program {
 
 private:
 	bool load(shader_desc* desc);
-		
-private:	
+
+private:
 	platform_handle prog;
 	std::map<std::string, size_t> m_texture_slots;
 };

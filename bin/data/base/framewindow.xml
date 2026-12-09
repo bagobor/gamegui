@@ -1,10 +1,10 @@
 <?xml version="1.0" ?>
 <FrameWindow name ="" file="" >
-	<Properties>		
+	<Properties>
 		<Font>Default</Font>
 		<Visible>true</Visible>
 		<Formatting>Centred</Formatting>
-		<Title />		
+		<Title />
 		<Caption>
 			<Left Image="TitlebarLeft" />
 			<Right Image="TitlebarRight" />
@@ -20,7 +20,7 @@
 			<BottomLeft Image="FrameBottomLeft" />
 			<BottomRight Image="FrameBottomRight" />
 			<Bottom Image="FrameBottom" />
-		</FrameImagery>		
+		</FrameImagery>
 	</Properties>
 	<Children>
         <ImageButton name="Close" file="base\closebutton.xml">
@@ -36,7 +36,7 @@
 				<StickRect>0 0 3 3</StickRect>
                 <Align>bottom | right</Align>
             </Properties>
-        </ImageButton>        
+        </ImageButton>
 <!--         <ImageButton name="Lock" file="base\lockbutton.xml">
             <Properties>
                 <Stick>top | left</Stick>

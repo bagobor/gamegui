@@ -38,7 +38,7 @@ namespace gui
 		void operator () (window_ptr w) { if (w) height += w->getArea().getHeight(); }
 	};
 
-	BaseList::BaseList(System& sys, const std::string& name) 
+	BaseList::BaseList(System& sys, const std::string& name)
 	: Panel(sys, name)
 	, m_drawpanel(false)
 	, m_columns(1)
@@ -78,7 +78,7 @@ namespace gui
 	}
 
 	void BaseList::onChildRemove(window_ptr& node)
-	{	
+	{
 		layoutItems();
 		Panel::onChildRemove(node);
 	}
@@ -112,7 +112,7 @@ namespace gui
 				width += child.width;
 				++i;
 			}
-			
+
 			sz.height += height;
 			float widthWithBorders = width + m_borders.m_right;
 			sz.width = widthWithBorders > sz.width ? widthWithBorders : sz.width;
@@ -155,7 +155,7 @@ namespace gui
 		}
 	}
 
-	ListBox::ListBox(System& sys, const std::string& name) 
+	ListBox::ListBox(System& sys, const std::string& name)
 	: BaseList(sys, name)
 	, m_selection(nullptr)
 	{
@@ -171,7 +171,7 @@ namespace gui
 		{
 			float w = m_area.getWidth() - m_borders.m_left - m_borders.m_right;
 			float h = m_font->getLineSpacing();
-			
+
 			std::shared_ptr<Label> st = std::make_shared<Label>(m_system);
 			st->setSize(Size(w, h));
 
@@ -399,7 +399,7 @@ namespace gui
 		{
 			m_font = m_system.getWindowManager().loadFont(setting.first_child().value());
 		}
-		
+
 		xml::node frame = node("SelectImagery");
 		if(!frame.empty())
 		{
@@ -412,7 +412,7 @@ namespace gui
 		}
 	}
 
-	CategorizedList::CategorizedList(System& sys, const std::string& name) 
+	CategorizedList::CategorizedList(System& sys, const std::string& name)
 	: BaseList(sys, name)
 	, m_indent(0.f)
 	, m_folded(nullptr)
@@ -522,7 +522,7 @@ namespace gui
 		{
 			m_indent = (float)atof(setting.first_child().value());
 		}
-		
+
 		xml::node frame = node("Folding");
 		if(!frame.empty())
 		{
@@ -604,7 +604,7 @@ namespace gui
 		children.push_back(wnd->ptr());
 		if(collapsed)
 			wnd->setVisible(false);
-		
+
 		parent.addChildWindow(wnd);
 		parent.layoutItems();
 
@@ -615,7 +615,7 @@ namespace gui
 	{
 		if(idx >= children.size())
 			return;
-		
+
 		parent.remove(children[idx]);
 		children.erase(children.begin() + idx);
 		parent.layoutItems();

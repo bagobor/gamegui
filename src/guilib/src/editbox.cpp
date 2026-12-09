@@ -291,7 +291,7 @@ namespace gui
 		return UTF16ToUTF8(m_editText);
 	}
 
-	void Editbox::setNumeric(bool status) 
+	void Editbox::setNumeric(bool status)
 	{
 		if (status == m_numeric) return;
 		m_numeric = status;
@@ -344,7 +344,7 @@ namespace gui
 
 				m_system.queryCaptureInput(nullptr);
 				invalidate();
-			}		
+			}
 		}
 		return true;
 	}
@@ -1516,7 +1516,7 @@ namespace gui
 			componentRect = finalRect;
 			componentRect.m_left += left;
 			componentRect.m_right -= right;
-	        
+
 			// draw this element.
 			if (tall)
 				drawTall(r, *m_backImg, componentRect, finalClip, m_backColor, ImageOps::Tile);
@@ -1538,9 +1538,9 @@ namespace gui
 		dest.m_bottom -= 1.f;
 
 		const std::wstring outtext = shownText();
-		
+
 		Rect clip(finalClip);
-		
+
 		dest.setWidth(m_font->getFormattedTextExtent(outtext, Rect(), m_format));
 		dest.offset(point(m_editOffset, 0.f));
 		dest.offset(point(4.f, 0.f));
@@ -1599,7 +1599,7 @@ namespace gui
 				m_font->drawText(hint, place, 1.0f, clip, m_format,
 					m_system.getSchemeColor("placeholderText", muted), 1.f, 1.f);
 			}
-		}	
+		}
 
 		if(m_caretImg && m_focus && !m_readOnly && m_caretShown)
 		{
@@ -1709,7 +1709,7 @@ namespace gui
 	void Editbox::init(xml::node& node)
 	{
 		Label::init(node);
-		
+
 		m_format = LeftAligned; // override static text settings (required)
 
 		// before the text: a box with lines keeps its line breaks
@@ -1748,7 +1748,7 @@ namespace gui
 		if(!setting.empty())
 		{
 			m_maxLength = (size_t)atoi(setting.first_child().value());
-		}	
+		}
 		setting = node("Text"); // override static text settings (required)
 		if(!setting.empty())
 		{
@@ -1919,7 +1919,7 @@ namespace gui
 			componentRect = finalRect;
 			componentRect.m_left += left;
 			componentRect.m_right -= right;
-	        
+
 			// draw this element.
 			r.drawBlend(shownFrom() ? m_focusImg : m_backImg, shownTo() ? m_focusImg : m_backImg, shownWeight(), componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 		}
@@ -1929,9 +1929,9 @@ namespace gui
 			Rect dest(finalRect);
 			dest.m_top += 1.f;
 			dest.m_bottom -= 1.f;
-			
+
 			Rect clip(finalClip);
-			
+
 			dest.setWidth(m_font->getFormattedTextExtent(m_text, Rect(), m_format));
 			dest.offset(point(4.f, 0.f));
 
@@ -1939,7 +1939,7 @@ namespace gui
 			clip.offset(point(4.f, 0.f));
 			clip.m_top += 1.f;
 			clip.m_bottom -= 1.f;
-			
+
 			// centre the line vertically, as the edit box does
 			dest.offset(point(0.f, (dest.getHeight() - m_font->getLineSpacing()) / 2));
 			m_font->drawText(m_text, dest, 1.0f, clip, m_format, m_foreColor, 1.f, 1.f, textEffects());
@@ -1949,7 +1949,7 @@ namespace gui
 	void KeyBinder::init(xml::node& node)
 	{
 		Label::init(node);
-		
+
 		m_format = LeftAligned; // override static text settings (required)
 		m_tabstop = false;
 

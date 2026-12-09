@@ -36,7 +36,7 @@ namespace xml
 		typedef attribute_struct* attribute::*unspecified_bool_type;
 	public:
 		attribute();
-		
+
     	inline operator unspecified_bool_type() const;
     	inline bool operator!() const;
 		inline bool operator==(const attribute& r) const;
@@ -105,8 +105,8 @@ namespace xml
 		node();
 
 		inline operator unspecified_bool_type() const;
-		
-		inline bool operator!() const;	
+
+		inline bool operator!() const;
 		bool operator==(const node& r) const;
 		bool operator!=(const node& r) const;
 		bool operator<(const node& r) const;
@@ -148,12 +148,12 @@ namespace xml
 			return child(name.c_str());
 		}
 
-		node operator()(const char* name) const 
+		node operator()(const char* name) const
 		{
 			return child(name);
 		}
 
-		attribute operator[](const char* name) const 
+		attribute operator[](const char* name) const
 		{
 			return find_attribute(name);
 		}
@@ -182,7 +182,7 @@ namespace xml
 		const char* child_value(const char* name) const;
 		const char* child_value_w(const char* name) const;
 
-		bool set_name(const char* rhs);		
+		bool set_name(const char* rhs);
 
 		bool set_value(const char* rhs);
 
@@ -206,22 +206,22 @@ namespace xml
 		attribute first_attribute() const;
         attribute last_attribute() const;
 
-		template <typename OutputIterator> 
+		template <typename OutputIterator>
 		void all_elements_by_name(const char* name, OutputIterator it) const;
 
-		template <typename OutputIterator> 
+		template <typename OutputIterator>
 		void all_elements_by_name_w(const char* name, OutputIterator it) const;
 
 		node first_child() const;
         node last_child() const;
 
-		template <typename Predicate> 
+		template <typename Predicate>
 		attribute find_attribute(Predicate pred) const;
 
-		template <typename Predicate> 
+		template <typename Predicate>
 		node find_child(Predicate pred) const;
 
-		template <typename Predicate> 
+		template <typename Predicate>
 		node find_node(Predicate pred) const;
 
 		std::string path(char delimiter = '/') const;
@@ -229,17 +229,17 @@ namespace xml
 		node first_element_by_path(const char* path, char delimiter = '/') const;
 
 		bool traverse(tree_walker& walker);
-				
+
 		unsigned int document_order() const;
 
 		void print(std::ostream& os, const char* indent = "\t", unsigned int flags = format_default, unsigned int depth = 0);
 	protected:
 		node_struct* _root;
-		
+
 		explicit node(node_struct* p);
-		
+
 		void precompute_document_order_impl();
-		
+
 		allocator& get_allocator() const;
 	};
 
@@ -263,13 +263,13 @@ namespace xml
 		inline node* operator->();
 		inline const node_iterator& operator++();
 		inline node_iterator operator++(int);
-		inline const node_iterator& operator--();	
+		inline const node_iterator& operator--();
 		inline node_iterator operator--(int);
 
 	private:
 		node _prev;
 		node _wrap;
-		
+
 		explicit node_iterator(node_struct* ref);
 	};
 
@@ -310,7 +310,7 @@ namespace xml
 		 * \return comparison result
 		 */
 		inline bool operator==(const attribute_iterator& rhs) const;
-		
+
 		/**
 		 * Check if this iterator is not equal to \a rhs
 		 *
@@ -346,14 +346,14 @@ namespace xml
 		 * \return old value
 		 */
 		inline attribute_iterator operator++(int);
-		
+
 		/**
 		 * Pre-decrement operator
 		 *
 		 * \return self
 		 */
 		inline const attribute_iterator& operator--();
-		
+
 		/**
 		 * Post-decrement operator
 		 *
@@ -376,7 +376,7 @@ namespace xml
 	class tree_walker
 	{
 		friend class node;
-	
+
 	public:
 		/**
 		 * Default ctor
@@ -412,7 +412,7 @@ namespace xml
 	protected:
 		/**
 		* Get node depth
-		* 
+		*
 		* \return node depth
 		*/
 		int depth() const;
@@ -456,7 +456,7 @@ namespace xml
 
 		bool parse(char* xmlstr, unsigned int options = parse_default);
 		bool parse(const transfer_ownership_tag&, char* xmlstr, unsigned int options = parse_default);
-				
+
 		bool load(std::istream& stream, unsigned int options = parse_default);
 		bool save_file(const char* name, const char* indent = "\t", unsigned int flags = format_default);
 

@@ -24,7 +24,7 @@ namespace gui
 
 			explicit TextureOGL(RenderDeviceGL& r);
 			~TextureOGL();
-			
+
 			void update(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) override;
 
 			bool init(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format);
@@ -56,7 +56,7 @@ namespace gui
 
 			void renderImmediate(const QuadInfo& q, Texture* texture, bool isAdditive) override;
 			void render(const Batches& batches, const Quads& quads, size_t num_batches, Size scale) override;
-			
+
 			filesystem_ptr filesystem;
 			gpu_program_ptr m_shader;
 			mesh_ptr m_mesh;
@@ -74,4 +74,3 @@ namespace gui
 		};
 	}
 }
-

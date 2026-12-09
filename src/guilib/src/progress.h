@@ -52,7 +52,7 @@ namespace gui
 
 	protected:
 		ImagesetPtr m_imgset;
-		
+
 		// progress imagery
 		const Image*	m_leftImg;
 		const Image*	m_rightImg;
@@ -80,7 +80,7 @@ namespace gui
 
 	protected:
 		ImagesetPtr m_imgset;
-		
+
 		// progress imagery
 		const Image*	m_backImg;
 		const Image*	m_foreImg;

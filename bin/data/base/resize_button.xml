@@ -1,8 +1,8 @@
 <?xml version="1.0" ?>
-<ImageButton name ="" file="" > 
+<ImageButton name ="" file="" >
 	<Properties>
 		<Visible>true</Visible>
-		<TabStop>false</TabStop> 
+		<TabStop>false</TabStop>
     	<Size>10 10</Size>
     	<Spacing>1</Spacing>
 		<States>

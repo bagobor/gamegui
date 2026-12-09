@@ -37,7 +37,7 @@ struct Creator : public base_creator
 struct RootCreator : public base_creator
 {
 	RootCreator(System& sys, const char* type_name) : base_creator(sys, type_name) {}
-	window_ptr Create(const std::string& name) override;	
+	window_ptr Create(const std::string& name) override;
 };
 
 typedef std::shared_ptr<base_creator> CreatorPtr;
@@ -60,9 +60,9 @@ public:
 	}
 
 	window_ptr Create(const std::string& type, const std::string& name);
-	
+
 	TypesList getTypesList();
-	
+
 protected:
 	CreatorsMap m_creators;
 	System& m_system;

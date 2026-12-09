@@ -241,7 +241,7 @@ void System::reset(bool resources, bool scripts)
 	m_dragging = false;
 	m_dragfired = false;
 	m_dragfreeze = false;
-	
+
 	m_rootWindow.reset();
 	m_dragContainer.reset();
 	m_tooltipWindow.reset();
@@ -268,7 +268,7 @@ void System::reset(bool resources, bool scripts)
 	m_tooltipWindow = tooltip;
 	if(!tooltip)
 		throw std::runtime_error("Couldn't create tooltip window!");
-	
+
 	tooltip->reset();
 
 	auto menu = std::make_shared<Menu>(*this, "systemmenu");
@@ -276,7 +276,7 @@ void System::reset(bool resources, bool scripts)
 	if (!m_menuWindow)
 		throw std::runtime_error("Couldn't create menu window!");
 	m_windowMgr->loadLeafWindow(m_menuWindow, "base/menu.xml");
-	
+
 	menu->reset();
 
 	m_rootWindow->setArea(Rect(point(.0f, .0f), m_render.getSize())); // full window area
@@ -288,7 +288,7 @@ void System::reset(bool resources, bool scripts)
 
 
 
-	
+
 	logEvent(log::system, "Gui subsystem is ready");
 }
 
@@ -298,13 +298,13 @@ window_ptr System::getRootPtr()
 }
 
 Tooltip* System::getTooltip() const
-{ 
-	return static_cast<Tooltip*>(m_tooltipWindow.get()); 
+{
+	return static_cast<Tooltip*>(m_tooltipWindow.get());
 }
 
 DragContainer* System::getDragContainer() const
 {
-	return static_cast<DragContainer*>(m_dragContainer.get()); 
+	return static_cast<DragContainer*>(m_dragContainer.get());
 }
 
 Color System::getSchemeColor(const std::string& name, const Color& fallback) const
@@ -314,8 +314,8 @@ Color System::getSchemeColor(const std::string& name, const Color& fallback) con
 }
 
 Menu* System::getMenu() const
-{ 
-	return static_cast<Menu*>(m_menuWindow.get()); 
+{
+	return static_cast<Menu*>(m_menuWindow.get());
 }
 
 WindowBase* System::createWindow(WindowBase* parent, const std::string& name, const std::string& type)
@@ -337,7 +337,7 @@ WindowBase* System::loadXml(WindowBase& parent, const std::string& filename)
 	assert(!p->getParent() && "This window must be parentless!");
 	parent.add(p);
 	updateLayouts();
-	return p.get();	
+	return p.get();
 }
 WindowBase*	System::loadXml(const std::string& filename)
 {
@@ -364,7 +364,7 @@ window_ptr System::loadXml_(const std::string& filename)
 		logEvent(log::system, filename + " successfully loaded.");
 	else
 		logEvent(log::warning, filename + " failed to load.");
-	
+
 	return p;
 }
 
@@ -395,11 +395,11 @@ bool System::handle_event(event e)
 			case mouse_move:
 				return handleMouseMove(e.mouse.x, e.mouse.y);
 				break;
-			case mouse_wheel:				
+			case mouse_wheel:
 				return handleMouseWheel(e.mouse.delta);
 				break;
 			case mouse_button:
-				return handleMouseButton(mouse_button_maping[e.mouse.button], 
+				return handleMouseButton(mouse_button_maping[e.mouse.button],
 					e.mouse.type & event_key_down ? EventArgs::Down : EventArgs::Up);
 				break;
 			case mouse_dbclick:
@@ -409,7 +409,7 @@ bool System::handle_event(event e)
 		}
 		break;
 	case event_keyboard:
-			return handleKeyboard(e.keyboard.key, 
+			return handleKeyboard(e.keyboard.key,
 				e.keyboard.type & event_key_down ? EventArgs::Down : EventArgs::Up);
 		break;
 	case event_char:
@@ -447,7 +447,7 @@ bool System::handleMouseMove(int x, int y)
 		if(m_dragging && m_dragWindow != nullptr)
 		{
 			// Quietly drop the capture: it is not needed while dragging
-			if(m_captureWindow) m_captureWindow = nullptr; 
+			if(m_captureWindow) m_captureWindow = nullptr;
 
 			if(!m_dragfired)
 			{
@@ -464,7 +464,7 @@ bool System::handleMouseMove(int x, int y)
 				}
 			}
 		}
-		
+
 		WindowBase* mouseWnd = getTargetWindow(m_cursor.getPosition());
 		if(m_dragfired)
 		{
@@ -477,7 +477,7 @@ bool System::handleMouseMove(int x, int y)
 			//bool isParent = m_containsMouse ? m_containsMouse->isChildrenOf(mouseWnd) : false;
 
 			m_activateTooltip = false;
-			
+
 			if(m_containsMouse)
 			{
 				hideTooltip(m_containsMouse);
@@ -520,7 +520,7 @@ bool System::handleMouseMove(int x, int y)
 
 		if(!target)
 			target = m_rootWindow.get();
-		
+
 		while(target)
 		{
 			if(target->isEnabled() && target->onMouseMove())
@@ -547,10 +547,10 @@ bool System::handleMouseWheel(int diff)
 		{
 			target = m_captureWindow;
 		}
-		
+
 		if(!target)
 			target = m_rootWindow.get();
-		
+
 		// the wheel over a disabled window still scrolls an enabled one
 		// that holds it
 		while(target)
@@ -598,7 +598,7 @@ bool System::routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonStat
 	if (!m_rootWindow) return false;
 
 	WindowBase* target = m_captureWindow ? m_captureWindow : m_containsMouse;
-		
+
 	if(!target)
 		target = m_rootWindow.get();
 
@@ -634,7 +634,7 @@ bool System::routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonStat
 		}
 		return true;
 	}
-		
+
 	// The focus goes to the window pressed or, when that takes none, to
 	// the nearest one around it that does: a slider's thumb gives it to
 	// the slider.
@@ -678,7 +678,7 @@ bool System::routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonStat
 			return true;
 		target = const_cast<WindowBase*>(target->getParent());
 	}
-	
+
 	return false;
 }
 
@@ -697,7 +697,7 @@ bool System::handleMouseDouble(EventArgs::MouseButtons btn)
 		{
 			target = m_captureWindow;
 		}
-		
+
 		if(!target)
 			target = m_rootWindow.get();
 
@@ -712,7 +712,7 @@ bool System::handleMouseDouble(EventArgs::MouseButtons btn)
 				return true;
 			target = const_cast<WindowBase*>(target->getParent());
 		}
-	}	
+	}
 	return false;
 }
 
@@ -761,7 +761,7 @@ bool System::routeKey(EventArgs::Keys key, EventArgs::ButtonState state)
 	}
 
 	if(m_exclusiveInputWindow)
-		return m_exclusiveInputWindow->onKeyboardButton(key, state);	
+		return m_exclusiveInputWindow->onKeyboardButton(key, state);
 
 	// an open context menu takes the keys that move in it and close it
 	if (m_isContextMenu && m_menuWindow && m_menuWindow->getVisible()
@@ -1539,7 +1539,7 @@ bool System::queryInputFocus(WindowBase* wnd)
 			old->invalidate();
 	}
 	m_focusWindow = wnd;
-	
+
 	if(m_focusWindow)
 	{
 		m_focusWindow->setInputFocus(false);
@@ -1615,7 +1615,7 @@ void System::setShowCursor(bool visible) {
 }
 
 void System::render()
-{	
+{
 	m_render.doRender();
 	// the automation's highlight goes over the GUI, under the cursor
 	if (m_automation)
@@ -1626,7 +1626,7 @@ void System::render()
 namespace
 {
 	struct tickClear{
-		bool operator()(WindowBase* obj) 
+		bool operator()(WindowBase* obj)
 		{
 			// empty slots are windows destroyed during the tick
 			return !obj || obj->isUnsubscribePending();
@@ -1671,7 +1671,7 @@ void System::tick(float delta)
 			m_tttime = 0.f;
 			m_activateTooltip = false;
 
-			showTooltip(m_containsMouse);			
+			showTooltip(m_containsMouse);
 		}
 	}
 
@@ -1956,7 +1956,7 @@ void System::subscribeTick(WindowBase* wnd)
 	std::vector<WindowBase*>::iterator i = std::find(m_tickedWnd.begin(), m_tickedWnd.end(), wnd);
 	if(i != m_tickedWnd.end())
 		return;
-	
+
 	if(m_inTick)
 	{
 		std::vector<WindowBase*>::iterator waiting = std::find(m_subscribeTickWnd.begin(), m_subscribeTickWnd.end(), wnd);
@@ -1965,7 +1965,7 @@ void System::subscribeTick(WindowBase* wnd)
 		m_subscribeTickWnd.push_back(wnd);
 	}
 	else
-	{	
+	{
 		m_tickedWnd.push_back(wnd);
 	}
 }

@@ -1,0 +1,53 @@
+# pre-commit hooks: https://pre-commit.com. Set up once per clone:
+#
+#   pip install pre-commit      (or: uv tool install pre-commit)
+#   pre-commit install
+#
+# Every hook then runs on the files a commit stages. clang-format and
+# clang-tidy look at the changed lines only, so older code meets the rules
+# as it is edited (a line whose only change is trailing whitespace does not
+# count). CI runs the same checks on every pull request.
+# docs/contributing.md has the details.
+
+# Fetched and vendored code, the generated SPIR-V header and third-party
+# licence texts.
+exclude: ^(external/|src/guiplatform/vulkan/gui_shaders_spv\.h$|bin/data/font/.*LICENSE)
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+
+  - repo: local
+    hooks:
+      # Formats the staged lines with .clang-format and leaves the result in
+      # the working tree: look it over, stage it and commit again.
+      - id: clang-format
+        name: clang-format (changed lines)
+        language: python
+        additional_dependencies: [clang-format==21.1.8]
+        entry: python tools/lint/clang_format_changed.py --staged
+        pass_filenames: false
+        files: \.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl|m|mm)$
+
+      # The .clang-tidy checks on the staged lines. Needs a configured build
+      # (tools/lint/clang_tidy_changed.py says how) and skips itself without
+      # one; CI always runs it.
+      - id: clang-tidy
+        name: clang-tidy (changed lines)
+        language: python
+        additional_dependencies: [clang-tidy==21.1.6]
+        entry: python tools/lint/clang_tidy_changed.py --staged --skip-without-build
+        pass_filenames: false
+        files: \.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl|m|mm)$

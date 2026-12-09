@@ -104,7 +104,7 @@ namespace gui
 	}
 
 	bool Checkbox::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
-	{	
+	{
 		switch(key)
 		{
 		case EventArgs::K_SPACE:
@@ -184,11 +184,11 @@ namespace gui
 			offset += boxWidth;
 			r.drawBlend(from, to, w, dest, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 		}
-		
+
 		Rect desttext(finalRect);
 		desttext.m_left += offset + TextSpacing;
 
-		Label::render(desttext, finalClip);	
+		Label::render(desttext, finalClip);
 	}
 
 	float Checkbox::BoxWidth(const Size& image, float height)
@@ -227,7 +227,7 @@ namespace gui
 		{
 			initTransition(state);
 			std::string setname = state["imageset"].value();
-			m_imgset = m_system.getWindowManager().loadImageset(setname);			
+			m_imgset = m_system.getWindowManager().loadImageset(setname);
 			if(m_imgset)
 			{
 				const Imageset& set = *m_imgset;

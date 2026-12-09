@@ -15,7 +15,7 @@ namespace gui
 		typedef ImageBox self_t;
 		ImageBox(System& sys, const std::string& name = std::string());
 		virtual ~ImageBox();
-		
+
 		static const char* GetType() { return "ImageBox"; }
 		const char* getType() const override { return self_t::GetType(); }
 

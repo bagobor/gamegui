@@ -6,7 +6,7 @@
 namespace gui
 {
 
-Cursor::Cursor(Renderer& r) 
+Cursor::Cursor(Renderer& r)
 	: m_visible(true)
 	, m_currentCursor(nullptr)
 	, m_render(r)
@@ -17,13 +17,13 @@ Cursor::~Cursor()
 {
 }
 
-void Cursor::setPosition(point pt) 
+void Cursor::setPosition(point pt)
 {
 	m_cursorPos = pt;
 }
 
 point Cursor::getPosition() const
-{	
+{
 	auto vp = m_render.renderDevice().getViewport();
 	//Size vp = m_render.getViewportSize();
 	//if(m_render.isAutoScale() && vp.width && vp.height)
@@ -31,7 +31,7 @@ point Cursor::getPosition() const
 		Size sz = m_render.getOriginalSize();
 		float cx = sz.width / vp.w;
 		float cy = sz.height / vp.h;
-		
+
 		return point(m_cursorPos.x * cx, m_cursorPos.y * cy);
 	//}
 	//else

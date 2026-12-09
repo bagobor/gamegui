@@ -131,7 +131,7 @@ namespace gui
 		float left = 0;
 		float right = 0;
 		const float height = getCaptionHeight();
-		
+
 		Size imgSize;
 
 		if (m_captionLeftImg)
@@ -170,7 +170,7 @@ namespace gui
 			componentRect.m_left += left;
 			componentRect.m_right -= right;
 			componentRect.m_bottom = componentRect.m_top + height;
-	        
+
 			// draw this element.
 			r.draw(*m_captionBackImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 		}
@@ -178,7 +178,7 @@ namespace gui
 		//rendering frame
 		const Rect rc(finalRect.m_left, finalRect.m_top + height, finalRect.m_right, finalRect.m_bottom);
 		renderFrame(rc, finalClip);
-		
+
 		if(m_font)
 		{
 			Rect componentRect = finalRect;
@@ -217,7 +217,7 @@ namespace gui
 		{
 			m_captionColor = StringToColor(setting.first_child().value());
 		}
-		
+
 		setting = node("Movable");
 		if(!setting.empty())
 		{

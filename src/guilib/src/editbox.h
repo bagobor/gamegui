@@ -31,8 +31,8 @@ namespace gui
 
 		void setMaxLength(size_t l);
 		size_t getMaxLength() const { return m_maxLength; }
-		
-		void setPassword(bool passw) 
+
+		void setPassword(bool passw)
 		{
 			m_password = passw;
 			// the masks are not as wide as the text: scroll for them
@@ -138,7 +138,7 @@ namespace gui
 
 		enum EditKind { EditNone, EditType, EditErase, EditOther };
 
-		size_t	getTextIndexAtPoint(const point& pt);	
+		size_t	getTextIndexAtPoint(const point& pt);
 		void	clampCaret();
 		/// Moves the caret; with extend the selection follows it from the
 		/// end it was not at, without it the selection is dropped.
@@ -264,7 +264,7 @@ namespace gui
 		const char* getType() const override { return self_t::GetType(); }
 
 		void render(const Rect& finalRect, const Rect& finalClip) override;
-		
+
 		bool onMouseMove() override;
 		bool onMouseWheel(int delta) override;
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
@@ -276,7 +276,7 @@ namespace gui
 
 		/// Keeps its size in a layout: its text does not decide it.
 		Size getPreferredSize() override { return WindowBase::getPreferredSize(); }
-		
+
 	protected:
 		/// 1 while a key is awaited or the binder has the input focus,
 		/// when there is a frame to show it

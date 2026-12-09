@@ -11,7 +11,7 @@
 namespace gui
 {
 
-	Slider::Slider(System& sys, const std::string& name) : 
+	Slider::Slider(System& sys, const std::string& name) :
 		WindowBase(sys, name),
 		m_thumb(nullptr),
 		m_activeImg(nullptr),
@@ -94,7 +94,7 @@ namespace gui
 			EventArgs e;
 			e.name = "On_Tracked";
 			callHandler(&e);
-			
+
 			send(events::TrackEvent());
 			invalidate();
 		}
@@ -222,7 +222,7 @@ namespace gui
 		}
 	}
 
-	ScrollBar::ScrollBar(System& sys, const std::string& name) : 
+	ScrollBar::ScrollBar(System& sys, const std::string& name) :
 		Slider(sys, name),
 		m_incBtn(nullptr),
 		m_decBtn(nullptr),
@@ -246,7 +246,7 @@ namespace gui
 			if(m_decBtn)
 				subscribe<events::ClickEvent, ScrollBar> (&ScrollBar::onDecClick, m_decBtn);
 		}
-		
+
 		c = child("inc");
 		if(c)
 		{
@@ -254,7 +254,7 @@ namespace gui
 			if(m_incBtn)
 				subscribe<events::ClickEvent, ScrollBar> (&ScrollBar::onIncClick, m_incBtn);
 		}
-		
+
 		return Slider::onLoad();
 	}
 
@@ -292,7 +292,7 @@ namespace gui
 			s.height = (std::max)(s.height, (std::min)(m_area.getWidth(), thumbArea.getHeight()));
 		}
 		m_thumb->setSize(s);
-		m_thumb->setTrackarea(thumbArea);	
+		m_thumb->setTrackarea(thumbArea);
 		m_thumb->setProgress(m_pos);
 	}
 
@@ -376,7 +376,7 @@ namespace gui
 		return true;
 	}
 
-	void ScrollBar::onIncClick(const events::ClickEvent& /*e*/) 
+	void ScrollBar::onIncClick(const events::ClickEvent& /*e*/)
 	{
 		m_pos += m_step;
 		if(m_pos > 1.f)
@@ -384,7 +384,7 @@ namespace gui
 		m_thumb->setProgress(m_pos);
 	}
 
-	void ScrollBar::onDecClick(const events::ClickEvent& /*e*/) 
+	void ScrollBar::onDecClick(const events::ClickEvent& /*e*/)
 	{
 		m_pos -= m_step;
 		if(m_pos < 0.f)
@@ -438,7 +438,7 @@ namespace gui
 				componentRect = finalRect;
 				componentRect.m_left += left;
 				componentRect.m_right -= right;
-		        
+
 				// draw this element.
 				r.draw(*m_backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 			}
@@ -479,7 +479,7 @@ namespace gui
 				componentRect = finalRect;
 				componentRect.m_top += left;
 				componentRect.m_bottom -= right;
-		        
+
 				// draw this element.
 				r.draw(*m_backImg, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Tile);
 			}

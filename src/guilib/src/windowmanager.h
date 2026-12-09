@@ -91,26 +91,26 @@ namespace gui
 		/// The node's class attribute, own values and <Style> children.
 		void loadWindowStyles(window_ptr wnd, xml::node& n);
 		window_ptr createWindow(window_ptr parent, xml::node& n, WindowVector& newWindows);
-		
+
 		void loadWindowProperties(window_ptr wnd, xml::node& n);
 		void loadWindowEvents(window_ptr wnd, xml::node& n);
 		void onLoaded(window_ptr wnd);
-		
+
 		ImagesetPtr createImageset(const std::string& filename);
 		FontPtr createFont(const std::string& filename);
 		FontPtr createFont(const std::string& filename, bool bold, bool italic);
-		
+
 		XmlDocumentPtr loadCachedXml(const std::string& name);
 		bool isWindowNode(xml::node& node) const;
 		void loadLuaFile(const std::string& xmlfile);
 		void loadLuaFile(const std::string& xmlfile, window_ptr wnd);
-		
+
 	protected:
 		WindowManager& operator=(const WindowManager&) { return *this; }
 		std::unique_ptr<WindowFactory> m_factory;
 		std::string m_scheme;
 		System&		m_system;
-		
+
 		ImagesetPtr m_defaultImageset;
 		FontPtr		m_defaultFont;
 		std::map<std::string, Color> m_schemeColors;

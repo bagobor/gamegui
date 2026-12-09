@@ -1,4 +1,4 @@
- 
+
 tasks:
  ☐ docking
  ☐ serialization
@@ -10,6 +10,6 @@ tasks:
  ☐ distant field for UI shapes? themes?
 
 
-issues: 
+issues:
  ☐ review uv rect code (and recheck cursor rendering)
  ☐ correct calculation for frame window client rect

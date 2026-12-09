@@ -87,7 +87,7 @@ namespace gui
 		{
 			m_vformat = StringToImageOps(setting.first_child().value());
 		}
-		
+
 		setting = node("HorzFormatting");
 		if(!setting.empty())
 		{

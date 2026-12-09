@@ -64,7 +64,7 @@ namespace gui
 				linenode->len = linelen;
 				linenode->content = pos;
 				linenode->parent = m_root.get();
-				linenode->type = NormalTag;		
+				linenode->type = NormalTag;
 				m_root->children.push_back(linenode);
 
 				m_paragraph = true;
@@ -93,11 +93,11 @@ namespace gui
 				applyFormatting(chunk, node.get());
 				if (chunk->isBold || chunk->isItalic)
 					chunk->font = m_sys.getWindowManager().loadFontStyle(m_font, chunk->isBold, chunk->isItalic);
-				chunk->start = view;		
+				chunk->start = view;
 
 				pos = text.find_first_of("[", pos);
 				if(pos != std::string::npos && pos < last)
-				{			
+				{
 					size_t close = text.find_first_of("]", pos);
 					if(close == std::string::npos || close > last)
 					{
@@ -174,7 +174,7 @@ namespace gui
 					}
 					break;
 				}
-			}	
+			}
 
 			pos++;
 			node->len = pos - node->start;

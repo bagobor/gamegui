@@ -19,7 +19,7 @@ namespace gui
 		if (m_parent)
 			m_parent->moveChild(*this, m_parent->getChildren().size() - 1);
 	}
-	
+
 	void DragContainer::update(WindowBase* target, const point& pt)
 	{
 		m_dropTarget = target;
@@ -56,13 +56,13 @@ namespace gui
 	{
 		setVisible(true);
 		m_dragSubject = subj;
-		
+
 		DragEventArgs de;
 		de.name = "On_DragStarted";
 		de.offset = off;
 		de.subj = m_dragSubject;
 		subj->callHandler(&de);
-		
+
 		m_childOffset = de.offset;
 		return de.handled;
 	}
@@ -71,7 +71,7 @@ namespace gui
 	{
 		if(!m_dropTarget)
 			m_dropTarget = m_system.getRootPtr().get();
-		
+
 		// a disabled window takes no drop: the subject is dropped on nothing
 		if(m_dropTarget->isAcceptDrop() && m_dropTarget->isEnabled())
 		{
@@ -80,7 +80,7 @@ namespace gui
 			de.subj = m_dragSubject;
 			m_dropTarget->callHandler(&de);
 		}
-		
+
 		if (!m_system.isDragFrozen())
 		{
 			DragEventArgs de;

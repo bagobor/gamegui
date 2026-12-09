@@ -107,8 +107,8 @@ namespace gui
 	/// event type flags
 	enum event_type {
 		event_mouse = 0,
-		event_keyboard = 2, 
-		event_char = 4, 
+		event_keyboard = 2,
+		event_char = 4,
 		event_focus = 8,
 		event_viewport_resize = 16,
 
@@ -138,7 +138,7 @@ namespace gui
 		struct {
 			int type;
 			int x, y;
-			int delta;			
+			int delta;
 			int button;
 		} mouse;
 		struct {
@@ -218,14 +218,14 @@ namespace gui
 		Cursor& getCursor() { return m_cursor; }
 		const Cursor& getCursorConst() const { return m_cursor; }
 		void setShowCursor(bool visible);
-		
+
 		/// Writes message to the host's log, and passes it on to the
 		/// attached automation's log listeners (Automation::addLogListener).
 		/// An empty message is dropped.
 		void logEvent(log::level level, const std::string& message);
 
 		WindowBase* find(const std::string& name);
-		
+
 		void render();
 
 		void init();
@@ -477,9 +477,9 @@ namespace gui
 		Color			getSchemeColor(const std::string& name, const Color& fallback) const;
 
 
-		void			executeScript(const std::string& filename);	
+		void			executeScript(const std::string& filename);
 		void			executeScript(const std::string& filename, WindowBase* wnd);
-		
+
 		WindowBase*		createWindow(WindowBase* parent, const std::string& name, const std::string& type_or_path);
 		WindowBase*		loadXml(WindowBase& parent, const std::string& filename);
 		WindowBase*		loadXml(const std::string& filename);
@@ -558,7 +558,7 @@ namespace gui
 		bool			m_isContextMenu;
 		bool			m_focusMark = false;
 		bool			m_arrowNavigation = false;
-		
+
 		float			m_ttdelay;
 		float			m_ttlifetime;
 		float			m_tttime;

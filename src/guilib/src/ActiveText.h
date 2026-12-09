@@ -28,7 +28,7 @@ namespace gui
 		};
 
 		struct TextNode
-		{	
+		{
 			size_t start;
 			size_t len;
 			size_t content;
@@ -49,7 +49,7 @@ namespace gui
 			Color col;
 			bool isNewLine;
 			bool isList;
-			
+
 			bool isImage;
 			const Image* img;
 
@@ -62,7 +62,7 @@ namespace gui
 			std::string type;
 			size_t id;
 
-			TextView() : 
+			TextView() :
 				start(0),
 				len(0),
 				isBold(false),
@@ -89,7 +89,7 @@ namespace gui
 			~Parser();
 
 			void parseText(const std::string& text, Color c, FontPtr font);
-			
+
 			TextNodeVector& getView() { return m_view; }
 			PTextNode getRoot() const { return m_root; }
 			TextViewVector& getFormattedOutput() { return m_formatting; }

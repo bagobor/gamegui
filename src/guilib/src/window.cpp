@@ -20,7 +20,7 @@
 namespace gui
 {
 
-WindowBase::WindowBase(System& sys, const std::string& name) : 
+WindowBase::WindowBase(System& sys, const std::string& name) :
 	TreeNode<WindowBase>(name),
 	ScriptObject<WindowBase>(sys.getScriptSystem()),
 	m_suspended(false),
@@ -432,8 +432,8 @@ void WindowBase::onChildMoved(WindowBase& child, size_t index)
 		automation->childMoved(*this, child, index);
 }
 
-void WindowBase::setArea(const Rect& rc) 
-{ 
+void WindowBase::setArea(const Rect& rc)
+{
 	if (rc != m_area)
 		invalidate();
 	m_area = rc;
@@ -441,7 +441,7 @@ void WindowBase::setArea(const Rect& rc)
 	onSized();
 }
 
-void WindowBase::setPosition(const point& pt) 
+void WindowBase::setPosition(const point& pt)
 {
 	if (pt == m_area.getPosition()) return;
 
@@ -451,7 +451,7 @@ void WindowBase::setPosition(const point& pt)
 	send(events::MovedEvent());
 }
 
-void WindowBase::setSize(const Size& sz) 
+void WindowBase::setSize(const Size& sz)
 {
 	if (sz == m_area.getSize()) return;
 
@@ -466,7 +466,7 @@ bool WindowBase::isCursorInside() const {
 	return m_area.isPointInRect(pt);
 }
 
-void WindowBase::invalidate()	
+void WindowBase::invalidate()
 {
 	m_invalidated = true;
 	// Some windows draw from a child's rect (a slider's thumb, a list's
@@ -495,7 +495,7 @@ void WindowBase::collectDrawCacheBytes(std::size_t& bytes, std::size_t& windows)
 		child->collectDrawCacheBytes(bytes, windows);
 }
 
-void WindowBase::setVisible(bool visible) 
+void WindowBase::setVisible(bool visible)
 {
 	EventArgs a;
 	a.name = visible ? "On_Show" : "On_Hide";
@@ -781,16 +781,16 @@ void WindowBase::executeScript(const std::string& env, const std::string& script
 bool WindowBase::onMouseEnter(void)
 {
 	MouseEventArgs m;
-	m.name = "On_MouseEnter";	
+	m.name = "On_MouseEnter";
 	callHandler(&m);
-	return m.handled; 
+	return m.handled;
 }
 bool WindowBase::onMouseLeave(void)
 {
 	MouseEventArgs m;
 	m.name = "On_MouseLeave";
 	callHandler(&m);
-	return m.handled; 
+	return m.handled;
 }
 bool WindowBase::onMouseMove(void)
 {
@@ -800,7 +800,7 @@ bool WindowBase::onMouseMove(void)
 	m.mouseX = pt.x;
 	m.mouseY = pt.y;
 	callHandler(&m);
-	return m.handled; 
+	return m.handled;
 }
 bool WindowBase::onMouseWheel(int delta)
 {
@@ -808,7 +808,7 @@ bool WindowBase::onMouseWheel(int delta)
 	m.name = "On_MouseWheel";
 	m.wheelDelta = delta;
 	callHandler(&m);
-	return m.handled; 
+	return m.handled;
 }
 bool WindowBase::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
 {
@@ -817,7 +817,7 @@ bool WindowBase::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonSta
 	m.mbutton = btn;
 	m.mstate = state;
 	callHandler(&m);
-	return m.handled; 
+	return m.handled;
 }
 bool WindowBase::onMouseDouble(EventArgs::MouseButtons btn)
 {
@@ -833,7 +833,7 @@ bool WindowBase::onChar(const wchar_t* text)
 	k.name = "On_Char";
 	k.ch = text;
 	callHandler(&k);
-	return k.handled; 
+	return k.handled;
 }
 bool WindowBase::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 {
@@ -842,7 +842,7 @@ bool WindowBase::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState st
 	k.button = key;
 	k.state = state;
 	callHandler(&k);
-	return k.handled; 
+	return k.handled;
 }
 bool WindowBase::arrowKeyAsStep(EventArgs::Keys key, EventArgs::ButtonState state, bool& used)
 {
@@ -857,14 +857,14 @@ bool WindowBase::onCaptureGained(void)
 	EventArgs a;
 	a.name = "On_CaptureGained";
 	callHandler(&a);
-	return a.handled; 
+	return a.handled;
 }
 bool WindowBase::onCaptureLost(void)
 {
 	EventArgs a;
 	a.name = "On_CaptureLost";
 	callHandler(&a);
-	return a.handled; 
+	return a.handled;
 }
 
 bool WindowBase::onSuspendLayout(void)
@@ -872,14 +872,14 @@ bool WindowBase::onSuspendLayout(void)
 	EventArgs a;
 	a.name = "On_SuspendLayout";
 	callHandler(&a);
-	return a.handled; 
+	return a.handled;
 }
 bool WindowBase::onResumeLayout(void)
 {
 	EventArgs a;
 	a.name = "On_ResumeLayout";
 	callHandler(&a);
-	return a.handled; 
+	return a.handled;
 }
 
 bool WindowBase::onFocusGained(void)
@@ -887,14 +887,14 @@ bool WindowBase::onFocusGained(void)
 	EventArgs a;
 	a.name = "On_FocusGained";
 	callHandler(&a);
-	return a.handled; 
+	return a.handled;
 }
 bool WindowBase::onFocusLost(WindowBase* /*newFocus*/)
 {
 	EventArgs a;
 	a.name = "On_FocusLost";
 	callHandler(&a);
-	return a.handled; 
+	return a.handled;
 }
 
 bool WindowBase::onLoad(void)
@@ -916,7 +916,7 @@ bool WindowBase::onLoad(void)
 	EventArgs a;
 	a.name = "On_Load";
 	callHandler(&a);
-	return a.handled; 
+	return a.handled;
 }
 
 bool WindowBase::onSized(bool update)
@@ -1842,7 +1842,7 @@ void WindowBase::onNamedEvent(events::NamedEvent& e)
 		it = m_scriptevents.find(entry);
 		if (it == m_scriptevents.end()) return;
 	}
-	
+
 	luabridge::LuaRef script_callback = it->second;
 	if (!script_callback.isCallable()) return;
 
@@ -1862,7 +1862,7 @@ std::string WindowBase::getEventScript(const std::string& ev)
 	if (it == m_handlers.end()) return std::string();
 
 	const std::string& handler = it->second;
-	return handler;	
+	return handler;
 }
 
 bool WindowBase::onGameEvent(const std::string& ev)

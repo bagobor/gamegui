@@ -680,13 +680,13 @@ void FreeTypeFont::free ()
 	{
 		delete (*i);
 		++i;
-	}		
+	}
     m_glyphImages.clear();
 
     FT_Done_Face (m_fontFace);
     m_fontFace = nullptr;
-	
-	m_font_data.reset();	
+
+	m_font_data.reset();
 }
 
 

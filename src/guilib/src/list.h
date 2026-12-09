@@ -95,7 +95,7 @@ namespace gui
 	public:
 		struct Category
 		{
-			Category(CategorizedList& p, const std::string& n) 
+			Category(CategorizedList& p, const std::string& n)
 				: collapsed(true)
 				, name(n)
 				, parent(p)
@@ -135,7 +135,7 @@ namespace gui
 		const char* getType() const override { return self_t::GetType(); }
 
 		unsigned int addCategory(const std::string& name);
-		Category* getCategoryByIndex(unsigned int idx);		
+		Category* getCategoryByIndex(unsigned int idx);
 		unsigned int getCategoryCount() const;
 		void removeCategory(unsigned int idx);
 		void clear() override;

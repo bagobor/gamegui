@@ -24,7 +24,7 @@ namespace gui
 
 		struct NamedEvent
 		{
-			NamedEvent(const std::string& name, WindowBase* sender) 
+			NamedEvent(const std::string& name, WindowBase* sender)
 				: m_name(name), m_sender(sender) {}
 
 			std::string m_name;
