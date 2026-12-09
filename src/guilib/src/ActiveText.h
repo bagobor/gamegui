@@ -2,6 +2,11 @@
 
 #include "color.h"
 
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
 namespace gui
 {
 	class System;
