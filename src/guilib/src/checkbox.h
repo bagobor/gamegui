@@ -13,7 +13,7 @@ namespace gui
 		typedef Checkbox self_t;
 		Checkbox(System& sys, const std::string& name = std::string());
 		virtual ~Checkbox();
-		
+
 		static const char* GetType() { return "Checkbox"; }
 		const char* getType() const override { return self_t::GetType(); }
 

@@ -17,7 +17,7 @@ namespace gui
 {
 	// translate from UTF-8 to UTF-16
 	std::wstring UTF8ToUTF16(const std::string& text)
-	{	
+	{
 		std::wstring out;
 		UTF8ToUTF16(text, out);
 		return out;
@@ -49,7 +49,7 @@ namespace gui
 
 	// translate from UTF-16 to UTF-8
 	std::string UTF16ToUTF8(const std::wstring& wtext)
-	{	
+	{
 		std::string out;
 		try
 		{
@@ -209,7 +209,7 @@ namespace gui
 	}
 
 	unsigned int StringToAlignment(const std::string& str)
-	{		
+	{
 		if (str.empty()) return 0;
 
 		auto tokens = tokenize<char>(", |", str);

@@ -145,7 +145,7 @@ void ApplicationGUI::createGUISystem()
 	m_automation.reset();
 	if(m_system)
 		m_system.reset();
-	
+
 	m_system = std::make_shared<System>(*m_render, m_scheme, nullptr, *m_log);
 	// One per system: the replay's input goes through it. Its time stays
 	// real: update() ticks the GUI by 1/60 s a frame while a script runs.
@@ -261,7 +261,7 @@ void ApplicationGUI::update()
 		++m_drawnFrames;
 		if (!m_system->draw())
 			++m_unchangedFrames;
-	}	
+	}
 }
 
 void ApplicationGUI::benchmarkStarted()

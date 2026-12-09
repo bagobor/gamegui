@@ -1,4 +1,4 @@
-XML files structure:	
+XML files structure:
 
 	<root> - system 'root' window
 		Created automatically with the system
@@ -8,14 +8,14 @@ XML files structure:
 		Parameters:
 			Visible - true/false/0/1 - window visibility (and all child windows) (type: Bool)
 			Align - flags list with delimiters ", |"
-				[l|L]eft 	- 
+				[l|L]eft 	-
 				[t|T]op  	-
 				[r|R]ight 	-
 				[b|B]ottom 	-
 				[h|H]center -
 				[v|V]center -
 			Stick - flags list with delimiters ", |"
-				[l|L]eft 	- 
+				[l|L]eft 	-
 				[t|T]op  	-
 				[r|R]ight 	-
 				[b|B]ottom 	-
@@ -29,20 +29,20 @@ XML files structure:
 			Forecolor - window fore (base or content) rgba "%f %f %f %f" (type: Color)
 			TabStop - true/false/0/1  (type: Bool)
 			Draggable - true/false/0/1  (type: Bool)
-			AcceptDrop - 
+			AcceptDrop -
 			AlwaysOnTop
 			Tooltip -  true/false/0/1 is tooltip enabled (type: Bool)
-			Size - "%f %f" w h window size 
+			Size - "%f %f" w h window size
 			Pos - "%f %f" x y window position
 			IgnoreInputEvents - true/false/0/1  (type: Bool)
 
-		Events - Script Event Handlers, 
+		Events - Script Event Handlers,
 			- event params are passed as 'eventArgs' variable with fields:
-				- string name - event name 
+				- string name - event name
 				- bool handled - 'true' if event already was handled by other window/control
 
 			Base windows script events:
-			- On_Draw - on window render. 
+			- On_Draw - on window render.
 			- On_Load - called just after window fully created
 			- On_MouseEnter
 			- On_MouseLeave
@@ -90,9 +90,9 @@ XML files structure:
 
 	Button - button with text; stretches correctly; extends Label. Made of 3 sprites (left, middle, right) and text.
 		Parameters:
-			- FrameImagery 
+			- FrameImagery
 				- Imageset attribute - imageset to load the button sprites from.
-				<Hovered|Pushed|Normal> - button state 
+				<Hovered|Pushed|Normal> - button state
 					<Background|Left|Right Image="image name in the imageset"/>
 
 	<Panel> - panel with a background and a frame; resizes correctly.
@@ -111,20 +111,20 @@ XML files structure:
 			- <Caption Imageset="imageset to load the caption sprites from"
 				- <Background|Left|Right Image="window caption sprite name"
 
-	<ImageButton - fixed-size button with a whole image per state; derived from Button 
+	<ImageButton - fixed-size button with a whole image per state; derived from Button
 		<Parameters>:
 			- <StateImagery Imageset="imageset to load the sprites from"
 				<Hovered|Pushed|Normal Image="button state sprite name"
-	
-	
-	
+
+
+
 	m_factory->RegisterCreator<Progress>();
 	m_factory->RegisterCreator<ProgressBar>();
 	m_factory->RegisterCreator<Combobox>();
 	m_factory->RegisterCreator<CategorizedList>();
 	m_factory->RegisterCreator<ScrollPane>();
 	m_factory->RegisterCreator<BaseList>();
-	m_factory->RegisterCreator<ListBox>();	
+	m_factory->RegisterCreator<ListBox>();
 	m_factory->RegisterCreator<ImageBar>();
 	m_factory->RegisterCreator<Thumb>();
 	m_factory->RegisterCreator<ScrollThumb>();

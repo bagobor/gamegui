@@ -36,7 +36,7 @@ namespace gui
 
 		float getFadeIn() const { return m_fadein; }
 		float getFadeOut() const { return m_fadeout; }
-		
+
 		void setFadeIn(float f) { m_fadein = f; }
 		void setFadeOut(float f) { m_fadeout = f; }
 
@@ -79,7 +79,7 @@ namespace gui
 
 		typedef std::vector<MenuItem> MenuItemVector;
 		MenuItemVector	m_items;
-		
+
 		float	m_fadein;
 		float	m_fadeout;
 

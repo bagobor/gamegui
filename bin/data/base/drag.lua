@@ -136,7 +136,7 @@ function Drag.ChargeCursor(set, image, size)
     dragIcon.visible = true
 
     gui.cursor.type = "CursorDrag"
-    
+
     -- update drag icon
     local count = Drag.GetParam("Quantity", 1)
     if count > 1 then
@@ -177,7 +177,7 @@ Drag.Type.Cash = 101
 Drag.Type.Ability = 102
 Drag.Type.ItemSelection = 103
 Drag.Type.ShopSellListItem = 104
-Drag.Type.ExchangeMoney = 105 
+Drag.Type.ExchangeMoney = 105
 
 -- active cursor actions
 ActiveCursor.Action = {}
@@ -226,7 +226,7 @@ end
 -- reset active cursor
 function ActiveCursor.Reset()
 	Debug("ActiveCursor.Reset()")
-	
+
 	if action == ActiveCursor.Action.Drag then
 		local senderSlot = Drag.GetSender()
 		if senderSlot and Drag.GetParam("Return") then
@@ -240,9 +240,9 @@ function ActiveCursor.Reset()
 	srcContainer = nil
 	srcCellIndex = nil
 	Drag.JustStarted = false
-	
+
 	Quantity.Cancel()
-	
+
 	local gameState = GameState.GetState()
 	if gameState == GameState.CharSelection then
 		ItemSelection.HighlightSlots(nil)
@@ -255,26 +255,26 @@ function ActiveCursor.Reset()
     end
 end
 
--- drop 
+-- drop
 function ActiveCursor.Drop()
 	Debug("ActiveCursor.Drop()...")
-	
+
 	if action ~= ActiveCursor.Action.Drag then
 		return
 	end
-	
+
 	Debug("...we're in drag&drop...")
-		
+
 	if Drag.GetParam("Cancel") then
 		return
 	end
-	
+
 	Drag.SetReceiver(gui.root)
-	
+
 	-- Inventory
 	if type == Drag.Type.InventoryItem then
 		Debug("..."..tostring(Drag.GetParam("Quantity", 1)).." inventory item(s)")
-		
+
 		local function shortcut_checker(slot)
 			if not Slot.IsEmpty(slot) then
 				local intItem = ItemStorage.GetByID(slot.id)
@@ -282,7 +282,7 @@ function ActiveCursor.Drop()
 					if refCount then
 						Debug("quick bar slot id: "..tostring(qbSlotID))
 						Debug("quick bar slot refcount: "..tostring(intItem.qbSlots[qbSlotID]))
-						
+
 						local qbSlot = Slot.GetByID(qbSlotID)
 						Slot.SetItem(qbSlot, nil)
 						ActionBar.SetSlotState(qbSlot.areaSubType, qbSlot.cellID, {container = 0, id = 0})
@@ -291,26 +291,26 @@ function ActiveCursor.Drop()
 				end
 			end
 		end
-		
+
 		local senderSlot = Drag.GetSender()
 	    if senderSlot.type == Slot.Type.Item then
 		    Quantity.TryToShow(Quantity.Drop)
 	    end
-		
+
 		Drag.SetParam("Return", false)
 		local senderSlot = Drag.GetSender()
 		Slot.SetState(senderSlot, Slot.State.Locked, Slot.SubState.InDrop)
-		
+
 		shortcut_checker(senderSlot)
-		
+
 		if (senderSlot.areaType == Slot.Area.Inventory) and (senderSlot.areaSubType == 1) then -- bag slot
 			local bagIdx = senderSlot.cellID - 15
 			Bag.ForEachItemSlot(bagIdx, shortcut_checker)
 		end
-		
+
 		local int = act_man:GetInterface()
 	    int:DropItem(srcContainer, srcCellIndex, Drag.GetParam("Quantity", 1))
-	
+
 	-- Action
     elseif (type == Drag.Type.Action) then
     	Debug("...action")
@@ -324,51 +324,51 @@ function ActiveCursor.Drop()
     	end
     	Slot.SetAbility(senderSlot, nil) -- type doesn't matter here
     	ActionBar.SetSlotState(senderSlot.areaSubType, senderSlot.cellID, {container = 0, id = 0})
-    	
+
     -- Sell list item
     elseif type == Drag.Type.ShopSellListItem then
     	Debug("...shop sell list item #"..tostring(srcCellIndex))
-    	
+
     	--[[local shopData = act_man:GetPlayer():GetShopData()
 		local sellList = shopData:GetSellList()
 		sellList:RemoveItem(srcCellIndex)
 		Shop_SellTab.UpdateWindow()]]
-    	
+
     -- Exchange
     elseif (type == Drag.Type.ExchangeItem) then
     	Debug("...exchange item")
     	--local controller = PlayerStatus.GetPlayer():GetExchangeController()
     	--controller:RemoveItem(srcCellIndex)
-    	
+
     -- Money
     elseif (type == Drag.Type.Cash) then
     	Debug("...cash")
-    	
+
 	    Quantity.TryToShow(Quantity.Drop)
-    	
+
     	local int = act_man:GetInterface()
 		int:DropCoins(srcContainer, Drag.GetParam("Quantity", 1))
-		
+
 	-- Item selection
     elseif type == Drag.Type.ItemSelection then
     	Debug("..item selection")
-    	
+
     	local senderSlot = Drag.GetSender()
-    	
+
     	if srcContainer == Cont.ItemSelectionEquipped then
     		Debug("equipped")
-    		
+
     		local linkSlot = ItemSelection.GetAvailableSlot(senderSlot.idx)
     		Slot.SetSelected(linkSlot, false)
-    		
+
     		charselect:RemoveItem(senderSlot.cellID)
     		Slot.SetItemPrototype(senderSlot, nil)
-    		
+
     		local selectedSlot = ItemSelection.GetSelectedSlot()
     		if selectedSlot and (selectedSlot.slotID == senderSlot.slotID) then
     			ItemSelection.SetSelectedSlot(nil)
     		end
-    	end    	
+    	end
     end
 
 	-- reset active cursor
@@ -377,7 +377,7 @@ end
 
 function ActiveCursor.CanSplitStack(quantity)
 	Debug("ActiveCursor.CanSplitStack("..tostring(quantity)..")")
-	
+
 	if action == ActiveCursor.Action.Drag then
 		if (type == Drag.Type.InventoryItem) or (type == Drag.Type.ContainerItem) then
 			local item = nil
@@ -409,7 +409,7 @@ function ActiveCursor.CanSplitStack(quantity)
 			local char = PlayerStatus.GetPlayer():GetCharacter()
 			local stats = char:GetStatisticsActivity()
 			local wealth = stats:GetWealth()
-		
+
 			if quantity then
 				if (wealth > 1) and (quantity < wealth) then
 					return true
@@ -421,13 +421,13 @@ function ActiveCursor.CanSplitStack(quantity)
 			end
 		end
 	end
-	
+
 	return false
 end
 
 function ActiveCursor.SplitStack(quantity)
 	Debug("ActiveCursor.SplitStack("..tostring(quantity)..")")
-	
+
 	if ActiveCursor.CanSplitStack(quantity) then
 		Drag.SetParam("Quantity", quantity)
 	end
@@ -435,38 +435,38 @@ end
 
 function ActiveCursor.Use()
 	Debug("ActiveCursor.Use()")
-	
+
 	if action == ActiveCursor.Action.Drag then
 		if type == Drag.Type.Action then
 			local slot = Drag.GetSender()
-		
+
 			if Slot.IsEmpty(slot) then
         		Debug("No shortcut to use!")
         		ActiveCursor.Reset()
         		return
     		end
-        
+
         	ActiveCursor.Reset()
-        
+
         	if slot.type == Slot.Type.Ability then
         		Debug("Use Ability!")
 
         		AbilityStorage.Use(slot.id, slot.rank)
     		elseif slot.type == Slot.Type.Item then
     			Debug("Use Item!")
-				
+
         		local sourceSlot = ItemStorage.GetByID(slot.id).slot
         		Slot.UseClick(sourceSlot)
     		else
     			Debug("Use: Invalid Shortcut Type!")
 			end
 		elseif type == Drag.Type.Ability then
-			
+
 		elseif type == Drag.Type.InventoryItem then
 			Debug("Inventory item")
-		
+
 			local slot = Drag.GetSender()
-		
+
 			if Shop.IsVisible() and Shop_SellTab.IsVisible() then
         		local sellMethod = Shop_SellTab.GetSellMethod()
         		if sellMethod == Shop.SellMethod.Tab then
@@ -489,7 +489,7 @@ function ActiveCursor.Use()
 					for qbSlotID, refCount in pairs(intItem.qbSlots) do
 						Debug("quick bar slot id: "..tostring(qbSlotID))
 						Debug("quick bar slot refcount: "..tostring(intItem.qbSlots[qbSlotID]))
-						
+
 						local qbSlot = Slot.GetByID(qbSlotID)
 						if not intItem.qbSlots[qbSlotID] then
 							intItem.qbSlots[qbSlotID] = 1
@@ -498,7 +498,7 @@ function ActiveCursor.Use()
 						end
 					end
 				end
-        	
+
         		if itemProto:GetID() == 2 then -- system_money
         			Debug("money item")
         			local char = PlayerStatus.GetPlayer():GetCharacter()
@@ -514,7 +514,7 @@ function ActiveCursor.Use()
         			end
         		else
         			Debug("item")
-        			   			
+
         			if not IsItemBroken(intItem.item) then
         				Debug("valid, not broken item")
         				act_man:GetInterface():UseItem(srcContainer, slot.cellID)
@@ -527,16 +527,16 @@ function ActiveCursor.Use()
         	end
 		elseif type == Drag.Type.EquipmentItem then
 			local slot = Drag.GetSender()
-		
+
 			if Inventory.GetFirstFreeCell() == -1 then
         		return
         	end
-        	
+
         	local intItem = ItemStorage.GetByID(slot.id)
 			for qbSlotID, refCount in pairs(intItem.qbSlots) do
 				Debug("quick bar slot id: "..tostring(qbSlotID))
 				Debug("quick bar slot refcount: "..tostring(intItem.qbSlots[qbSlotID]))
-				
+
 				local qbSlot = Slot.GetByID(qbSlotID)
 				if not intItem.qbSlots[qbSlotID] then
 					intItem.qbSlots[qbSlotID] = 1
@@ -544,13 +544,13 @@ function ActiveCursor.Use()
 					intItem.qbSlots[qbSlotID] = intItem.qbSlots[qbSlotID] + 1
 				end
 			end
-        	
+
         	act_man:GetInterface():UseItem(CharEquip.GetContainer(), slot.cellID)
         	Slot.SetState(slot, Slot.State.Locked, Slot.SubState.InProgress)
 		elseif type == Drag.Type.ContainerItem then
 			if srcContainer.BuyItemByIndex then -- try to buy item
             	local item = srcContainer:GetItemImplByIndex(srcCellIndex)
-            	
+
             	--if Shop_BuyTab.GetPayMethod() == 0 then
 	            --	if item:GetPrice() > PlayerStats.GetMoney() then
 	            --		OSD.Show("NOT_ENOUGH_MONEY")
@@ -558,17 +558,17 @@ function ActiveCursor.Use()
 	            --		return
 	        	--	end
         		--end
-        		
+
         		if Inventory.GetFirstFreeCell() == -1 then
         			OSD.Show("INVENTORY_FULL")
         			ActiveCursor.Reset()
             		return
         		end
-        		
+
         		srcContainer:BuyItemByIndex(srcCellIndex, Drag.GetParam("Quantity", 1), Shop_BuyTab.GetPayMethod())
 			end
 		end
-		
+
 		ActiveCursor.Reset()
 	end
 end
@@ -582,19 +582,19 @@ function ActiveCursor.PickupAbility(abilID, rank)
 		if not rank then
 			rank = AbilityStorage.GetMaxRank(abil)
 		end
-	
+
 		local gameAbil = abil.ranks[rank].ability
 		local image = gameAbil:GetTextureName()
-	
+
 		Drag.SetSender(gameAbil)
 		Drag.SetParam("AbilID", abilID)
 		Drag.SetParam("Rank", rank)
-	
+
 		local imageset, image = GetAbilityImage(gameAbil)
 		Drag.ChargeCursor(imageset, image, Size(32,32))
 		action = ActiveCursor.Action.Drag
 		type = Drag.Type.Ability
-		
+
 		ActionBar.HighlightSlots(gameAbil)
 		return true
 	else
@@ -617,30 +617,30 @@ function ActiveCursor.PickupAction(barID, cellID)
 		if Slot.IsEmpty(slot) then
 			return false
 		end
-		
+
 		-- set drag and drop params
 		Drag.SetSender(slot)
 		Drag.SetParam("Return", true)
 		Drag.SetParam("Quantity", 1)
 		-- slot and cursor feedback
 		Slot.SetState(slot, Slot.State.Locked, Slot.SubState.InProgress)
-		
+
 		-- update cursor state
 		Drag.ChargeCursor(slot.image.imageset, slot.image.image, Size(32,32))
 		action = ActiveCursor.Action.Drag
 		type = Drag.Type.Action
-		
+
 		ActionBar.HighlightSlots({IsValid = function() return true end})
 		return true
-		
+
 	elseif action == ActiveCursor.Action.Drag then -- dragging smth - try to drop
 		Debug("action == Drag")
-		
+
 		if type == Drag.Type.Action then
 			Drag.Dropped = true
-			
+
 			local senderSlot = Drag.GetSender()
-			
+
 			-- remember item or ability
 			local item = nil
 			local slotType = slot.type
@@ -654,7 +654,7 @@ function ActiveCursor.PickupAction(barID, cellID)
 			local rank = slot.rank
 			local senderSlotState = ActionBar.CopySlotState(senderSlot.areaSubType, senderSlot.cellID)
 			local slotState = ActionBar.CopySlotState(barID, cellID)
-			
+
 			Debug("slotType = "..tostring(slotType))
 			if (slot.type == Slot.Type.Item) and (not Slot.IsEmpty(slot)) then
 				Debug("saving item...")
@@ -667,7 +667,7 @@ function ActiveCursor.PickupAction(barID, cellID)
 				item.ranks[slot.rank].qbSlots[slot.slotID] = nil
 				item = item.ranks[slot.rank].ability
 			end
-			
+
 			-- set new item or ability
 			if senderSlot.type == Slot.Type.Item then
 				local item = ItemStorage.GetByID(senderSlot.id)
@@ -679,7 +679,7 @@ function ActiveCursor.PickupAction(barID, cellID)
 				abil = abil.ranks[senderSlot.rank].ability
 				Slot.SetAbility(slot, abil)
 			end
-			
+
 			-- restore old item or ability in sender slot
 			Debug("slotType = "..tostring(slotType))
 			if slotType == Slot.Type.Item then
@@ -687,14 +687,14 @@ function ActiveCursor.PickupAction(barID, cellID)
 				Slot.SetItem(senderSlot, item)
 			elseif slotType == Slot.Type.Ability then
 				Debug("restoring ability...")
-				
+
 				Slot.SetAbility(senderSlot, item)
 			elseif slotType == Slot.Type.None then
 				Debug("clearing slot...")
-				
+
 				Slot.SetItem(senderSlot, nil)
 			end
-			
+
 			senderSlot.curTime = curTime
 			senderSlot.maxTime = maxTime
 			senderSlot.abilID = abilID
@@ -703,27 +703,27 @@ function ActiveCursor.PickupAction(barID, cellID)
 			slot.maxTime = senderMaxTime
 			slot.abilID = senderAbilID
 			slot.rank = senderRank
-			
+
 			ActionBar.SetSlotState(senderSlot.areaSubType, senderSlot.cellID, slotState)
 			ActionBar.SetSlotState(barID, cellID, senderSlotState)
-						
+
 		elseif (type == Drag.Type.InventoryItem) or (type == Drag.Type.EquipmentItem) then
 			Drag.Dropped = true
-		
+
 			local senderSlot = Drag.GetSender()
 			Slot.SetItem(slot, Slot.GetItem(senderSlot))
-			
+
 			ActionBar.SetSlotState(barID, cellID, ActionBar.GetStateFromSlot(senderSlot))
 		elseif (type == Drag.Type.Ability) then
 			Drag.Dropped = true
-		
+
 			Slot.SetAbility(slot, Drag.GetSender())
 			slot.rank = Drag.GetParam("Rank")
 			slot.abilID = Drag.GetParam("AbilID")
-			
+
 			ActionBar.SetSlotState(barID, cellID, ActionBar.GetStateFromSlot(slot))
 		end
-		
+
 		-- update active cursor
 		ActiveCursor.Reset()
 		return true
@@ -733,10 +733,10 @@ end
 -- pickup item from inventory
 function ActiveCursor.PickupInventoryItem(cellID)
 	Debug("ActiveCursor.PickupInventoryItem("..tostring(cellID)..")")
-	
+
 	if (cellID == -1) and (action == ActiveCursor.Action.Drag) then
 		Drag.Dropped = true
-			
+
 		local senderSlot = Drag.GetSender()
 		local int = act_man:GetInterface()
 		int:SwapItems(srcContainer, srcCellIndex, Inventory.GetContainer(), cellID, Drag.GetParam("Quantity"))
@@ -744,8 +744,8 @@ function ActiveCursor.PickupInventoryItem(cellID)
 		ActiveCursor.Reset()
 		return true
 	end
-	
-	if cellID < 0 then	
+
+	if cellID < 0 then
 		ActiveCursor.Reset()
 		return false
 	end
@@ -755,16 +755,16 @@ function ActiveCursor.PickupInventoryItem(cellID)
 		if Slot.IsEmpty(slot) then
 			return false
 		end
-		
+
 		if Slot.GetState(slot) ~= Slot.State.Default then
 			return false
 		end
-		
+
 		local item = Slot.GetItem(slot)
 		if (not item) or (not item:IsValid()) then
 			return false
 		end
-		
+
 		-- set drag and drop params
 		Drag.SetSender(slot)
 		Drag.SetParam("Quantity", item:GetQuantity())
@@ -774,31 +774,31 @@ function ActiveCursor.PickupInventoryItem(cellID)
 		srcCellIndex = cellID
 		-- slot and cursor feedback
 		Slot.SetState(slot, Slot.State.Locked, Slot.SubState.InProgress)
-		
+
 		-- update cursor state
 		Drag.ChargeCursor(slot.image.imageset, slot.image.image, Size(32,32))
 		action = ActiveCursor.Action.Drag
 		type = Drag.Type.InventoryItem
-		
+
 		Inventory.HighlightSlots(item, slot)
 		Bag.HighlightSlots(item, slot)
     	CharEquip.HighlightSlots(item)
     	ActionBar.HighlightSlots(item)
     	Exchange.HighlightSlots(item, slot)
     	return true
-    	
+
 	elseif action == ActiveCursor.Action.Drag then -- dragging smth - try to drop
 		-- Action
 		if type == Drag.Type.Action then
 			-- Anything?
-			
+
 		-- Ability
 		elseif type == Drag.Type.Ability then
 			-- Anything?
-			
+
 		elseif type == Drag.Type.Cash then
 			Drag.Dropped = true
-		
+
 			if ItemStorage.CanDropMoneyToSlot(Money.Cash, slot) then
 				local int = act_man:GetInterface()
 				int:SwapCoins(srcContainer, srcCellIndex, Inventory.GetContainer(), cellID, Drag.GetParam("Quantity", 1))
@@ -809,13 +809,13 @@ function ActiveCursor.PickupInventoryItem(cellID)
 				end
 				Slot.SetState(slot, Slot.State.Locked, Slot.SubState.InProgress)
 			end
-			
+
 		-- Container
 		elseif type == Drag.Type.ContainerItem then
 			Drag.Dropped = true
-			
+
 			local senderSlot = Drag.GetSender()
-			
+
 			if srcContainer.BuyItemByIndex then -- try to buy item
 				ActiveCursor.Use()
 			else
@@ -831,38 +831,38 @@ function ActiveCursor.PickupInventoryItem(cellID)
 					Slot.SetState(slot, Slot.State.Locked, Slot.SubState.InProgress)
 				end
 			end
-			
+
 		-- Exchange item
 		elseif type == Drag.Type.ExchangeItem then
 			Drag.Dropped = true
-		
+
 			local controller = PlayerStatus.GetPlayer():GetExchangeController()
     		controller:RemoveItem(srcCellIndex)
     		local linkSlot = Exchange.PopLinkSlot(srcCellIndex)
 			Slot.SetState(linkSlot, Slot.State.Default)
-			
+
 		-- Exchange money
 		elseif type == Drag.Type.ExchangeMoney then
 			Drag.Dropped = true
-			
+
 			local controller = PlayerStatus.GetPlayer():GetExchangeController()
     		controller:RemoveItem(srcCellIndex)
-    		
+
     	-- Shop sell list
     	elseif type == Drag.Type.ShopSellListItem then
     		Drag.Dropped = true
-    	
+
     		local shopData = act_man:GetPlayer():GetShopData()
 			local sellList = shopData:GetSellList()
 			sellList:RemoveItem(srcCellIndex)
 			local linkSlot = Shop_SellTab.PopLinkSlot(srcCellIndex)
 			Slot.SetState(linkSlot, Slot.State.Default)
 			Shop_SellTab.UpdateWindow()
-		
+
 		-- Other stuff
 		else
 			Drag.Dropped = true
-			
+
 			local senderSlot = Drag.GetSender()
 			if senderSlot.slotID ~= slot.slotID then -- don't drop to self
 				if ItemStorage.CanDropToSlot(Slot.GetItem(senderSlot), slot, senderSlot) then
@@ -878,7 +878,7 @@ function ActiveCursor.PickupInventoryItem(cellID)
 				end
 			end
 		end
-		
+
 		-- update active cursor
 		ActiveCursor.Reset()
 		return true
@@ -900,12 +900,12 @@ function ActiveCursor.PickupEquipmentItem(cellID)
 		if Slot.IsEmpty(slot) then
 			return false
 		end
-		
+
 		local item = Slot.GetItem(slot)
 		if (not item) or (not item:IsValid()) then
 			return false
 		end
-		
+
 		-- set drag and drop params
 		Drag.SetSender(slot)
 		Drag.SetParam("Quantity", item:GetQuantity())
@@ -915,28 +915,28 @@ function ActiveCursor.PickupEquipmentItem(cellID)
 		srcCellIndex = cellID
 		-- slot and cursor feedback
 		Slot.SetState(slot, Slot.State.Locked, Slot.SubState.InProgress)
-		
+
 		-- update cursor state
 		Drag.ChargeCursor(slot.image.imageset, slot.image.image, Size(32,32))
 		action = ActiveCursor.Action.Drag
 		type = Drag.Type.EquipmentItem
-		
+
 		Inventory.HighlightSlots(item, slot)
 		Bag.HighlightSlots(item, slot)
     	CharEquip.HighlightSlots(item, slot)
     	ActionBar.HighlightSlots(item)
     	Exchange.HighlightSlots(item, slot)
     	return true
-    	
+
 	elseif action == ActiveCursor.Action.Drag then -- dragging smth - try to drop
-		-- 
+		--
 		if type == Drag.Type.Action then
 			-- Anything?
 		elseif type == Drag.Type.ContainerItem then
 			-- Anything?
 		else
 			Drag.Dropped = true
-		
+
 			local senderSlot = Drag.GetSender()
 			if senderSlot.slotID ~= slot.slotID then -- don't drop to self
 				if ItemStorage.CanDropToSlot(Slot.GetItem(senderSlot), slot, senderSlot) then
@@ -952,7 +952,7 @@ function ActiveCursor.PickupEquipmentItem(cellID)
 				end
 			end
 		end
-		
+
 		-- update active cursor
 		ActiveCursor.Reset()
 		return true
@@ -962,17 +962,17 @@ end
 -- pickup item from container
 function ActiveCursor.PickupContainerItem(contID, cellID)
 	Debug("ActiveCursor.PickupContainerItem("..Args2String(contID, cellID)..")")
-	
+
 	local slot = nil
 	if contID == Cont.Loot then
 		if (action == ActiveCursor.Action.None) and (cellID == -1) then
 			return false
 		end
-		
+
 		if (action == ActiveCursor.Action.Drag) and (type == Drag.Type.ContainerItem) then
 			return false
 		end
-	
+
 		slot = Loot.GetSlot(cellID)
 	elseif contID == Cont.ShopBuyList then
 		slot = Shop_BuyTab.GetSlot(cellID)
@@ -984,11 +984,11 @@ function ActiveCursor.PickupContainerItem(contID, cellID)
 		if (action == ActiveCursor.Action.None) and (cellID == -1) then
 			return false
 		end
-	
+
 		if (action == ActiveCursor.Action.Drag) and (type ~= Drag.Type.InventoryItem) then
 			return false
 		end
-		
+
 		slot = Shop_SellTab.GetSlot(cellID)
 	elseif (contID >= Cont.Bag1) and (contID <= Cont.Bag4) then
 		slot = Bag.GetSlot(contID, cellID)
@@ -1002,7 +1002,7 @@ function ActiveCursor.PickupContainerItem(contID, cellID)
 
 	if action == ActiveCursor.Action.None then -- no active action - pickup item from container
 		Debug("trying to pickup item from container")
-		
+
 		local item = nil
 		if contID == Cont.Loot then
 			item = Slot.GetItem(slot)
@@ -1038,13 +1038,13 @@ function ActiveCursor.PickupContainerItem(contID, cellID)
 				Drag.SetParam("MaxQuantity", item:GetQuantity())
 			end
 		end
-		
+
 		if (not item) or (not item:IsValid()) then
 			return false
 		end
-		
+
 		type = Drag.Type.ContainerItem
-		
+
 		-- set drag and drop params
 		Drag.SetSender(slot)
 		Drag.SetParam("Return", true)
@@ -1086,21 +1086,21 @@ function ActiveCursor.PickupContainerItem(contID, cellID)
 		end
 		-- slot and cursor feedback
 		Slot.SetState(slot, Slot.State.Locked, Slot.SubState.InProgress)
-		
+
 		-- update cursor state
 		Drag.ChargeCursor(slot.image.imageset, slot.image.image, Size(32,32))
 		action = ActiveCursor.Action.Drag
 		return true
-		
+
 	elseif action == ActiveCursor.Action.Drag then -- dragging smth - try to drop
 		Debug("Dropping item to container")
 		Debug("type:"..tostring(type))
-		
+
 		if contID == Cont.ShopBuyList then
 			ActiveCursor.Reset()
 			return
 		end
-		
+
 		local function DropToBag(slot, senderSlot)
 			if senderSlot.slotID ~= slot.slotID then -- don't drop to self
 				if ItemStorage.CanDropToSlot(Slot.GetItem(senderSlot), slot, senderSlot) then
@@ -1116,14 +1116,14 @@ function ActiveCursor.PickupContainerItem(contID, cellID)
 				end
 			end
 		end
-		
+
 		-- from inventory
 		if type == Drag.Type.InventoryItem then
 			Drag.Dropped = true
-		
+
 			local senderSlot = Drag.GetSender()
 			Drag.SetReceiver(slot)
-		
+
 			-- to loot
 			if contID == Cont.Loot then
 				local int = act_man:GetInterface()
@@ -1134,13 +1134,13 @@ function ActiveCursor.PickupContainerItem(contID, cellID)
 					Slot.SetQuantity(slot, Drag.GetParam("Quantity", 1))
 				end
 				Slot.SetState(slot, Slot.State.Locked, Slot.SubState.InProgress)
-				
+
 			-- to shop sell list
 			elseif contID == Cont.ShopSellList then
 				if Slot.GetState(senderSlot) == Slot.State.InSellList then
 					return
 				end
-			
+
 				Debug("senderSlot.state: "..tostring(senderSlot.state))
 				local shopData = act_man:GetPlayer():GetShopData()
 				local sellList = shopData:GetSellList()
@@ -1163,13 +1163,13 @@ function ActiveCursor.PickupContainerItem(contID, cellID)
 				Debug("Dropping to bag: "..tostring(contID))
 				DropToBag(slot, senderSlot)
 			end
-			
+
 		elseif type == Drag.Type.EquipmentItem then
 			Drag.Dropped = true
-			
+
 			local senderSlot = Drag.GetSender()
 			Drag.SetReceiver(slot)
-			
+
 			if (contID >= Cont.Bag1) and (contID <= Cont.Bag4) then
 				Debug("Dropping to bag: "..tostring(contID))
 				DropToBag(slot, senderSlot)
@@ -1177,10 +1177,10 @@ function ActiveCursor.PickupContainerItem(contID, cellID)
 
 		elseif type == Drag.Type.ContainerItem then
 			Drag.Dropped = true
-			
+
 			if (contID >= Cont.Bag1) and (contID <= Cont.Bag4) then
 				local senderSlot = Drag.GetSender()
-				
+
 				if srcContainer.BuyItemByIndex then -- try to buy item
 					ActiveCursor.Use()
 				else
@@ -1197,11 +1197,11 @@ function ActiveCursor.PickupContainerItem(contID, cellID)
 					end
 				end
 			end
-			
+
 		elseif type == Drag.Type.Cash then
 			Debug("Drag type == cash")
 			Drag.Dropped = true
-			
+
 			-- to loot
 			if contID == Cont.Loot then
 				Debug("Drop to loot")
@@ -1225,19 +1225,19 @@ function ActiveCursor.PickupContainerItem(contID, cellID)
 			end
 		elseif type == Drag.Type.ItemSelection then
 			Debug("item selection")
-			
+
 			Drag.Dropped = true
-			
+
 			local senderSlot = Drag.GetSender()
 			if senderSlot.slotID ~= slot.slotID then -- don't drop to self
 				local itemPrototype = charselect:GetAvailableItemByIdx(srcCellIndex)
 				if ItemStorage.CanDropToSlot(itemPrototype, slot) then
 					Drag.SetReceiver(slot)
-					
+
 					if not Slot.IsEmpty(slot) then
 						local linkSlot = ItemSelection.GetAvailableSlot(slot.idx)
     					Slot.SetSelected(linkSlot, false)
-					
+
 						charselect:RemoveItem(slot.cellID)
 						Slot.SetItemPrototype(slot, nil)
 					end
@@ -1253,7 +1253,7 @@ function ActiveCursor.PickupContainerItem(contID, cellID)
 				end
 			end
 		end
-		
+
 		-- update active cursor
 		ActiveCursor.Reset()
 		return true
@@ -1275,12 +1275,12 @@ function ActiveCursor.PickupExchangeItem(cellID)
 		if Slot.IsEmpty(slot) then
 			return
 		end
-		
+
 		local item = Slot.GetItem(slot)
 		if (not item) or (not item:IsValid()) then
 			return
 		end
-		
+
 		-- set drag and drop params
 		Drag.SetSender(slot)
 		Drag.SetParam("Quantity", item:GetQuantity())
@@ -1290,14 +1290,14 @@ function ActiveCursor.PickupExchangeItem(cellID)
 		srcCellIndex = cellID
 		-- slot and cursor feedback
 		Slot.SetState(slot, Slot.State.Locked, Slot.SubState.InProgress)
-		
+
 		-- update cursor state
 		Drag.ChargeCursor(slot.image.imageset, slot.image.image, Size(32,32))
 		action = ActiveCursor.Action.Drag
 		type = Drag.Type.ExchangeItem
 	elseif action == ActiveCursor.Action.Drag then -- dragging smth - try to drop
 		Drag.Dropped = true
-		
+
 		-- from inventory
 		if type == Drag.Type.InventoryItem then
 			local senderSlot = Drag.GetSender()
@@ -1331,7 +1331,7 @@ function ActiveCursor.PickupExchangeItem(cellID)
 				Debug("Not in exchange")
 			end
 		end
-		
+
 		-- reset active cursor
 		ActiveCursor.Reset()
 	end
@@ -1342,19 +1342,19 @@ function ActiveCursor.PickupMoney(moneyType)
 
 	if action == ActiveCursor.Action.None then -- no active action
 		Drag.SetSender({ type = Slot.Type.Money })
-		
+
 		if moneyType == Money.Cash then
 			local char = PlayerStatus.GetPlayer():GetCharacter()
 			local stats = char:GetStatisticsActivity()
 			local purse = char:GetPurse()
 			local wealth = stats:GetWealth()
-		
+
 			Drag.SetParam("Quantity", wealth)
 			Drag.SetParam("MaxQuantity", wealth)
 			Drag.SetParam("Return", true)
 			srcContainer = purse
 			srcCellIndex = 0
-			
+
 			type = Drag.Type.Cash
 		elseif moneyType == Money.Exchange then
 			local controller = PlayerStatus.GetPlayer():GetExchangeController()
@@ -1368,7 +1368,7 @@ function ActiveCursor.PickupMoney(moneyType)
 					Drag.SetParam("Return", true)
 					srcContainer = cont
 					srcCellIndex = Exchange.MoneySlotID
-					
+
 					type = Drag.Type.ExchangeMoney
 				else
 					Debug("Invalid item")
@@ -1379,14 +1379,14 @@ function ActiveCursor.PickupMoney(moneyType)
 				return
 			end
 		end
-		
+
 		-- update cursor state
 		Drag.ChargeCursor("Money", "money", Size(32,32))
 		action = ActiveCursor.Action.Drag
-		
+
 	elseif action == ActiveCursor.Action.Drag then -- dragging - try to drop
 		Drag.Dropped = true
-	
+
 		-- from inventory
 		if type == Drag.Type.InventoryItem then
 			if moneyType == Money.Cash then
@@ -1431,12 +1431,12 @@ function ActiveCursor.PickupMoney(moneyType)
 				end
 			end
 		elseif type == Drag.Type.ExchangeMoney then
-			if moneyType == Money.Cash then			
+			if moneyType == Money.Cash then
 				local controller = PlayerStatus.GetPlayer():GetExchangeController()
 	    		controller:RemoveItem(srcCellIndex)
 	    	end
 		end
-		
+
 		-- reset active cursor
 		ActiveCursor.Reset()
 	end

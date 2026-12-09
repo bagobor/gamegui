@@ -3,7 +3,7 @@
      images from, and the default font. The classic scheme has the bitmap skin. -->
 <Scheme Name="default-ui">
 	<DefaultImageset file="material" />
-	<DefaultFont file="default.font" />	
+	<DefaultFont file="default.font" />
 	<!-- How controls animate a change of state (a button under the cursor,
 	     pressed): seconds, and the curve, as Easing::parse reads it. A control
 	     can override both on its <States> node. -->

@@ -43,7 +43,7 @@ namespace gui
 		std::for_each(children.begin(), children.end(), TextLinealigner<Text>(lineheight));
 		std::for_each(images.begin(), images.end(), TextLinealigner<Img>(lineheight));
 	}
-	
+
 	void MarkupBase::TextLine::addChunk(TextPtr chunk, float spacing)
 	{
 		if(chunk && chunk->len)
@@ -121,7 +121,7 @@ namespace gui
 		Label::setText(text);
 		if(text.empty())
 			return;
-		
+
 		m_parser.parseText(text, m_foreColor, m_font);
 
 		m_viewport = m_area;
@@ -140,7 +140,7 @@ namespace gui
 		clear();
 		const float maxwidth = m_viewport.getWidth();
 		float height = 0.f;
-		
+
 		float xpos = 0.f;
 		size_t wordcount = 0;
 		PTextLine currentLine;
@@ -160,7 +160,7 @@ namespace gui
 			size_t len = tv->len;
 			size_t last = pos + len;
 			std::string text = m_text.substr(pos, len);
-			
+
 			if(tv->isNewLine)
 			{
 				height += addTextLine(currentLine);
@@ -175,7 +175,7 @@ namespace gui
 				linespacing = tv->isList ? m_listSpacing : m_textSpacing;
 				wordcount = 0;
 				xpos = 0.f;
-				
+
 				xpos += m_font->getTextExtent("    ");
 			}
 
@@ -276,7 +276,7 @@ namespace gui
 							urlChunk->masked.push_back(textChunk);
 
 						height += addTextLine(currentLine);
-						
+
 						{
 							// new line
 							currentLine.reset(new TextLine());
@@ -323,9 +323,9 @@ namespace gui
 			else
 			{ // image
 				imgChunk.reset(new Img());
-				const Image* img = tv->img;			
+				const Image* img = tv->img;
 				imgChunk->img = img;
-				
+
 				if(img)
 				{
 					Size imgsize = img->size();
@@ -333,7 +333,7 @@ namespace gui
 					if(imgsize.width > maxwidth - xpos)
 					{
 						height += addTextLine(currentLine);
-						
+
 						{
 							// new line
 							currentLine.reset(new TextLine());
@@ -345,7 +345,7 @@ namespace gui
 							linespacing = tv->isList ? m_listSpacing : m_textSpacing;
 							wordcount = 0;
 							xpos = 0.f;
-						}					
+						}
 					}
 
 					imgChunk->area.m_left = m_viewport.m_left - m_area.m_left + xpos;
@@ -362,12 +362,12 @@ namespace gui
 						tooltipChunk->maskedimg.push_back(imgChunk);
 					if(tv->isURL)
 						urlChunk->maskedimg.push_back(imgChunk);
-				}			
+				}
 			}
 
 			++i;
 		}
-		
+
 		if(currentLine && !currentLine->isEmpty())
 			height += addTextLine(currentLine);
 		if(tooltipChunk && !tooltipChunk->isEmpty())
@@ -503,7 +503,7 @@ namespace gui
 		{
 			m_listSpacing = (float)atof(setting.first_child().value());
 		}
-		
+
 		setting = node("MinWidth");
 		if(!setting.empty())
 		{
@@ -582,7 +582,7 @@ namespace gui
 
 		bool linkhit = false;
 		if(m_selectedlnk)
-		{	
+		{
 			linkhit = isHitChunk<LinkArea>(m_selectedlnk.get(), m_pt);
 			if(!linkhit)
 			{
@@ -604,7 +604,7 @@ namespace gui
 		}
 
 		if(m_selectedtt)
-		{	
+		{
 			bool hit = isHitChunk<TooltipArea>(m_selectedtt.get(), m_pt);
 			if(hit)
 				return true;
@@ -650,7 +650,7 @@ namespace gui
 		std::vector<TextPtr>::iterator text = std::find_if(p->masked.begin(), p->masked.end(), hittester<Text>(pt));
 		if(text != p->masked.end())
 			return true;
-			
+
 		return false;
 	}
 

@@ -84,7 +84,7 @@ namespace gui
 		/// @param info - output
 		/// @param subimage - in range [0, GetCount())
 		RenderImageInfo getRenderInfo(size_t subimage) const;
-		
+
 		const std::string& name() const;
 
 		// windows that draw the image are not known: every cached window

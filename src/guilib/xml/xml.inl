@@ -245,7 +245,7 @@ namespace xml
 	* \param name - node name
 	* \param it - output iterator (for example, std::back_insert_iterator (result of std::back_inserter))
 	*/
-	template <typename OutputIterator> 
+	template <typename OutputIterator>
 	void node::all_elements_by_name(const char* name, OutputIterator it) const
 	{
 		if (empty()) return;
@@ -271,7 +271,7 @@ namespace xml
 	* \param name - node name pattern
 	* \param it - output iterator (for example, std::back_insert_iterator (result of std::back_inserter))
 	*/
-	template <typename OutputIterator> 
+	template <typename OutputIterator>
 	void node::all_elements_by_name_w(const char* name, OutputIterator it) const
 	{
 		if (empty()) return;
@@ -297,7 +297,7 @@ namespace xml
 	* \param pred - predicate, that takes attribute and returns bool
 	* \return first attribute for which predicate returned true, or empty attribute
 	*/
-	template <typename Predicate> 
+	template <typename Predicate>
 	inline attribute node::find_attribute(Predicate pred) const
 	{
 		if (!empty())
@@ -314,7 +314,7 @@ namespace xml
 	* \param pred - predicate, that takes node and returns bool
 	* \return first child node for which predicate returned true, or empty node
 	*/
-	template <typename Predicate> 
+	template <typename Predicate>
 	inline node node::find_child(Predicate pred) const
 	{
 		if (!empty())
@@ -331,7 +331,7 @@ namespace xml
 	* \param pred - predicate, that takes node and returns bool
 	* \return first node from subtree for which predicate returned true, or empty node
 	*/
-	template <typename Predicate> 
+	template <typename Predicate>
 	inline node node::find_node(Predicate pred) const
 	{
 		if (!empty())

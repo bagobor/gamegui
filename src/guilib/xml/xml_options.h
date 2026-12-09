@@ -75,7 +75,7 @@ namespace xml
 	* will have 3 children when parse_ws_pcdata is set (child with type node_pcdata and value=" ",
 	* child with type node_element and name "a", and another child with type node_pcdata and
 	* value=" "), and only 1 child when parse_ws_pcdata is not set.
-	* 
+	*
 	* This flag is off by default.
 	*/
 	const unsigned int parse_ws_pcdata			= 0x0008;
@@ -84,7 +84,7 @@ namespace xml
 	* This flag determines if character and entity references are to be expanded during the parsing
 	* process. Character references are &amp;#...; or &amp;#x...; (... is Unicode numeric representation of
 	* character in either decimal (&amp;#...;) or hexadecimal (&amp;#x...;) form), entity references are &amp;...;
-	* Note that as pugixml does not handle DTD, the only allowed entities are predefined ones - 
+	* Note that as pugixml does not handle DTD, the only allowed entities are predefined ones -
 	* &amp;lt;, &amp;gt;, &amp;amp;, &amp;apos; and &amp;quot;. If character/entity reference can not be expanded, it is
 	* leaved as is, so you can do additional processing later.
 	* Reference expansion is performed in attribute values and PCDATA content.
@@ -108,7 +108,7 @@ namespace xml
 	* 1. Whitespace characters (new line, tab and space) are replaced with space (' ')
 	* 2. Afterwards sequences of spaces are replaced with a single space
 	* 3. Leading/trailing whitespace characters are trimmed
-	* 
+	*
 	* This flag is off by default.
 	*/
 	const unsigned int parse_wnorm_attribute	= 0x0040;
@@ -119,7 +119,7 @@ namespace xml
 	* space) are replaced with space (' '). Note, that the actions performed while this flag is on
 	* are also performed if parse_wnorm_attribute is on, so this flag has no effect if
 	* parse_wnorm_attribute flag is set.
-	* 
+	*
 	* This flag is on by default.
 	*/
 	const unsigned int parse_wconv_attribute	= 0x0080;

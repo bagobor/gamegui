@@ -35,9 +35,9 @@ namespace gui
 
 		void SetSize(float w, float h) {m_width = w; m_height = h;}
 
-		Size getSize (float x_scale, float y_scale) const 
-		{ 
-			return Size(m_width*x_scale ,m_height*y_scale); 
+		Size getSize (float x_scale, float y_scale) const
+		{
+			return Size(m_width*x_scale ,m_height*y_scale);
 		}
 
 		float getWidth (float x_scale) const { return m_width * x_scale; }
@@ -114,7 +114,7 @@ namespace gui
 		bool hasEmojiFont () const { return m_emojiBase != 0xFFFFFFFFu; }
 
 		/// Draws text; with effects, their layers go under all of its glyphs.
-		size_t drawText (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, 
+		size_t drawText (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect,
 						TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f,
 						const TextEffects* effects = nullptr);
 
@@ -135,40 +135,40 @@ namespace gui
 							  TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale,
 							  const TextEffects* effects);
 
-		size_t drawText (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, 
+		size_t drawText (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect,
 							TextFormatting fmt, float x_scale = 1.0f, float y_scale = 1.0f)
-		{ 
-			return drawText (text, draw_area, z, clip_rect, fmt, ColorRect(DefaultColour), x_scale, y_scale); 
+		{
+			return drawText (text, draw_area, z, clip_rect, fmt, ColorRect(DefaultColour), x_scale, y_scale);
 		}
 
 		void drawText (const std::string& text, const Rect& draw_area, float z, const Rect& clip_rect, float x_scale = 1.0f, float y_scale = 1.0f)
-		{ 
+		{
 			drawText (text, draw_area, z, clip_rect, LeftAligned, ColorRect(DefaultColour), x_scale, y_scale);
 		}
 
 		size_t drawText (const std::string& text, const Rect& draw_area, float z, TextFormatting fmt, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f)
-		{ 
+		{
 			return drawText (text, draw_area, z, draw_area, fmt, colours, x_scale, y_scale);
 		}
 
 		size_t drawText (const std::string& text, const Rect& draw_area, float z, TextFormatting fmt, float x_scale = 1.0f, float y_scale = 1.0f)
-		{ 
+		{
 			return drawText (text, draw_area, z, draw_area, fmt, ColorRect(DefaultColour), x_scale, y_scale);
 		}
 
 		void drawText (const std::string& text, const Rect& draw_area, float z, float x_scale = 1.0f, float y_scale = 1.0f)
-		{ 
-			drawText (text, draw_area, z, draw_area, LeftAligned, ColorRect(DefaultColour), x_scale, y_scale); 
+		{
+			drawText (text, draw_area, z, draw_area, LeftAligned, ColorRect(DefaultColour), x_scale, y_scale);
 		}
 
 		void drawText (const std::string& text, const vec3& position, const Rect& clip_rect, const ColorRect& colours, float x_scale = 1.0f, float y_scale = 1.0f)
-		{ 
+		{
 			drawText (text, Rect (position.x, position.y, position.x, position.y), position.z, clip_rect, LeftAligned, colours, x_scale, y_scale);
 		}
 
 		void drawText (const std::string& text, const vec3& position, const Rect& clip_rect, float x_scale = 1.0f, float y_scale = 1.0f)
-		{ 
-			drawText (text, Rect (position.x, position.y, position.x, position.y), position.z, clip_rect, LeftAligned, ColorRect(DefaultColour), x_scale, y_scale); 
+		{
+			drawText (text, Rect (position.x, position.y, position.x, position.y), position.z, clip_rect, LeftAligned, ColorRect(DefaultColour), x_scale, y_scale);
 		}
 
 		void setSpacing(float spacing) { m_spacing = spacing; }
@@ -259,7 +259,7 @@ namespace gui
 		size_t getCharAtPixel (const wchar_t* text, size_t length, size_t start_char, float pixel, float x_scale);
 
 		// drawText without effects: lays the text out line by line
-		size_t drawLines (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect, 
+		size_t drawLines (const std::wstring& text, const Rect& draw_area, float z, const Rect& clip_rect,
 						  TextFormatting fmt, const ColorRect& colours, float x_scale, float y_scale);
 
 		// Draws one laid out line with its left end at 'pen' on the baseline;

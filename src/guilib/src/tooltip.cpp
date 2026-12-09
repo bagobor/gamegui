@@ -4,7 +4,7 @@
 namespace gui
 {
 	Tooltip::Tooltip(System& sys, const std::string& name) :
-		WindowBase(sys, name),	
+		WindowBase(sys, name),
 		m_fadein(0.f),
 		m_fadeout(0.f)
 	{

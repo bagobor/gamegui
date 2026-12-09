@@ -101,7 +101,7 @@
 
     <Image id="CheckboxUncheckedHoveredBitmap" width="13.0" height="13.0" >
       <Rect left="106" top="31" right="119" bottom="44" />
-    </Image>        
+    </Image>
 
     <Image id="CloseButton" width="44" height="20">
       <Rect left="125" top="121" right="169" bottom="141" />
@@ -148,7 +148,7 @@
       <Rect left="100" top="155" right="130" bottom="163" />
     </Image>
 
-    
+
     <Image id="FrameBottomLeft" width="8" height="8" >
       <Rect left="10" top="155" right="18" bottom="163" />
       <!-- <Rect left="87" top="110" right="92" bottom="118" /> -->

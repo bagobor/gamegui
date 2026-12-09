@@ -15,7 +15,7 @@ namespace gui
 		void rise() override;
 
 		void update(WindowBase* target, const point& pt);
-		
+
 		bool startDrag(WindowBase* subj, const point& off);
 		bool stopDrag(void);
 
@@ -27,8 +27,8 @@ namespace gui
 
 	protected:
 		WindowBase* m_dragSubject;
-		
+
 		WindowBase* m_dropTarget;
-		point		m_childOffset;		
+		point		m_childOffset;
 	};
 }

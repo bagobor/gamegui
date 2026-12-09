@@ -49,7 +49,7 @@ WindowManager::WindowManager(System& sys, const std::string& scheme) :
 	sys.logEvent(log::system, "Registering window factory creators");
 
 	m_factory->registerCreator("root", CreatorPtr(new RootCreator(sys, "root")));
-	m_factory->registerCreator<WindowBase>();	
+	m_factory->registerCreator<WindowBase>();
 	m_factory->registerCreator<Label>();
 	m_factory->registerCreator<ImageBox>();
 	m_factory->registerCreator<Button>();
@@ -78,7 +78,7 @@ WindowManager::WindowManager(System& sys, const std::string& scheme) :
 	m_factory->registerCreator<MarkupText>();
 	m_factory->registerCreator<PropertyList>();
 	registerWindowProperties();
-	m_registeredTypes = m_factory->getTypesList();	
+	m_registeredTypes = m_factory->getTypesList();
 }
 
 WindowManager::~WindowManager(void)
@@ -97,7 +97,7 @@ void WindowManager::reset(bool complete)
 	}
 	m_docCache.clear();
 	m_loadedLuaFiles.clear();
-	
+
 
 	m_system.logEvent(log::system, "Loading system defaults");
 	loadScheme(m_scheme);
@@ -283,7 +283,7 @@ ImagesetPtr WindowManager::loadImageset(const std::string& name)
 ImagesetPtr WindowManager::createImageset(const std::string& filename)
 {
 	ImagesetPtr retval;
-	
+
 	std::string file = "imageset/" + filename;
 
 	XmlDocumentPtr pdoc = loadCachedXml(file);
@@ -294,7 +294,7 @@ ImagesetPtr WindowManager::createImageset(const std::string& filename)
 	{
 		retval = m_imagesetsManager.create(m_system, imgsetnode);
 	}
-	
+
 	return retval;
 }
 
@@ -358,7 +358,7 @@ FontPtr WindowManager::createFont(const std::string& filename, bool bold, bool i
 	XmlDocumentPtr pdoc = loadCachedXml(file);
 	if(!pdoc)
 		return retval;
-		
+
 	xml::node fontnode = pdoc->child("Font");
 	if(!fontnode.empty())
 	{
@@ -454,7 +454,7 @@ window_ptr WindowManager::loadXml(const std::string& filename)
 	window_ptr w = createFromFile(filename, newWindows);
 
 	using namespace std::placeholders;
-	
+
 	if(!newWindows.empty())
 	{
 		std::for_each(newWindows.rbegin(), newWindows.rend(), std::bind(&WindowBase::onLoad, _1));
@@ -471,10 +471,10 @@ window_ptr WindowManager::loadXml(const std::string& filename)
 void WindowManager::loadLeafWindow(window_ptr wnd, const std::string& xml)
 {
 	std::string file = xml;
-	
+
 	XmlDocumentPtr pdoc = loadCachedXml(file);
 	if(pdoc)
-	{		
+	{
 		xml::node n = pdoc->first_child();
 		loadWindowProperties(wnd, n);
 		loadWindowEvents(wnd, n);
@@ -498,7 +498,7 @@ window_ptr WindowManager::createFromFile(const std::string& filename, WindowVect
 		return window_ptr();
 	}
 	xml::node window = pdoc->first_child(); //find root
-	
+
 	if(window.empty() || !isWindowNode(window))
 		return window_ptr();
 
@@ -754,14 +754,14 @@ void WindowManager::loadWindowEvents(window_ptr wnd, xml::node& n)
 XmlDocumentPtr WindowManager::loadCachedXml(const std::string& file)
 {
 	XmlDocumentPtr retval;
-	
+
 	DocumentCacheIt cache = m_docCache.find(file);
 	if(cache != m_docCache.end())
 	{
 		retval = cache->second;
 	}
 	else
-	{	
+	{
 		retval.reset(new xml::document());
 
 		std::string data = m_system.filesystem()->load_text(file);
@@ -793,7 +793,7 @@ void WindowManager::loadLuaFile(const std::string& xmlfile, window_ptr wnd) {
 	std::string filename = delim != std::string::npos ? xmlfile.substr(0, delim) : xmlfile;
 
 	if (filename.empty()) return;
-	
+
 	filename += ".lua";
 	//std::string file = m_system.getRenderer().getResourcePath();
 	//file += name;
@@ -824,7 +824,7 @@ void WindowManager::onLoaded(window_ptr wnd)
 	if(wnd)
 	{
 		wnd->onLoad();
-		
+
 		WindowBase::children_t& children = wnd->getChildren();
 		WindowBase::child_iter i = children.begin();
 		WindowBase::child_iter end = children.end();

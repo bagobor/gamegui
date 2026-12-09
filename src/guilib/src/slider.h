@@ -16,7 +16,7 @@ namespace gui
 
 		float getScrollPosition() const;
 		void setScrollPosition(float p);
-		
+
 		float getStepSize() const { return m_step; }
 		void setStepSize(float p) { m_step = p; }
 

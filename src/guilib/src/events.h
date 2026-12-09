@@ -31,7 +31,7 @@ namespace gui
 		class manager: public details::base_events_manager
 		{
 			struct subscription {
-				details::base_listener *m_listener; 
+				details::base_listener *m_listener;
 				void *sender;
 				std::function<void(Event)>  handler;
 
@@ -52,7 +52,7 @@ namespace gui
 			// Subscribe listener to receive events in functor func from sender (0 means from all senders)
 			void subscribe(details::base_listener *listener, std::function<void(Event)> func, void *sender) {
 				subscription s = { listener, sender, func};
-				
+
 				// check for duplicates
 				subscriptions_list &subs = m_subscriptions[sender];
 				typename subscriptions_list::iterator i = subs.begin();

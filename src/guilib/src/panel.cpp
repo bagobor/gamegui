@@ -41,7 +41,7 @@ namespace gui
 		Rect finalRect;
 		Size imageSize;
 
-		float topOffset = 0, bottomOffset = 0, leftOffset = 0, rightOffset = 0; 
+		float topOffset = 0, bottomOffset = 0, leftOffset = 0, rightOffset = 0;
 		float topWidth, bottomWidth, leftHeight, rightHeight;
 		topWidth = bottomWidth = dest.getWidth();
 		leftHeight = rightHeight = dest.getHeight();

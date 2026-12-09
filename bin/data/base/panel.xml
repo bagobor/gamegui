@@ -14,7 +14,7 @@
 			<BottomLeft Image="WindowBorderBottomLeft" />
 			<BottomRight Image="WindowBorderBottomRight" />
 			<Bottom Image="WindowBorderBottom" />
-		</FrameImagery>		
+		</FrameImagery>
 	</Properties>
 	<Children />
 	<Events />

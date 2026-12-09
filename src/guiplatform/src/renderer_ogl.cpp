@@ -280,7 +280,7 @@ namespace gui
 				printf("[GL ERROR] The GUI shader did not build; nothing will be drawn.\n");
 				return;
 			}
-			
+
 			unsigned short* data = new unsigned short[INDEXBUFFER_CAPACITY];
 
 				for (int i = 0; i < VERTEXBUFFER_CAPACITY; i += VERTEX_PER_QUAD)
@@ -324,7 +324,7 @@ namespace gui
 			auto texture = std::make_shared<TextureOGL>(*this);
 			if (!texture->init(filename)) {
 				return TexturePtr();
-			}			
+			}
 
 			return texture;
 		}
@@ -348,8 +348,8 @@ namespace gui
 			//GL_CHECK(glPolygonMode(GL_FRONT_AND_BACK, GL_LINE));
 
 			//GLuint vao;
-			//glGenVertexArrays(1, &vao);			
-		
+			//glGenVertexArrays(1, &vao);
+
 			m_shader->begin();
 			{
 
@@ -391,7 +391,7 @@ namespace gui
 			}
 			m_shader->end();
 		}
-		
+
 		QuadVertex buffmem[QUADS_BUFFER * VERTEX_PER_QUAD];
 
 		void RenderDeviceGL::render(const Batches& _batches, const Quads& _quads, size_t num_batches, Size scale)
@@ -422,13 +422,13 @@ namespace gui
 			//	scaleY = viewport.height / m_originalsize.height;
 			//}
 			GL_CHECK(glEnable(GL_BLEND));
-			
 
-			
+
+
 
 			const BatchInfo* batches = &_batches.front();
 			const QuadInfo* quads = &_quads.front();
-					
+
 			m_shader->begin();
 			for (std::size_t b = 0; b < num_batches; ++b)
 			{
@@ -495,7 +495,7 @@ namespace gui
 					batch.callbackInfo.afterRenderCallback(batch.callbackInfo.window, batch.callbackInfo.dest, batch.callbackInfo.clip);
 				}
 			}
-			
+
 			m_shader->end();
 
 			if (reuse && draw == m_keptDraws)

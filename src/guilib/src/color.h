@@ -27,7 +27,7 @@ public:
 		Accessors
 	*************************************************************************/
 	__inline argb_t	getARGB() const	{	return m_argb;	}
-	
+
 	__inline float	getAlpha() const	{return m_alpha;}
 	__inline float	getRed() const		{return m_red;}
 	__inline float	getGreen() const	{return m_green;}
@@ -49,7 +49,7 @@ public:
     }
 
 	inline void setRed(float red)
-    {   
+    {
         m_red = red;
 		calculateARGB();
     }
@@ -155,8 +155,8 @@ public:
 	inline Color operator+(const Color& val) const
     {
         return Color(
-            m_red   + val.m_red, 
-            m_green + val.m_green, 
+            m_red   + val.m_red,
+            m_green + val.m_green,
             m_blue  + val.m_blue,
             m_alpha + val.m_alpha
         );
@@ -173,13 +173,13 @@ public:
     }
 
 	inline Color operator*(const float val) const
-    {       
+    {
         return Color(
-            m_red   * val, 
-            m_green * val, 
+            m_red   * val,
+            m_green * val,
             m_blue  * val,
-            m_alpha * val 
-        );  
+            m_alpha * val
+        );
     }
 
     inline Color& operator*=(const Color& val)
@@ -233,12 +233,12 @@ __inline void Color::calculateARGB() const
 {
 	m_argb = (
 #ifdef __BIG_ENDIAN__
-	
+
 		static_cast<unsigned char>(m_blue * 255) << 24 |
 		static_cast<unsigned char>(m_green * 255) << 16 |
 		static_cast<unsigned char>(m_red * 255) << 8 |
 		static_cast<unsigned char>(m_alpha * 255)
-		
+
 #else
 		static_cast<unsigned char>(m_alpha * 255) << 24 |
 		static_cast<unsigned char>(m_red * 255) << 16 |

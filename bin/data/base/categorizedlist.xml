@@ -1,6 +1,6 @@
 <?xml version="1.0" ?>
 <CategorizedList name ="" file="" >
-	<Properties>		
+	<Properties>
 		<Font>Default</Font>
 		<Visible>true</Visible>
 		<TabStop>true</TabStop>
@@ -8,7 +8,7 @@
 		<Folding>
 			<Folded Image="PlusNormal" />
 			<Unfolded Image="MinusNormal" />
-		</Folding>	
-	</Properties>	
+		</Folding>
+	</Properties>
 	<Events />
 </CategorizedList>

@@ -70,7 +70,7 @@ bool Button::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState s
 			m_system.queryCaptureInput(nullptr);
 			// released off the button, it is not left looking hovered
 			setState(isCursorInside() ? Hovered : Normal);
-			
+
 			if(isCursorInside())
 			{
 				MouseEventArgs m;
@@ -177,12 +177,12 @@ void Button::render(const Rect& finalRect, const Rect& finalClip)
 		componentRect = finalRect;
 		componentRect.m_left += left;
 		componentRect.m_right -= right;
-        
+
 		// draw this element.
 		r.drawBlend(a.backImg, b.backImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
     }
 
-	Label::render(finalRect, finalClip);	
+	Label::render(finalRect, finalClip);
 }
 
 Size Button::getPreferredSize()
@@ -215,7 +215,7 @@ void Button::init(xml::node& node)
 	initTransition(frame);
 
 	std::string setname = frame["imageset"].value();
-	m_imgset = m_system.getWindowManager().loadImageset(setname);			
+	m_imgset = m_system.getWindowManager().loadImageset(setname);
 	if (!m_imgset) return;
 
 	const Imageset& set = *m_imgset;
@@ -262,11 +262,11 @@ const Image* ImageButton::stateImage(int st) const
 void ImageButton::render(const Rect& finalRect, const Rect& finalClip)
 {
 
-	//if(m_pushed) 
+	//if(m_pushed)
 	//	st = Pushed;
-	//else if(m_hovered || m_focus) 
+	//else if(m_hovered || m_focus)
 	//	st = Hovered;
-	
+
 	Renderer& r = m_system.getRenderer();
 	r.drawBlend(stateImage(shownFrom()), stateImage(shownTo()), shownWeight(), finalRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
 
@@ -330,7 +330,7 @@ bool Thumb::onMouseMove(void)
 
 		testarea.setSize(me);
 		invalidate();
-	
+
 		m_area = testarea;
 		send(events::TrackEvent());
 	}
@@ -433,7 +433,7 @@ void Thumb::render(const Rect& finalRect, const Rect& finalClip)
 void Thumb::init(xml::node& node)
 {
 	ImageButton::init(node);
-	
+
 	xml::node setting = node("TrackArea");
 	if(!setting.empty())
 	{
@@ -472,7 +472,7 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 {
 /*	if(m_pushed) st = Pushed;
 	else if(m_hovered || m_focus) st = Hovered;
-	else st = Normal;*/	
+	else st = Normal;*/
 	const StateImagery& a = imagery(shownFrom());
 	const StateImagery& b = imagery(shownTo());
 	const float w = shownWeight();
@@ -519,7 +519,7 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 			componentRect = finalRect;
 			componentRect.m_left += left;
 			componentRect.m_right -= right;
-	        
+
 			// draw this element.
 			r.drawBlend(a.backImg, b.backImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
 		}
@@ -560,7 +560,7 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 			componentRect = finalRect;
 			componentRect.m_top += left;
 			componentRect.m_bottom -= right;
-	        
+
 			// draw this element.
 			r.drawBlend(a.backImg, b.backImg, w, componentRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Tile);
 		}
@@ -570,7 +570,7 @@ void ScrollThumb::render(const Rect& finalRect, const Rect& finalClip)
 void ScrollThumb::init(xml::node& node)
 {
 	Thumb::init(node);
-	Button::init(node);	
+	Button::init(node);
 }
 
 }

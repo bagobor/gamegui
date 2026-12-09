@@ -294,7 +294,7 @@ lua_State* ScriptSystem::getLuaState()
 }
 
 bool ScriptSystem::ExecuteString(const std::string& script, ScriptObjectBase* obj, const std::string& filename)
-{	
+{
 	if (!obj) {
 		m_error = "An empty object passed to the script. ";
 		return false;
@@ -302,7 +302,7 @@ bool ScriptSystem::ExecuteString(const std::string& script, ScriptObjectBase* ob
 	m_thisStack.push(obj);
 	bool retval = ExecuteString(script, filename);
 	m_thisStack.pop(m_state);
-	return retval;	
+	return retval;
 }
 
 bool ScriptSystem::ExecuteString(const std::string& script, const std::string& filename)
@@ -436,11 +436,11 @@ bool ScriptSystem::Execute(const std::string& /*script*/, const std::string& /*f
 
 bool ScriptSystem::ExecuteFile(const std::string& filename, ScriptObjectBase* obj) {
 	const std::string& script = LoadFile(filename);
-	
+
 	if (script.empty()) {
 		return true; // a layout need not have a script file (same as the overload below)
 	}
-		
+
 	return ExecuteString(script, obj, filename);
 }
 
@@ -454,7 +454,7 @@ bool ScriptSystem::ExecuteFile(const std::string& filename)
 		m_error += "' cannot be loaded. ";
 		return ExecuteString(script, filename);
 	}
-	
+
 	return true; // just empty file
 }
 

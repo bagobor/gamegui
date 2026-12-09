@@ -133,7 +133,7 @@ void Renderer::immediateDraw(const Image& img, const Rect& dest_rect, float z, c
 
 			tex_rect *= info.texture->getSize();
 
-			// queue a quad to be rendered			
+			// queue a quad to be rendered
 			Rect rc(final_rect);
 			rc.m_left += info.offset.x;
 			rc.m_top += info.offset.y;
@@ -177,7 +177,7 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 	// repeat its corners
 	if (img.hasFieldLayers())
 		horz = vert = ImageOps::Stretch;
-    
+
 	unsigned int horzTiles = 1;
 	unsigned int vertTiles = 1;
 
@@ -185,7 +185,7 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 	float ypos = dest_rect.m_top;
 
 	switch (horz)
-    {		
+    {
 	case ImageOps::Tile:
 		// an image without a width has no tiles to count
 		if(dest_rect.getWidth() <= 0.f || !(imgSz.width > 0.f))
@@ -410,7 +410,7 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
 			(source_rect.m_right + ((final_rect.m_right - dest.m_right) * tex_per_pix_x)),
 			(source_rect.m_bottom + ((final_rect.m_bottom - dest.m_bottom) * tex_per_pix_y))
 			);
-		
+
 		tex_rect *= info.texture->getSize();
 
 		// queue a quad to be rendered
@@ -599,7 +599,7 @@ void Renderer::beginBatching()
 }
 
 void Renderer::endBatching()
-{ 
+{
 	// fewer caches than the last frame had
 	if (m_frameCacheIndex != m_frameCaches.size())
 	{
@@ -648,14 +648,14 @@ const Size Renderer::getSize(void)
 		return getViewportSize();
 }
 
-TexturePtr Renderer::createTextureInstance(const std::string& filename) 
+TexturePtr Renderer::createTextureInstance(const std::string& filename)
 {
 	return m_render_device.createTexture(filename);
 }
 
 
-TexturePtr	Renderer::createTexture(const std::string& filename) { 
-	return m_texmanager.createTexture(filename); 
+TexturePtr	Renderer::createTexture(const std::string& filename) {
+	return m_texmanager.createTexture(filename);
 }
 
 TexturePtr	Renderer::createTexture(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) {
@@ -688,10 +688,10 @@ void Renderer::cleanup(bool complete)
 		m_texmanager.cleanup();
 		m_fillImage = nullptr;
 		m_fillImages.reset();
-	}	
+	}
 }
 
-Size Renderer::getViewportSize() const 
+Size Renderer::getViewportSize() const
 {
 	const RenderDevice::ViewPort& vp = m_render_device.getViewport();
 	return Size((float)vp.w, (float)vp.h);

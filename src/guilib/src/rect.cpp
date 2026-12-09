@@ -33,8 +33,8 @@ namespace gui
 
 
 	/*************************************************************************
-	check the size of the Rect object and if it is bigger than 'sz', 
-	resize it so it isn't.	
+	check the size of the Rect object and if it is bigger than 'sz',
+	resize it so it isn't.
 	*************************************************************************/
 	Rect& Rect::constrainSizeMax(const Size& sz)
 	{

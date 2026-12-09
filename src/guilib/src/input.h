@@ -10,7 +10,7 @@ namespace gui
 class  EventArgs
 {
 public:
-	enum ButtonState 
+	enum ButtonState
 	{
 		Up, Down
 	};
@@ -19,7 +19,7 @@ public:
 	{
 		Left	= 1,
 		Middle	= 2,
-		Right	= 4	
+		Right	= 4
 	};
 
 	enum Keys
@@ -159,7 +159,7 @@ public:
 		K_BROWSER_FORWARD  = 0xA7, //Windows 2000/XP: Browser Forward key
 		K_BROWSER_REFRESH  = 0xA8, //Windows 2000/XP: Browser Refresh key
 		K_BROWSER_STOP  = 0xA9, //Windows 2000/XP: Browser Stop key
-		K_BROWSER_SEARCH  = 0xAA, //Windows 2000/XP: Browser Search key 
+		K_BROWSER_SEARCH  = 0xAA, //Windows 2000/XP: Browser Search key
 		K_BROWSER_FAVORITES  = 0xAB, //Windows 2000/XP: Browser Favorites key
 		K_BROWSER_HOME  = 0xAC, //Windows 2000/XP: Browser Start and Home key
 		K_VOLUME_MUTE  = 0xAD, //Windows 2000/XP: Volume Mute key
@@ -173,13 +173,13 @@ public:
 		K_LAUNCH_MEDIA_SELECT  = 0xB5, //Windows 2000/XP: Select Media key
 		K_LAUNCH_APP1  = 0xB6, //Windows 2000/XP: Start Application 1 key
 		K_LAUNCH_APP2  = 0xB7, //Windows 2000/XP: Start Application 2 key
-		K_OEM_1  = 0xBA, //Used for miscellaneous characters; it can vary by keyboard. Windows 2000/XP: For the US standard keyboard, the ';:' key 
+		K_OEM_1  = 0xBA, //Used for miscellaneous characters; it can vary by keyboard. Windows 2000/XP: For the US standard keyboard, the ';:' key
 		K_OEM_PLUS  = 0xBB, //Windows 2000/XP: For any country/region, the '+' key
 		K_OEM_COMMA  = 0xBC, //Windows 2000/XP: For any country/region, the ',' key
 		K_OEM_MINUS  = 0xBD, //Windows 2000/XP: For any country/region, the '-' key
 		K_OEM_PERIOD  = 0xBE, //Windows 2000/XP: For any country/region, the '.' key
-		K_OEM_2  = 0xBF, //Used for miscellaneous characters; it can vary by keyboard. Windows 2000/XP: For the US standard keyboard, the '/?' key 
-		K_OEM_3  = 0xC0, //Used for miscellaneous characters; it can vary by keyboard. Windows 2000/XP: For the US standard keyboard, the '`~' key 
+		K_OEM_2  = 0xBF, //Used for miscellaneous characters; it can vary by keyboard. Windows 2000/XP: For the US standard keyboard, the '/?' key
+		K_OEM_3  = 0xC0, //Used for miscellaneous characters; it can vary by keyboard. Windows 2000/XP: For the US standard keyboard, the '`~' key
 		K_OEM_4  = 0xDB, //Used for miscellaneous characters; it can vary by keyboard. Windows 2000/XP: For the US standard keyboard, the '[{' key
 		K_OEM_5  = 0xDC, //Used for miscellaneous characters; it can vary by keyboard. Windows 2000/XP: For the US standard keyboard, the '\|' key
 		K_OEM_6  = 0xDD, //Used for miscellaneous characters; it can vary by keyboard. Windows 2000/XP: For the US standard keyboard, the ']}' key
@@ -214,7 +214,7 @@ class  MouseEventArgs : public EventArgs
 public:
 	MouseEventArgs() {}
 	virtual ~MouseEventArgs() {}
-	
+
 	MouseButtons mbutton;
 	ButtonState mstate;
 	float mouseX;
@@ -227,7 +227,7 @@ class  MarkupEventArgs : public MouseEventArgs
 public:
 	MarkupEventArgs() {}
 	virtual ~MarkupEventArgs() {}
-	
+
 	unsigned int id;
 	const char* type;
 };
@@ -237,7 +237,7 @@ class  MenuEventArgs : public MouseEventArgs
 public:
 	MenuEventArgs() {}
 	virtual ~MenuEventArgs() {}
-	
+
 	unsigned int id;
 };
 
@@ -246,7 +246,7 @@ class  KeyEventArgs : public EventArgs
 public:
 	KeyEventArgs() {}
 	virtual ~KeyEventArgs() {}
-	
+
 	EventArgs::Keys button;
 	ButtonState state;
 	const wchar_t* ch;
@@ -259,8 +259,8 @@ class  DragEventArgs : public EventArgs
 public:
 	DragEventArgs() {}
 	virtual ~DragEventArgs() {}
-	
-	point offset;	
+
+	point offset;
 	WindowBase*	subj;
 };
 
@@ -269,7 +269,7 @@ class  TickEventArgs : public EventArgs
 public:
 	TickEventArgs() {}
 	virtual ~TickEventArgs() {}
-	
+
 	float delta;
 };
 
@@ -289,12 +289,12 @@ class  BinderEventArgs : public EventArgs
 public:
 	BinderEventArgs() : isMouse(false), isKbd(false), isWheel(false), doubleClick(false), systemkey(0) {}
 	virtual ~BinderEventArgs() {}
-	
+
 	bool isMouse;
 	bool isKbd;
 	bool isWheel;
 	bool doubleClick;
-	
+
 	Keys kbutton;
 	MouseButtons mbutton;
 	size_t systemkey;

@@ -71,9 +71,9 @@ namespace gui
 		const StateImagery& imagery(int st) const;
 
 	protected:
-		typedef std::map<unsigned int, StateImagery> StateMap; 
+		typedef std::map<unsigned int, StateImagery> StateMap;
 
-		StateMap m_states;		
+		StateMap m_states;
 		ImagesetPtr m_imgset;
 		States m_buttonState;
 	};
@@ -102,7 +102,7 @@ namespace gui
 		const Image* stateImage(int st) const;
 		bool hasLook(int st) const override { return stateImage(st) != nullptr; }
 
-		typedef std::map<unsigned int, const Image*> StateImages; 
+		typedef std::map<unsigned int, const Image*> StateImages;
 		StateImages m_stateimg;
 	};
 
@@ -149,7 +149,7 @@ namespace gui
 
 		static const char* GetType() { return "ScrollThumb"; }
 		const char* getType() const override { return self_t::GetType(); }
-		
+
 		void render(const Rect& finalRect, const Rect& finalClip) override;
 
 		void init(xml::node& node) override;

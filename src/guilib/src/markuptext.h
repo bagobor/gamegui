@@ -29,8 +29,8 @@ namespace gui
 			/// font draws them. Converted when the bytes under the chunk
 			/// change, not at every draw.
 			const std::wstring& wideText(const std::string& text, size_t at) const;
-			bool isHit(point& pt) 
-			{ 
+			bool isHit(point& pt)
+			{
 				if(!parent) return false;
 				Rect rc(area);
 				rc.offset(parent->area.getPosition());
@@ -48,7 +48,7 @@ namespace gui
 			bool isHit(point& pt) { return area.isPointInRect(pt); }
 		};
 		typedef std::shared_ptr<Img> ImagePtr;
-		
+
 		struct TextLine
 		{
 			Rect			area;
@@ -57,9 +57,9 @@ namespace gui
 			std::vector<TextPtr> children;
 			std::vector<ImagePtr> images;
 			TextLine() : area(0.f, 0.f, 0.f, 0.f), start(0), len(0) {}
-			
+
 			bool isEmpty() { return children.empty() && images.empty(); }
-			
+
 			void addChunk(TextPtr chunk, float spacing);
 			void addChunk(ImagePtr img)
 			{
@@ -102,7 +102,7 @@ namespace gui
 			bool isEmpty() { return masked.empty() && maskedimg.empty(); }
 		};
 		typedef std::shared_ptr<LinkArea> PLinkArea;
-		
+
 
 		typedef MarkupBase self_t;
 		MarkupBase(System& sys, const std::string& name = std::string());

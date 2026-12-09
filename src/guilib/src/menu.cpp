@@ -89,10 +89,10 @@ void Menu::render(const Rect& finalRect, const Rect& finalClip)
 {
 	Panel::render(finalRect, finalClip);
 	point left = finalRect.getPosition();
-	
-	Rect itemrect(left, Size(m_actualWidth, m_itemHeight));	
+
+	Rect itemrect(left, Size(m_actualWidth, m_itemHeight));
 	Rect iconrect(left, Size(m_itemHeight, m_itemHeight));
-	
+
 	Renderer& r = m_system.getRenderer();
 	const float step = getRowHeight();
 	// only the items the area has room for, from the first one scrolled to
@@ -292,7 +292,7 @@ void Menu::addItem(MenuItem item)
 	invalidate();
 	std::string& s = item.text;
 	float w = m_font->getTextExtent(s);
-	w = std::min(std::max(w, m_minWidth), m_maxWidth);	
+	w = std::min(std::max(w, m_minWidth), m_maxWidth);
 	m_actualWidth = m_actualWidth > w ? m_actualWidth : w;
 
 	m_area.setWidth(4 * m_margin + m_actualWidth + m_itemHeight + m_rightPadding);
@@ -398,7 +398,7 @@ bool Menu::onMouseMove(void)
 {
 	point pt = transformToWndCoord(m_system.getCursor().getPosition());
 	pt -= m_area.getPosition();
-	
+
 	const float row = pt.y / getRowHeight();
 	// a scroll arrow is not its row's item
 	m_selected = pt.y < 0.f || row >= (float)getVisibleRows() || arrowAt(pt) != 0

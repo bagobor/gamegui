@@ -62,7 +62,7 @@ void ProgressBar::render(const Rect& finalRect, const Rect& finalClip)
 	float left = 0;
 	float right = 0;
 	float height = 0;
-	
+
 	Size imgSize;
 
 	// The bar is measured from the control, not from what is seen of it: a
@@ -84,12 +84,12 @@ void ProgressBar::render(const Rect& finalRect, const Rect& finalClip)
 
 	float clipsize = clip.getWidth() * fabs(m_progress);
 	clip.setWidth(clipsize);
-	
+
 	if(m_progress < 0.f)
 	{
 		clip.m_left = targetRect.m_right - clipsize;
 		clip.m_right = targetRect.m_right;
-	}	
+	}
 
 	// the filled part, as far as it is seen
 	const Rect fillClip = clip.getIntersection(finalClip);
@@ -165,7 +165,7 @@ void ProgressBar::render(const Rect& finalRect, const Rect& finalClip)
 			componentRect.m_left = clip.m_left;
 			componentRect.m_right = clip.m_right;
 		}
-        
+
 		// draw this element.
 		r.draw(*m_backImg, componentRect, 1.f, fillClip, m_backColor, ImageOps::Tile, ImageOps::Stretch);
     }
@@ -215,7 +215,7 @@ void ImageBar::render(const Rect& finalRect, const Rect& finalClip)
 	Renderer& r = m_system.getRenderer();
 
 	if (m_backImg)
-    {		        
+    {
 		// draw this element.
 		r.draw(*m_backImg, finalRect, 1.f, finalClip, m_backColor, ImageOps::Stretch, ImageOps::Stretch);
     }
@@ -237,7 +237,7 @@ void ImageBar::render(const Rect& finalRect, const Rect& finalClip)
 void ImageBar::init(xml::node& node)
 {
 	Progress::init(node);
-	
+
 	xml::node frame = node("Bar");
 	if(!frame.empty())
 	{

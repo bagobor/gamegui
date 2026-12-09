@@ -22,10 +22,10 @@ namespace gui
 
 		void rise() override;
 		bool isTabScope() const override { return true; }
-		
+
 		void render(const Rect& finalRect, const Rect& finalClip) override;
 		void setFont(const std::string& font);
-		
+
 		void setCaption(const std::string& text)
 		{
 			m_text = text;
@@ -33,9 +33,9 @@ namespace gui
 		}
 		const std::string& getCaption() const { return m_text; }
 
-		void setCaptionColor(const Color& col) 
+		void setCaptionColor(const Color& col)
 		{
-			m_captionColor = col; 
+			m_captionColor = col;
 			invalidate();
 		}
 		const Color& getCaptionColor() const { return m_captionColor; }
@@ -46,7 +46,7 @@ namespace gui
 		void setClamp(bool clamp) { m_clampToScreen = clamp; }
 		bool getClamp() const { return m_clampToScreen; }
 
-		void setCaptionFormatting(TextFormatting fmt) 
+		void setCaptionFormatting(TextFormatting fmt)
 		{
 			m_format = fmt;
 			invalidate();

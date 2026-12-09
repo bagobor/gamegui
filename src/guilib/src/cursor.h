@@ -37,7 +37,7 @@ namespace gui
 	protected:
 		Cursor& operator=(const Cursor&) { return *this; }
 		bool			m_visible;
-		ImagesetPtr		m_cursors;	
+		ImagesetPtr		m_cursors;
 		point			m_cursorPos;
 		point			m_renderPos;
 		const Image*	m_currentCursor;

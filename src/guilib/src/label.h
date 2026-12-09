@@ -21,7 +21,7 @@ namespace gui
 		const std::string&	getFontName() const;
 
 		void setFont(FontPtr font);
-		
+
 		virtual void setText(const std::string& text);
 		virtual std::string getText() const { return m_text; }
 		virtual void appendText(const std::string& text);
@@ -91,7 +91,7 @@ namespace gui
 		Size m_shadow_scale;
 
 		bool m_shadow_enabled;
-		
+
 		bool m_centred;
 	};
 }

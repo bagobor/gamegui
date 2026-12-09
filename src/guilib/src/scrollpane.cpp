@@ -8,7 +8,7 @@
 namespace gui
 {
 
-ScrollPane::ScrollPane(System& sys, const std::string& name) 
+ScrollPane::ScrollPane(System& sys, const std::string& name)
 	: WindowBase(sys, name)
 	, m_scroll(nullptr)
 	, m_target(nullptr)
@@ -28,7 +28,7 @@ void ScrollPane::setTarget(WindowBase* target)
 		addChildWindow(target);
 		bringToBack(target);
 		layoutTarget();
-		subscribe<events::SizedEvent, ScrollPane> (&ScrollPane::onTargetSized, m_target);				
+		subscribe<events::SizedEvent, ScrollPane> (&ScrollPane::onTargetSized, m_target);
 	}
 	else if(!target)
 	{
@@ -201,19 +201,19 @@ void ScrollPane::onTrack(const events::TrackEvent& /*e*/)
 	{
 		float pos = m_scroll->getScrollPosition();
 		float doc = m_target->getSize().height - m_area.getHeight();
-		m_target->setPosition(point(0.f, -pos*doc));		
+		m_target->setPosition(point(0.f, -pos*doc));
 	}
 }
 
 void ScrollPane::onTargetSized(const events::SizedEvent& /*e*/)
 {
-	layoutTarget();	
+	layoutTarget();
 }
 
 void ScrollPane::init(xml::node& node)
 {
 	WindowBase::init(node);
-	
+
 	//TODO: ???
 }
 

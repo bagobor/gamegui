@@ -139,7 +139,7 @@ namespace gui
 					for(; !rectnode.empty(); rectnode = rectnode.next_sibling())
 					{
 						if (std::string(rectnode.name()) != "Rect") continue;
-						
+
 						// no texture named: the first one the imageset loaded
 						std::string texname = rectnode["texture"].value();
 						TextureOrdinals::iterator it = textureOrdinals.find(texname);

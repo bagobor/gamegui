@@ -26,7 +26,7 @@
 #	pragma warning(disable : 4251)
 #endif
 
-namespace xml 
+namespace xml
 {
 	class node;
 }
@@ -500,7 +500,7 @@ namespace gui
 		virtual bool onGameEvent(const std::string& ev);
 
 		bool isChildrenOf(const WindowBase* wnd);
-		
+
 		void setAfterRenderCallback(AfterRenderCallbackFunc func)
 		{
 			m_afterRenderCallback = func;
@@ -692,7 +692,7 @@ namespace gui
 		typedef std::pair<std::string, WindowBase*> NamedEventEntry;
 		typedef std::map<NamedEventEntry, luabridge::LuaRef> NamedEventsMap;
 		NamedEventsMap m_scriptevents;
-		
+
 		typedef std::unordered_map<std::string, std::string> HandlerMap;
 		HandlerMap		m_handlers;
 	};

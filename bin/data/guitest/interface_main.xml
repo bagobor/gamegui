@@ -1,5 +1,5 @@
 <?xml version="1.0" ?>
-<root>	
+<root>
 	<Children>
 		<FrameWindow name="TestWindow" file="guitest\testfr.xml" >
 			<Children>

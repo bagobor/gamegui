@@ -1,12 +1,12 @@
 <?xml version="1.0" ?>
-<ImageButton name ="" file="" > 
+<ImageButton name ="" file="" >
 	<Properties>
 		<Visible>true</Visible>
-		<TabStop>false</TabStop> 
+		<TabStop>false</TabStop>
     	<Size>44 20</Size>
     	<Spacing>1</Spacing>
     	<Font>Default</Font>
-    	<Formatting>Centred</Formatting>    
+    	<Formatting>Centred</Formatting>
 		<States>
 			<Normal image="CloseButton" />
 			<Hovered image="CloseButtonHover" />

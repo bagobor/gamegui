@@ -1,7 +1,7 @@
 log:msg("-------------HELLO FROM COMMON!")
 
 
---- Useful constants. 
+--- Useful constants.
 OK = 1
 CANCEL = 2
 NO_STRING = "!!!NO STRING!!!"
@@ -44,10 +44,10 @@ local function debug_hook(event, lineNumber)
 		if filtering > 0 then
 			return
 		end
-		
+
 		if info.what and (info.what == "Lua") then
 			local str = ""
-			
+
 			if info.name then
 				-- filter out unnecessary stuff
 				for i, v in ipairs(debugFilters) do
@@ -88,13 +88,13 @@ end
 
 function DebugMode.SetDefaultFilters()
 	Debug("DebugMode.SetDefaultFilters()")
-	
+
 	DebugMode.AddFilter(DebugMode.Filter.Ticks)
 end
 
 function DebugMode.ResetFilters()
 	Debug("DebugMode.ResetFilters()")
-	
+
 	debugFilters = {}
 end
 
@@ -112,13 +112,13 @@ end
 
 function DebugMode.Enable()
 	Debug("DebugMode.Enable()")
-	
+
 	debug.sethook(debug_hook, "cr")
 end
 
 function DebugMode.Disable()
 	Debug("DebugMode.Disable()")
-	
+
 	debug.sethook()
 end
 
@@ -247,17 +247,17 @@ end
 -- @return clampedX, clampedY, clampedWidth, clampedHeight clamp state
 function Clamp.ToWnd(wnd, clampTo)
 	local parent = clampTo
-	
+
 	if (not wnd) or (not parent) then
 		return
 	end
-	
+
     local area = wnd.area
 	local wndSize = area.size
 	local parentSize = parent.area.size
 	local x, y = area.position.x, area.position.y
 	local clampedX, clampedY, clampedWidth, clampedHeight = false, false, false, false
-	
+
 	if x < 0 then
 		x = 0
 		clampedX = true
@@ -277,7 +277,7 @@ function Clamp.ToWnd(wnd, clampTo)
 
 	local pos = Point(x, y)
     wnd.area = Rect(pos, area.size)
-    
+
     return clampedX, clampedY, clampedWidth, clampedHeight
 end
 
@@ -302,18 +302,18 @@ function Clamp.CheckBorders(wnd, parent, rc)
 	if (not wnd) or (not parent) then
 		return
 	end
-	
+
 	if not rc then
 		rc = Rect(0,0,0,0)
 	end
-	
+
     local area = wnd.area
 	local wndSize = area.size
 	local parentSize = parent.area.size
 	local x, y = area.position.x + rc.position.x, area.position.y + rc.position.y
 	local width, height = area.width + rc.width, area.height + rc.height
 	local clampedX, clampedY, clampedWidth, clampedHeight = false, false, false, false
-	
+
 	if x < 0 then
 		x = 0
 		clampedX = true
@@ -330,7 +330,7 @@ function Clamp.CheckBorders(wnd, parent, rc)
 		y = parentSize.height - height
 		clampedHeight = true
 	end
-    
+
     return clampedX, clampedY, clampedWidth, clampedHeight
 end
 
@@ -370,14 +370,14 @@ end
 
 --- Convert yunas to diams and yunas.
 -- @param yunas.
--- @return diams, yunas. 
+-- @return diams, yunas.
 function Money.Unpack(yunas)
     local newDiams = math.floor(yunas / 100)
     local newYunas = math.mod(yunas, 100)
     return newDiams, newYunas
 end
 
---- Get money image using specified quantity. 
+--- Get money image using specified quantity.
 -- @param quantity
 -- @return image name, quantity to show
 function Money.GetImage(quantity)
@@ -513,7 +513,7 @@ function Input.MButton2OptionString(mbutton, double)
 	else
 		str = "mouse"
 	end
-	
+
 	if mbutton == 4 then
 		return str.."2"
 	elseif mbutton == 2 then
@@ -592,17 +592,17 @@ function Tab.Register(wnd, tabs)
 		id = id,
 		currentTab = 1
 	}
-	
+
 	local i = 1
 	for _, wnd in ipairs(tabs) do
 		wnd.tag = i
-		i = i + 1 
+		i = i + 1
 	end
-	
+
 	wnd.tag = id
 	table.insert(tabControls, tabCtrl)
 	Tab.Activate(tabCtrl, 1)
-	
+
 	return tabCtrl
 end
 
@@ -861,7 +861,7 @@ end
 
 --- Get ability imageset and image.
 -- @param abil game ability.
--- @return imageset, image 
+-- @return imageset, image
 function GetAbilityImage(abil)
 	local abilID = abil:GetID()
 	local imageset = "Abilities"
@@ -946,7 +946,7 @@ function QuestTaskInnerStatus2String(status)
 		Warning("QuestTaskInnerStatus2String("..tostring(status).."): invalid task inner status!")
 		return ""
 	end
-end 
+end
 
 function DischargeAbility()
 	local interface = act_man:GetInterface()
@@ -983,7 +983,7 @@ function class(base, ctor)
 		setmetatable(obj, c)
 		if ctor then
 			ctor(obj, ...)
-		else 
+		else
 			-- make sure that any stuff from the base class is initialized!
 			if base and base.init then
 				base.init(obj, ...)
@@ -994,7 +994,7 @@ function class(base, ctor)
 	c.init = ctor
 	c.is_a = function(self, klass)
 		local m = getmetatable(self)
-		while m do 
+		while m do
 			if m == klass then
 				return true
 			end
@@ -1053,11 +1053,11 @@ function DynamicContent:RemoveItem(idx, ftor)
 		Warning("DynamicContent:RemoveItem("..tostring(idx).."): No item found")
 		return
 	end
-    
+
 	if ftor then
 		ftor(wnd)
 	end
-	
+
 	self.poolWnd:addChild(wnd)
 	table.remove(self.items, idx)
 	table.insert(self.cache, wnd)
@@ -1085,7 +1085,7 @@ function DynamicContent:GetItemCount()
 	return #self.items
 end
 
---- Class for generic game window. 
+--- Class for generic game window.
 -- @param baseWnd window
 GameWindow = class(function(c, baseWnd)
 	c.baseWnd = baseWnd
@@ -1121,7 +1121,7 @@ end)
 function Anim:Tick(delta)
 	self.curTime = self.curTime + delta
 	self.value = self:Sample(self.curTime)
-	
+
 	return self.ftor(self.value)
 end
 
@@ -1140,7 +1140,7 @@ function Anim:Reset(time)
 	else
 		self.curTime = 0.0
 	end
-	
+
 	return self
 end
 
@@ -1168,9 +1168,9 @@ function FadeInOutAnim:Tick(delta)
 		self:Stop()
 		return
 	end
-	
+
 	local alpha = self.curAnim:Tick(delta)
-	
+
 	if alpha > 1 then
 		alpha = 1
 		self:Stop()
@@ -1178,7 +1178,7 @@ function FadeInOutAnim:Tick(delta)
 		alpha = 0
 		self:Stop()
 	end
-	
+
 	self.ftor(alpha)
 end
 
@@ -1219,7 +1219,7 @@ function IsItemBroken(item)
 	if (not itemHeader) then
 		return false
 	end
-	
+
 	if (itemHeader.curDurability < 1) or (item:IsBroken()) then
 		return true
 	else

@@ -21,7 +21,7 @@
 			local mouseArgs = to_mouseargs(eventArgs)
 			mouseArgs.handled = true
 			local slider = to_slider(this)
-			
+
 			-- a notch of the wheel is a fifth of an arrow key's step
 			local notch = slider.step > 0 and slider.step / 5 or 0.01
 			if mouseArgs.wheelDelta > 0 then

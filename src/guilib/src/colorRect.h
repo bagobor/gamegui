@@ -8,7 +8,7 @@ namespace gui
 	{
 		ColorRect();
 		ColorRect(const Color& col);
-		ColorRect(const Color& top_left, const Color& top_right, const Color& bottom_left, 
+		ColorRect(const Color& top_left, const Color& top_right, const Color& bottom_left,
 			const Color& bottom_right);
 
 		void setAlpha(float alpha);

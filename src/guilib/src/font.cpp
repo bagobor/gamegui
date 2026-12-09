@@ -52,7 +52,7 @@ namespace gui
 		m_fileName (fontname),
 		m_ascender (0),
 		m_descender (0),
-		m_height (0),   
+		m_height (0),
 		m_spacing(1.f),
 		m_render(render)
 	{
@@ -287,9 +287,9 @@ namespace gui
 		return widest;
 	}
 
-	float Font::getTextExtent(const std::string& text, float x_scale) 
-	{ 
-		return getTextExtent(UTF8ToUTF16(text),x_scale); 
+	float Font::getTextExtent(const std::string& text, float x_scale)
+	{
+		return getTextExtent(UTF8ToUTF16(text),x_scale);
 	}
 
 	void Font::breakLines(const std::wstring& text, float wrap_width, std::vector<std::pair<size_t, size_t> >& lines)

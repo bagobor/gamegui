@@ -114,7 +114,7 @@ namespace gui
 		std::string GetLuaError();
 		bool Load(const std::string& script, const std::string& filename);
 		bool Execute(const std::string& script, const std::string& filename);
-	
+
 	private:
 		lua_State* m_state;
 		std::string m_error;

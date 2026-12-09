@@ -1,6 +1,6 @@
 <?xml version="1.0" ?>
 <ListBox name ="" file="" >
-	<Properties>		
+	<Properties>
 		<Font>Default</Font>
 		<Visible>true</Visible>
 		<TabStop>true</TabStop>

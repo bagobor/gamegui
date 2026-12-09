@@ -14,7 +14,7 @@ Color::Color() :
 	m_green(0.0f),
 	m_blue(0.0f),
 	m_argb(0xFF000000)
-{	
+{
 }
 
 

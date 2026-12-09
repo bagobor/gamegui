@@ -286,7 +286,7 @@ namespace gui
 		invalidateLayout();
 	}
 
-	const std::string&	Label::getFontName() const { 
+	const std::string&	Label::getFontName() const {
 		static std::string empty_string;
 		return m_font ? m_font->getName() : empty_string;
 	}

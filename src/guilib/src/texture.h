@@ -25,7 +25,7 @@ namespace gui
 	public:
 		// texture format flags
 		enum PixelFormat
-		{   
+		{
 			PF_INVALID = 0x0,
 			PF_FLAG_ALPHA = 0x1,
 			PF_FLAG_COMPRESSED = 0x02,
@@ -75,10 +75,10 @@ namespace gui
 			DF_PVR_IMAGINATION = 0x2 | DF_FLAG_HARDWARE,
 			DF_PNG = 0x3,
 			DF_WEBP = 0x4,
-			DF_RAW = 0x5,			
+			DF_RAW = 0x5,
 			DF_UNKNOWN
 		};
-		
+
 		virtual ~Texture() { touchGeneration(); }
 
 		// Counts the times a texture went away or changed (Renderer::
@@ -95,7 +95,7 @@ namespace gui
 		PixelFormat getPixelFormat() const { return m_format; }
 
 		virtual void update(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format) = 0;
-		
+
 	private:
 		static std::atomic<unsigned>& counter() { static std::atomic<unsigned> c{0}; return c; }
 
@@ -103,7 +103,7 @@ namespace gui
 		Texture& operator=(const Texture&) = delete;
 		Texture(const Texture&) = delete;
 
-		void setPixelFormat(PixelFormat fmt) { m_format = fmt; }	
+		void setPixelFormat(PixelFormat fmt) { m_format = fmt; }
 
 	protected:
 		RenderDevice& m_owner;

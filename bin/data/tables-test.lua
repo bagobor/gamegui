@@ -1,7 +1,7 @@
 print('Hello world!');
 
 
-AdvancedDoor = 
+AdvancedDoor =
 {
 	counter = 0
 };
