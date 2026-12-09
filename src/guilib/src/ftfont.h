@@ -6,6 +6,10 @@
 #include <unordered_set>
 #include <vector>
 
+// FreeType's own declaration of FT_Face, so that this header does not pull
+// in all of freetype.h
+typedef struct FT_FaceRec_* FT_Face;
+
 namespace gui
 {
 	// Forward declarations for font properties
