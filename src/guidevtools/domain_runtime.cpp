@@ -239,8 +239,7 @@ namespace
 				throw ProtocolError{ kServerError, "the object is gone" };
 			const std::string group = held->second;
 			for (ValueField& f : fields)
-				list.push_back(descriptor(f.name, f.value.ok ? objectFor(cmd, f.value, group)
-					: json{ { "type", "object" }, { "subtype", "error" }, { "description", jsonSafe(f.value.error) } }));
+				list.push_back(descriptor(f.name, f.value.ok ? objectFor(cmd, f.value, group) : json{ { "type", "object" }, { "subtype", "error" }, { "description", jsonSafe(f.value.error) } }));
 		}
 		else if (id.compare(0, 5, "node:") == 0)
 		{
@@ -251,8 +250,7 @@ namespace
 			if (!wnd.getChildren().empty())
 			{
 				const std::string count = std::to_string(wnd.getChildren().size());
-				list.push_back(descriptor("children", { { "type", "object" }, { "subtype", "array" }, { "className", "Array" },
-					{ "description", "Array(" + count + ")" }, { "objectId", "children:" + id.substr(5) } }));
+				list.push_back(descriptor("children", { { "type", "object" }, { "subtype", "array" }, { "className", "Array" }, { "description", "Array(" + count + ")" }, { "objectId", "children:" + id.substr(5) } }));
 			}
 		}
 		else if (id.compare(0, 9, "children:") == 0)

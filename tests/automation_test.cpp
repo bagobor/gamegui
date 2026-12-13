@@ -2566,7 +2566,8 @@ namespace
 	void test_frame_version_and_overlay_capture()
 	{
 		InputFixture fx;
-		if (!fx.load()) return;
+		if (!fx.load())
+			return;
 		fx.system.setDrawCacheMode(gui::System::DrawCacheOn);
 		drawFrame(fx);
 		drawFrame(fx);

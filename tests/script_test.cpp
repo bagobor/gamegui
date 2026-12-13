@@ -275,8 +275,7 @@ namespace
 		if (check(scripts.fields(t.ref, f, false) && f.size() == 4, "a table's four fields"))
 		{
 			check(f[0].name == "1" && f[1].name == "2" && f[2].name == "a" && f[3].name == "b", "the array part first, then keys sorted");
-			check(f[0].value.text == "10" && f[1].value.text == "20" && f[2].value.text == "1" && f[3].value.text == "2"
-					&& f[0].value.type == "number" && f[0].value.ref == 0,
+			check(f[0].value.text == "10" && f[1].value.text == "20" && f[2].value.text == "1" && f[3].value.text == "2" && f[0].value.type == "number" && f[0].value.ref == 0,
 				"each field described as Evaluate describes");
 		}
 		scripts.releaseValue(t.ref);
@@ -316,7 +315,8 @@ namespace
 		// the fields past it say so
 		const auto manyStart = std::chrono::steady_clock::now();
 		const gui::EvalResult many = scripts.Evaluate("local p = newproxy(true) getmetatable(p).__tostring = function() while true do end end "
-			"local t = {} for i = 1, 5 do t[i] = p end return t", "loops", 5.0, true);
+													  "local t = {} for i = 1, 5 do t[i] = p end return t",
+			"loops", 5.0, true);
 		const bool manyListed = scripts.fields(many.ref, f, false);
 		const double manyTook = std::chrono::duration<double>(std::chrono::steady_clock::now() - manyStart).count();
 		if (check(manyListed && f.size() == 5 && manyTook < 3.5, "five looping fields take one budget, not five"))
@@ -326,7 +326,8 @@ namespace
 		// past the budget a string or a number is still told: no Luau runs
 		// for it, though strings have a metatable
 		const gui::EvalResult mixed = scripts.Evaluate("local p = newproxy(true) getmetatable(p).__tostring = function() while true do end end "
-			"return {a = p, b = 'text', c = 7, d = setmetatable({1, 2}, {__tostring = function() while true do end end})}", "mixed", 5.0, true);
+													   "return {a = p, b = 'text', c = 7, d = setmetatable({1, 2}, {__tostring = function() while true do end end})}",
+			"mixed", 5.0, true);
 		if (check(scripts.fields(mixed.ref, f, false) && f.size() == 4, "a looping field, two plain ones and a table with a metatable"))
 		{
 			check(f[1].value.ok && f[1].value.text == "text" && f[2].value.ok && f[2].value.text == "7",

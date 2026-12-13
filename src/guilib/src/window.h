@@ -669,7 +669,7 @@ namespace gui
 		// null while every render-only property has its default
 		std::unique_ptr<RenderProps>	m_renderProps;
 		unsigned short	m_stateMask = 0;	// State bits
-		unsigned short	m_forcedStates = 0;	// State bits forced for styles alone
+		unsigned short m_forcedStates = 0; // State bits forced for styles alone
 		std::uint32_t	m_styleSlot = 0;	// the style engine's: 0, or where the window is in its queue
 		friend class StyleEngine;
 		StyleData*		m_style = nullptr;	// the style engine's; null for an unstyled window

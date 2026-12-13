@@ -547,9 +547,11 @@ void WindowBase::setStateBits(unsigned short bits, bool on)
 
 void WindowBase::setForcedStates(unsigned short bits)
 {
-	if (bits == m_forcedStates) return;
+	if (bits == m_forcedStates)
+		return;
 	m_forcedStates = bits;
-	if (m_style) m_system.styles().stateChanged(*this);
+	if (m_style)
+		m_system.styles().stateChanged(*this);
 }
 
 void WindowBase::addClass(const std::string& name)

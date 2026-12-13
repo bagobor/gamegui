@@ -623,7 +623,7 @@ namespace gui
 		std::size_t					m_drawCacheMismatchTotal = 0;
 		DrawCache					m_drawCacheScratch;
 		bool						m_lastDrawChanged = true;
-		uint64_t					m_frameVersion = 0;
+		uint64_t m_frameVersion = 0;
 		// the cursor as the last draw() saw it
 		bool						m_drawnCursorVisible = false;
 		point						m_drawnCursorPos;

@@ -597,14 +597,15 @@ namespace
 	{
 	public:
 		DeadlineScope(lua_State* L, double timeoutSeconds)
-			: m_callbacks(lua_callbacks(L)), m_interrupt(m_callbacks->interrupt), m_outer(t_deadline)
+			: m_callbacks(lua_callbacks(L))
+			, m_interrupt(m_callbacks->interrupt)
+			, m_outer(t_deadline)
 		{
 			char message[64];
 			snprintf(message, sizeof(message), "evaluation took longer than %g s", timeoutSeconds);
 			// one not above 0 stops at the first safepoint; a long one is a day
 			const double seconds = timeoutSeconds > 0.0 ? std::min(timeoutSeconds, 86400.0) : 0.0;
-			m_deadline.at = std::chrono::steady_clock::now()
-				+ std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+			m_deadline.at = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
 			m_deadline.message = message;
 			m_deadline.hostInterrupt = m_interrupt == evaluationInterrupt
 				? (m_outer ? m_outer->hostInterrupt : nullptr)
@@ -732,14 +733,16 @@ namespace
 	// then the others by their text.
 	struct FieldKey
 	{
-		int kind;	// 0 number, 1 string, 2 other
+		int kind; // 0 number, 1 string, 2 other
 		double number;
 		std::string name;
-		int index;	// in the table of keys
+		int index; // in the table of keys
 		bool operator<(const FieldKey& o) const
 		{
-			if (kind != o.kind) return kind < o.kind;
-			if (kind == 0 && number != o.number) return number < o.number;
+			if (kind != o.kind)
+				return kind < o.kind;
+			if (kind == 0 && number != o.number)
+				return number < o.number;
 			return name < o.name;
 		}
 	};
@@ -753,14 +756,14 @@ namespace
 }
 
 ScriptSystem::FieldBudget::FieldBudget(ScriptSystem& scripts, double seconds)
-	: m_scripts(scripts), m_outer(scripts.m_budgeted)
+	: m_scripts(scripts)
+	, m_outer(scripts.m_budgeted)
 {
 	// one inside another keeps the outer one's end
 	if (!m_outer)
 	{
 		m_scripts.m_budgeted = true;
-		m_scripts.m_budgetEnd = std::chrono::steady_clock::now()
-			+ std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+		m_scripts.m_budgetEnd = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
 	}
 }
 
@@ -794,7 +797,7 @@ bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
 	lua_pushnil(L);
 	while (lua_next(L, tbl))
 	{
-		lua_pop(L, 1);	// the value
+		lua_pop(L, 1); // the value
 		FieldKey k{ 2, 0.0, std::string(), ++n };
 		if (lua_type(L, -1) == LUA_TNUMBER)
 		{
