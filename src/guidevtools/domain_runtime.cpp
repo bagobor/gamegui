@@ -2,9 +2,8 @@
 //
 // One execution context, Luau's, in the page's frame. Runtime.evaluate runs
 // what is typed through ScriptSystem::Evaluate (an expression, else a chunk,
-// with a layout script's rights) and replies a RemoteObject made of the
-// value's type and text: no object ids, so nothing is held for the client,
-// and returnByValue, generatePreview and objectGroup change nothing. A
+// with a layout script's rights) and replies with a RemoteObject. An
+// objectGroup lets the Console expand returned tables and windows. A
 // script's print reaches the connections that enabled Runtime as
 // consoleAPICalled "log" (Core::printed); errors and warnings reach the
 // Console through the Log domain (domain_log.cpp).
@@ -19,6 +18,7 @@
 #include "guilib/src/system.h"
 #include "guilib/src/window.h"
 
+#include <charconv>
 #include <cstdlib>
 #include <vector>
 
@@ -138,20 +138,26 @@ namespace
 		const unsigned generation = cmd.core.system().getScriptSystem().generation();
 		if (cmd.session.objectGeneration != generation)
 		{
-			cmd.session.objectGroupOf.clear();
+			cmd.session.objects.clear();
 			cmd.session.objectGeneration = generation;
 		}
 	}
 
-	// "lua:<generation>:<ref>": the ref, or 0 when the id is from before a
-	// reset or not one.
-	int luaRef(Command& cmd, const std::string& id)
+	std::string luaObjectPrefix(unsigned generation)
 	{
-		char* end = nullptr;
-		const unsigned long generation = std::strtoul(id.c_str() + 4, &end, 10);
-		if (!end || *end != ':' || generation != cmd.core.system().getScriptSystem().generation())
+		return "lua:" + std::to_string(generation) + ":";
+	}
+
+	// A session object ID from this script generation, or 0.
+	uint64_t luaObjectId(const Command& cmd, const std::string& id)
+	{
+		const std::string prefix = luaObjectPrefix(cmd.session.objectGeneration);
+		if (id.compare(0, prefix.size(), prefix) != 0)
 			return 0;
-		return std::atoi(end + 1);
+		uint64_t number = 0;
+		const char* end = id.data() + id.size();
+		const auto parsed = std::from_chars(id.data() + prefix.size(), end, number);
+		return parsed.ec == std::errc{} && parsed.ptr == end ? number : 0;
 	}
 
 	// Holds value's ref for session in group: its objectId. A window is
@@ -163,14 +169,15 @@ namespace
 			return std::string();
 		// refs from before a reset count nothing against the cap
 		syncObjects(cmd);
-		if (!value.windowPath.empty() || cmd.session.objectGroupOf.size() >= Session::kMaxObjects)
+		if (!value.windowPath.empty() || cmd.session.objects.size() >= Session::kMaxObjects || cmd.session.nextObjectId == 0)
 		{
 			scripts.releaseValue(value.ref);
 			value.ref = 0;
 			return std::string();
 		}
-		cmd.session.objectGroupOf[value.ref] = group;
-		return "lua:" + std::to_string(scripts.generation()) + ":" + std::to_string(value.ref);
+		const uint64_t number = cmd.session.nextObjectId++;
+		cmd.session.objects.emplace(number, Session::HeldObject{ value.ref, group });
+		return luaObjectPrefix(cmd.session.objectGeneration) + std::to_string(number);
 	}
 
 	// value's RemoteObject, with an objectId (and for a table a preview)
@@ -179,7 +186,7 @@ namespace
 	{
 		if (const std::shared_ptr<WindowBase> wnd = value.window.lock())
 		{
-			holdObject(cmd, value, group);
+			cmd.core.system().getScriptSystem().releaseValue(value.ref);
 			return windowObject(cmd.core, *wnd);
 		}
 		json object = remoteObject(value);
@@ -191,15 +198,16 @@ namespace
 		if (value.type == "table")
 		{
 			std::vector<ValueField> fields;
-			cmd.core.system().getScriptSystem().fields(value.ref, fields, false);
+			bool overflow = false;
+			cmd.core.system().getScriptSystem().fields(value.ref, fields, false, 5, &overflow);
 			json props = json::array();
-			for (size_t i = 0; i < fields.size() && i < 5; ++i)
+			for (const ValueField& field : fields)
 			{
-				const EvalResult& v = fields[i].value;
-				props.push_back({ { "name", jsonSafe(fields[i].name) }, { "type", v.ok ? previewType(v.type) : "object" },
+				const EvalResult& v = field.value;
+				props.push_back({ { "name", jsonSafe(field.name) }, { "type", v.ok ? previewType(v.type) : "object" },
 					{ "value", jsonSafe(v.ok ? v.text : v.error) } });
 			}
-			object["preview"] = { { "type", "object" }, { "description", object["description"] }, { "overflow", fields.size() > 5 },
+			object["preview"] = { { "type", "object" }, { "description", object["description"] }, { "overflow", overflow },
 				{ "properties", std::move(props) } };
 		}
 		return object;
@@ -232,12 +240,11 @@ namespace
 		{
 			syncObjects(cmd);
 			const ScriptSystem::FieldBudget budget(cmd.core.system().getScriptSystem(), 1.0);
-			const int ref = luaRef(cmd, id);
-			const auto held = cmd.session.objectGroupOf.find(ref);
+			const auto held = cmd.session.objects.find(luaObjectId(cmd, id));
 			std::vector<ValueField> fields;
-			if (held == cmd.session.objectGroupOf.end() || !cmd.core.system().getScriptSystem().fields(ref, fields, true))
+			if (held == cmd.session.objects.end() || !cmd.core.system().getScriptSystem().fields(held->second.ref, fields, true))
 				throw ProtocolError{ kServerError, "the object is gone" };
-			const std::string group = held->second;
+			const std::string group = held->second.group;
 			for (ValueField& f : fields)
 				list.push_back(descriptor(f.name, f.value.ok ? objectFor(cmd, f.value, group) : json{ { "type", "object" }, { "subtype", "error" }, { "description", jsonSafe(f.value.error) } }));
 		}
@@ -272,9 +279,12 @@ namespace
 		if (id.compare(0, 4, "lua:") == 0)
 		{
 			syncObjects(cmd);
-			const int ref = luaRef(cmd, id);
-			if (ref && cmd.session.objectGroupOf.erase(ref))
-				cmd.core.system().getScriptSystem().releaseValue(ref);
+			const auto held = cmd.session.objects.find(luaObjectId(cmd, id));
+			if (held != cmd.session.objects.end())
+			{
+				cmd.core.system().getScriptSystem().releaseValue(held->second.ref);
+				cmd.session.objects.erase(held);
+			}
 		}
 		return json::object();
 	}
@@ -285,12 +295,12 @@ namespace
 		const std::string group = cmd.string("objectGroup", std::string());
 		ScriptSystem& scripts = cmd.core.system().getScriptSystem();
 		syncObjects(cmd);
-		for (auto it = cmd.session.objectGroupOf.begin(); it != cmd.session.objectGroupOf.end();)
+		for (auto it = cmd.session.objects.begin(); it != cmd.session.objects.end();)
 		{
-			if (it->second == group)
+			if (it->second.group == group)
 			{
-				scripts.releaseValue(it->first);
-				it = cmd.session.objectGroupOf.erase(it);
+				scripts.releaseValue(it->second.ref);
+				it = cmd.session.objects.erase(it);
 			}
 			else
 				++it;
@@ -332,8 +342,7 @@ namespace
 		return { { "result", keep ? objectFor(cmd, value, group) : remoteObject(value) } };
 	}
 
-	// What the Console sends as one types (compileScript, to check the
-	// text), and its Clear button and object groups: nothing to do.
+	// The Console asks for compileScript as the user types.
 	json nothing(Command&)
 	{
 		return json::object();
@@ -363,9 +372,9 @@ void objectsClosed(Core& core, Session& session)
 	ScriptSystem& scripts = core.system().getScriptSystem();
 	// refs from before the scripts' last reset died with them
 	if (session.objectGeneration == scripts.generation())
-		for (const auto& held : session.objectGroupOf)
-			scripts.releaseValue(held.first);
-	session.objectGroupOf.clear();
+		for (const auto& held : session.objects)
+			scripts.releaseValue(held.second.ref);
+	session.objects.clear();
 }
 
 void addRuntimeMethods(Methods& m)

@@ -202,12 +202,17 @@ void ScriptSystem::forgetCompiled()
 	m_bytecode.clear();
 }
 
-void ScriptSystem::reset(lua_State* externalState) {
-	// the kept values go with the state they live in
+void ScriptSystem::forgetKeptValues()
+{
 	if (m_state && hostStateOpen())
 		for (int ref : m_kept)
 			lua_unref(m_state, ref);
 	m_kept.clear();
+}
+
+void ScriptSystem::reset(lua_State* externalState)
+{
+	forgetKeptValues();
 	++m_generation;
 	m_cache.clear();
 	forgetCompiled();
@@ -233,7 +238,6 @@ void ScriptSystem::reset(lua_State* externalState) {
 		}
 	}
 	assert(m_state);
-
 }
 
 void ScriptSystem::sandbox()
@@ -288,6 +292,7 @@ void ScriptSystem::sandbox()
 
 ScriptSystem::~ScriptSystem()
 {
+	forgetKeptValues();
 	forgetCompiled();
 	unwatchHostState();
 	if(!m_ext)
@@ -554,23 +559,11 @@ namespace
 		return error;
 	}
 
-	// EvalResult::text for argument 1, pushed. Run protected: a script's
-	// __tostring may fail.
+	// EvalResult::text for a non-table value. A script's __tostring may fail.
 	int describeValue(lua_State* L)
 	{
 		std::string text;
-		if (lua_istable(L, 1))
-		{
-			int entries = 0;
-			lua_pushnil(L);
-			while (lua_next(L, 1))
-			{
-				++entries;
-				lua_pop(L, 1);
-			}
-			text = "table (" + std::to_string(entries) + (entries == 1 ? " entry)" : " entries)");
-		}
-		else if (lua_isuserdata(L, 1) && luabridge::Stack<WindowBase*>::isInstance(L, 1))
+		if (lua_isuserdata(L, 1) && luabridge::Stack<WindowBase*>::isInstance(L, 1))
 		{
 			const luabridge::TypeResult<WindowBase*> wnd = luabridge::Stack<WindowBase*>::get(L, 1);
 			if (wnd && *wnd)
@@ -588,6 +581,37 @@ namespace
 
 namespace
 {
+	using InspectionClock = std::chrono::steady_clock;
+	constexpr size_t kTableEntriesPerInspection = 200000;
+
+	bool canReadTableEntry(size_t entriesLeft, InspectionClock::time_point end)
+	{
+		return entriesLeft > 0 && InspectionClock::now() < end;
+	}
+
+	std::string describeTable(lua_State* L, size_t& entriesLeft)
+	{
+		const int table = lua_gettop(L);
+		lua_pushnil(L);
+		for (size_t entries = 0;; ++entries)
+		{
+			if (entriesLeft == 0)
+			{
+				lua_settop(L, table);
+				return entries ? "table (" + std::to_string(entries) + "+ entries)" : "table";
+			}
+			if (!lua_next(L, table))
+				return "table (" + std::to_string(entries) + (entries == 1 ? " entry)" : " entries)");
+			--entriesLeft;
+			if (entries == ScriptSystem::kMaxProperties)
+			{
+				lua_settop(L, table);
+				return "table (" + std::to_string(entries) + "+ entries)";
+			}
+			lua_pop(L, 1);
+		}
+	}
+
 	// An evaluation's deadline on L, for as long as this lives: the
 	// interrupt callback and the thread's deadline are put back however
 	// the run ends. A run inside another (from a print handler, say)
@@ -637,7 +661,8 @@ namespace
 	// type, text (protected: tostring may run a script's __tostring) and
 	// the window's path for a window. With keep, a table or userdata is
 	// kept in kept, and result.ref names it.
-	void describeTop(lua_State* L, EvalResult& result, bool keep, std::set<int>& kept)
+	void describeTop(lua_State* L, EvalResult& result, bool keep, std::set<int>& kept,
+		size_t& entriesLeft)
 	{
 		result.type = luaL_typename(L, -1);
 		if (lua_isuserdata(L, -1) && luabridge::Stack<WindowBase*>::isInstance(L, -1))
@@ -653,6 +678,13 @@ namespace
 		{
 			result.ref = lua_ref(L, -1);
 			kept.insert(result.ref);
+		}
+		if (lua_istable(L, -1))
+		{
+			result.text = describeTable(L, entriesLeft);
+			result.ok = true;
+			lua_pop(L, 1);
+			return;
 		}
 		lua_pushcfunction(L, describeValue, "describe");
 		lua_insert(L, -2);
@@ -701,12 +733,13 @@ EvalResult ScriptSystem::Evaluate(const std::string& source, const std::string& 
 		return result;
 
 	const DeadlineScope deadline(L, timeoutSeconds);
+	const FieldBudget budget(*this, timeoutSeconds);
 	try
 	{
 		if (lua_pcall(L, 0, 1, 0) != 0)
 			result.error = popError(L);
 		else
-			describeTop(L, result, keep, m_kept);
+			describeTop(L, result, keep, m_kept, m_tableEntriesLeft);
 	}
 	catch (std::exception& e)
 	{
@@ -763,7 +796,9 @@ ScriptSystem::FieldBudget::FieldBudget(ScriptSystem& scripts, double seconds)
 	if (!m_outer)
 	{
 		m_scripts.m_budgeted = true;
-		m_scripts.m_budgetEnd = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+		const double duration = seconds > 0.0 ? std::min(seconds, 86400.0) : 0.0;
+		m_scripts.m_budgetEnd = InspectionClock::now() + std::chrono::duration_cast<InspectionClock::duration>(std::chrono::duration<double>(duration));
+		m_scripts.m_tableEntriesLeft = kTableEntriesPerInspection;
 	}
 }
 
@@ -773,9 +808,11 @@ ScriptSystem::FieldBudget::~FieldBudget()
 		m_scripts.m_budgeted = false;
 }
 
-bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
+bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep, size_t limit, bool* overflow)
 {
 	out.clear();
+	if (overflow)
+		*overflow = false;
 	if (ref == 0 || !m_kept.count(ref) || !m_state || !hostStateOpen())
 		return false;
 	lua_State* L = m_state;
@@ -788,15 +825,26 @@ bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
 		return true;
 	}
 	const int tbl = lua_gettop(L);
+	const FieldBudget budget(*this, 1.0);
 
 	// the keys, raw, into a table of their own; their order in C++
 	lua_newtable(L);
 	const int keys = lua_gettop(L);
 	std::vector<FieldKey> order;
 	int n = 0;
+	bool exhausted = false;
 	lua_pushnil(L);
-	while (lua_next(L, tbl))
+	for (;;)
 	{
+		if (!canReadTableEntry(m_tableEntriesLeft, m_budgetEnd))
+		{
+			exhausted = true;
+			lua_pop(L, 1); // the last key (nil if the scan has not started)
+			break;
+		}
+		if (!lua_next(L, tbl))
+			break;
+		--m_tableEntriesLeft;
 		lua_pop(L, 1); // the value
 		FieldKey k{ 2, 0.0, std::string(), ++n };
 		if (lua_type(L, -1) == LUA_TNUMBER)
@@ -825,22 +873,22 @@ bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
 		lua_rawseti(L, keys, n);
 		order.push_back(std::move(k));
 	}
-	const size_t count = std::min(order.size(), kMaxProperties);
+	const size_t count = std::min(order.size(), std::min(limit, kMaxProperties));
+	if (overflow)
+		*overflow = exhausted || order.size() > count;
 	std::partial_sort(order.begin(), order.begin() + (std::ptrdiff_t)count, order.end());
 
 	// one second for every field together: a metamethod that loops costs
 	// what is left of it, and the fields past it are not described
-	const auto budgetEnd = m_budgeted ? m_budgetEnd : std::chrono::steady_clock::now() + std::chrono::seconds(1);
 	for (size_t i = 0; i < count; ++i)
 	{
 		ValueField field;
 		field.name = order[i].name;
 		lua_rawgeti(L, keys, order[i].index);
 		lua_rawget(L, tbl);
-		const double left = std::chrono::duration<double>(budgetEnd - std::chrono::steady_clock::now()).count();
-		// past the budget a value is still described when no Luau runs for
-		// it: a table is told by its raw entries, so only a userdata's
-		// __tostring can run
+		const double left = std::chrono::duration<double>(m_budgetEnd - InspectionClock::now()).count();
+		// Plain values still get descriptions after the deadline. Table counts
+		// use the remaining entry budget, and only userdata can run __tostring.
 		if (left <= 0.0 && lua_isuserdata(L, -1) && lua_getmetatable(L, -1))
 		{
 			field.value.error = "not described: out of time";
@@ -851,7 +899,7 @@ bool ScriptSystem::fields(int ref, std::vector<ValueField>& out, bool keep)
 		const DeadlineScope deadline(L, std::max(left, 0.0));
 		try
 		{
-			describeTop(L, field.value, keep, m_kept);
+			describeTop(L, field.value, keep, m_kept, m_tableEntriesLeft);
 		}
 		catch (std::exception& e)
 		{
