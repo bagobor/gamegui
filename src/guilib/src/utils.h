@@ -1,6 +1,7 @@
 #pragma once
 
 
+#include <string>
 #include <vector>
 #include "align.h"
 #include "layout.h"

@@ -2,7 +2,11 @@
 
 #include "font.h"
 #include "imageops.h"
+#include "renderer.h"
 #include "texteffects.h"
+
+#include <cassert>
+#include <string>
 
 namespace gui
 {

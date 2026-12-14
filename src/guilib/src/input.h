@@ -3,6 +3,7 @@
 #include "vector.h"
 
 #include <cstddef>
+#include <string>
 
 namespace gui
 {

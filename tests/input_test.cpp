@@ -587,7 +587,7 @@ namespace
 		// it) leaves the box unpressed: the release toggles nothing
 		fx.mouseMove(14.f, 14.f);
 		fx.mouseButton(true);
-		fx.system.queryCaptureInput(0);
+		fx.system.queryCaptureInput(nullptr);
 		fx.mouseButton(false);
 		CHECK(check->isChecked(), "check box: a press that was taken away toggles nothing");
 		fx.mouseMove(14.f, 14.f);

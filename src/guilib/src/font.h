@@ -1,6 +1,7 @@
 #pragma once
 
 #include <unordered_map>
+#include <utility>
 #include "colorRect.h"
 #include "textformatting.h"
 #include "imagesetmanager.h"

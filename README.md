@@ -336,6 +336,26 @@ For Vulkan, install the [Vulkan SDK](https://vulkan.lunarg.com), or on Debian or
 `brew install vulkan-loader vulkan-headers molten-vk`. The shaders ship compiled to SPIR-V; you need
 `glslangValidator` only to change them (`src/guiplatform/vulkan/shaders/compile.sh`).
 
+### In another project
+
+Add gamegui with `FetchContent` or `add_subdirectory`, set the options above as normal variables
+first, and link the `gamegui::` targets:
+
+```cmake
+set(GAMEGUI_BUILD_SAMPLE OFF)
+set(GAMEGUI_BUILD_TESTS OFF)
+FetchContent_Declare(gamegui
+	GIT_REPOSITORY https://github.com/bagobor/gamegui.git
+	GIT_TAG        <commit>)
+FetchContent_MakeAvailable(gamegui)
+target_link_libraries(app PRIVATE gamegui::guilib gamegui::guiplatform_vulkan)
+```
+
+The targets are `gamegui::guilib`, `gamegui::guiplatform` (OpenGL), `gamegui::guiplatform_metal`,
+`gamegui::guiplatform_vulkan`, `gamegui::guiplatform_software` and `gamegui::guidevtools`. gamegui
+configures the libraries it fetches inside its own directory scope, so your project's cache
+(`BUILD_SHARED_LIBS` and the rest) stays as you set it.
+
 ## Using the API
 
 A layout names its windows, sets their properties and binds script to their events:

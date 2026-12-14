@@ -1,5 +1,10 @@
 #pragma once
 
+#include <list>
+#include <map>
+#include <memory>
+#include <string>
+
 namespace xml {
 class node;
 }

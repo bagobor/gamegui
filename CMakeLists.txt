@@ -8,6 +8,12 @@
 # Windows, macOS and Linux; the Metal renderer on Apple platforms; the Vulkan
 # renderer wherever the Vulkan headers and loader are installed; the software
 # renderer everywhere.
+#
+# A project that adds gamegui (FetchContent, add_subdirectory) links the
+# gamegui:: names: gamegui::guilib, gamegui::guiplatform (OpenGL),
+# gamegui::guiplatform_metal, gamegui::guiplatform_vulkan,
+# gamegui::guiplatform_software and gamegui::guidevtools. A misspelt
+# gamegui:: name stops the configure; a plain one would turn into a linker flag.
 cmake_minimum_required(VERSION 3.24)
 
 project(gamegui LANGUAGES C CXX)
@@ -79,13 +85,22 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 # ---------------------------------------------------------------------------
 include(FetchContent)
 
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+# The fetched projects are configured with normal variables, set here in
+# gamegui's directory scope: they reach the projects added below and nothing
+# outside gamegui, so a project that adds gamegui keeps its own cache
+# (BUILD_SHARED_LIBS and the rest). Normal variables override option() and
+# set(... CACHE) only under policies CMP0077 and CMP0126; Luau's
+# cmake_minimum_required predates CMP0077, so both are made the default for
+# the projects fetched here.
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
+set(BUILD_SHARED_LIBS OFF)
 
 # zlib -- declared first so libpng's find_package(ZLIB) resolves to it.
-set(ZLIB_BUILD_TESTING OFF CACHE BOOL "" FORCE)
-set(ZLIB_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-set(ZLIB_BUILD_MINIZIP OFF CACHE BOOL "" FORCE)
-set(ZLIB_INSTALL OFF CACHE BOOL "" FORCE)
+set(ZLIB_BUILD_TESTING OFF)
+set(ZLIB_BUILD_SHARED OFF)
+set(ZLIB_BUILD_MINIZIP OFF)
+set(ZLIB_INSTALL OFF)
 FetchContent_Declare(ZLIB
 	GIT_REPOSITORY https://github.com/madler/zlib.git
 	GIT_TAG        v1.3.2
@@ -93,23 +108,23 @@ FetchContent_Declare(ZLIB
 	OVERRIDE_FIND_PACKAGE)
 
 # libpng
-set(PNG_SHARED OFF CACHE BOOL "" FORCE)
-set(PNG_STATIC ON CACHE BOOL "" FORCE)
-set(PNG_TESTS OFF CACHE BOOL "" FORCE)
-set(PNG_TOOLS OFF CACHE BOOL "" FORCE)
-set(PNG_FRAMEWORK OFF CACHE BOOL "" FORCE)
-set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+set(PNG_SHARED OFF)
+set(PNG_STATIC ON)
+set(PNG_TESTS OFF)
+set(PNG_TOOLS OFF)
+set(PNG_FRAMEWORK OFF)
+set(SKIP_INSTALL_ALL ON)
 FetchContent_Declare(PNG
 	GIT_REPOSITORY https://github.com/pnggroup/libpng.git
 	GIT_TAG        v1.6.59
 	GIT_SHALLOW    TRUE)
 
 # FreeType -- built without optional codecs; it only rasterises TrueType here.
-set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
-set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
-set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
-set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
-set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_ZLIB ON)
+set(FT_DISABLE_BZIP2 ON)
+set(FT_DISABLE_PNG ON)
+set(FT_DISABLE_HARFBUZZ ON)
+set(FT_DISABLE_BROTLI ON)
 FetchContent_Declare(freetype
 	GIT_REPOSITORY https://github.com/freetype/freetype.git
 	GIT_TAG        VER-2-14-3
@@ -134,18 +149,18 @@ set(ZLIB_INCLUDE_DIRS "${zlib_SOURCE_DIR};${zlib_BINARY_DIR}")
 FetchContent_MakeAvailable(PNG freetype glm)
 
 if(GAMEGUI_BUILD_SAMPLE)
-	set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
-	set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-	set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-	set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+	set(GLFW_BUILD_DOCS OFF)
+	set(GLFW_BUILD_TESTS OFF)
+	set(GLFW_BUILD_EXAMPLES OFF)
+	set(GLFW_INSTALL OFF)
 	FetchContent_Declare(glfw
 		GIT_REPOSITORY https://github.com/glfw/glfw.git
 		GIT_TAG        3.4
 		GIT_SHALLOW    TRUE)
 
 	# efsw: file watcher used by the sample to reload scripts
-	set(BUILD_TEST_APP OFF CACHE BOOL "" FORCE)
-	set(EFSW_INSTALL OFF CACHE BOOL "" FORCE)
+	set(BUILD_TEST_APP OFF)
+	set(EFSW_INSTALL OFF)
 	FetchContent_Declare(efsw
 		GIT_REPOSITORY https://github.com/SpartanJ/efsw.git
 		GIT_TAG        1.7.3
@@ -167,8 +182,8 @@ endif()
 # Scripting: Luau VM + compiler, LuaBridge3 (header only)
 # ---------------------------------------------------------------------------
 # Luau is pinned to the release LuaBridge3 is tested against.
-set(LUAU_BUILD_CLI OFF CACHE BOOL "" FORCE)
-set(LUAU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_CLI OFF)
+set(LUAU_BUILD_TESTS OFF)
 FetchContent_Declare(luau
 	GIT_REPOSITORY https://github.com/luau-lang/luau.git
 	GIT_TAG        0.743
@@ -306,9 +321,9 @@ if(NOT WIN32)
 	target_link_libraries(gamegui_skribidi PUBLIC m)
 endif()
 
-add_library(luabridge3 INTERFACE)
-target_include_directories(luabridge3 SYSTEM INTERFACE "${luabridge3_SOURCE_DIR}/Source")
-target_link_libraries(luabridge3 INTERFACE Luau.VM)
+add_library(gamegui_luabridge3 INTERFACE)
+target_include_directories(gamegui_luabridge3 SYSTEM INTERFACE "${luabridge3_SOURCE_DIR}/Source")
+target_link_libraries(gamegui_luabridge3 INTERFACE Luau.VM)
 
 # ---------------------------------------------------------------------------
 # gamegui
@@ -383,6 +398,7 @@ file(GLOB GUILIB_SOURCES CONFIGURE_DEPENDS
 # compile as C++ below C++20, and guilib is C++17.
 set(GUILIB_CLAY_SHIM src/guilib/src/clay_shim.c src/guilib/src/clay_shim.h)
 add_library(guilib STATIC ${GUILIB_SOURCES} ${GUILIB_CLAY_SHIM})
+add_library(gamegui::guilib ALIAS guilib)
 gamegui_warnings(guilib)
 target_include_directories(guilib
 	PUBLIC  src
@@ -396,7 +412,7 @@ set_source_files_properties(src/guilib/src/clay_shim.c PROPERTIES
 set_source_files_properties(src/guilib/xml/xml.cpp PROPERTIES
 	COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
 set_target_properties(guilib PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
-target_link_libraries(guilib PUBLIC luabridge3 Luau.VM Luau.Compiler freetype props::props)
+target_link_libraries(guilib PUBLIC gamegui_luabridge3 Luau.VM Luau.Compiler freetype props::props)
 # png_static: the pictures of colour emoji fonts (sbix, CBDT) are PNGs
 target_link_libraries(guilib PRIVATE gamegui_skribidi gamegui_harfbuzz gamegui_unibreak png_static)
 # textshaper.cpp sets what Skribidi matches a fallback font by
@@ -415,6 +431,7 @@ add_library(guiplatform_common STATIC
 	src/guiplatform/common/image_decode.cpp
 	src/guiplatform/common/image_decode.h
 	src/guiplatform/common/quad_vertices.h)
+add_library(gamegui::guiplatform_common ALIAS guiplatform_common)
 gamegui_warnings(guiplatform_common)
 target_include_directories(guiplatform_common PUBLIC src)
 target_link_libraries(guiplatform_common PUBLIC guilib png_static)
@@ -427,6 +444,7 @@ file(GLOB GUIPLATFORM_SOURCES CONFIGURE_DEPENDS
 	src/guiplatform/renderer_ogl.h
 	src/guiplatform/src/*.cpp src/guiplatform/src/*.h)
 add_library(guiplatform STATIC ${GUIPLATFORM_SOURCES})
+add_library(gamegui::guiplatform ALIAS guiplatform)
 gamegui_warnings(guiplatform)
 target_include_directories(guiplatform
 	PUBLIC  src
@@ -450,6 +468,7 @@ if(GAMEGUI_RENDERER_METAL)
 	add_library(guiplatform_metal STATIC
 		src/guiplatform/renderer_metal.h
 		src/guiplatform/metal/renderer_metal.mm)
+	add_library(gamegui::guiplatform_metal ALIAS guiplatform_metal)
 	gamegui_warnings(guiplatform_metal)
 	target_include_directories(guiplatform_metal PUBLIC src)
 	target_link_libraries(guiplatform_metal PUBLIC guilib guiplatform_common "-framework Metal" "-framework Foundation")
@@ -473,6 +492,7 @@ if(NOT GAMEGUI_RENDERER_VULKAN STREQUAL "OFF")
 			src/guiplatform/renderer_vulkan.h
 			src/guiplatform/vulkan/renderer_vulkan.cpp
 			src/guiplatform/vulkan/gui_shaders_spv.h)
+		add_library(gamegui::guiplatform_vulkan ALIAS guiplatform_vulkan)
 		gamegui_warnings(guiplatform_vulkan)
 		if(NOT MSVC)
 			# Vulkan's own idiom, a structure made from its type alone
@@ -493,6 +513,7 @@ if(GAMEGUI_RENDERER_SOFTWARE)
 	add_library(guiplatform_software STATIC
 		src/guiplatform/renderer_software.h
 		src/guiplatform/software/renderer_software.cpp)
+	add_library(gamegui::guiplatform_software ALIAS guiplatform_software)
 	gamegui_warnings(guiplatform_software)
 	target_include_directories(guiplatform_software PUBLIC src)
 	target_link_libraries(guiplatform_software PUBLIC guilib guiplatform_common)
@@ -511,6 +532,7 @@ if(GAMEGUI_DEVTOOLS AND NOT EMSCRIPTEN)
 	file(GLOB GUIDEVTOOLS_SOURCES CONFIGURE_DEPENDS
 		src/guidevtools/*.cpp src/guidevtools/*.h)
 	add_library(guidevtools STATIC ${GUIDEVTOOLS_SOURCES})
+	add_library(gamegui::guidevtools ALIAS guidevtools)
 	gamegui_warnings(guidevtools)
 	target_include_directories(guidevtools
 		PUBLIC  src
@@ -600,186 +622,5 @@ endif()
 # ---------------------------------------------------------------------------
 if(GAMEGUI_BUILD_TESTS)
 	enable_testing()
-	add_executable(script_test tests/script_test.cpp)
-	gamegui_warnings(script_test)
-	target_include_directories(script_test PRIVATE src/guilib)
-	target_link_libraries(script_test PRIVATE guilib)
-	add_test(NAME script_test COMMAND script_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(clay_shim_test tests/clay_shim_test.cpp)
-	gamegui_warnings(clay_shim_test)
-	target_include_directories(clay_shim_test PRIVATE src/guilib)
-	target_link_libraries(clay_shim_test PRIVATE guilib)
-	add_test(NAME clay_shim_test COMMAND clay_shim_test)
-
-	add_executable(layout_test tests/layout_test.cpp)
-	gamegui_warnings(layout_test)
-	target_include_directories(layout_test PRIVATE src/guilib)
-	target_link_libraries(layout_test PRIVATE guilib)
-	add_test(NAME layout_test COMMAND layout_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(propertylist_test tests/propertylist_test.cpp)
-	gamegui_warnings(propertylist_test)
-	target_include_directories(propertylist_test PRIVATE src/guilib)
-	target_link_libraries(propertylist_test PRIVATE guilib)
-	add_test(NAME propertylist_test COMMAND propertylist_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(controls_test tests/controls_test.cpp)
-	gamegui_warnings(controls_test)
-	target_include_directories(controls_test PRIVATE src/guilib)
-	target_link_libraries(controls_test PRIVATE guilib)
-	add_test(NAME controls_test COMMAND controls_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(input_test tests/input_test.cpp)
-	target_include_directories(input_test PRIVATE src/guilib)
-	target_link_libraries(input_test PRIVATE guilib)
-	add_test(NAME input_test COMMAND input_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(system_test tests/system_test.cpp)
-	gamegui_warnings(system_test)
-	target_include_directories(system_test PRIVATE src/guilib)
-	target_link_libraries(system_test PRIVATE guilib)
-	add_test(NAME system_test COMMAND system_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(transition_test tests/transition_test.cpp)
-	gamegui_warnings(transition_test)
-	target_include_directories(transition_test PRIVATE src/guilib)
-	target_link_libraries(transition_test PRIVATE guilib)
-	add_test(NAME transition_test COMMAND transition_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(style_test tests/style_test.cpp)
-	gamegui_warnings(style_test)
-	target_include_directories(style_test PRIVATE src/guilib)
-	target_link_libraries(style_test PRIVATE guilib)
-	add_test(NAME style_test COMMAND style_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(animator_test tests/animator_test.cpp)
-	target_include_directories(animator_test PRIVATE src/guilib)
-	target_link_libraries(animator_test PRIVATE guilib)
-	add_test(NAME animator_test COMMAND animator_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(render_props_test tests/render_props_test.cpp)
-	target_include_directories(render_props_test PRIVATE src/guilib)
-	target_link_libraries(render_props_test PRIVATE guilib)
-	add_test(NAME render_props_test COMMAND render_props_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	# timings, run by hand: tests/style_bench.cpp says how
-	add_executable(style_bench tests/style_bench.cpp)
-	target_include_directories(style_bench PRIVATE src/guilib)
-	target_link_libraries(style_bench PRIVATE guilib)
-
-	add_executable(property_table_test tests/property_table_test.cpp)
-	gamegui_warnings(property_table_test)
-	target_include_directories(property_table_test PRIVATE src/guilib)
-	target_link_libraries(property_table_test PRIVATE guilib)
-	add_test(NAME property_table_test COMMAND property_table_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(states_test tests/states_test.cpp)
-	gamegui_warnings(states_test)
-	target_include_directories(states_test PRIVATE src/guilib)
-	target_link_libraries(states_test PRIVATE guilib)
-	add_test(NAME states_test COMMAND states_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(draw_cache_test tests/draw_cache_test.cpp)
-	gamegui_warnings(draw_cache_test)
-	target_include_directories(draw_cache_test PRIVATE src/guilib)
-	target_link_libraries(draw_cache_test PRIVATE guilib)
-	add_test(NAME draw_cache_test COMMAND draw_cache_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	add_executable(automation_test tests/automation_test.cpp)
-	gamegui_warnings(automation_test)
-	target_include_directories(automation_test PRIVATE src/guilib)
-	target_link_libraries(automation_test PRIVATE guilib)
-	add_test(NAME automation_test COMMAND automation_test
-		${CMAKE_CURRENT_SOURCE_DIR}/bin/data ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
-
-	add_executable(selector_test tests/selector_test.cpp)
-	gamegui_warnings(selector_test)
-	target_include_directories(selector_test PRIVATE src/guilib)
-	target_link_libraries(selector_test PRIVATE guilib)
-	add_test(NAME selector_test COMMAND selector_test
-		${CMAKE_CURRENT_SOURCE_DIR}/bin/data ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
-
-	add_executable(virtuallist_test tests/virtuallist_test.cpp)
-	gamegui_warnings(virtuallist_test)
-	target_include_directories(virtuallist_test PRIVATE src/guilib)
-	target_link_libraries(virtuallist_test PRIVATE guilib)
-	add_test(NAME virtuallist_test COMMAND virtuallist_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-	# not a test: prints what long lists cost (see the file)
-	add_executable(list_memory_bench tests/list_memory_bench.cpp)
-	gamegui_warnings(list_memory_bench)
-	target_include_directories(list_memory_bench PRIVATE src/guilib)
-	target_link_libraries(list_memory_bench PRIVATE guilib)
-
-	find_package(Threads REQUIRED)
-	add_executable(resource_manager_test tests/resource_manager_test.cpp)
-	gamegui_warnings(resource_manager_test)
-	target_include_directories(resource_manager_test PRIVATE src/guilib)
-	target_link_libraries(resource_manager_test PRIVATE Threads::Threads)
-	add_test(NAME resource_manager_test COMMAND resource_manager_test)
-
-	if(TARGET guidevtools)
-		# real sockets on 127.0.0.1, port 0
-		add_executable(devtools_transport_test tests/devtools_transport_test.cpp)
-		gamegui_warnings(devtools_transport_test)
-		target_include_directories(devtools_transport_test PRIVATE src/guilib)
-		target_link_libraries(devtools_transport_test PRIVATE guidevtools Threads::Threads)
-		if(WIN32)
-			target_link_libraries(devtools_transport_test PRIVATE ws2_32)
-		endif()
-		add_test(NAME devtools_transport_test COMMAND devtools_transport_test)
-
-		# the protocol through the in-process loopback (one test over sockets)
-		add_executable(devtools_protocol_test tests/devtools_protocol_test.cpp)
-		gamegui_warnings(devtools_protocol_test)
-		target_include_directories(devtools_protocol_test PRIVATE src/guilib)
-		# libpng reads the screenshots back: png.h from png_static, whose
-		# code comes in through guidevtools (linked once, so ld names no
-		# duplicate library)
-		target_include_directories(devtools_protocol_test SYSTEM PRIVATE
-			$<TARGET_PROPERTY:png_static,INTERFACE_INCLUDE_DIRECTORIES>)
-		target_link_libraries(devtools_protocol_test PRIVATE guidevtools nlohmann_json::nlohmann_json Threads::Threads)
-		if(WIN32)
-			target_link_libraries(devtools_protocol_test PRIVATE ws2_32)
-		endif()
-		add_test(NAME devtools_protocol_test COMMAND devtools_protocol_test
-			${CMAKE_CURRENT_SOURCE_DIR}/bin/data ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
-
-		# the GameGUI domain through the loopback
-		add_executable(devtools_gamegui_test tests/devtools_gamegui_test.cpp)
-		gamegui_warnings(devtools_gamegui_test)
-		target_include_directories(devtools_gamegui_test PRIVATE src/guilib)
-		# libpng reads the screenshots back, as in devtools_protocol_test
-		target_include_directories(devtools_gamegui_test SYSTEM PRIVATE
-			$<TARGET_PROPERTY:png_static,INTERFACE_INCLUDE_DIRECTORIES>)
-		target_link_libraries(devtools_gamegui_test PRIVATE guidevtools nlohmann_json::nlohmann_json)
-		add_test(NAME devtools_gamegui_test COMMAND devtools_gamegui_test
-			${CMAKE_CURRENT_SOURCE_DIR}/bin/data ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
-	endif()
-
-	if(GAMEGUI_RENDERER_SOFTWARE)
-		add_executable(software_renderer_test tests/software_renderer_test.cpp)
-		gamegui_warnings(software_renderer_test)
-		target_link_libraries(software_renderer_test PRIVATE guiplatform_software)
-		add_test(NAME software_renderer_test COMMAND software_renderer_test)
-
-		add_executable(frame_damage_test tests/frame_damage_test.cpp)
-		gamegui_warnings(frame_damage_test)
-		target_include_directories(frame_damage_test PRIVATE src/guilib src)
-		target_link_libraries(frame_damage_test PRIVATE guiplatform_software)
-		add_test(NAME frame_damage_test COMMAND frame_damage_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-		add_executable(emoji_test tests/emoji_test.cpp)
-		gamegui_warnings(emoji_test)
-		target_include_directories(emoji_test PRIVATE src/guilib src)
-		target_link_libraries(emoji_test PRIVATE guiplatform_software)
-		add_test(NAME emoji_test COMMAND emoji_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-
-		add_executable(international_test tests/international_test.cpp)
-		gamegui_warnings(international_test)
-		target_include_directories(international_test PRIVATE src/guilib src)
-		target_link_libraries(international_test PRIVATE guiplatform_software)
-		add_test(NAME international_test COMMAND international_test ${CMAKE_CURRENT_SOURCE_DIR}/bin/data)
-	endif()
+	add_subdirectory(tests)
 endif()
