@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 
 namespace gui::devtools
 {
@@ -29,7 +30,7 @@ namespace gui::devtools
 			{
 				const int x0 = static_cast<int>(static_cast<long long>(x) * width / outWidth);
 				const int x1 = std::max(x0 + 1, static_cast<int>(static_cast<long long>(x + 1) * width / outWidth));
-				unsigned sum[4] = { 0, 0, 0, 0 };
+				std::uint64_t sum[4] = { 0, 0, 0, 0 };
 				for (int sy = y0; sy < y1; ++sy)
 					for (int sx = x0; sx < x1; ++sx)
 					{
@@ -37,7 +38,7 @@ namespace gui::devtools
 						for (int c = 0; c < 4; ++c)
 							sum[c] += p[c];
 					}
-				const unsigned n = static_cast<unsigned>((y1 - y0) * (x1 - x0));
+				const auto n = static_cast<std::uint64_t>(y1 - y0) * static_cast<std::uint64_t>(x1 - x0);
 				unsigned char* q = &out[(static_cast<size_t>(y) * static_cast<size_t>(outWidth) + static_cast<size_t>(x)) * 4u];
 				for (int c = 0; c < 4; ++c)
 					q[c] = static_cast<unsigned char>((sum[c] + n / 2) / n);

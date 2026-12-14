@@ -113,12 +113,16 @@ namespace gui::devtools
 		/// the id of the next exceptionDetails it is sent: each connection
 		/// counts its own, from 1
 		int nextException = 1;
-		/// the values it holds (Runtime.evaluate with an objectGroup, and
-		/// what getProperties handed out from them): each kept ref's group;
-		/// released with the group, alone, or when it closes. At most
-		/// kMaxObjects: past them a value goes out with no objectId.
+		/// The values it holds, keyed by a session ID that is never reused.
+		/// The group and registry ref let the session release a value.
+		struct HeldObject
+		{
+			int ref;
+			std::string group;
+		};
 		static constexpr size_t kMaxObjects = 10000;
-		std::map<int, std::string> objectGroupOf;
+		std::map<uint64_t, HeldObject> objects;
+		uint64_t nextObjectId = 1;
 		/// the ScriptSystem::generation the refs above belong to: after a
 		/// reset they name nothing of this connection's
 		unsigned objectGeneration = 0;
@@ -133,9 +137,10 @@ namespace gui::devtools
 		/// frames it could have had since the last it got (everyNthFrame)
 		int framesSkipped = 0;
 		uint64_t countedVersion = 0;
-		/// a frame was asked for, is being encoded, or went and is not
-		/// acknowledged yet: no next one until then
-		bool frameInFlight = false;
+		/// a frame was asked for and the host has not answered
+		bool capturePending = false;
+		/// the client has not acknowledged the last frame sent
+		bool awaitingFrameAck = false;
 		/// it got a frame, and the System::frameVersion of the last
 		bool frameSent = false;
 		uint64_t sentVersion = 0;
@@ -153,6 +158,9 @@ namespace gui::devtools
 		/// the frame being encoded off the main thread, and its metadata;
 		/// a session that goes waits for it
 		std::future<std::string> encoding;
+		uint64_t encodingVersion = 0;
+		/// stop lets the old encode finish but drops its result
+		bool discardEncoding = false;
 		json encodingMetadata;
 
 		// Input (domain_input.cpp, and GameGUI.touch in domain_gamegui.cpp)

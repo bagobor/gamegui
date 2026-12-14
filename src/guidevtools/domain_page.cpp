@@ -210,20 +210,21 @@ namespace
 			s.frameSent = false;
 			s.framesSkipped = 0;
 			s.captureFailed = false;
-			// a frame never acknowledged, or a capture still out, holds
-			// nothing up now: a capture answered later is not used
-			if (!s.encoding.valid())
-			{
-				s.frameInFlight = false;
-				++s.screencastAsk;
-			}
 		}
 		return json::object();
 	}
 
+	void stopStream(Session& s)
+	{
+		s.screencast = false;
+		s.capturePending = false;
+		s.awaitingFrameAck = false;
+		s.discardEncoding = s.encoding.valid();
+	}
+
 	json stopScreencast(Command& cmd)
 	{
-		cmd.session.screencast = false;
+		stopStream(cmd.session);
 		return json::object();
 	}
 
@@ -232,8 +233,8 @@ namespace
 	json screencastFrameAck(Command& cmd)
 	{
 		Session& s = cmd.session;
-		if (cmd.integer("sessionId", 0, 0x7fffffff) == s.screencastFrameId && !s.encoding.valid())
-			s.frameInFlight = false;
+		if (cmd.integer("sessionId", 0, 0x7fffffff) == s.screencastFrameId)
+			s.awaitingFrameAck = false;
 		return json::object();
 	}
 
@@ -247,7 +248,6 @@ namespace
 	// changed.
 	void captureFailed(Core& core, Session& s)
 	{
-		s.frameInFlight = false;
 		s.captureFailed = true;
 		s.failedVersion = core.system().frameVersion();
 	}
@@ -282,8 +282,9 @@ namespace
 				return nullptr;
 			m_answered = true;
 			Session* s = m_core.findSession(m_conn);
-			if (!s || !s->frameInFlight || s->encoding.valid() || s->screencastAsk != m_ask)
+			if (!s || !s->capturePending || s->screencastAsk != m_ask)
 				return nullptr;
+			s->capturePending = false;
 			return s;
 		}
 
@@ -300,7 +301,7 @@ namespace
 	// Asks the host for the session's next frame; false if it cannot.
 	bool askForFrame(Core& core, Session& s)
 	{
-		s.frameInFlight = true;
+		s.capturePending = true;
 		s.framesSkipped = 0;
 		const auto pending = std::make_shared<PendingFrame>(core, s.conn, ++s.screencastAsk);
 		return core.automation().captureFrame(
@@ -309,11 +310,6 @@ namespace
 				if (!session)
 					return;
 				Core& at = pending->core();
-				if (!session->screencast)
-				{
-					session->frameInFlight = false;
-					return;
-				}
 				if (!ok || width <= 0 || height <= 0 ||
 					rgba.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4u)
 				{
@@ -338,8 +334,7 @@ namespace
 					captureFailed(at, *session);
 					return;
 				}
-				session->sentVersion = at.system().frameVersion();
-				session->frameSent = true;
+				session->encodingVersion = at.system().frameVersion();
 				session->encodingMetadata = { { "offsetTop", 0 }, { "pageScaleFactor", 1 }, { "deviceWidth", size.width },
 					{ "deviceHeight", size.height }, { "scrollOffsetX", 0 }, { "scrollOffsetY", 0 }, { "timestamp", secondsSinceEpoch() } };
 			},
@@ -351,28 +346,36 @@ void screencastUpdate(Core& core)
 {
 	const uint64_t version = core.system().frameVersion();
 	core.forEachSession([&core, version](Session& s) {
-		if (s.encoding.valid() && s.encoding.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		if (s.encoding.valid())
 		{
-			std::string data;
-			try
+			if (s.encoding.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+				return;
+			if (s.discardEncoding)
 			{
-				data = s.encoding.get();
+				s.encoding = std::future<std::string>();
+				s.discardEncoding = false;
 			}
-			catch (...)
+			else
 			{
-				captureFailed(core, s);
+				std::string data;
+				try
+				{
+					data = s.encoding.get();
+				}
+				catch (...)
+				{
+					captureFailed(core, s);
+					return;
+				}
+				s.frameSent = true;
+				s.sentVersion = s.encodingVersion;
+				s.awaitingFrameAck = true;
+				core.event(s, "Page.screencastFrame",
+					{ { "data", data }, { "metadata", s.encodingMetadata }, { "sessionId", ++s.screencastFrameId } });
 				return;
 			}
-			if (!s.screencast)
-			{
-				s.frameInFlight = false;
-				return;
-			}
-			core.event(s, "Page.screencastFrame",
-				{ { "data", data }, { "metadata", s.encodingMetadata }, { "sessionId", ++s.screencastFrameId } });
-			return;
 		}
-		if (!s.screencast || s.frameInFlight)
+		if (!s.screencast || s.capturePending || s.awaitingFrameAck)
 			return;
 		if (s.captureFailed)
 		{
@@ -405,10 +408,7 @@ void screencastUpdate(Core& core)
 		{
 		}
 		if (!asked)
-		{
-			s.frameInFlight = false;
-			s.screencast = false;
-		}
+			stopStream(s);
 	});
 }
 

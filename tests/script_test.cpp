@@ -278,6 +278,11 @@ namespace
 			check(f[0].value.text == "10" && f[1].value.text == "20" && f[2].value.text == "1" && f[3].value.text == "2" && f[0].value.type == "number" && f[0].value.ref == 0,
 				"each field described as Evaluate describes");
 		}
+		bool overflow = false;
+		check(scripts.fields(t.ref, f, false, 2, &overflow) && overflow && f.size() == 2 && f.back().name == "2",
+			"a limited listing reports overflow and preserves key order");
+		check(scripts.fields(t.ref, f, false, 4, &overflow) && !overflow && f.size() == 4,
+			"a complete listing does not report overflow");
 		scripts.releaseValue(t.ref);
 		check(!scripts.fields(t.ref, f, false) && scripts.keptValues() == before, "a released value is gone");
 		scripts.releaseValue(t.ref);
@@ -297,6 +302,7 @@ namespace
 		scripts.releaseValue(self.ref);
 
 		const gui::EvalResult big = scripts.Evaluate("local t = {} for i = 1, 100000 do t[i] = i end return t", "big", 5.0, true);
+		check(big.text == "table (500+ entries)", "a large table description has a capped entry count");
 		check(scripts.fields(big.ref, f, false) && f.size() == gui::ScriptSystem::kMaxProperties && f.back().name == "500",
 			"a big table gives the first kMaxProperties fields");
 		scripts.releaseValue(big.ref);
@@ -1134,6 +1140,39 @@ static int checkHostStateClosedFirst(const gui::filesystem_ptr& fs, lua_State* o
 	}
 
 	return failures;
+}
+
+// Destruction releases the script system's references in a host-owned VM.
+static int checkHostValueCleanup(const gui::filesystem_ptr& fs)
+{
+	lua_State* L = luaL_newstate();
+	luaL_openlibs(L);
+	lua_newtable(L);
+	const int hostRef = lua_ref(L, -1);
+	lua_pop(L, 1);
+
+	int parentRef = 0;
+	int childRef = 0;
+	{
+		gui::ScriptSystem scripts(fs, L);
+		const auto parent = scripts.Evaluate("{child = {1}}", "host_value_cleanup", 5.0, true);
+		parentRef = parent.ref;
+		std::vector<gui::ValueField> fields;
+		if (scripts.fields(parentRef, fields, true) && fields.size() == 1)
+			childRef = fields[0].value.ref;
+	}
+
+	auto isTable = [L](int ref) {
+		lua_getref(L, ref);
+		const bool table = lua_istable(L, -1);
+		lua_pop(L, 1);
+		return table;
+	};
+	const bool ok = parentRef && childRef && !isTable(parentRef) && !isTable(childRef) && isTable(hostRef);
+	lua_close(L);
+	if (!ok)
+		printf("FAIL: destruction releases only the script system's references in a host VM\n");
+	return ok ? 0 : 1;
 }
 
 // A state of the host's that the host made safe itself (luaL_sandbox). The
@@ -2109,6 +2148,7 @@ int main(int argc, char** argv)
 	}
 
 	failures += checkHostState(fs);
+	failures += checkHostValueCleanup(fs);
 	failures += checkEvaluateNoState(fs);
 
 	int checksRan = 0;

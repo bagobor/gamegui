@@ -39,7 +39,7 @@ namespace gui
 		/// Luau's name for the value's type: nil, boolean, number, string,
 		/// table, function, userdata, and so on
 		std::string type;
-		/// tostring of the value, but "table (N entries)" for a table and
+		/// tostring of the value, but a capped entry count for a table and
 		/// "<Type> <path>" for a window (the path as System::find takes it)
 		std::string text;
 		std::string error;
@@ -121,12 +121,13 @@ namespace gui
 		/// The most fields fields() lists.
 		static constexpr size_t kMaxProperties = 500;
 		/// The fields of the table ref names: number keys first, from the
-		/// lowest, then string keys sorted, then the others by tostring; at
-		/// most kMaxProperties. Read raw: no __index or __pairs runs. Each
-		/// value is described as Evaluate describes one, under a deadline
-		/// of its own (1 s), and with keep its table or userdata is kept as
-		/// well. A kept userdata lists no fields. False for a ref not kept.
-		bool fields(int ref, std::vector<ValueField>& out, bool keep);
+		/// lowest, then string keys sorted, then the others by their text.
+		/// Read raw: no __index or __pairs runs. A deadline and a limit on
+		/// key visits bound the scan and the value descriptions. Lists at
+		/// most limit fields and sets overflow if any fields were omitted.
+		/// With keep, each table or userdata gets a reference. Returns false
+		/// for a ref that is not kept.
+		bool fields(int ref, std::vector<ValueField>& out, bool keep, size_t limit = kMaxProperties, bool* overflow = nullptr);
 		/// Lets the value go. A ref not kept, and 0, change nothing.
 		void releaseValue(int ref);
 		/// How many values are kept.
@@ -136,9 +137,8 @@ namespace gui
 		/// none, after one.
 		unsigned generation() const { return m_generation; }
 
-		/// While one lives, every fields() call shares its budget of
-		/// seconds, in place of a second each: one request that lists
-		/// many tables stays short.
+		/// The fields() calls in a request share the deadline and the
+		/// number of key visits allowed for collecting and describing values.
 		class FieldBudget
 		{
 		public:
@@ -181,9 +181,10 @@ namespace gui
 		// the refs Evaluate and fields kept, not released yet
 		std::set<int> m_kept;
 		unsigned m_generation = 0;
-		/// the end of the FieldBudget that lives, if one does
+		void forgetKeptValues();
 		bool m_budgeted = false;
 		std::chrono::steady_clock::time_point m_budgetEnd;
+		size_t m_tableEntriesLeft = 0;
 		// the global print, in a state of our own: what calls m_print
 		static int print(lua_State* L);
 		void installPrint();

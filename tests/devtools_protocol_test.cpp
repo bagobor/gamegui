@@ -21,6 +21,7 @@
 #include "guilib/src/tooltip.h"
 #include "guidevtools/devtools.h"
 #include "guidevtools/core.h"
+#include "guidevtools/image_scale.h"
 #include "guidevtools/json_text.h"
 #include "guidevtools/session.h"
 #include "guidevtools/socket_shim.h"
@@ -2587,6 +2588,46 @@ namespace
 		CHECK(scripts.keptValues() == keptBefore, "objects: the connection closed, nothing stays kept");
 	}
 
+	void test_console_object_limits()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		const int c = f.devtools.openLoopback();
+		auto eval = [&](const char* source) {
+			return f.call(c, "Runtime.evaluate", { { "expression", source }, { "objectGroup", "console" } });
+		};
+		auto expand = [&](const std::string& id) {
+			return f.call(c, "Runtime.getProperties", { { "objectId", id } });
+		};
+		auto release = [&](const std::string& id) {
+			return f.call(c, "Runtime.releaseObject", { { "objectId", id } });
+		};
+
+		const auto first = textAt(eval("{first = 1}"), "/result/result/objectId");
+		CHECK(isEmptyResult(release(first)), "objects: release the first table");
+		const auto second = textAt(eval("{second = 2}"), "/result/result/objectId");
+		CHECK(!first.empty() && !second.empty() && first != second && isError(expand(first), -32000),
+			"objects: a released id stays gone after evaluating a new table");
+		CHECK(isEmptyResult(release(first)) && at(expand(second), "/result/result/0/name") == "second",
+			"objects: releasing the old id again leaves the new table alone");
+
+		const auto preview = eval("previewCalls = 0; local p = newproxy(true); "
+								  "getmetatable(p).__tostring = function() previewCalls += 1; return 'value' end; "
+								  "return {p, p, p, p, p, p, p}");
+		CHECK(at(preview, "/result/result/preview/properties").size() == 5 && at(preview, "/result/result/preview/overflow") == true && at(eval("previewCalls"), "/result/result/value") == 5,
+			"objects: only the five visible preview values are described");
+
+		const auto cyclic = textAt(eval("local t = {} for i = 1, 8000 do t[i] = t end return t"), "/result/result/objectId");
+		if (!CHECK(!cyclic.empty(), "objects: the cyclic table is expandable"))
+			return;
+		const auto started = std::chrono::steady_clock::now();
+		const auto fields = at(expand(cyclic), "/result/result");
+		const auto took = std::chrono::steady_clock::now() - started;
+		CHECK(fields.is_array() && fields.size() == 500 && at(fields[0], "/name") == "1" && took < std::chrono::seconds(4),
+			"objects: the first 500 fields of a large cyclic table expand within a bounded time");
+	}
+
 	// Log.entryAdded's level for each gui::log level, from the host and
 	// from a script.
 	void test_log_entry_added_levels()
@@ -3011,6 +3052,18 @@ namespace
 		return true;
 	}
 
+	void test_screencast_large_downscale()
+	{
+		constexpr int width = 4096;
+		constexpr int height = 4113;
+		const std::vector<unsigned char> white(static_cast<size_t>(width) * height * 4, 255);
+		int w = 0;
+		int h = 0;
+		const auto scaled = gui::devtools::downscaleRgba(white.data(), width, height, 1, 1, w, h);
+		CHECK(w == 1 && h == 1 && scaled == std::vector<unsigned char>(4, 255),
+			"screencast: downscaling a large white image keeps all four channels at 255");
+	}
+
 	// Page.startScreencast: a frame goes out once the GUI changed and the
 	// last one was acknowledged, as a PNG no larger than asked, encoded off
 	// the main thread.
@@ -3092,6 +3145,62 @@ namespace
 			changeFrame(f);
 			f.devtools.update();
 			CHECK(named(f.take(c), "Page.screencastFrame").empty() && frames.size() == 3, "screencast: stopped, nothing more");
+		}
+		{
+			Fixture f;
+			if (!f.load("automation/tree.xml"))
+				return;
+			std::vector<gui::Automation::FramePixels> frames;
+			f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
+			const int c = f.devtools.openLoopback();
+			f.call(c, "Page.startScreencast", { { "maxWidth", 4 } });
+			if (!CHECK(frames.size() == 1, "screencast: a capture before restarting"))
+				return;
+			frames[0](true, pixels, 4, 4);
+			f.devtools.sendLoopback(c, R"({"id":801,"method":"Page.stopScreencast"})");
+			f.devtools.sendLoopback(c, R"({"id":802,"method":"Page.startScreencast","params":{"maxWidth":2}})");
+			bool oldFrameSent = false;
+			for (int i = 0; i < 400 && frames.size() == 1; ++i)
+			{
+				f.devtools.update();
+				oldFrameSent |= !named(f.take(c), "Page.screencastFrame").empty();
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			}
+			if (CHECK(!oldFrameSent && frames.size() == 2, "screencast: restart discards the old encode and asks for a fresh frame"))
+			{
+				const std::vector<unsigned char> white(4 * 4 * 4, 255);
+				frames[1](true, white, 4, 4);
+				const json frame = waitFor(f, c, "Page.screencastFrame");
+				std::vector<unsigned char> decoded;
+				int w = 0;
+				int h = 0;
+				CHECK(decodePng(base64Decode(textAt(frame, "/params/data")), decoded, w, h) && w == 2 && h == 2 && decoded == std::vector<unsigned char>(2 * 2 * 4, 255),
+					"screencast: the first frame after restart uses the new pixels and dimensions");
+			}
+		}
+		{
+			Fixture f;
+			if (!f.load("automation/tree.xml"))
+				return;
+			std::vector<gui::Automation::FramePixels> frames;
+			f.devtools.setFrameCapture([&frames](gui::Automation::FramePixels done) { frames.push_back(std::move(done)); });
+			const int c = f.devtools.openLoopback();
+			f.call(c, "Page.startScreencast");
+			if (!CHECK(frames.size() == 1, "screencast: a capture before checking duplicate ACKs"))
+				return;
+			frames[0](true, pixels, 4, 4);
+			const json first = waitFor(f, c, "Page.screencastFrame");
+			if (!CHECK(at(first, "/params/sessionId") == 1, "screencast: the first frame can be acknowledged"))
+				return;
+			changeFrame(f);
+			f.call(c, "Page.screencastFrameAck", { { "sessionId", 1 } });
+			f.call(c, "Page.screencastFrameAck", { { "sessionId", 1 } });
+			if (CHECK(frames.size() == 2, "screencast: a duplicate ACK leaves the next capture pending"))
+			{
+				frames[1](true, pixels, 4, 4);
+				const json second = waitFor(f, c, "Page.screencastFrame");
+				CHECK(at(second, "/params/sessionId") == 2, "screencast: the pending capture supplies the second frame");
+			}
 		}
 		{
 			// Review Focus 3: closed while a frame is being encoded, and a
@@ -3618,7 +3727,9 @@ int main(int argc, char** argv)
 	test_css_force_pseudo_state();
 	test_console_remote_objects();
 	test_console_objects_review();
+	test_console_object_limits();
 	test_screencast();
+	test_screencast_large_downscale();
 	test_console_replays_earlier_lines();
 	test_input_mouse_click();
 	test_input_key_and_text();
