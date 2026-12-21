@@ -65,7 +65,7 @@ bool Button::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState s
 			setState(Pushed);
 			invalidate();
 		}
-		else if (m_buttonState == Pushed)
+		else if (m_buttonState == Pushed && m_system.getCaptureWindow() == this)
 		{
 			m_system.queryCaptureInput(nullptr);
 			// released off the button, it is not left looking hovered
@@ -97,12 +97,15 @@ bool Button::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 	case EventArgs::K_EXECUTE:
 		if(state == EventArgs::Down)
 		{
-			//m_system.queryCaptureInput(this);
-			setState(Pushed);
+			if (hasInputFocus())
+			{
+				m_activationKey = key;
+				setState(Pushed);
+			}
 		}
-		else
+		else if (m_activationKey == key)
 		{
-			//m_system.queryCaptureInput(0);
+			m_activationKey = {};
 			setState(Normal);
 			MouseEventArgs m;
 			m.name = "On_Clicked";
@@ -116,6 +119,16 @@ bool Button::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 		break;
 	}
 	return false;
+}
+
+bool Button::onFocusLost(WindowBase* newFocus)
+{
+	if (m_activationKey != EventArgs::Keys{})
+	{
+		m_activationKey = {};
+		setState(Normal);
+	}
+	return Label::onFocusLost(newFocus);
 }
 
 bool Button::onCaptureLost(void)

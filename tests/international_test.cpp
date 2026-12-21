@@ -148,6 +148,31 @@ namespace
 		CHECK(asked.size() == 2 && asked[1] == 0x0E01, "asked again for another");
 	}
 
+	void test_character_box_cache()
+	{
+		gui::TextShaper shaper;
+		shaper.setFallback([](uint32_t cp, float& advance) {
+			advance = 1.f;
+			return cp;
+		});
+		const std::wstring first(1024, L'a');
+		const auto shaped = shaper.shape(first.data(), first.size(), 0.f);
+		CHECK(shaped->charBoxes.empty(), "plain text layout keeps character boxes lazy");
+		const size_t before = shaper.memoryUsage();
+		const auto edited = shaper.shapeForEditing(first.data(), first.size());
+		CHECK(shaped == edited && edited->charBoxes.size() == first.size(), "editing adds boxes to the cached line");
+		CHECK(shaper.memoryUsage() == before + edited->charBoxes.capacity() * sizeof(gui::CharBox),
+			"the cache charges the allocated boxes to the existing entry");
+
+		// The glyphs fit on their own. The character boxes put these lines over 8 MiB.
+		for (int i = 0; i < 160; ++i)
+		{
+			const std::wstring line = std::to_wstring(i) + std::wstring(1020, L'x');
+			shaper.shapeForEditing(line.data(), line.size());
+		}
+		CHECK(shaper.shape(first.data(), first.size(), 0.f) != shaped, "the cache evicts old entries as character boxes fill it");
+	}
+
 	// Labels drawn by the software device: the fallback's glyphs reach the
 	// screen in the text's colour, and effects follow them.
 	void test_drawn(const std::string& root)
@@ -225,6 +250,7 @@ int main(int argc, char** argv)
 	test_joined_emoji(root);
 	test_fallback_order(root);
 	test_lazy_fallback(root);
+	test_character_box_cache();
 	test_drawn(root);
 
 	printf("%d failure(s)\n", g_failures);

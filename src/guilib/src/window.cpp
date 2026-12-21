@@ -95,15 +95,7 @@ void WindowBase::setEnabled(bool enable)
 	syncDisabledBits(m_parent && !m_parent->isEnabled());
 	invalidate();
 	if (!enable)
-	{
-		// what the window, or one inside it, was in the middle of ends here
-		WindowBase* focus = m_system.getWindowWithFocus();
-		if (focus && (focus == this || focus->isChildrenOf(this)))
-			m_system.queryInputFocus(nullptr);
-		WindowBase* capture = m_system.getCaptureWindow();
-		if (capture && (capture == this || capture->isChildrenOf(this)))
-			m_system.queryCaptureInput(nullptr);
-	}
+		m_system.releaseInputFor(*this);
 	// a disabled window takes no hover: the one under the cursor leaves it,
 	// or gets it back. The system looks the window up again: a handler
 	// above may have destroyed the one that was there.
@@ -508,7 +500,10 @@ void WindowBase::setVisible(bool visible)
 		invalidate();
 		// a hidden window keeps no quads
 		if (!visible)
+		{
 			releaseDrawCaches();
+			m_system.releaseInputFor(*this);
+		}
 	}
 }
 

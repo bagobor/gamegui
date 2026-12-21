@@ -73,6 +73,85 @@ namespace
 		size_t indexAt(float x) { return getTextIndexAtPoint(m_area.getPosition() + gui::point(x + m_editOffset, 1.f)); }
 	};
 
+	void test_focus_target_hidden_by_handler()
+	{
+		struct HideNext : gui::WindowBase
+		{
+			using WindowBase::WindowBase;
+			bool onFocusLost(gui::WindowBase* next) override
+			{
+				if (next)
+					next->setVisible(false);
+				return true;
+			}
+		};
+		Fixture fx;
+		auto old = std::make_shared<HideNext>(fx.system, "Old");
+		auto next = std::make_shared<gui::WindowBase>(fx.system, "Next");
+		fx.system.getRootWindow().add(old);
+		fx.system.getRootWindow().add(next);
+		fx.system.queryInputFocus(old.get());
+		CHECK(!fx.system.queryInputFocus(next.get()) && !fx.system.getWindowWithFocus() && !next->getVisible(),
+			"focus: losing focus can hide the requested target");
+	}
+
+	void test_capture_transfer()
+	{
+		struct Redirect : gui::WindowBase
+		{
+			using WindowBase::WindowBase;
+			gui::WindowBase* next = nullptr;
+			bool onCaptureLost() override
+			{
+				setVisible(false);
+				m_system.queryCaptureInput(next);
+				return true;
+			}
+		};
+		Fixture fx;
+		auto old = std::make_shared<Redirect>(fx.system, "Old");
+		auto requested = std::make_shared<gui::WindowBase>(fx.system, "Requested");
+		auto redirect = std::make_shared<gui::WindowBase>(fx.system, "Redirect");
+		old->next = redirect.get();
+		fx.system.queryCaptureInput(old.get());
+		fx.system.queryCaptureInput(requested.get());
+		CHECK(fx.system.getCaptureWindow() == redirect.get(), "capture: the losing handler can redirect capture");
+		fx.system.queryCaptureInput(old.get());
+		CHECK(fx.system.getCaptureWindow() == redirect.get(), "capture: a hidden control cannot reclaim capture");
+		fx.system.queryCaptureInput(nullptr);
+	}
+
+	void test_key_binder_cancellation()
+	{
+		Fixture fx;
+		auto parent = std::make_shared<gui::WindowBase>(fx.system, "Parent");
+		auto binder = std::make_shared<gui::KeyBinder>(fx.system, "Bind");
+		fx.system.getRootWindow().add(parent);
+		parent->add(binder);
+		binder->addScriptEventHandler("On_KeyBind", "this.text = 'bound'");
+		using K = gui::EventArgs;
+		auto arm = [&] { binder->onMouseButton(K::Left, K::Up); };
+		auto release = [&] {
+			gui::event e = { 0 };
+			e.type = gui::event_keyboard | gui::event_key_up;
+			e.keyboard.key = K::K_A;
+			fx.system.handle_event(e);
+		};
+		arm();
+		binder->setEnabled(false);
+		release();
+		CHECK(binder->getText().empty(), "a disabled binder drops exclusive input");
+		binder->setEnabled(true);
+		arm();
+		parent->setVisible(false);
+		release();
+		CHECK(binder->getText().empty(), "hiding the parent disarms its binder");
+		parent->setVisible(true);
+		arm();
+		release();
+		CHECK(binder->getText() == "bound", "a fresh press arms the binder again");
+	}
+
 	void test_password_mask()
 	{
 		Fixture fx;
@@ -697,6 +776,9 @@ int main(int argc, char** argv)
 	test_categorized_clear();
 	test_remove_category();
 	test_editbox_text();
+	test_focus_target_hidden_by_handler();
+	test_capture_transfer();
+	test_key_binder_cancellation();
 	test_password_mask();
 	test_password_rescroll();
 	test_editbox_clusters();

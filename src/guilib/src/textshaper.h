@@ -66,7 +66,7 @@ namespace gui
 		/// set by the font: the width with every glyph image's right edge,
 		/// which can lie past the advance (an italic's overhang)
 		mutable std::vector<float> inkWidths;
-		/// set by the font, the first time a caret or a selection asks
+		/// Computed on first use by shapeForEditing().
 		mutable std::vector<CharBox> charBoxes;
 	};
 
@@ -152,10 +152,13 @@ namespace gui
 		/// Lays out a paragraph (no line feeds). With wrap_width > 0, lines
 		/// break to fit it; otherwise the text is one line.
 		ShapedTextPtr shape(const wchar_t* text, size_t length, float wrap_width);
+		/// Lay out a single line with character boxes for caret placement and hit testing.
+		ShapedTextPtr shapeForEditing(const wchar_t* text, size_t length);
 
 		size_t memoryUsage() const;
 
 	private:
+		void trimCache();
 		ShapedTextPtr layout(const wchar_t* text, size_t length, float wrap_width);
 		// the fallback layout; 'units' maps code points to wchar_t offsets
 		// (empty when they are the same)

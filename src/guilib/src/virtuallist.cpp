@@ -185,17 +185,6 @@ namespace gui
 		return view;
 	}
 
-	// Whether `wnd` is `row` or a window inside it.
-	static bool rowHolds(const WindowBase& row, const WindowBase* wnd)
-	{
-		for (; wnd; wnd = wnd->getParent())
-		{
-			if (wnd == &row)
-				return true;
-		}
-		return false;
-	}
-
 	window_ptr VirtualList::makeRow()
 	{
 		if (m_template.empty())
@@ -363,18 +352,11 @@ namespace gui
 			else
 				spare.push_back((int)r);
 		}
-		// the rows in `spare` start showing other items or hide: the focus
-		// in one would stay with a window that no longer shows its item
-		if (const WindowBase* focus = m_system.getWindowWithFocus())
+		// Input belongs to the old item, even if its row stays on screen.
+		for (int r : spare)
 		{
-			for (int r : spare)
-			{
-				if (rowHolds(*m_rows[(size_t)r], focus))
-				{
-					m_system.queryInputFocus(this);
-					break;
-				}
-			}
+			const window_ptr row = m_rows[(size_t)r];
+			m_system.releaseInputFor(*row, this);
 			if (stale())
 				return;
 		}
@@ -492,23 +474,29 @@ namespace gui
 	bool VirtualList::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
 	{
 		const point pt = transformToWndCoord(m_system.getCursor().getPosition()) - m_area.getPosition();
-		const int index = itemAt(pt);
-		if (state == EventArgs::Down)
+		const int index = visibleArea().isPointInRect(pt) ? itemAt(pt) : -1;
+		if (state == EventArgs::Down && index >= 0 && m_pressed < 0)
 		{
 			m_pressed = index;
-			if (index >= 0)
-				setSelectedIndex(index);
+			m_pressedButton = btn;
+			m_system.queryCaptureInput(this);
+			setSelectedIndex(index);
 		}
-		else
+		else if (state == EventArgs::Up && m_pressed >= 0 && btn == m_pressedButton)
 		{
-			// a click is a press and a release on the same item
 			const int pressed = m_pressed;
-			m_pressed = -1;
-			if (index >= 0 && index == pressed && index == m_selected)
+			m_system.queryCaptureInput(nullptr);
+			if (index == pressed && index == m_selected)
 				clickItem(index, btn);
 		}
 		WindowBase::onMouseButton(btn, state);
 		return true;
+	}
+
+	bool VirtualList::onCaptureLost()
+	{
+		m_pressed = -1;
+		return Panel::onCaptureLost();
 	}
 
 	bool VirtualList::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)

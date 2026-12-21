@@ -161,7 +161,9 @@ namespace gui
 		/// The text as drawn: in a password box one mask per character (a
 		/// grapheme cluster, such as an emoji sequence, is one).
 		std::wstring shownText() const;
-		/// A caret offset into m_editText as an offset into shownText().
+		/// A preedit replaces the selection on screen or starts at the caret.
+		size_t compositionStart() const { return m_selectionStart != m_selectionEnd ? m_selectionStart : m_caretPos; }
+		/// Account for password masks when mapping offsets into the visible text.
 		size_t	shownPos(size_t pos) const;
 		/// Where the caret is drawn, as an offset into shownText(): inside
 		/// the text being composed while there is some.
@@ -280,7 +282,7 @@ namespace gui
 	protected:
 		/// 1 while a key is awaited or the binder has the input focus,
 		/// when there is a frame to show it
-		int visualState() override { return (m_active || m_focus) && m_focusImg ? 1 : 0; }
+		int visualState() override;
 		bool drawsFocusLook() const override { return m_focusImg != nullptr; }
 
 		ImagesetPtr		m_imgset;
@@ -288,7 +290,5 @@ namespace gui
 		const Image*	m_leftImg;
 		const Image*	m_rightImg;
 		const Image*	m_focusImg;	// optional: the frame while a key is awaited
-
-		bool			m_active;
 	};
 }
