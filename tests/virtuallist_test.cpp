@@ -17,8 +17,10 @@
 #include "src/virtuallist.h"
 #include "test_support.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -484,6 +486,99 @@ namespace
 		CHECK(!fx.system.queryInputFocus(next), "a hidden child cannot reclaim focus");
 	}
 
+	// Follow item identities across a sequence of overlapping and disjoint
+	// views. A press stays canceled even if its item scrolls back into view.
+	void test_seeded_shop_input()
+	{
+		Fixture fx;
+		fx.useBinder();
+		constexpr int rows = 4;
+		constexpr int count = 20;
+		fx.list->setItemCount(count);
+		fx.system.draw();
+
+		const auto buy = [&](int index) {
+			auto* row = fx.list->getItemWindow(index);
+			return row ? row->child("Buy").get() : nullptr;
+		};
+		std::vector<int> purchases;
+		gui::events::listener listener;
+		for (int i = 0; i < rows; ++i)
+		{
+			auto* button = buy(i);
+			if (!CHECK(button, "shop: each row has a Buy button"))
+				return;
+			listener.subscribe<gui::events::ClickEvent>([&, button](gui::events::ClickEvent) { purchases.push_back(fx.list->getItemIndex(button)); }, button);
+		}
+
+		constexpr unsigned seed = 8404;
+		std::mt19937 rng(seed);
+		int top = 0;
+		for (int step = 0; step < 128; ++step)
+		{
+			const int item = top + static_cast<int>(rng() % rows);
+			const bool keyboard = rng() % 2 == 0;
+			auto* button = buy(item);
+			auto expect = [&](bool ok, const char* what) {
+				if (CHECK(ok, what))
+					return true;
+				printf("  seed=%u step=%d input=%s item=%d top=%d clicks=%zu last=%d\n", seed, step, keyboard ? "Space" : "mouse", item, top,
+					purchases.size(), purchases.empty() ? -1 : purchases.back());
+				return false;
+			};
+			purchases.clear();
+			if (!expect(button, "shop: the chosen item is visible"))
+				return;
+			gui::event key = { 0 };
+			key.type = gui::event_keyboard | gui::event_key_down;
+			key.keyboard.key = K::K_SPACE;
+			if (keyboard)
+			{
+				fx.system.queryInputFocus(button);
+				fx.system.handle_event(key);
+			}
+			else
+				fx.mouse(300.f, 30.f + H * static_cast<float>(item - top), 1);
+
+			bool active = true;
+			const int moves = static_cast<int>(rng() % 4);
+			for (int move = 0; move <= moves; ++move)
+			{
+				if (move)
+				{
+					const int shift = rng() % 2 == 0 ? 1 : -1;
+					top = rng() % 3 == 0 ? static_cast<int>(rng() % (count - rows + 1)) : std::clamp(top + shift, 0, count - rows);
+					fx.scrollTo(H * static_cast<float>(top));
+					fx.system.draw();
+					active = active && item >= top && item < top + rows;
+				}
+				if (!expect(fx.system.getWindowWithFocus() == (active ? button : fx.list), "shop: focus stays with the item until it leaves"))
+					return;
+				if (!expect(fx.system.getCaptureWindow() == (active && !keyboard ? button : nullptr), "shop: only a live mouse press holds capture"))
+					return;
+				if (!expect(purchases.empty(), "shop: no purchase before release"))
+					return;
+			}
+
+			if (keyboard)
+			{
+				key.type = gui::event_keyboard | gui::event_key_up;
+				fx.system.handle_event(key);
+			}
+			else
+			{
+				// Aim at the same physical button even if it now sells a different item.
+				const int row = fx.list->getItemIndex(button) - top;
+				fx.mouse(300.f, 30.f + H * static_cast<float>(row), 0);
+			}
+			if (!expect(!fx.system.isInputCaptured(), "shop: release ends capture"))
+				return;
+			const bool boughtItem = purchases.size() == 1 && purchases.front() == item;
+			if (!expect(active ? boughtItem : purchases.empty(), "shop: only a continuous press buys its original item"))
+				return;
+		}
+	}
+
 	// The rows are filled before the window tree is drawn: a binder may add
 	// windows anywhere, and a list nobody sees fills nothing.
 	void test_fill_before_draw()
@@ -609,6 +704,7 @@ int main(int argc, char** argv)
 	test_binder_changes_list();
 	test_focus_leaves_reused_rows();
 	test_cancel_pending_input();
+	test_seeded_shop_input();
 	test_fill_before_draw();
 	test_press_and_release();
 	test_resize_during_fill();

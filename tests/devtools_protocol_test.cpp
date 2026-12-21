@@ -16,6 +16,7 @@
 
 #include "guilib.h"
 #include "guilib/src/automation.h"
+#include "guilib/src/dragcontainer.h"
 #include "guilib/src/label.h"
 #include "guilib/src/properties.h"
 #include "guilib/src/tooltip.h"
@@ -2724,6 +2725,97 @@ namespace
 		CHECK(!f.system.isInputCaptured() && clicks->getText() == "1", "disconnect: a DOM press is canceled without clicking");
 	}
 
+	void test_drag_cancellation()
+	{
+		enum class End
+		{
+			DisconnectBeforeMove,
+			DisconnectDuringDrag,
+			DestroyDuringDrag,
+			Drop
+		};
+		for (End end : { End::DisconnectBeforeMove, End::DisconnectDuringDrag, End::DestroyDuringDrag, End::Drop })
+		{
+			Fixture f;
+			if (!f.load("automation/input.xml"))
+				return;
+			auto* source = f.system.find("Root.Doubles");
+			auto* target = dynamic_cast<gui::Label*>(f.system.find("Root.Edit"));
+			auto* clicks = dynamic_cast<gui::Label*>(f.system.find("Root.Clicks"));
+			if (!CHECK(source && target && clicks, "drag: source, target and click counter"))
+				return;
+			source->setDraggable(true);
+			source->addScriptEventHandler("On_DragStarted", "eventArgs.handled = true");
+			source->addScriptEventHandler("On_DragStopped", "eventArgs.handled = true");
+			target->setAcceptDrop(true);
+			target->addScriptEventHandler("On_DragDropped", "this.text = 'dropped'");
+
+			const int owner = f.devtools.openLoopback();
+			const int other = f.devtools.openLoopback();
+			auto mouse = [&](int conn, const char* type, gui::WindowBase& window) {
+				json params = centreOf(f, window);
+				params.update({ { "type", type }, { "button", "left" } });
+				CHECK(isEmptyResult(f.call(conn, "Input.dispatchMouseEvent", params)), "drag: mouse event accepted");
+			};
+			mouse(owner, "mousePressed", *source);
+			auto* drag = f.system.getDragContainer();
+			CHECK(!drag->getVisible(), "drag: the press alone only arms a drag");
+			if (end != End::DisconnectBeforeMove)
+			{
+				mouse(owner, "mouseMoved", *target);
+				CHECK(drag->getVisible(), "drag: moving to the target starts a drag");
+			}
+			if (end == End::Drop)
+			{
+				// Prove that a normal drop at these coordinates reaches the target.
+				CHECK(f.system.stopDrag() && target->getText() == "dropped", "drag: a completed drag delivers the drop");
+				mouse(owner, "mouseReleased", *target);
+				continue;
+			}
+			if (end == End::DestroyDuringDrag)
+			{
+				const auto weak = source->weak_from_this();
+				source->getParentConst()->remove(source->ptr());
+				CHECK(weak.expired(), "drag: the subject was destroyed");
+			}
+			else
+			{
+				f.devtools.closeLoopback(owner);
+				f.devtools.update();
+			}
+			mouse(other, "mouseMoved", *target);
+			CHECK(!drag->getVisible() && !f.system.isInputCaptured(), "drag: cancellation leaves the next client free to move");
+			CHECK(f.system.stopDrag() && target->getText().empty(), "drag: a late stop cannot drop a canceled drag");
+			f.call(other, "GameGUI.click", { { "selector", "path:Root.Btn" } });
+			CHECK(clicks->getText() == "1", "drag: the next client can click once");
+		}
+	}
+
+	void test_destroy_captured_button()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		auto* button = f.system.find("Root.Btn");
+		auto* edit = f.system.find("Root.Edit");
+		auto* clicks = dynamic_cast<gui::Label*>(f.system.find("Root.Clicks"));
+		if (!CHECK(button && edit && clicks, "capture: input layout"))
+			return;
+		const int owner = f.devtools.openLoopback();
+		json press = centreOf(f, *button);
+		press.update({ { "type", "mousePressed" }, { "button", "left" } });
+		f.call(owner, "Input.dispatchMouseEvent", press);
+		CHECK(f.system.getCaptureWindow() == button, "capture: the button owns the press");
+		const auto weak = button->weak_from_this();
+		button->getParentConst()->remove(button->ptr());
+		CHECK(weak.expired() && !f.system.isInputCaptured(), "capture: destroying the button releases capture");
+		f.devtools.closeLoopback(owner);
+		f.devtools.update();
+		const int other = f.devtools.openLoopback();
+		f.call(other, "GameGUI.click", { { "selector", "path:Root.Edit" } });
+		CHECK(f.system.getWindowWithFocus() == edit && clicks->getText() == "0", "capture: the next click reaches only the edit box");
+	}
+
 	// Input.dispatchMouseEvent: point input in GUI units; clickCount 2 is
 	// a double click; modifiers are held around the event.
 	void test_input_mouse_click()
@@ -3788,6 +3880,8 @@ int main(int argc, char** argv)
 	test_screencast_large_downscale();
 	test_console_replays_earlier_lines();
 	test_disconnect_cancels_mouse_capture();
+	test_drag_cancellation();
+	test_destroy_captured_button();
 	test_input_mouse_click();
 	test_input_key_and_text();
 	test_input_touch();

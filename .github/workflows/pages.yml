@@ -45,6 +45,9 @@ jobs:
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           web/build.sh
 
+      - name: Exercise text editing in headless Chrome with WebAssembly
+        run: python3 web/tests/browser_input.py build/web
+
       - uses: actions/upload-pages-artifact@v4
         with:
           path: build/site

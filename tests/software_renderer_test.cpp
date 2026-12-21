@@ -12,6 +12,48 @@
 #include <utility>
 #include <vector>
 
+#ifdef GAMEGUI_TEST_WORKER_FAILURE
+#include <cerrno>
+#include <pthread.h>
+
+namespace
+{
+	struct WorkerCalls
+	{
+		int attempts = 0;
+		int joined = 0;
+	};
+
+	// The linker redirects pthread calls in this test executable. Only the
+	// thread drawing the test frames simulates a failed worker startup.
+	thread_local WorkerCalls* observed = nullptr;
+}
+
+extern "C"
+{
+	using StartRoutine = void* (*)(void*);
+	int __real_pthread_create(pthread_t*, const pthread_attr_t*, StartRoutine, void*);
+	int __real_pthread_join(pthread_t, void**);
+	decltype(__real_pthread_create) __wrap_pthread_create;
+	decltype(__real_pthread_join) __wrap_pthread_join;
+
+	int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr, StartRoutine start, void* arg)
+	{
+		if (observed && ++observed->attempts == 2)
+			return EAGAIN;
+		return __real_pthread_create(thread, attr, start, arg);
+	}
+
+	int __wrap_pthread_join(pthread_t thread, void** result)
+	{
+		const int status = __real_pthread_join(thread, result);
+		if (observed && status == 0)
+			++observed->joined;
+		return status;
+	}
+}
+#endif
+
 namespace
 {
 	int g_failures = 0;
@@ -811,6 +853,44 @@ namespace
 		CHECK(device.threadCount() == automatic);
 	}
 
+#ifdef GAMEGUI_TEST_WORKER_FAILURE
+	void testPartialWorkerStartup()
+	{
+		std::printf("second worker fails, first joins, rendering falls back until retry\n");
+		RenderDeviceSoftware device(nullptr);
+		auto white = whiteTexture(device);
+		const gui::Quads quads = { quad(0, 0, 32, 128, 0xFFFF0000), quad(4, 15, 22, 111, 0x8000FF00) };
+		auto frame = [&] {
+			Canvas canvas(32, 128);
+			draw(device, canvas, quads, white.get());
+			return canvas.pixels;
+		};
+		device.setThreadCount(1);
+		const auto reference = frame();
+		CHECK(reference.front() == 255);
+
+		WorkerCalls calls;
+		observed = &calls;
+		device.setThreadCount(3);
+		CHECK(frame() == reference);
+		CHECK(calls.attempts == 2);
+		CHECK(calls.joined == 1);
+		CHECK(device.threadCount() == 1);
+
+		CHECK(frame() == reference);
+		CHECK(calls.attempts == 2);
+		device.setThreadCount(3);
+		CHECK(frame() == reference);
+		CHECK(calls.attempts == 4);
+		CHECK(device.threadCount() == 3);
+
+		device.setThreadCount(1);
+		CHECK(frame() == reference);
+		CHECK(calls.joined == 3);
+		observed = nullptr;
+	}
+#endif
+
 	void testThreadsDrawTheSamePixels()
 	{
 		std::printf("bands drawn on threads match one thread\n");
@@ -886,6 +966,9 @@ int main()
 	testBgraOrderAndStride();
 	testViewportScalesToTarget();
 	testThreadLimit();
+#ifdef GAMEGUI_TEST_WORKER_FAILURE
+	testPartialWorkerStartup();
+#endif
 	testThreadsDrawTheSamePixels();
 	testNothingOutsideAFrame();
 

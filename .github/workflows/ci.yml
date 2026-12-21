@@ -163,12 +163,14 @@ jobs:
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           cmake --build build/cmake-tidy --target png_genfiles
 
-      - name: Configure consumers with bundled and host zlib
+      - name: Build and run consumers with bundled and host zlib
         run: |
           for host in OFF ON; do
             cmake -S tests/consumer -B "build/consumer-$host" \
               -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
               -DGAMEGUI_DEPS="$PWD/build/cmake-tidy/_deps" -DUSE_HOST_ZLIB="$host"
+            cmake --build "build/consumer-$host" --target app --parallel
+            "./build/consumer-$host/app"
           done
           python3 tools/lint/clang_tidy_changed.py --base "${{ steps.base.outputs.sha }}" -p build/consumer-OFF tests/consumer/main.cpp
 
