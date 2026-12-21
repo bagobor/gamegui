@@ -17,8 +17,8 @@ would a web page:
   the tree highlights its window.
 - **Console** runs Luau in the GUI's script state and shows what scripts print and the GUI logs.
   A table or a window it returns expands: a table lists its keys and values (read raw, at most
-  500), a window its properties and its children. The server holds a returned table until the
-  Console clears or disconnects, up to 10 000 values per connection.
+  500), a window its properties and its children. Each connection can retain up to 10 000
+  values. Releasing a value, resetting the scripts or disconnecting frees its handle.
 
 Tests and agents drive the same server from outside: they find windows by selector, click, type,
 wait for a state, read and set properties and take screenshots. The Python client in
@@ -174,6 +174,11 @@ lines show too. What the system logged while it was being constructed is not in 
 clear button (`Log.clear`, `Runtime.discardConsoleEntries`) drops the history for every
 connection: a client that connects after someone cleared the Console gets only the lines logged
 since.
+
+Protocol clients that keep evaluated objects should also send
+`Runtime.releaseObjectGroup` with the same `objectGroup` they passed to
+`Runtime.evaluate`. Clearing the history leaves those objects available.
+Use `Runtime.releaseObject` to free a single handle.
 
 A host that gives the library its own `lua_State` keeps that state's own `print`. Lines printed
 there reach no print listener (`Automation::addPrintListener`), so neither the Console nor a test

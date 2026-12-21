@@ -412,10 +412,14 @@ class GameGUI:
         timeout = self.timeout if timeout is None else timeout
         msg_id = self._next_id
         self._next_id += 1
+        sent = False
         try:
             self._ws.send(json.dumps({"id": msg_id, "method": method, "params": params}))
+            sent = True
             reply = self._reply(msg_id, time.monotonic() + timeout)
         except TimeoutError:
+            if not sent:
+                raise TimeoutError("%s: send timed out%s" % (method, self._more())) from None
             raise TimeoutError("%s: no reply in %g s%s" % (method, timeout, self._more())) from None
         except ConnectionError as e:
             raise ConnectionError("%s: %s%s" % (method, e, self._more())) from e
@@ -473,6 +477,8 @@ class GameGUI:
 
     def _node(self, target) -> dict:
         if isinstance(target, Node):
+            if target.ui is not self:
+                raise ValueError("the node belongs to another connection")
             return {"nodeId": target.id}
         if isinstance(target, str):
             return {"selector": target}

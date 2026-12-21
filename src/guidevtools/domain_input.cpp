@@ -83,7 +83,7 @@ namespace
 		const Automation::StepBatch batch(a);
 		const HeldModifiers held(cmd.core.system(), a, modifiers);
 		acted(held.result());
-		sendMouse(a, at, input);
+		sendMouse(cmd, at, input);
 		return json::object();
 	}
 
@@ -312,6 +312,7 @@ void inputClosed(Core& core, Session& session)
 	Automation& a = core.automation();
 	// in lockstep all of it runs one step, as one event does
 	const Automation::StepBatch batch(a);
+	core.system().cancelPointerGesture(session.pointerGesture);
 	liftFingers(a, session, touch_cancelled, [](int) { return false; });
 	for (int code : session.keysDown)
 		a.keyUp(static_cast<EventArgs::Keys>(code));

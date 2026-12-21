@@ -1,6 +1,8 @@
 #include "input_mapping.h"
 
+#include "core.h"
 #include "domain_common.h"
+#include "guilib/src/system.h"
 #include "json_text.h"
 
 namespace gui::devtools
@@ -25,18 +27,30 @@ int mouseButton(const std::string& name, const std::string& param)
 	throw invalid(param + " must be none, left, middle, right, back or forward");
 }
 
-void sendMouse(Automation& a, const point& at, const MouseInput& input)
+void sendMouse(Command& cmd, const point& at, const MouseInput& input)
 {
+	Automation& a = cmd.core.automation();
 	Target target;
 	target.at = at;
 	acted(a.move(target));
 	switch (input.kind)
 	{
 	case MouseInput::Press:
+	{
+		const System& system = cmd.core.system();
+		const uint64_t before = system.pointerGesture();
 		acted(a.buttonDown(input.button, input.count));
+		if (before != system.pointerGesture())
+		{
+			cmd.session.pointerGesture = system.pointerGesture();
+			cmd.session.pointerButton = input.button;
+		}
 		break;
+	}
 	case MouseInput::Release:
 		acted(a.buttonUp(input.button));
+		if (cmd.session.pointerButton == input.button)
+			cmd.session.pointerGesture = 0;
 		break;
 	case MouseInput::Wheel:
 		acted(a.wheel(input.delta));
