@@ -338,17 +338,18 @@ For Vulkan, install the [Vulkan SDK](https://vulkan.lunarg.com), or on Debian or
 
 ### In another project
 
-Add gamegui with `FetchContent` or `add_subdirectory`, set the options above as normal variables
-first, and link the `gamegui::` targets:
+Set the options above as normal variables before you add gamegui with `FetchContent` or
+`add_subdirectory`. This example links an existing target named `app` to the software renderer.
 
 ```cmake
+include(FetchContent)
 set(GAMEGUI_BUILD_SAMPLE OFF)
 set(GAMEGUI_BUILD_TESTS OFF)
 FetchContent_Declare(gamegui
 	GIT_REPOSITORY https://github.com/bagobor/gamegui.git
 	GIT_TAG        <commit>)
 FetchContent_MakeAvailable(gamegui)
-target_link_libraries(app PRIVATE gamegui::guilib gamegui::guiplatform_vulkan)
+target_link_libraries(app PRIVATE gamegui::guilib gamegui::guiplatform_software)
 ```
 
 The targets are `gamegui::guilib`, `gamegui::guiplatform` (OpenGL), `gamegui::guiplatform_metal`,
@@ -396,6 +397,11 @@ system->tick(dt);
 system->draw();
 system->render();
 ```
+
+If the window moves between displays, call
+`system->getWindowManager().setPixelScale(framebufferWidth / float(windowWidth))`
+before the next tick when both dimensions are positive. This refreshes the loaded
+fonts and invalidates cached draws without rebuilding the window tree.
 
 The Metal and Vulkan devices draw into a frame the host has begun. The host keeps its device,
 command queue and swapchain, and hands the GUI the encoder or command buffer for each frame:

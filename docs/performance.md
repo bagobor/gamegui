@@ -250,8 +250,8 @@ The goal was 10%; the engine misses it by about ten points. What it costs, per s
 
 ```sh
 cmake --build build/rel --target style_bench
-build/rel/style_bench bin/data              # or: tracks, tracks-eased, idle, state-flip, unstyled-flip, styled-load
-STYLE_BENCH_LOAD=styled STYLE_BENCH_LOADS=150 /usr/bin/time -l build/rel/style_bench bin/data styled-load
+build/rel/tests/style_bench bin/data              # or: tracks, tracks-eased, idle, state-flip, unstyled-flip, styled-load
+STYLE_BENCH_LOAD=styled STYLE_BENCH_LOADS=150 /usr/bin/time -l build/rel/tests/style_bench bin/data styled-load
 ```
 
 `STYLE_BENCH_LOAD=styled` or `plain` runs one half of `styled-load`, and `STYLE_BENCH_LOADS` sets
