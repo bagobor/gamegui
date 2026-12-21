@@ -50,6 +50,10 @@ namespace gui
 		/// face can be made.
 		FontPtr loadFontStyle(const FontPtr& font, bool bold, bool italic);
 
+		/// Call between frames when the display density changes. Updates the
+		/// renderer and refreshes loaded fonts in place, preserving UI state.
+		void setPixelScale(float scale);
+
 		Imageset*	getImageset(std::string name);
 		Font*		getFont(std::string name);
 

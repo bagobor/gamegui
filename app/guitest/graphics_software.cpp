@@ -20,6 +20,7 @@
 // Without GLFW_INCLUDE_NONE, GLFW includes the platform's OpenGL 1.x header.
 #include <GLFW/glfw3.h>
 
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -88,7 +89,15 @@ namespace
 			auto device = std::make_shared<RenderDeviceSoftware>(fs);
 			// GAMEGUI_SOFTWARE_THREADS=1 rasterises on the main thread only.
 			if (const char* threads = getenv("GAMEGUI_SOFTWARE_THREADS"))
-				device->setThreadCount((unsigned)atoi(threads));
+			{
+				const char* end = threads + std::strlen(threads);
+				unsigned int count = 0;
+				const auto parsed = std::from_chars(threads, end, count);
+				if (parsed.ec == std::errc{} && parsed.ptr == end)
+					device->setThreadCount(count);
+				else
+					std::fprintf(stderr, "Ignoring invalid GAMEGUI_SOFTWARE_THREADS value: %s\n", threads);
+			}
 			// GAMEGUI_SOFTWARE_SOLID=0 samples every pixel (the same pixels, slower).
 			if (const char* solid = getenv("GAMEGUI_SOFTWARE_SOLID"))
 				device->setSolidFills(atoi(solid) != 0);

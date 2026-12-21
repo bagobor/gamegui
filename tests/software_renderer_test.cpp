@@ -3,9 +3,12 @@
 
 #include <guiplatform/renderer_software.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <limits>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -797,6 +800,17 @@ namespace
 				CHECK(c.at(x, y)[0] == ((x >= 2 && x < 5 && y >= 2 && y < 4) ? 255 : 0));
 	}
 
+	void testThreadLimit()
+	{
+		RenderDeviceSoftware device(nullptr);
+		const unsigned int automatic = device.threadCount();
+		CHECK(automatic >= 1 && automatic <= 8);
+		device.setThreadCount((std::numeric_limits<unsigned int>::max)());
+		CHECK(device.threadCount() == (std::max)(8u, std::thread::hardware_concurrency()));
+		device.setThreadCount(0);
+		CHECK(device.threadCount() == automatic);
+	}
+
 	void testThreadsDrawTheSamePixels()
 	{
 		std::printf("bands drawn on threads match one thread\n");
@@ -871,6 +885,7 @@ int main()
 	testCoverageCacheMatchesPerPixel();
 	testBgraOrderAndStride();
 	testViewportScalesToTarget();
+	testThreadLimit();
 	testThreadsDrawTheSamePixels();
 	testNothingOutsideAFrame();
 

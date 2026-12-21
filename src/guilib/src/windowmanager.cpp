@@ -13,6 +13,7 @@
 #include "styleengine.h"
 
 #include <cstring>
+#include <cmath>
 #include <unordered_set>
 
 #include "panel.h"
@@ -301,6 +302,21 @@ ImagesetPtr WindowManager::createImageset(const std::string& filename)
 Imageset* WindowManager::getImageset(std::string name)
 {
 	return loadImageset(name).get();
+}
+
+void WindowManager::setPixelScale(float scale)
+{
+	Renderer& renderer = m_system.getRenderer();
+	if (!(scale > 0.f) || !std::isfinite(scale) || renderer.getPixelScale() == scale)
+		return;
+
+	renderer.clearRenderList();
+	renderer.setPixelScale(scale);
+	// A font can be registered under its file name, face name and style aliases.
+	std::unordered_set<Font*> refreshed;
+	for (const auto& entry : m_fontRegistry)
+		if (entry.second && refreshed.insert(entry.second.get()).second)
+			entry.second->updateFont();
 }
 
 FontPtr WindowManager::loadFont(const std::string& name)

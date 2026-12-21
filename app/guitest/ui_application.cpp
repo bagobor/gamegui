@@ -217,8 +217,13 @@ void ApplicationGUI::resetGUISystem()
 
 void ApplicationGUI::update()
 {
-	if (m_needReload) {
-		m_needReload = false;
+	// A move between displays can change pixel density without a window resize.
+	// The frame loop has just polled the framebuffer, even on an idle frame.
+	if (m_system && width() && height() && framebufferWidth() && framebufferHeight())
+		m_system->getWindowManager().setPixelScale(static_cast<float>(framebufferWidth()) / static_cast<float>(width()));
+
+	if (m_needReload.exchange(false))
+	{
 		// A replay must not reload: its own shots land in the watched data
 		// folder when it runs from there, and a reload throws away the state
 		// the next script lines check.
@@ -276,7 +281,7 @@ bool ApplicationGUI::frameUnchanged() const
 {
 	// a capture is handed a frame drawn after it was asked for, never the
 	// one on the screen
-	return m_system && !m_system->lastDrawChanged() && !m_needReload && m_pendingShot.empty() && m_captures.empty();
+	return m_system && !m_system->lastDrawChanged() && !m_needReload.load() && m_pendingShot.empty() && m_captures.empty();
 }
 
 namespace
@@ -816,7 +821,7 @@ void ApplicationGUI::onFileAction(const std::string& dir, const std::string& fil
 			m_changedSheets.push_back(slash || dir.empty() ? dir + filename : dir + "/" + filename);
 		}
 		else
-			m_needReload = true;
+			m_needReload.store(true);
 	}
 	printf("DIR (%s) FILE (%s to %s) has event %s\n", dir.c_str(), oldFilename.c_str(), filename.c_str(), getActionName(action).c_str());
 }

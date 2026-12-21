@@ -520,6 +520,7 @@ protected:
 	bool m_inLooseRun = false;
 	std::size_t m_frameCacheIndex = 0;
 	bool m_frameChanged = true;
+	bool m_frameHasCallback = false;
 	unsigned m_frameGeneration = 0;
 	Size m_frameViewport;
 

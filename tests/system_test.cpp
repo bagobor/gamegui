@@ -95,6 +95,42 @@ namespace
 		lua_close(L);
 	}
 
+	void test_display_scale_change()
+	{
+		Fixture fx;
+		gui::WindowManager& manager = fx.system.getWindowManager();
+		const auto normal = manager.loadFont("");
+		const auto bold = manager.loadFontStyle(normal, true, false);
+		if (!CHECK(normal && bold && normal != bold, "display scale: the regular and bold faces loaded"))
+			return;
+
+		const gui::Rect area(0.f, 0.f, 200.f, 50.f);
+		auto draw = [&] {
+			fx.renderer.beginBatching();
+			normal->drawText("Sample", area, 0.f);
+			bold->drawText("Sample", area, 0.f);
+			fx.renderer.endBatching();
+			CHECK(fx.renderer.quadCount() > 0, "display scale: the loaded fonts still draw");
+		};
+		draw();
+		const size_t regularBytes = normal->memoryUsage();
+		const size_t boldBytes = bold->memoryUsage();
+		const auto generation = fx.renderer.drawCacheGeneration();
+		manager.setPixelScale(2.f);
+		CHECK(fx.device.getPixelScale() == 2.f && fx.renderer.drawCacheGeneration() != generation,
+			"display scale: update the render device and invalidate cached draws");
+		CHECK(normal->memoryUsage() < regularBytes && bold->memoryUsage() < boldBytes,
+			"display scale: release the old glyph atlases for regular and styled fonts");
+		draw();
+		const auto current = fx.renderer.drawCacheGeneration();
+		manager.setPixelScale(2.f);
+		CHECK(fx.renderer.drawCacheGeneration() == current, "display scale: the same density keeps the caches");
+		manager.setPixelScale(1.f);
+		CHECK(manager.loadFont("") == normal && manager.loadFontStyle(normal, true, false) == bold,
+			"display scale: the windows keep their font objects across the round trip");
+		draw();
+	}
+
 	void test_on_load_once()
 	{
 		Fixture fx;
@@ -201,6 +237,7 @@ int main(int argc, char** argv)
 		g_root += '/';
 
 	test_host_lua_state();
+	test_display_scale_change();
 	test_on_load_once();
 	test_named_event_unsubscribe();
 	test_mouse_in_gui();

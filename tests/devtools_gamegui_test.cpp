@@ -975,12 +975,17 @@ namespace
 
 		// the pixel scale read when the frame comes
 		f.post(c, "GameGUI.screenshot", { { "nodeId", f.id("Shot") } });
-		f.renderer.setPixelScale(2.f);
+		f.system.getWindowManager().setPixelScale(2.f);
 		frames.back()(true, gradient(100, 100), 100, 100);
 		got = f.take(c);
 		CHECK(got.size() == 1 && replyImage(got[0], pixels, width, height) && width == 40 && height == 40 && pixels[0] == 20 && pixels[1] == 20,
 			"crop: at scale 2, 40x40 from 20,20");
-		f.renderer.setPixelScale(1.f);
+		f.post(c, "GameGUI.screenshot", { { "nodeId", f.id("Shot") } });
+		f.system.getWindowManager().setPixelScale(1.f);
+		frames.back()(true, gradient(50, 50), 50, 50);
+		got = f.take(c);
+		CHECK(got.size() == 1 && replyImage(got[0], pixels, width, height) && width == 20 && height == 20 && pixels[0] == 10 && pixels[1] == 10,
+			"crop: back on the 1x display, 20x20 from 10,10");
 
 		// a node off the frame
 		node->setArea(gui::Rect(200.f, 200.f, 220.f, 220.f));
