@@ -81,8 +81,21 @@ if(TARGET guidevtools)
 	endforeach()
 endif()
 
+if(TARGET guitest_host AND TARGET guidevtools AND GAMEGUI_RENDERER_SOFTWARE)
+	gamegui_add_test(sample_lifecycle_test
+		LIBS guitest_host nlohmann_json::nlohmann_json Threads::Threads
+		ARGS ${GAMEGUI_DATA})
+	set_tests_properties(sample_lifecycle_test PROPERTIES TIMEOUT 60)
+endif()
+
 if(GAMEGUI_RENDERER_SOFTWARE)
 	gamegui_add_test(software_renderer_test LIBS gamegui::guiplatform_software)
+	# Intercept the actual pthread calls from libstdc++ in this test alone.
+	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT GAMEGUI_SANITIZERS)
+		target_compile_definitions(software_renderer_test PRIVATE GAMEGUI_TEST_WORKER_FAILURE=1)
+		target_link_options(software_renderer_test PRIVATE -static-libstdc++ "LINKER:--wrap=pthread_create" "LINKER:--wrap=pthread_join")
+		set_tests_properties(software_renderer_test PROPERTIES TIMEOUT 120)
+	endif()
 	gamegui_add_test(frame_damage_test LIBS gamegui::guiplatform_software ARGS ${GAMEGUI_DATA})
 	gamegui_add_test(emoji_test LIBS gamegui::guiplatform_software ARGS ${GAMEGUI_DATA})
 	gamegui_add_test(international_test LIBS gamegui::guiplatform_software ARGS ${GAMEGUI_DATA})
