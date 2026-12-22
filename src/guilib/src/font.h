@@ -241,6 +241,7 @@ namespace gui
 		Font (const std::string& name, const std::string& fontname, unsigned int size, Renderer& render);
 		Font& operator=(const Font&);
 
+		friend class WindowManager;
 		virtual void updateFont () = 0;
 
 		/// The font's glyph for a character, 0 when it has none.

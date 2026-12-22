@@ -12,6 +12,7 @@
 #include <cstring>
 #include <functional>
 #include <mutex>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -251,8 +252,11 @@ namespace
 	class Workers
 	{
 	public:
-		explicit Workers(unsigned int threads)
+		// Start only after construction so the destructor joins any threads
+		// already running if a later one fails to start.
+		void start(unsigned int threads)
 		{
+			m_threads.reserve(threads);
 			for (unsigned int i = 0; i < threads; ++i)
 				m_threads.emplace_back([this] { loop(); });
 		}
@@ -1499,6 +1503,33 @@ namespace gui
 				}
 			}
 
+			void runTasks(int tasks, const std::function<void(int)>& paint)
+			{
+				const unsigned int count = threadsToUse();
+				if (count <= 1)
+					workers.reset();
+				else if (tasks > 1 && (!workers || workers->size() != count - 1))
+				{
+					workers.reset();
+					try
+					{
+						auto pool = std::make_unique<Workers>();
+						pool->start(count - 1);
+						workers = std::move(pool);
+					}
+					catch (const std::system_error&)
+					{
+						// Use the calling thread until the host requests a new count.
+						threads = 1;
+					}
+				}
+				if (workers && tasks > 1)
+					workers->run(tasks, paint);
+				else
+					for (int i = 0; i < tasks; ++i)
+						paint(i);
+			}
+
 			// Draws the queued triangles in order, band by band, or only into
 			// the dirty rects while clipping.
 			void flush()
@@ -1513,8 +1544,6 @@ namespace gui
 				}
 				const int64_t height = (int64_t)target.height;
 				const int bands = (int)((height + kBandRows - 1) / kBandRows);
-				const unsigned int count = threadsToUse();
-
 				// Each band's triangles and occluders, in queue order.
 				if (bandTriangles.size() < (size_t)bands) {
 					bandTriangles.resize((size_t)bands);
@@ -1569,16 +1598,7 @@ namespace gui
 					}
 				};
 
-				if (count <= 1 || bands <= 1) {
-					if (count <= 1)
-						workers.reset();	// stop the threads a larger count started
-					for (int b = 0; b < bands; ++b)
-						band(b);
-				} else {
-					if (!workers || workers->size() != count - 1)
-						workers.reset(new Workers(count - 1));
-					workers->run(bands, band);
-				}
+				runTasks(bands, band);
 				finishRecording();
 				queue.clear();
 				occluders.clear();
@@ -1647,7 +1667,6 @@ namespace gui
 
 			void flushDirty()
 			{
-				const unsigned int count = threadsToUse();
 				const std::function<void(int)> paint = [this](int index) {
 					const PixelRect& r = dirty[(size_t)index];
 					const int64_t x0 = r.x, x1 = (int64_t)r.x + r.width;
@@ -1656,16 +1675,7 @@ namespace gui
 						if (t.y1 >= y0 && t.y0 < y1 && t.x1 >= x0 && t.x0 < x1)
 							draw(t, y0, y1, nullptr, 0, x0, x1);
 				};
-				if (count <= 1 || dirty.size() <= 1) {
-					if (count <= 1)
-						workers.reset();
-					for (size_t i = 0; i < dirty.size(); ++i)
-						paint((int)i);
-				} else {
-					if (!workers || workers->size() != count - 1)
-						workers.reset(new Workers(count - 1));
-					workers->run((int)dirty.size(), paint);
-				}
+				runTasks(static_cast<int>(dirty.size()), paint);
 				queue.clear();
 				occluders.clear();
 			}
@@ -1814,7 +1824,7 @@ namespace gui
 
 		void RenderDeviceSoftware::setThreadCount(unsigned int count)
 		{
-			m_impl->threads = count;
+			m_impl->threads = (std::min)(count, (std::max)(8u, std::thread::hardware_concurrency()));
 		}
 
 		unsigned int RenderDeviceSoftware::threadCount() const

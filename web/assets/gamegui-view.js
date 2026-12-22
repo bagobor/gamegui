@@ -24,6 +24,41 @@ function keyCodeOf(e) {
 	return e.key === "Meta" ? 91 : e.keyCode;
 }
 
+const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
+
+// The engine widens a deletion to whole graphemes. Keep the matching parts
+// of the replacement too, including a shared base letter or emoji modifier.
+function editRange(before, now, password, selection, caret) {
+	const most = Math.min(before.length, now.length);
+	let head = 0;
+	while (head < most && now[head] === before[head])
+		++head;
+	// In a masked field several positions can produce the same diff.
+	// Keep the edit around the original selection and the resulting caret.
+	if (password) {
+		const inserted = Math.max(now.length - before.length, 0);
+		head = Math.min(head, selection?.start ?? Math.max(0, caret - inserted), caret);
+	}
+	let tail = 0;
+	while (tail < most - head && now[now.length - 1 - tail] === before[before.length - 1 - tail])
+		++tail;
+
+	if (password) {
+		tail = Math.min(tail, before.length - (selection?.end ?? 0), now.length - caret);
+	} else if (/[^\x00-\x7f]/.test(before) || /[^\x00-\x7f]/.test(now)) {
+		if (!graphemes)
+			return { start: 0, end: before.length, text: now };
+		const oldChars = graphemes.segment(before);
+		const newChars = graphemes.segment(now);
+		const boundary = (chars, pos) => !pos || (chars.containing(pos)?.index ?? pos) === pos;
+		while (head && (!boundary(oldChars, head) || !boundary(newChars, head)))
+			--head;
+		while (tail && (!boundary(oldChars, before.length - tail) || !boundary(newChars, now.length - tail)))
+			--tail;
+	}
+	return { start: head, end: before.length - tail, text: now.slice(head, now.length - tail) };
+}
+
 export class GameGuiView {
 	/// options.engine: URL of the directory with playground.js/.wasm/.data.
 	/// options.onLog(level, text): GUI log lines (3 and up are errors).
@@ -718,7 +753,17 @@ export class GameGuiView {
 		field.setAttribute("autocapitalize", kind.password || kind.numeric ? "off" : "sentences");
 		field.setAttribute("aria-label", "Text box of the GUI preview");
 		this.hide(field);
-		field.addEventListener("input", () => this.fieldInput());
+		// Equal mask characters hide which part of a password changed.
+		let selection;
+		if (kind.password) {
+			field.addEventListener("beforeinput", (e) => {
+				selection = { start: field.selectionStart, end: field.selectionEnd, type: e.inputType };
+			});
+		}
+		field.addEventListener("input", () => {
+			this.fieldInput(selection);
+			selection = undefined;
+		});
 		field.addEventListener("compositionstart", () => { this.composing = true; });
 		field.addEventListener("compositionend", () => {
 			this.composing = false;
@@ -858,36 +903,21 @@ export class GameGuiView {
 	}
 
 	/// Sends a field change to the box as the range it replaced.
-	fieldInput() {
+	fieldInput(selection) {
 		const field = this.field;
 		if (!field || this.fieldPending)
 			return;
 		const now = field.value, before = this.fieldValue;
-		if (now === before) {
+		const replacedMask = selection && selection.start !== selection.end && selection.type?.startsWith("insert");
+		if (now === before && !replacedMask) {
 			this.sendFieldSelection();
 			return;
 		}
-		const most = Math.min(now.length, before.length);
-		let head = 0;
-		while (head < most && now.charCodeAt(head) === before.charCodeAt(head))
-			++head;
-		let tail = 0;
-		while (tail < most - head && now.charCodeAt(now.length - 1 - tail) === before.charCodeAt(before.length - 1 - tail))
-			++tail;
-		// don't split surrogate pairs
-		const lead = (c) => c >= 0xD800 && c <= 0xDBFF;
-		const trail = (c) => c >= 0xDC00 && c <= 0xDFFF;
-		if (head > 0 && lead(now.charCodeAt(head - 1)))
-			--head;
-		if (tail > 0 && trail(now.charCodeAt(now.length - tail)))
-			--tail;
 		const { anchor, caret } = this.fieldSelection();
+		const edit = editRange(before, now, field.type === "password", selection, caret);
 		this.fieldValue = now;
 		this.touch();
-		this.send({
-			op: "textEdit", start: head, end: before.length - tail,
-			text: now.slice(head, now.length - tail), anchor, caret, seq: ++this.fieldSent,
-		});
+		this.send({ op: "textEdit", ...edit, anchor, caret, seq: ++this.fieldSent });
 	}
 
 	sendFieldSelection() {

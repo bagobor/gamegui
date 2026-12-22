@@ -96,16 +96,19 @@ set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
 set(BUILD_SHARED_LIBS OFF)
 
-# zlib -- declared first so libpng's find_package(ZLIB) resolves to it.
-set(ZLIB_BUILD_TESTING OFF)
-set(ZLIB_BUILD_SHARED OFF)
-set(ZLIB_BUILD_MINIZIP OFF)
-set(ZLIB_INSTALL OFF)
-FetchContent_Declare(ZLIB
-	GIT_REPOSITORY https://github.com/madler/zlib.git
-	GIT_TAG        v1.3.2
-	GIT_SHALLOW    TRUE
-	OVERRIDE_FIND_PACKAGE)
+# Use a host's existing zlib target when available.
+if(NOT TARGET ZLIB::ZLIB AND NOT TARGET ZLIB::ZLIBSTATIC)
+	set(ZLIB_BUILD_TESTING OFF)
+	set(ZLIB_BUILD_SHARED OFF)
+	set(ZLIB_BUILD_STATIC ON)
+	set(ZLIB_BUILD_MINIZIP OFF)
+	set(ZLIB_INSTALL OFF)
+	FetchContent_Declare(ZLIB
+		GIT_REPOSITORY https://github.com/madler/zlib.git
+		GIT_TAG        v1.3.2
+		GIT_SHALLOW    TRUE)
+	FetchContent_MakeAvailable(ZLIB)
+endif()
 
 # libpng
 set(PNG_SHARED OFF)
@@ -136,17 +139,15 @@ FetchContent_Declare(glm
 	GIT_TAG        1.0.3
 	GIT_SHALLOW    TRUE)
 
-# zlib is made available first: built static-only it exports ZLIB::ZLIBSTATIC,
-# while libpng links ZLIB::ZLIB.
-FetchContent_MakeAvailable(ZLIB)
-if(NOT TARGET ZLIB::ZLIB)
-	add_library(ZLIB::ZLIB ALIAS zlibstatic)
-endif()
-# libpng reads the zlib version from these directories while generating
-# pnglibconf.h; without them it picks up whatever zlib.h the system has.
-set(ZLIB_INCLUDE_DIRS "${zlib_SOURCE_DIR};${zlib_BINARY_DIR}")
-
-FetchContent_MakeAvailable(PNG freetype glm)
+# Scope the zlib lookup to libpng. OVERRIDE_FIND_PACKAGE would redirect
+# the parent project's versioned find_package(ZLIB) calls as well.
+function(gamegui_fetch_png)
+	list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/libpng")
+	set(CMAKE_FIND_PACKAGE_PREFER_CONFIG OFF)
+	FetchContent_MakeAvailable(PNG)
+endfunction()
+gamegui_fetch_png()
+FetchContent_MakeAvailable(freetype glm)
 
 if(GAMEGUI_BUILD_SAMPLE)
 	set(GLFW_BUILD_DOCS OFF)

@@ -248,6 +248,13 @@ namespace
 		CHECK(f.system.getDrawCacheStats().reused == windows, "every window comes from its cache");
 		CHECK(!f.system.lastDrawChanged(), "lastDrawChanged agrees");
 
+		f.system.getScriptSystem().ExecuteString("Gallery.showWindowNames = true", "draw_cache_test");
+		CHECK(f.frame(0.f), "drawing window names changes the frame");
+		const auto overlayVersion = f.system.frameVersion();
+		f.system.getScriptSystem().ExecuteString("Gallery.showWindowNames = false", "draw_cache_test");
+		CHECK(f.frame(0.f) && f.system.frameVersion() != overlayVersion, "removing the last uncached quads changes the frame");
+		CHECK(!f.frame(0.f), "the next frame is still");
+
 		const gui::MemoryStats mem = f.system.getMemoryStats();
 		CHECK(mem.drawCaches.count > 0 && mem.drawCaches.bytes > 0, "the caches are counted in memory stats");
 		printf("[static] %zu windows, %zu caches, %zu bytes\n", windows, mem.drawCaches.count, mem.drawCaches.bytes);
@@ -340,7 +347,7 @@ namespace
 		f.frame();
 		CHECK(f.frame(), "a frame with a callback counts as changed");
 		w3->setAfterRenderCallback(nullptr);
-		f.frame();
+		CHECK(f.frame(), "removing the last callback changes the frame");
 		CHECK(!f.frame(), "and without it, still again");
 
 		// a window that opts out renders every frame

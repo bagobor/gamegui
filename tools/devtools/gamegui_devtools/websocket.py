@@ -185,8 +185,15 @@ class WebSocket:
         except (OSError, ConnectionError, TimeoutError):
             pass
         finally:
-            self._sock.close()
-            self._sock = None
+            self._drop_socket()
+
+    def _drop_socket(self) -> None:
+        sock, self._sock = self._sock, None
+        if sock is not None:
+            sock.close()
+        self._buf.clear()
+        self._fragments = None
+        self._fragment_size = 0
 
     def _message(self, opcode: int, data: bytes) -> str | bytes:
         if opcode == BINARY:
@@ -221,11 +228,7 @@ class WebSocket:
                     self._send_frame(CLOSE, (1002).to_bytes(2, "big"))
                 except OSError:
                     pass   # TimeoutError and ConnectionError are OSErrors
-            self._sock.close()
-            self._sock = None
-        self._buf.clear()
-        self._fragments = None
-        self._fragment_size = 0
+        self._drop_socket()
         return ProtocolError(message)
 
     def _fail(self, what: str) -> ProtocolError:
@@ -239,8 +242,13 @@ class WebSocket:
         self._sock.settimeout(self._timeout)
         try:
             self._sock.sendall(encode_frame(opcode, payload, mask=os.urandom(4)))
-        except socket.timeout:
-            raise TimeoutError("could not send to the server in %g s" % self._timeout) from None
+        except OSError as error:
+            # sendall may have written part of a frame. Even a close frame
+            # would be read as the rest of that message.
+            self._drop_socket()
+            if isinstance(error, socket.timeout):
+                raise TimeoutError("could not send to the server in %g s" % self._timeout) from None
+            raise
 
     def _next_frame(self, deadline: float | None) -> tuple[bool, int, bytes]:
         if self._closed_by_server is not None:

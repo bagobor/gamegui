@@ -9,6 +9,8 @@
 
 namespace gui::devtools
 {
+	class Command;
+
 	/// Throws kServerError with the reason when the automation refused the
 	/// input.
 	void acted(const ActionResult& result);
@@ -46,7 +48,7 @@ namespace gui::devtools
 	/// left, unchecked (a point target), then presses, releases or turns
 	/// the wheel there. Throws kServerError when the automation refuses
 	/// either part; a refused move sends nothing more.
-	void sendMouse(Automation& a, const point& at, const MouseInput& input);
+	void sendMouse(Command& cmd, const point& at, const MouseInput& input);
 
 	/// code (a Unicode scalar value) in UTF-8.
 	std::string utf8(unsigned code);

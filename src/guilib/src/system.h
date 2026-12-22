@@ -441,6 +441,11 @@ namespace gui
 		/// Keyboard covers the screen below visibleBottom: scroll panes lift
 		/// the caret above it. Returns how far it stays covered, for the host to pan.
 		float			revealTextInput(float visibleBottom);
+		/// Identifies the current pointer capture or drag, including a new
+		/// capture by the same window. A disconnected input source can only
+		/// cancel the gesture it started.
+		uint64_t pointerGesture() const { return m_pointerGesture; }
+		void cancelPointerGesture(uint64_t gesture);
 		WindowBase*	getCaptureWindow() const { return m_captureWindow; }
 		/// The window the cursor is on, if any.
 		WindowBase*	getMouseWindow() const { return m_containsMouse; }
@@ -452,6 +457,9 @@ namespace gui
 		bool			queryInputFocus(WindowBase* wnd);
 		void			queryCaptureInput(WindowBase* wnd);
 
+		/// Cancel input owned by a subtree before hiding, disabling or recycling it.
+		void releaseInputFor(WindowBase& root, WindowBase* fallback = nullptr);
+		bool hasExclusiveInput(const WindowBase* wnd) const { return wnd == m_exclusiveInputWindow; }
 		void			EnterExclusiveInputMode(WindowBase* wnd);
 		void			LeaveExclusiveInputMode();
 
@@ -549,6 +557,7 @@ namespace gui
 		window_ptr		m_rootWindow;
 		WindowBase*	m_focusWindow;
 		WindowBase*	m_captureWindow;
+		uint64_t m_pointerGesture = 0;
 		WindowBase*	m_containsMouse;
 		bool		m_hoverSent = false;	// m_containsMouse was told it is hovered
 		// sets the window's Hovered bit, unless the control keeps it, and

@@ -2572,6 +2572,14 @@ namespace
 		reply = f.call(c, "Runtime.getProperties", { { "objectId", childrenId } });
 		CHECK(!childrenId.empty() && at(reply, "/result/result/0/value/objectId").is_string(), "objects: and its children");
 
+		for (const std::string& prefix : { std::string("node:"), std::string("children:") })
+		{
+			for (const std::string& suffix : { std::to_string(rootId) + "abc", "+" + std::to_string(rootId), " " + std::to_string(rootId),
+					 std::string("0"), std::string("-1"), std::string("99999999999999999999999"), std::string() })
+				CHECK(isError(f.call(c, "Runtime.getProperties", { { "objectId", prefix + suffix } }), -32000),
+					"objects: malformed window ids never resolve to live nodes");
+		}
+
 		// gone
 		btn->getParentConst()->remove(btn->ptr());
 		CHECK(isError(f.call(c, "Runtime.getProperties", { { "objectId", "node:" + std::to_string(btnId) } }), -32000),
@@ -2666,6 +2674,54 @@ namespace
 	{
 		const gui::Rect box = f.devtools.automation().screenBox(wnd);
 		return { { "x", box.m_left + box.getWidth() / 2 }, { "y", box.m_top + box.getHeight() / 2 } };
+	}
+
+	void test_disconnect_cancels_mouse_capture()
+	{
+		Fixture f;
+		if (!f.load("automation/input.xml"))
+			return;
+		auto* button = f.system.find("Root.Btn");
+		auto* edit = f.system.find("Root.Edit");
+		auto* clicks = dynamic_cast<gui::Label*>(f.system.find("Root.Clicks"));
+		if (!CHECK(button && edit && clicks, "disconnect: input layout"))
+			return;
+		const int a = f.devtools.openLoopback();
+		const int b = f.devtools.openLoopback();
+		json press = centreOf(f, *button);
+		press.update({ { "type", "mousePressed" }, { "button", "left" } });
+		f.call(a, "Input.dispatchMouseEvent", press);
+		CHECK(f.system.getCaptureWindow() == button, "disconnect: the button holds capture");
+		f.devtools.closeLoopback(a);
+		f.devtools.update();
+		CHECK(!f.system.getCaptureWindow() && clicks->getText() == "0", "disconnect: capture ends without a click");
+		f.call(b, "GameGUI.click", { { "selector", "path:Root.Edit" } });
+		CHECK(f.system.getWindowWithFocus() == edit, "disconnect: the next client's first click reaches its target");
+
+		const int c = f.devtools.openLoopback();
+		const json event = { { "type", "mousePressed" }, { "button", "left" }, { "x", 5 }, { "y", 5 } };
+		f.call(b, "DOM.dispatchMouseEvent", { { "nodeId", f.id("Root.Btn") }, { "event", event } });
+		CHECK(f.system.getCaptureWindow() == button, "disconnect: DOM press captured");
+		f.call(c, "Input.dispatchMouseEvent", press);
+		f.devtools.closeLoopback(b);
+		f.devtools.update();
+		CHECK(f.system.getCaptureWindow() == button, "disconnect: a newer press on the same button keeps its capture");
+		press["type"] = "mouseReleased";
+		f.call(c, "Input.dispatchMouseEvent", press);
+		CHECK(clicks->getText() == "1", "disconnect: the surviving client completes its click");
+		press["type"] = "mousePressed";
+		f.call(c, "Input.dispatchMouseEvent", press);
+		f.system.queryCaptureInput(edit);
+		f.devtools.closeLoopback(c);
+		f.devtools.update();
+		CHECK(f.system.getCaptureWindow() == edit, "disconnect: the host keeps its own capture");
+		f.system.queryCaptureInput(nullptr);
+
+		const int d = f.devtools.openLoopback();
+		f.call(d, "DOM.dispatchMouseEvent", { { "nodeId", f.id("Root.Btn") }, { "event", event } });
+		f.devtools.closeLoopback(d);
+		f.devtools.update();
+		CHECK(!f.system.isInputCaptured() && clicks->getText() == "1", "disconnect: a DOM press is canceled without clicking");
 	}
 
 	// Input.dispatchMouseEvent: point input in GUI units; clickCount 2 is
@@ -3731,6 +3787,7 @@ int main(int argc, char** argv)
 	test_screencast();
 	test_screencast_large_downscale();
 	test_console_replays_earlier_lines();
+	test_disconnect_cancels_mouse_capture();
 	test_input_mouse_click();
 	test_input_key_and_text();
 	test_input_touch();

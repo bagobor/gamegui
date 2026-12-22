@@ -8,6 +8,7 @@
 #include "animator.h"
 
 #include "automation.h"
+#include "selector.h"
 #include "renderer.h"
 #include "renderhelper.h"
 #include "utils.h"
@@ -657,6 +658,7 @@ bool System::routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonStat
 				m_dragfired = false;
 				m_dragOffset = m_cursor.getPosition();
 				m_dragWindow = target;
+				++m_pointerGesture;
 				m_dragging = true;
 			}
 		}
@@ -770,7 +772,8 @@ bool System::routeKey(EventArgs::Keys key, EventArgs::ButtonState state)
 
 	if(m_focusWindow && m_focusWindow->isEnabled())
 	{
-		if (m_focusWindow->onKeyboardButton(key, state))
+		WindowBase* focus = m_focusWindow;
+		if (focus->onKeyboardButton(key, state) || m_focusWindow != focus)
 			return true;
 		// an arrow nobody used moves the focus, where the host asked for it
 		if (m_arrowNavigation && key >= EventArgs::K_LEFT && key <= EventArgs::K_DOWN)
@@ -1136,6 +1139,7 @@ void System::handleFocusLost()
 {
 	// the releases of keys held now go to another window
 	m_systemkeys = 0;
+	LeaveExclusiveInputMode();
 	queryCaptureInput(nullptr);
 	queryInputFocus(nullptr);
 }
@@ -1525,18 +1529,24 @@ bool System::queryInputFocus(WindowBase* wnd)
 	// no change: it must not tell the window it lost the focus
 	if(wnd && wnd == m_focusWindow)
 		return true;
-	// a disabled window takes no focus; the one that has it keeps it
-	if(wnd && !wnd->isEnabled())
+	const auto available = [wnd] { return !wnd || (wnd->isEnabled() && isShown(*wnd)); };
+	if (!available())
 		return false;
 	if(m_focusWindow)
 	{
+		// The losing handler can redirect focus, hide the next window or remove it.
+		std::weak_ptr<void> target;
+		if (wnd)
+			target = wnd->weak_from_this();
+		const bool tracked = !target.expired();
 		WindowBase* old = m_focusWindow;
+		m_focusWindow = nullptr;
 		old->resetInputFocus();
 		old->onFocusLost(wnd);
-		// a window that handled losing the focus may have been destroyed,
-		// which cleared m_focusWindow
-		if(m_focusWindow == old)
-			old->invalidate();
+		if (m_focusWindow)
+			return m_focusWindow == wnd;
+		if ((tracked && target.expired()) || !available())
+			return false;
 	}
 	m_focusWindow = wnd;
 
@@ -1544,27 +1554,73 @@ bool System::queryInputFocus(WindowBase* wnd)
 	{
 		m_focusWindow->setInputFocus(false);
 		m_focusWindow->onFocusGained();
-		m_focusWindow->invalidate();
 	}
 
-	return true;
+	return m_focusWindow == wnd;
 }
 
 void System::queryCaptureInput(WindowBase* wnd)
 {
-	if(m_captureWindow)
+	if (wnd && (!wnd->isEnabled() || !isShown(*wnd)))
+		return;
+	const uint64_t gesture = ++m_pointerGesture;
+	if (WindowBase* old = m_captureWindow)
 	{
-		m_captureWindow->onCaptureLost();
+		std::weak_ptr<void> target;
+		if (wnd)
+			target = wnd->weak_from_this();
+		const bool tracked = !target.expired();
+		m_captureWindow = nullptr;
+		old->onCaptureLost();
+		// A listener can replace the capture or remove the destination.
+		if (gesture != m_pointerGesture || (tracked && target.expired()))
+			return;
+		if (wnd && (!wnd->isEnabled() || !isShown(*wnd)))
+			return;
 	}
 	m_captureWindow = wnd;
+	if (wnd)
+		wnd->onCaptureGained();
+}
 
-	if(wnd)
-		m_captureWindow->onCaptureGained();
+void System::cancelPointerGesture(uint64_t gesture)
+{
+	if (!gesture || gesture != m_pointerGesture)
+		return;
+	m_lastPressTime = -1.;
+	if (m_dragging || m_dragfired)
+	{
+		m_dragging = false;
+		m_dragWindow = nullptr;
+		m_dragfreeze = false;
+		if (m_dragfired)
+		{
+			m_dragfired = false;
+			getDragContainer()->reset();
+		}
+	}
+	if (m_pointerGesture == gesture)
+		queryCaptureInput(nullptr);
+}
+
+void System::releaseInputFor(WindowBase& root, WindowBase* fallback)
+{
+	auto inside = [&root](WindowBase* w) {
+		return w && (w == &root || w->isChildrenOf(&root));
+	};
+	if (inside(m_exclusiveInputWindow))
+		LeaveExclusiveInputMode();
+	if (inside(m_dragWindow) && (m_dragging || m_dragfired))
+		cancelPointerGesture(m_pointerGesture);
+	else if (inside(m_captureWindow))
+		queryCaptureInput(nullptr);
+	if (inside(m_focusWindow))
+		queryInputFocus(fallback);
 }
 
 void System::EnterExclusiveInputMode(WindowBase* wnd)
 {
-	if(wnd)
+	if (wnd && wnd->isEnabled() && isShown(*wnd))
 		m_exclusiveInputWindow = wnd;
 }
 void System::LeaveExclusiveInputMode()

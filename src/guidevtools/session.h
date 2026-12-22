@@ -171,6 +171,9 @@ namespace gui::devtools
 		/// the keys it sent down (Input.dispatchKeyEvent) and not up yet:
 		/// up when it closes
 		std::set<int> keysDown;
+		/// Capture or drag started by a mouse press from this connection.
+		uint64_t pointerGesture = 0;
+		int pointerButton = -1;
 
 		/// messages not run yet, and their bytes
 		std::deque<std::string> queue;

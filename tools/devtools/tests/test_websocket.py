@@ -74,6 +74,35 @@ class SocketTest(unittest.TestCase):
             self.assertTrue(data, "the client closed the socket")
             self.buf += data
 
+    def test_partial_write_closes_transport(self):
+        for failure in (socket.timeout(), BrokenPipeError()):
+            with self.subTest(failure=failure):
+                sock = mock.Mock(spec=socket.socket)
+                sent = bytearray()
+
+                def partial(frame):
+                    sent.extend(frame[:12])
+                    raise failure
+
+                sock.sendall.side_effect = partial
+                ws = WebSocket(sock)
+                with self.assertRaises(type(failure)):
+                    ws.send("a message longer than the partial write")
+                self.assertEqual(len(sent), 12)
+                sock.close.assert_called_once()
+                with self.assertRaises(ConnectionClosed):
+                    ws.send("another message")
+                ws.close()
+                sock.sendall.assert_called_once()
+
+    def test_timeout_sending_close_is_idempotent(self):
+        sock = mock.Mock(spec=socket.socket)
+        sock.sendall.side_effect = socket.timeout()
+        ws = WebSocket(sock)
+        ws.close()
+        ws.close()
+        sock.close.assert_called_once()
+
     def test_send_masks_text(self):
         self.ws.send("héllo")
         self.assertEqual(self.client_frame(), (True, TEXT, "héllo".encode("utf-8")))

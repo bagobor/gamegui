@@ -43,6 +43,7 @@ let reloading = false;					// log lines wait for the load to end
 let fromLink = false;					// the source came from a link and is unedited
 let linked = null;						// that source
 let answered = null;					// the last source the library answered for
+let earlyEdit = false;					// the reader typed before the initial layout arrived
 let ready = false;						// start() is through
 let opening = 0;						// requests to open a layout: the latest wins
 let entries = [];						// log lines of the layout now showing
@@ -489,6 +490,11 @@ async function openExample(entry, how = "") {
 	});
 	if (turn !== opening)
 		return;	// another layout was asked for in the meantime
+	if (!ready && earlyEdit && how !== "pick") {
+		if (entry === example)
+			pristine = text;	// Revert still needs the example that finished loading
+		return;
+	}
 	if (how === "pick") {
 		moveOn();
 		history.replaceState(null, "", location.pathname + location.search);
@@ -789,6 +795,22 @@ async function start() {
 			answered = { xml: stored.xml, lua: stored.lua };
 	}
 
+	// Watch both documents before waiting for the engine or the first
+	// example. A delayed download must never overwrite a reader's edits.
+	for (const doc of Object.values(docs)) {
+		doc.on("change", (_, change) => {
+			if (change.origin === "setValue")
+				return;
+			edited();
+			if (ready) {
+				scheduleReload();
+			} else {
+				earlyEdit = true;
+				keep(source());
+			}
+		});
+	}
+
 	fetchText("schema.json").then((text) => {
 		schema = JSON.parse(text);
 		const hint = layoutHints(schema);
@@ -828,17 +850,21 @@ async function start() {
 	// The library runs: a layout that cannot be opened is no reason to give
 	// the page up, and the next one may well open.
 	try {
-		if (shared) {
+		if (earlyEdit) {
+			await ownText();
+		} else if (shared) {
 			if (!shared.entry)
 				await ownText();
-			await openShared(shared);
+			if (!earlyEdit)
+				await openShared(shared);
 		} else if (stored && stored.unloaded) {
 			// The library never answered for this source: it hung or stopped.
 			await ownText();
 			setStatus("This layout did not finish loading last time, so it has not been run. The next edit, or Ctrl+Enter, loads it.", "warning");
 		} else if (stored) {
 			await ownText();
-			await reload();
+			if (!earlyEdit)
+				await reload();
 		} else {
 			await openExample(EXAMPLES[0]);
 		}
@@ -848,18 +874,9 @@ async function start() {
 		notOpened(error);
 	}
 
-	// From here on every edit reloads.
-	for (const doc of Object.values(docs)) {
-		doc.on("change", (_, change) => {
-			// setValue is this script's own doing: opening a layout is no
-			// edit, and Revert reloads by itself.
-			if (change.origin === "setValue")
-				return;
-			edited();
-			scheduleReload();
-		});
-	}
 	ready = true;
+	if (earlyEdit)
+		await reload();
 }
 
 start().catch(fail);

@@ -124,6 +124,7 @@ namespace gui
 		void onParentChange(WindowBase* old_parent) override;
 
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
+		bool onCaptureLost() override;
 		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
 		bool onNavigate(EventArgs::Keys arrow) override;
 		/// Moves the selection for an arrow, Page Up, Page Down, Home or End
@@ -187,6 +188,7 @@ namespace gui
 		bool m_drawpanel = false;
 		bool m_ownResize = false;	// updateContent() sizing the list
 		int m_pressed = -1;			// the item a mouse button went down on
+		EventArgs::MouseButtons m_pressedButton = EventArgs::Left;
 
 		ImagesetPtr m_listImgset;
 		const Image* m_selection = nullptr;

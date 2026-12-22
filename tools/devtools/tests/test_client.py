@@ -49,6 +49,24 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(self.last_call(), ("GameGUI.click", {
             "nodeId": 7, "offset": {"x": 3, "y": 4}, "button": "right", "count": 2, "force": True}))
 
+    def test_foreign_node_is_rejected_before_dispatch(self):
+        server = FakeServer().start()
+        self.addCleanup(server.stop)
+        with connect(server.url, timeout=5) as other:
+            here, there = Node(self.ui, 2), Node(other, 2)
+            self.assertNotEqual(here, there)
+            calls = self.server.calls.copy()
+            with self.assertRaisesRegex(ValueError, "another connection"):
+                self.ui.set_property(there, "Text", "wrong widget")
+            with self.assertRaises(ValueError):
+                self.ui.click(there)
+            self.assertEqual(self.server.calls, calls)
+
+    def test_write_timeout_identifies_the_send(self):
+        with mock.patch.object(self.ui._ws, "send", side_effect=TimeoutError("write timed out")):
+            with self.assertRaisesRegex(TimeoutError, "GameGUI.click: .*send"):
+                self.ui.click("#Ok")
+
     def test_click_a_point(self):
         self.ui.click((80, 44))
         self.assertEqual(self.last_call(), ("GameGUI.click", {"x": 80, "y": 44}))

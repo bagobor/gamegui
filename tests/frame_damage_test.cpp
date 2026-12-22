@@ -325,10 +325,13 @@ namespace
 		gui::WindowBase* w3 = f.find("TestWindow3");
 		if (!CHECK(w3 != nullptr, "full: finds a window"))
 			return;
-		w3->setAfterRenderCallback([](gui::WindowBase*, const gui::Rect&, const gui::Rect&) {});
-		CHECK(f.frame() == whole, "a frame with an after-render callback paints everything");
+		const auto before = f.pixels;
+		w3->setAfterRenderCallback([&f](gui::WindowBase*, const gui::Rect&, const gui::Rect&) {
+			f.pixels[0] ^= 0xff;
+		});
+		CHECK(f.frame() == whole && f.pixels != before, "the callback draws outside the window");
 		w3->setAfterRenderCallback(nullptr);
-		f.frame();
+		CHECK(f.frame() == whole && f.pixels == before, "removing the callback restores every pixel");
 		CHECK(f.frame() == 0, "then nothing");
 
 		// a device render() the renderer did not set damage for

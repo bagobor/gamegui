@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "textshaper.h"
+#include "utils.h"
 
 #include <skribidi/skb_common.h>
 #include <skribidi/skb_attributes.h>
@@ -17,6 +18,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <string_view>
 
 namespace gui
@@ -29,9 +31,7 @@ namespace gui
 
 		size_t entryBytes(const std::wstring& text, const ShapedText& shaped)
 		{
-			return sizeof(ShapedText) + 64 + text.capacity() * sizeof(wchar_t)
-				+ shaped.glyphs.capacity() * sizeof(ShapedGlyph)
-				+ shaped.lines.capacity() * (sizeof(ShapedLine) + sizeof(float));
+			return sizeof(ShapedText) + 64 + text.capacity() * sizeof(wchar_t) + shaped.glyphs.capacity() * sizeof(ShapedGlyph) + shaped.charBoxes.capacity() * sizeof(CharBox) + shaped.lines.capacity() * (sizeof(ShapedLine) + sizeof(float));
 		}
 
 		bool isSpace(uint32_t c)
@@ -458,7 +458,12 @@ namespace gui
 		m_entries.push_front(Entry{ std::wstring(view), wrap_width, hash, shaped });
 		m_index.emplace(hash, m_entries.begin());
 		m_bytes += entryBytes(m_entries.front().text, *shaped);
+		trimCache();
+		return shaped;
+	}
 
+	void TextShaper::trimCache()
+	{
 		while (m_entries.size() > 1 && (m_entries.size() > kMaxEntries || m_bytes > kMaxBytes))
 		{
 			Entries::iterator last = std::prev(m_entries.end());
@@ -471,6 +476,63 @@ namespace gui
 				}
 			m_bytes -= std::min(m_bytes, entryBytes(last->text, *last->shaped));
 			m_entries.erase(last);
+		}
+	}
+
+	namespace
+	{
+		void buildCharBoxes(const ShapedText& shaped, const std::wstring& text)
+		{
+			// each cluster's extent, by where its characters start
+			struct Extent
+			{
+				float left, right;
+				bool rtl;
+			};
+			std::map<uint32_t, Extent> clusters;
+			for (const ShapedGlyph& g : shaped.glyphs)
+			{
+				const auto entry = clusters.emplace(g.offset, Extent{ g.x, g.x + g.advance, g.rtl });
+				if (entry.second || g.advance == 0.f)
+					continue;
+				Extent& e = entry.first->second;
+				// a mark with no width does not say where its cluster starts
+				if (e.left == e.right)
+					e = Extent{ g.x, g.x + g.advance, g.rtl };
+				e.left = (std::min)(e.left, g.x);
+				e.right = (std::max)(e.right, g.x + g.advance);
+			}
+
+			const std::vector<bool> bounds = graphemeBounds(text);
+			std::vector<CharBox>& boxes = shaped.charBoxes;
+			for (auto it = clusters.begin(); it != clusters.end(); ++it)
+			{
+				const auto after = std::next(it);
+				const size_t end = after == clusters.end() ? text.length() : after->first;
+				std::vector<size_t> starts(1, it->first);
+				for (size_t i = it->first + 1; i < end; ++i)
+					if (bounds[i])
+						starts.push_back(i);
+				const Extent& e = it->second;
+				const float each = (e.right - e.left) / (float)starts.size();
+				for (size_t k = 0; k < starts.size(); ++k)
+				{
+					const float left = e.rtl ? e.right - (float)(k + 1) * each : e.left + (float)k * each;
+					boxes.push_back(CharBox{ starts[k], k + 1 < starts.size() ? starts[k + 1] : end, it->first, left, left + each, e.rtl });
+				}
+			}
+		}
+	}
+
+	ShapedTextPtr TextShaper::shapeForEditing(const wchar_t* text, size_t length)
+	{
+		const ShapedTextPtr shaped = shape(text, length, 0.f);
+		if (shaped->charBoxes.empty() && !shaped->glyphs.empty())
+		{
+			// shape() puts this line first on both a cache hit and a miss.
+			buildCharBoxes(*shaped, m_entries.front().text);
+			m_bytes += shaped->charBoxes.capacity() * sizeof(CharBox);
+			trimCache();
 		}
 		return shaped;
 	}

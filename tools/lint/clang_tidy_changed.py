@@ -42,16 +42,23 @@ def find_build_dir(asked):
 
 
 def load_sources(build_dir, root):
-    """Repo-relative paths of the files the build compiles."""
+    """Compiled sources and CMake's standalone header-check translation units."""
     with open(os.path.join(build_dir, "compile_commands.json"), encoding="utf-8") as f:
         entries = json.load(f)
     sources = set()
+    header_checks = {}
     for e in entries:
         path = os.path.normpath(os.path.join(e.get("directory", ""), e["file"]))
+        # tests/CMakeLists.txt mirrors src/ under tests/header_check/. The
+        # build directory can be outside the repository.
+        _, marker, stub = path.replace(os.sep, "/").rpartition("/tests/header_check/")
+        if marker and stub.endswith(".cpp"):
+            header_checks["src/" + stub[:-4] + ".h"] = path
+            continue
         rel = os.path.relpath(path, root)
         if not rel.startswith(".."):
             sources.add(rel.replace(os.sep, "/"))
-    return sources
+    return sources, header_checks
 
 
 def includer_of(header, sources, root):
@@ -126,10 +133,12 @@ def main():
         if sdk:
             extra = ["--extra-arg-before=-isysroot" + sdk]
 
-    sources = load_sources(build_dir, root)
+    sources, header_checks = load_sources(build_dir, root)
     units = {}  # source to compile -> the changed files it checks
     for path in sorted(lines):
-        unit = path if path in sources else (includer_of(path, sources, root) if path.endswith(HEADER_EXTENSIONS) else None)
+        unit = path if path in sources else None
+        if not unit and path.endswith(HEADER_EXTENSIONS):
+            unit = includer_of(path, sources, root) or header_checks.get(path)
         if unit:
             units.setdefault(unit, []).append(path)
         else:
@@ -137,6 +146,8 @@ def main():
 
     def run(unit):
         cmd = [tidy, "-p", build_dir, "--quiet", *extra]
+        if unit not in sources:
+            cmd.append("--config-file=" + os.path.join(root, ".clang-tidy"))
         if args.fix:
             cmd.append("--fix")
         checked = units[unit]

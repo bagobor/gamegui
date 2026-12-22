@@ -19,7 +19,6 @@
 #include "guilib/src/window.h"
 
 #include <charconv>
-#include <cstdlib>
 #include <vector>
 
 namespace gui::devtools
@@ -216,7 +215,12 @@ namespace
 	// The window objectId names, or the error the Console shows.
 	WindowBase& objectWindow(Command& cmd, const std::string& id)
 	{
-		WindowBase* wnd = cmd.core.automation().window(std::atoi(id.c_str()));
+		int node = 0;
+		const char* end = id.data() + id.size();
+		const auto parsed = std::from_chars(id.data(), end, node);
+		if (parsed.ec != std::errc{} || parsed.ptr != end || node <= 0)
+			throw ProtocolError{ kServerError, "the object is gone" };
+		WindowBase* wnd = cmd.core.automation().window(node);
 		if (!wnd)
 			throw ProtocolError{ kServerError, "the object is gone" };
 		return *wnd;

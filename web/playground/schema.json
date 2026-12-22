@@ -249,6 +249,23 @@
         }
       }
     },
+    "RadioButton": {
+      "extends": "Checkbox",
+      "template": "base\\radiobutton.xml",
+      "properties": [
+        "Text",
+        "Font",
+        "Formatting",
+        "Spacing",
+        "Centred",
+        "Checked",
+        "StateImagery",
+        "Group"
+      ],
+      "events": [
+        "On_StateChanged"
+      ]
+    },
     "Editbox": {
       "extends": "Label",
       "template": "base\\editbox.xml",
@@ -419,6 +436,25 @@
           ]
         }
       }
+    },
+    "TabContainer": {
+      "extends": "Panel",
+      "template": "base\\tabcontainer.xml",
+      "properties": [
+        "FrameImagery",
+        "TabImagery",
+        "Selected",
+        "TabTitle",
+        "TabDisabled",
+        "Font",
+        "HeaderHeight",
+        "TabPadding",
+        "PagePadding",
+        "SelectedTextColor"
+      ],
+      "events": [
+        "On_TabChanged"
+      ]
     },
     "Progress": {
       "extends": "Label",
@@ -595,6 +631,27 @@
           ]
         }
       }
+    },
+    "VirtualList": {
+      "extends": "Panel",
+      "template": "base\\virtuallist.xml",
+      "properties": [
+        "FrameImagery",
+        "ItemTemplate",
+        "ItemCount",
+        "ItemHeight",
+        "Columns",
+        "ColumnWidth",
+        "Borders",
+        "HasFrame",
+        "SelectImagery"
+      ],
+      "events": [
+        "On_BindItem",
+        "On_SelectionChanged",
+        "On_ItemClicked",
+        "On_Clicked"
+      ]
     },
     "CategorizedList": {
       "extends": "BaseList",
@@ -810,13 +867,17 @@
     "base\\markuptext.xml",
     "base\\panel.xml",
     "base\\progressbar.xml",
+    "base\\radiobutton.xml",
     "base\\resize_button.xml",
     "base\\scrollbar.xml",
     "base\\scrollpane.xml",
     "base\\scrollthumb.xml",
     "base\\slider.xml",
     "base\\tab.xml",
+    "base\\tabcontainer.xml",
+    "base\\tabpage.xml",
     "base\\thumb.xml",
+    "base\\virtuallist.xml",
     "guitest\\testfr.xml",
     "guitest\\tooltip.xml"
   ],
@@ -838,13 +899,17 @@
     "base\\markuptext.xml": "MarkupText",
     "base\\panel.xml": "Panel",
     "base\\progressbar.xml": "ProgressBar",
+    "base\\radiobutton.xml": "RadioButton",
     "base\\resize_button.xml": "ImageButton",
     "base\\scrollbar.xml": "ScrollBar",
     "base\\scrollpane.xml": "ScrollPane",
     "base\\scrollthumb.xml": "ScrollThumb",
     "base\\slider.xml": "Slider",
     "base\\tab.xml": "Button",
+    "base\\tabcontainer.xml": "TabContainer",
+    "base\\tabpage.xml": "Panel",
     "base\\thumb.xml": "Thumb",
+    "base\\virtuallist.xml": "VirtualList",
     "guitest\\testfr.xml": "FrameWindow",
     "guitest\\tooltip.xml": "Panel"
   },
@@ -1039,6 +1104,12 @@
     "SelectImagery": [
       "imageset",
       "Image"
+    ],
+    "TabTitle": [
+      "page"
+    ],
+    "TabDisabled": [
+      "page"
     ]
   },
   "systemWindows": {

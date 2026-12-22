@@ -152,7 +152,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgl-dev libegl-dev xorg-dev libwayland-dev libxkbcommon-dev \
-            wayland-protocols libvulkan-dev
+            wayland-protocols libvulkan-dev zlib1g-dev
 
       # Configured only: clang-tidy needs the compile commands, and libpng's
       # generated header, not a build.
@@ -162,6 +162,18 @@ jobs:
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           cmake --build build/cmake-tidy --target png_genfiles
+
+      - name: Configure consumers with bundled and host zlib
+        run: |
+          for host in OFF ON; do
+            cmake -S tests/consumer -B "build/consumer-$host" \
+              -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+              -DGAMEGUI_DEPS="$PWD/build/cmake-tidy/_deps" -DUSE_HOST_ZLIB="$host"
+          done
+          python3 tools/lint/clang_tidy_changed.py --base "${{ steps.base.outputs.sha }}" -p build/consumer-OFF tests/consumer/main.cpp
+
+      - name: Lint driver tests
+        run: python3 -m unittest discover -s tools/lint -v
 
       - name: clang-tidy
         run: python3 tools/lint/clang_tidy_changed.py --base "${{ steps.base.outputs.sha }}" -p build/cmake-tidy

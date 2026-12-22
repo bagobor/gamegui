@@ -8,6 +8,7 @@
 #endif
 #include "base_application.h"
 #include <efsw/efsw.hpp>
+#include <atomic>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -191,7 +192,7 @@ protected:
 	int mouse_x, mouse_y;
 	efsw::FileWatcher m_fileWatcher;
 	efsw::WatchID m_watchID;
-	bool m_needReload;
+	std::atomic<bool> m_needReload;
 	std::mutex m_changedSheetsLock;
 	std::vector<std::string> m_changedSheets;	// .styles files the watcher saw change
 

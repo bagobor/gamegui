@@ -31,6 +31,9 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Test text input, playground startup and schema
+        run: node --test web/tests/*.test.mjs
+
       - name: Install the Emscripten SDK
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"

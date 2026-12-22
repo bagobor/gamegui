@@ -42,6 +42,7 @@ namespace gui
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
 		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
 		bool onCaptureLost(void) override;
+		bool onFocusLost(WindowBase* newFocus) override;
 
 		void init(xml::node& node) override;
 
@@ -76,6 +77,7 @@ namespace gui
 		StateMap m_states;
 		ImagesetPtr m_imgset;
 		States m_buttonState;
+		EventArgs::Keys m_activationKey{};
 	};
 
 	class  ImageButton : public Button

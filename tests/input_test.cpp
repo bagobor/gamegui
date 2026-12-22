@@ -62,12 +62,12 @@ namespace
 		}
 
 		// what a host sends
-		void hold(K::Keys k)
+		bool hold(K::Keys k)
 		{
 			gui::event e = { 0 };
 			e.type = gui::event_keyboard | gui::event_key_down;
 			e.keyboard.key = k;
-			system.handle_event(e);
+			return system.handle_event(e);
 		}
 		void release(K::Keys k)
 		{
@@ -466,10 +466,16 @@ namespace
 		// the older shortcuts
 		edit.setText("abc");
 		edit.selectAll();
-		fx.chord(K::K_CONTROL, K::K_INSERT);
+		fx.hold(K::K_CONTROL);
+		CHECK(fx.hold(K::K_INSERT), "clipboard: Control and Insert consume the press");
+		fx.release(K::K_INSERT);
+		fx.release(K::K_CONTROL);
 		CHECK(clip->text == "abc", "clipboard: Control and Insert copy");
 		fx.key(K::K_END);
-		fx.chord(K::K_SHIFT, K::K_INSERT);
+		fx.hold(K::K_SHIFT);
+		CHECK(fx.hold(K::K_INSERT), "clipboard: Shift and Insert consume the press");
+		fx.release(K::K_INSERT);
+		fx.release(K::K_SHIFT);
 		CHECK(edit.getText() == "abcabc", "clipboard: Shift and Insert paste");
 		edit.setSelection(0, 2);
 		fx.chord(K::K_SHIFT, K::K_DELETE);
@@ -1501,6 +1507,15 @@ namespace
 	{
 		EditFixture fx;
 		gui::Font& font = fx.edit->font();
+		const std::wstring line = L"lazy caret boxes";
+		font.isRightToLeft(line);
+		const size_t before = font.memoryUsage();
+		font.getCaretX(line, 1);
+		const size_t measured = font.memoryUsage();
+		CHECK(measured >= before + line.size() * sizeof(gui::CharBox), "hit: the font counts its cached character boxes");
+		font.getCharAtPixel(line, 2.f);
+		CHECK(font.memoryUsage() == measured, "hit: reusing the same boxes counts them once");
+
 		const wchar_t* texts[] = {
 			L"office fi",				// ffi and fi are single glyphs
 			L"\x05E9\x05DC\x05D5\x05DD",	// Hebrew
@@ -1562,14 +1577,33 @@ namespace
 		CHECK(edit.shownCaretPos() == edit.caret() + 2, "ime: an emoji in the composed text is one character");
 		fx.system.handleCompositionEnd();
 
-		// composed text takes the selection's place, and undo brings it back
+		// A preedit previews the replacement. Only the committed characters
+		// change the document and create an undo record.
 		edit.setText("hello");
 		edit.selectAll();
 		fx.system.handleComposition("n");
-		CHECK(edit.getText().empty() && edit.shown() == "n", "ime: composing replaces the selection");
+		CHECK(edit.getText() == "hello" && edit.shown() == "n" && edit.shownCaretPos() == 1,
+			"ime: composing previews the replacement over the selection");
 		fx.system.handleCompositionEnd();
+		CHECK(edit.shown() == "hello" && edit.selStart() == 0 && edit.selEnd() == 5 && edit.undoDepth() == 0,
+			"ime: cancel keeps the original selection and undo history");
+
+		fx.system.setTextInputSelection(4, 1);
+		fx.system.handleComposition("ni");
+		fx.system.handleComposition("nia", 2);
+		CHECK(edit.shown() == "hniao" && edit.shownCaretPos() == 3, "ime: updates replace a backward selection in place");
+		fx.system.handleCompositionEnd();
+		fx.character('A');
+		fx.character('B');
+		CHECK(edit.getText() == "hABo" && edit.undoDepth() == 1, "ime: the committed characters replace the selection once");
 		edit.undo();
-		CHECK(edit.getText() == "hello", "ime: undo brings the selection's text back");
+		CHECK(edit.getText() == "hello" && edit.selStart() == 1 && edit.selEnd() == 4 && edit.caret() == 1,
+			"ime: undo restores the text and selection direction");
+		fx.system.handleComposition("z");
+		fx.system.queryInputFocus(nullptr);
+		CHECK(edit.getText() == "hello" && edit.shown() == "hello" && edit.undoDepth() == 0,
+			"ime: focus loss cancels a preedit over a selection");
+		fx.system.queryInputFocus(&edit);
 
 		// a click and a loss of focus drop it
 		edit.clearSelection();
@@ -1938,6 +1972,12 @@ namespace
 		fx.system.getTextInputRect(composed);
 		CHECK(edit.shown() == "one\ntwoxy" && composed.m_top > 10.f, "lines: text is composed on the caret's line");
 		fx.system.handleCompositionEnd();
+
+		fx.system.setTextInputSelection(2, 5);
+		fx.system.handleComposition("ab");
+		CHECK(edit.shown() == "onabwo" && edit.shownCaretPos() == 4, "lines: a preedit can span a selected line break");
+		fx.system.handleCompositionEnd();
+		CHECK(edit.shown() == "one\ntwo" && edit.selStart() == 2 && edit.selEnd() == 5, "lines: cancel restores the line break");
 
 		// the template: a box with a scroll bar
 		gui::Editbox* box = make<gui::Editbox>(fx, fx.system.getRootWindow(), "base/textbox.xml", "Notes", 10.f, 100.f, 200.f, 80.f);

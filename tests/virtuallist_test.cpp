@@ -6,6 +6,7 @@
 // Argument: the bin/data directory.
 
 #include "guilib.h"
+#include "src/button.h"
 #include "src/eventtypes.h"
 #include "src/label.h"
 #include "src/properties.h"
@@ -428,6 +429,61 @@ namespace
 		fx.system.draw();
 	}
 
+	void test_cancel_pending_input()
+	{
+		Fixture fx;
+		fx.useBinder();
+		fx.list->setItemCount(100);
+		fx.system.draw();
+		auto button = [&](int index) {
+			auto* row = fx.list->getItemWindow(index);
+			return row ? dynamic_cast<gui::Button*>(row->child("Buy").get()) : nullptr;
+		};
+		auto* first = button(0);
+		auto* next = button(1);
+		if (!CHECK(first && next, "two Buy buttons"))
+			return;
+		int bought = -1;
+		struct : gui::events::listener
+		{
+		} shopper;
+		shopper.subscribe<gui::events::ClickEvent>([&](gui::events::ClickEvent) { bought = fx.list->getItemIndex(first); }, first);
+
+		fx.mouse(300.f, 30.f, 1);
+		CHECK(fx.system.getCaptureWindow() == first, "pressing Buy captures the mouse");
+		fx.scrollTo(H);
+		fx.system.draw();
+		CHECK(fx.list->getItemIndex(first) == 4 && !fx.system.isInputCaptured(), "recycling Buy cancels its capture");
+		fx.mouse(300.f, 3 * H + 30.f, 0);
+		CHECK(bought == -1, "the old press cannot buy another item");
+		fx.click(300.f, 3 * H + 30.f);
+		CHECK(bought == 4, "a new click buys the item in the recycled row");
+
+		fx.scrollTo(0.f);
+		fx.system.draw();
+		int clicks = 0;
+		struct : gui::events::listener
+		{
+		} listener;
+		listener.subscribe<gui::events::ClickEvent>([&](gui::events::ClickEvent) { ++clicks; }, next);
+		fx.system.queryInputFocus(first);
+		gui::event key = { 0 };
+		key.type = gui::event_keyboard | gui::event_key_down;
+		key.keyboard.key = K::K_SPACE;
+		fx.system.handle_event(key);
+		fx.key(K::K_TAB);
+		CHECK(fx.system.getWindowWithFocus() == next, "Tab focuses the next Buy button");
+		key.type = gui::event_keyboard | gui::event_key_up;
+		fx.system.handle_event(key);
+		CHECK(clicks == 0 && first->getState() != gui::Button::Pushed, "a Space press ends when focus moves");
+		fx.key(K::K_SPACE);
+		CHECK(clicks == 1, "the next button accepts its own Space press");
+		fx.pane->setVisible(false);
+		fx.key(K::K_SPACE);
+		CHECK(clicks == 1 && !fx.system.getWindowWithFocus(), "hiding the pane releases keyboard focus");
+		CHECK(!fx.system.queryInputFocus(next), "a hidden child cannot reclaim focus");
+	}
+
 	// The rows are filled before the window tree is drawn: a binder may add
 	// windows anywhere, and a list nobody sees fills nothing.
 	void test_fill_before_draw()
@@ -486,6 +542,15 @@ namespace
 		fx.mouse(180.f, 30.f, 1);
 		fx.mouse(180.f, 30.f, 0);
 		CHECK(clicks == 1, "a press and release on it is");
+		fx.mouse(180.f, 30.f, 1);
+		fx.mouse(600.f, 30.f, 0);
+		fx.mouse(600.f, 30.f, 1);
+		fx.mouse(180.f, 30.f, 0);
+		CHECK(clicks == 1 && !fx.system.isInputCaptured(), "separate gestures never join into a row click");
+		fx.mouse(180.f, 30.f, 1);
+		fx.system.queryCaptureInput(nullptr);
+		fx.mouse(180.f, 30.f, 0);
+		CHECK(clicks == 1, "losing capture cancels the press");
 	}
 
 	// A binder that resizes the list: the rows take the new width on the
@@ -543,6 +608,7 @@ int main(int argc, char** argv)
 	test_resize();
 	test_binder_changes_list();
 	test_focus_leaves_reused_rows();
+	test_cancel_pending_input();
 	test_fill_before_draw();
 	test_press_and_release();
 	test_resize_during_fill();

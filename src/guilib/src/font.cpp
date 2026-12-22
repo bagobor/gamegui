@@ -1,4 +1,3 @@
-#include <map>
 #include "stdafx.h"
 #include <stdexcept>
 #include "font.h"
@@ -315,56 +314,10 @@ namespace gui
 		}
 	}
 
-	namespace
-	{
-		// the layout's character boxes, made once and kept with it
-		const std::vector<CharBox>& charBoxes(const ShapedText& shaped, const std::wstring& text)
-		{
-			if (!shaped.charBoxes.empty() || shaped.glyphs.empty())
-				return shaped.charBoxes;
-
-			// each cluster's extent, by where its characters start
-			struct Extent { float left, right; bool rtl; };
-			std::map<uint32_t, Extent> clusters;
-			for (const ShapedGlyph& g : shaped.glyphs)
-			{
-				const auto entry = clusters.emplace(g.offset, Extent{ g.x, g.x + g.advance, g.rtl });
-				if (entry.second || g.advance == 0.f)
-					continue;
-				Extent& e = entry.first->second;
-				// a mark with no width does not say where its cluster starts
-				if (e.left == e.right)
-					e = Extent{ g.x, g.x + g.advance, g.rtl };
-				e.left = (std::min)(e.left, g.x);
-				e.right = (std::max)(e.right, g.x + g.advance);
-			}
-
-			const std::vector<bool> bounds = graphemeBounds(text);
-			std::vector<CharBox>& boxes = shaped.charBoxes;
-			for (auto it = clusters.begin(); it != clusters.end(); ++it)
-			{
-				const auto after = std::next(it);
-				const size_t end = after == clusters.end() ? text.length() : after->first;
-				std::vector<size_t> starts(1, it->first);
-				for (size_t i = it->first + 1; i < end; ++i)
-					if (bounds[i])
-						starts.push_back(i);
-				const Extent& e = it->second;
-				const float each = (e.right - e.left) / (float)starts.size();
-				for (size_t k = 0; k < starts.size(); ++k)
-				{
-					const float left = e.rtl ? e.right - (float)(k + 1) * each : e.left + (float)k * each;
-					boxes.push_back(CharBox{ starts[k], k + 1 < starts.size() ? starts[k + 1] : end, it->first, left, left + each, e.rtl });
-				}
-			}
-			return boxes;
-		}
-	}
-
 	float Font::getCaretX(const std::wstring& line, size_t pos)
 	{
-		const ShapedTextPtr shaped = shapeParagraph(line.data(), line.length(), 0.f);
-		const std::vector<CharBox>& boxes = charBoxes(*shaped, line);
+		const ShapedTextPtr shaped = m_shaper.shapeForEditing(line.data(), line.length());
+		const std::vector<CharBox>& boxes = shaped->charBoxes;
 		for (const CharBox& box : boxes)
 			if (box.begin < pos && pos <= box.end)
 				return box.rtl ? box.left : box.right;
@@ -376,8 +329,8 @@ namespace gui
 	void Font::getTextSpans(const std::wstring& line, size_t from, size_t to, std::vector<std::pair<float, float> >& spans)
 	{
 		spans.clear();
-		const ShapedTextPtr shaped = shapeParagraph(line.data(), line.length(), 0.f);
-		for (const CharBox& box : charBoxes(*shaped, line))
+		const ShapedTextPtr shaped = m_shaper.shapeForEditing(line.data(), line.length());
+		for (const CharBox& box : shaped->charBoxes)
 			if (box.begin < to && box.end > from && box.right > box.left)
 				spans.push_back(std::make_pair(box.left, box.right));
 		std::sort(spans.begin(), spans.end());
@@ -420,7 +373,7 @@ namespace gui
 		// text that is one later in the text than the one after it. A pixel
 		// on the edge between two belongs to the one whose caret stands
 		// there: the right one, or the left one in right-to-left text.
-		ShapedTextPtr shaped = shapeParagraph(text + start_char, char_count - start_char, 0.f);
+		ShapedTextPtr shaped = m_shaper.shapeForEditing(text + start_char, char_count - start_char);
 		const float x = pixel / x_scale;
 		// left of a right-to-left line lies its end
 		const bool rtl = !shaped->lines.empty() && shaped->lines.front().rtl;
@@ -436,8 +389,7 @@ namespace gui
 				if (x < line_start + g.x + g.advance + edge)
 				{
 					// which of the characters the glyph's cluster draws
-					const std::wstring part(text + start_char, char_count - start_char);
-					for (const CharBox& box : charBoxes(*shaped, part))
+					for (const CharBox& box : shaped->charBoxes)
 						if (box.cluster == g.offset && (box.rtl
 								? x - line_start > box.left + 0.01f : x - line_start < box.right - 0.01f))
 							return start_char + box.begin;

@@ -198,6 +198,8 @@ next draws. `Renderer::blendSize` gives the size of a part, such as an end cap, 
 One window at a time has the keyboard focus and gets the keys. A window takes it when it is
 pressed and is a tab stop (`<TabStop>true</TabStop>`; a press on a window that is none gives it to
 the nearest tab stop around it), when Tab or Shift+Tab reaches it, or from `setInputFocus(true)`.
+Hiding or disabling a window cancels keyboard focus, pointer capture and exclusive input
+in the window and its children.
 
 **Tab** moves the focus to the next tab stop and Shift+Tab to the one before, round from the last
 to the first. The round is the frame window the focus is in: every tab stop inside it, through
@@ -371,7 +373,7 @@ attributes:
 
 | Event | Raised when |
 | --- | --- |
-| `On_Clicked` | The left button is released over the button after it was pressed on it, or Space or Enter is released while the button has the focus |
+| `On_Clicked` | The left button is released over the button after it was pressed on it, or Space or Enter is pressed and released while the button keeps focus |
 
 A button takes every mouse button event that reaches it, so a click on it never moves a
 `FrameWindow` underneath.
@@ -821,7 +823,8 @@ the place of `<Background>` while the box has the focus or is armed.
 
 A left click on the box arms it: it then takes all input, and the next key release, mouse button
 release, double click or wheel movement is reported and disarms it. The left Alt, Shift and Ctrl
-keys alone are not reported; they arrive as modifiers of the key that follows.
+keys arrive as modifiers of the key that follows. Hiding or disabling the box or its parent,
+or leaving the application, disarms it without reporting a binding.
 
 | Event | Raised when |
 | --- | --- |
@@ -1445,9 +1448,9 @@ row's window, so a style or the binder can mark it.
 
 A control inside a row takes its own input: a Buy button clicks without selecting the row, and
 `getItemIndex(window)` tells its handler which item it belongs to. A press anywhere else in a row
-selects its item. When a row whose control has the input focus starts showing another item or
-hides, the focus goes back to the list, so a key never works a control for an item it no longer
-shows.
+selects its item. To click the item, release the same mouse button on that item inside the view.
+When a row hides or starts showing a different item, its controls release pointer capture
+and any keyboard focus in the row returns to the list.
 
 **Keys.** The same as a `ListBox`: Up and Down, Home and End, Page Up and Page Down move the
 selection and scroll it into sight, Left and Right go along a grid's row, Return and Space click

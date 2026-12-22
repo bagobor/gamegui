@@ -72,7 +72,9 @@ namespace gui
 			/// Threads that rasterise: the target is cut into bands of rows and
 			/// each band is drawn by one thread, so the pixels are the same
 			/// whatever the count. 0 (the default) uses one per CPU core, up to
-			/// 8; 1 draws on the calling thread only and starts no thread.
+			/// 8. Larger requests are capped at the greater of 8 and the CPU
+			/// count. 1 draws on the calling thread alone. If worker creation
+			/// fails, rendering uses one thread until setThreadCount is called.
 			void setThreadCount(unsigned int count);
 			unsigned int threadCount() const;
 

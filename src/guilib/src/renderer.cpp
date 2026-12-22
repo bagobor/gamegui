@@ -74,6 +74,7 @@ void Renderer::addCallback(AfterRenderCallbackFunc callback, WindowBase* window,
 	// everywhere
 	m_frameChanged = true;
 	m_damage.setFull();
+	m_frameHasCallback = true;
 	m_needToAddCallback = true;
 	m_callbackInfo.afterRenderCallback = callback;
 	m_callbackInfo.window = window;
@@ -580,7 +581,12 @@ void Renderer::beginBatching()
 	m_needToAddCallback = false;
 	clearRenderList();
 
-	m_frameChanged = false;
+	// Paint over last frame's uncached draws even when none follow.
+	// A callback could have drawn anywhere.
+	m_frameChanged = !m_lastLooseRects.empty() || m_frameHasCallback;
+	if (m_frameHasCallback)
+		m_damage.setFull();
+	m_frameHasCallback = false;
 	m_frameCacheIndex = 0;
 	if (m_frameGeneration != drawCacheGeneration())
 	{

@@ -647,7 +647,7 @@ namespace
 		Automation& a = cmd.core.automation();
 		// the move and the button: one event, one step
 		const Automation::StepBatch batch(a);
-		sendMouse(a, a.screenBox(wnd).getPosition() + point(static_cast<float>(x), static_cast<float>(y)), input);
+		sendMouse(cmd, a.screenBox(wnd).getPosition() + point(static_cast<float>(x), static_cast<float>(y)), input);
 		return json::object();
 	}
 

@@ -64,8 +64,10 @@ waits for its letter. The host shows the unfinished text in the focused box by p
 | `System::getTextInputRect(rect)` | Before the input method shows its candidate window: the focused caret, in GUI units from the top left of the screen. False when the focus is on no text |
 | `System::wantsTextInput()` | True while the focus is on a box the user can type in: show an on-screen keyboard (see [On-screen keyboards](#on-screen-keyboards)), or start the platform's text input, then |
 
-While text is composed the box ignores key events: the input method has the keys. A click in the
-box and a loss of focus drop the composed text, so end the platform's composing then too.
+The input method handles keys during composition. The box previews the replacement over
+the selection and keeps the original text until the host sends the committed characters.
+Calling `handleCompositionEnd()` without sending characters leaves the selection and undo history
+intact. A click or loss of focus drops the preview, so end the platform's composition then too.
 
 SDL maps onto this one to one (`SDL_EVENT_TEXT_EDITING`, `SDL_EVENT_TEXT_INPUT`,
 `SDL_SetTextInputArea`, `SDL_StartTextInput`). A browser page forwards `compositionupdate` and
@@ -95,7 +97,7 @@ in step with the focused box and passes the field's edits back:
 | Call | When |
 | --- | --- |
 | `System::getTextInputState(state)` | After every frame, or whenever the GUI may have changed: the focused box's text, its selection and caret, and whether it is numeric, a password box or a box of lines. Copy it into the field. False when the focus is on no text: hide the keyboard |
-| `System::replaceTextInput(start, end, text)` | The field's text changed: `text` (UTF-8) takes the place of `[start, end)`. Find the range by comparing the field's text before and after the change. False when the box refused it; copy the state back into the field then |
+| `System::replaceTextInput(start, end, text)` | Replace `[start, end)` with UTF-8 `text`. Use the pre-edit selection and edit operation to identify the range, especially for masked text. Expand both sides of a text diff to whole characters. If the box returns false, copy its state back into the field |
 | `System::setTextInputSelection(anchor, caret)` | The field's caret or selection moved |
 | `System::getTextInputAreas(areas)` | Where the boxes the user can type into are, with the kind of each and which one has the focus, followed by the parts of later windows that cover them. Test a tap against the last entry under it: a cover means no keyboard |
 | `System::revealTextInput(visibleBottom)` | The keyboard came up and covers the screen below `visibleBottom`. Scroll panes around the focused box scroll its caret above that line. The call returns how far the caret is still covered: pan the view up by that much |

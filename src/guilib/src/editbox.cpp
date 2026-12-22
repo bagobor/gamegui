@@ -543,10 +543,14 @@ namespace gui
 				break;
 			case EventArgs::K_INSERT:
 				// the older shortcuts of keyboards whose command key is Control
-				if (classic && command)
-					copy();
-				else if (classic && shift)
-					paste();
+				if (classic && (command || shift))
+				{
+					if (command)
+						copy();
+					else
+						paste();
+					used = true;
+				}
 				break;
 			case EventArgs::K_DELETE:
 				if (classic && shift && selected)
@@ -797,17 +801,7 @@ namespace gui
 				units += c;
 		caret = (std::min)(caret, units.length());
 
-		if (!units.empty() && m_composition.empty() && m_selectionStart != m_selectionEnd)
-		{
-			// what is composed takes the selection's place
-			rememberForUndo(EditOther);
-			const size_t at = m_selectionStart;
-			m_editText.erase(at, m_selectionEnd - at);
-			clearSelection();
-			m_caretPos = at;
-			m_lastEditCaret = at;
-			Label::onChar(L"");
-		}
+		// Only committed characters replace the selection and enter the undo history.
 		m_composition = units;
 		m_compCaret = snapPos(m_composition, caret);
 		// scrolls to the caret inside the composed text
@@ -1294,10 +1288,10 @@ namespace gui
 			// mask stands for one character, which may be several units
 			if (!m_password)
 			{
-				// text being composed stands at the caret and is no part of it
 				const size_t composed = m_composition.length();
-				if (composed && shown > m_caretPos)
-					shown = shown <= m_caretPos + composed ? m_caretPos : shown - composed;
+				const size_t start = compositionStart();
+				if (composed && shown > start)
+					shown = shown <= start + composed ? start : shown - composed + (m_selectionEnd - m_selectionStart);
 				ret = shown;
 			}
 			else
@@ -1317,7 +1311,7 @@ namespace gui
 			if (m_composition.empty())
 				return m_editText;
 			std::wstring shown = m_editText;
-			shown.insert((std::min)(m_caretPos, shown.length()), m_composition);
+			shown.replace(compositionStart(), m_selectionEnd - m_selectionStart, m_composition);
 			return shown;
 		}
 		return std::wstring(shownPos(m_editText.length()), m_maskChar);
@@ -1325,14 +1319,15 @@ namespace gui
 
 	size_t Editbox::shownCaret() const
 	{
-		const size_t at = shownPos(m_caretPos);
-		return m_password ? at : at + (std::min)(m_compCaret, m_composition.length());
+		if (!m_password && !m_composition.empty())
+			return compositionStart() + m_compCaret;
+		return shownPos(m_caretPos);
 	}
 
 	size_t Editbox::shownPos(size_t pos) const
 	{
 		if (!m_password)
-			return pos > m_caretPos ? pos + m_composition.length() : pos;
+			return pos;
 		pos = (std::min)(pos, m_editText.length());
 		// one mask per character
 		const std::vector<bool> bounds = clusterBounds(m_editText);
@@ -1552,7 +1547,7 @@ namespace gui
 
 		// selection
 		std::vector<std::pair<float, float> > stretches;
-		if (m_selectImg && m_selectionEnd != m_selectionStart)
+		if (m_selectImg && m_composition.empty() && m_selectionEnd != m_selectionStart)
 		{
 			selectedStretches(outtext, 0, shownPos(m_selectionStart), shownPos(m_selectionEnd), stretches);
 			for (const std::pair<float, float>& stretch : stretches)
@@ -1580,7 +1575,7 @@ namespace gui
 			// text being composed is underlined
 			if (!m_composition.empty() && !m_password && m_caretImg)
 			{
-				const size_t from = shownPos(m_caretPos);
+				const size_t from = compositionStart();
 				const float y = rc.m_top + m_font->getBaseline() + 1.f;
 				selectedStretches(outtext, 0, from, from + m_composition.length(), stretches);
 				for (const std::pair<float, float>& stretch : stretches)
@@ -1634,9 +1629,9 @@ namespace gui
 
 		const size_t first = (size_t)(m_scrollY / h);
 		const size_t last = (std::min)(all.size(), (size_t)((m_scrollY + view) / h) + 1);
-		const size_t selected = m_selectionEnd != m_selectionStart ? shownPos(m_selectionStart) : 0;
-		const size_t selectedEnd = m_selectionEnd != m_selectionStart ? shownPos(m_selectionEnd) : 0;
-		const size_t composed = m_composition.empty() ? 0 : shownPos(m_caretPos);
+		const size_t selected = m_composition.empty() ? m_selectionStart : 0;
+		const size_t selectedEnd = m_composition.empty() ? m_selectionEnd : 0;
+		const size_t composed = compositionStart();
 		const size_t composedEnd = composed + m_composition.length();
 
 		std::vector<std::pair<float, float> > stretches;
@@ -1774,18 +1769,22 @@ namespace gui
 		}
 	}
 
-	KeyBinder::KeyBinder(System& sys, const std::string& name) :
-		Label(sys, name),
-		m_backImg(nullptr),
-		m_leftImg(nullptr),
-		m_rightImg(nullptr),
-		m_focusImg(nullptr),
-		m_active(false)
+	KeyBinder::KeyBinder(System& sys, const std::string& name)
+		: Label(sys, name)
+		, m_backImg(nullptr)
+		, m_leftImg(nullptr)
+		, m_rightImg(nullptr)
+		, m_focusImg(nullptr)
 	{
 	}
 
 	KeyBinder::~KeyBinder(void)
 	{
+	}
+
+	int KeyBinder::visualState()
+	{
+		return (m_system.hasExclusiveInput(this) || m_focus) && m_focusImg ? 1 : 0;
 	}
 
 	bool KeyBinder::onMouseMove(void)
@@ -1795,7 +1794,7 @@ namespace gui
 
 	bool KeyBinder::onMouseWheel(int delta)
 	{
-		if(m_active)
+		if (m_system.hasExclusiveInput(this))
 		{
 			BinderEventArgs a;
 			a.name = "On_KeyBind";
@@ -1804,14 +1803,13 @@ namespace gui
 			a.systemkey = m_system.GetSystemKeys();
 			callHandler(&a);
 			m_system.LeaveExclusiveInputMode();
-			m_active = false;
 		}
 		return true;
 	}
 
 	bool KeyBinder::onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state)
 	{
-		if(m_active)
+		if (m_system.hasExclusiveInput(this))
 		{
 			if(state == EventArgs::Up)
 			{
@@ -1822,7 +1820,6 @@ namespace gui
 				a.systemkey = m_system.GetSystemKeys();
 				callHandler(&a);
 				m_system.LeaveExclusiveInputMode();
-				m_active = false;
 			}
 		}
 		else
@@ -1830,7 +1827,6 @@ namespace gui
 			if(btn == EventArgs::Left && state == EventArgs::Up)
 			{
 				// acquire input
-				m_active = true;
 				m_system.EnterExclusiveInputMode(this);
 			}
 		}
@@ -1847,13 +1843,12 @@ namespace gui
 		a.systemkey = m_system.GetSystemKeys();
 		callHandler(&a);
 		m_system.LeaveExclusiveInputMode();
-		m_active = false;
 		return true;
 	}
 
 	bool KeyBinder::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 	{
-		if(m_active)
+		if (m_system.hasExclusiveInput(this))
 		{
 			if( key == EventArgs::K_LMENU ||
 				key == EventArgs::K_LSHIFT ||
@@ -1869,7 +1864,6 @@ namespace gui
 				a.systemkey = m_system.GetSystemKeys();
 				callHandler(&a);
 				m_system.LeaveExclusiveInputMode();
-				m_active = false;
 			}
 		}
 		return true;
