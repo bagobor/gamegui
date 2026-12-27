@@ -212,6 +212,8 @@ namespace
 		// a checkbox row commits when toggled
 		gui::Checkbox* visible = dynamic_cast<gui::Checkbox*>(list->findChildWindow("_RowVisible")->findChildWindow("_Value"));
 		if (!CHECK(visible && visible->isChecked(), "Visible shows checked")) return;
+		fx.system.queryInputFocus(visible);
+		visible->onKeyboardButton(gui::EventArgs::K_SPACE, gui::EventArgs::Down);
 		visible->onKeyboardButton(gui::EventArgs::K_SPACE, gui::EventArgs::Up);
 		CHECK(!box->getVisible(), "toggling a checkbox row commits it");
 
@@ -310,6 +312,8 @@ namespace
 		box->addScriptEventHandler("On_Hide", "to_propertylist(gui:find(\"List\")):setTarget(nil)");
 		gui::Checkbox* visible = dynamic_cast<gui::Checkbox*>(list->findChildWindow("_RowVisible")->findChildWindow("_Value"));
 		if (!CHECK(visible != nullptr, "checked: finds the Visible box")) return;
+		fx.system.queryInputFocus(visible);
+		visible->onKeyboardButton(gui::EventArgs::K_SPACE, gui::EventArgs::Down);
 		visible->onKeyboardButton(gui::EventArgs::K_SPACE, gui::EventArgs::Up);
 		CHECK(!box->getVisible() && list->getTarget() == nullptr && list->getPropertyNames().empty(),
 			"a handler may clear the list during an edit");

@@ -76,12 +76,12 @@ namespace
 			e.keyboard.key = k;
 			system.handle_event(e);
 		}
-		void character(unsigned int code)
+		bool character(unsigned int code)
 		{
 			gui::event e = { 0 };
 			e.type = gui::event_char;
 			e.text.code = code;
-			system.handle_event(e);
+			return system.handle_event(e);
 		}
 		void mouseMove(float x, float y)
 		{
@@ -188,6 +188,15 @@ namespace
 
 		void type(const wchar_t* text) { edit->onChar(text); }
 	};
+
+	void test_editbox_character_consumption()
+	{
+		EditFixture fx;
+		CHECK(fx.character('a'), "the host sees that the edit box consumed the character");
+		CHECK(fx.edit->getText() == "a", "the edit box inserted the character once");
+		fx.system.queryInputFocus(nullptr);
+		CHECK(!fx.character('b'), "without focus the host keeps the character");
+	}
 
 	void test_editbox_shift_selection()
 	{
@@ -574,6 +583,31 @@ namespace
 		for (const gui::QuadInfo& q : fx.device.drawn)
 			top = (std::max)(top, (unsigned)((q.topLeftCol >> 24) & 0xFF));
 		return top;
+	}
+
+	void test_checkbox_keyboard_activation()
+	{
+		Fixture fx;
+		gui::WindowBase& root = fx.system.getRootWindow();
+		auto* first = make<gui::Checkbox>(fx, root, "base\\checkbox.xml", "First", 10.f, 10.f, 120.f, 16.f);
+		auto* second = make<gui::Checkbox>(fx, root, "base\\checkbox.xml", "Second", 10.f, 40.f, 120.f, 16.f);
+		if (!CHECK(first && second, "created two checkboxes"))
+			return;
+		fx.system.queryInputFocus(first);
+		fx.hold(K::K_SPACE);
+		fx.key(K::K_TAB);
+		CHECK(fx.system.getWindowWithFocus() == second, "Tab moved focus to the second checkbox");
+		fx.release(K::K_SPACE);
+		CHECK(!first->isChecked() && !second->isChecked(), "releasing Space after Tab leaves both checkboxes alone");
+
+		second->setChecked(false);
+		fx.hold(K::K_RETURN);
+		fx.key(K::K_TAB, 2);
+		CHECK(fx.system.getWindowWithFocus() == second, "Tab brought focus back to the second checkbox");
+		fx.release(K::K_RETURN);
+		CHECK(!second->isChecked(), "losing focus cancels a pending press even if focus returns");
+		fx.key(K::K_SPACE);
+		CHECK(second->isChecked(), "a fresh press and release toggles the focused checkbox");
 	}
 
 	void test_disabled()
@@ -1323,6 +1357,34 @@ namespace
 
 		const std::vector<gui::WindowBase*> order = fx.system.tabOrder(a);
 		CHECK(order.size() == 5 && order[0] == a && order[4] == d, "tab: tabOrder lists the round");
+	}
+
+	void test_editbox_numeric_history()
+	{
+		EditFixture fx;
+		ProbeEdit& edit = *fx.edit;
+		edit.setText("abc");
+		edit.selectAll();
+		fx.character('7');
+		CHECK(edit.getText() == "7" && edit.canUndo(), "typing a digit replaced the letters");
+		edit.setNumeric(true);
+		edit.undo();
+		CHECK(edit.getText() == "7" && !edit.canUndo(), "numeric undo cannot restore letters");
+
+		edit.setNumeric(false);
+		edit.setText("12");
+		fx.character('3');
+		edit.selectAll();
+		fx.character('x');
+		edit.undo();
+		CHECK(edit.getText() == "123" && edit.canRedo(), "undo left letters in the redo history");
+		edit.setNumeric(true);
+		edit.redo();
+		CHECK(edit.getText() == "123" && !edit.canRedo(), "numeric redo cannot restore letters");
+		edit.undo();
+		CHECK(edit.getText() == "12", "numeric mode keeps valid undo steps");
+		edit.redo();
+		CHECK(edit.getText() == "123", "numeric mode can redo a valid edit");
 	}
 
 	void test_editbox_undo()
@@ -2842,11 +2904,13 @@ int main(int argc, char** argv)
 	if (g_root.empty() || g_root[g_root.size() - 1] != '/')
 		g_root += '/';
 
+	test_editbox_character_consumption();
 	test_editbox_shift_selection();
 	test_editbox_words();
 	test_editbox_select_all();
 	test_editbox_mouse();
 	test_editbox_clipboard();
+	test_editbox_numeric_history();
 	test_editbox_undo();
 	test_editbox_composition();
 	test_editbox_right_to_left();
@@ -2856,6 +2920,7 @@ int main(int argc, char** argv)
 	test_editbox_multiline();
 	test_touch();
 	test_navigation();
+	test_checkbox_keyboard_activation();
 	test_disabled();
 	test_slider_keys();
 	test_scrollpane_keys();

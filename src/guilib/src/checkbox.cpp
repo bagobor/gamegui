@@ -105,26 +105,32 @@ namespace gui
 
 	bool Checkbox::onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state)
 	{
-		switch(key)
+		switch (key)
 		{
 		case EventArgs::K_SPACE:
 		case EventArgs::K_RETURN:
 		case EventArgs::K_EXECUTE:
-			if(state == EventArgs::Down)
+			if (state == EventArgs::Down)
 			{
-				//m_system.queryCaptureInput(this);
+				if (hasInputFocus())
+					m_activationKey = key;
 			}
-			else
+			else if (m_activationKey == key)
 			{
-				//m_system.queryCaptureInput(0);
+				m_activationKey = {};
 				activate();
 				invalidate();
 			}
 			return true;
 		default:
-			break;
+			return false;
 		}
-		return false;
+	}
+
+	bool Checkbox::onFocusLost(WindowBase* newFocus)
+	{
+		m_activationKey = {};
+		return Label::onFocusLost(newFocus);
 	}
 
 	void Checkbox::activate()
