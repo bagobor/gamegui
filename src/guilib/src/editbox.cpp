@@ -295,9 +295,15 @@ namespace gui
 	{
 		if (status == m_numeric) return;
 		m_numeric = status;
-		// only text a numeric box could not hold is cleared
 		if (m_numeric && !ValidateNumeric(m_editText))
 			setText("");
+		else if (m_numeric)
+		{
+			const auto invalid = [this](const EditState& state) { return !ValidateNumeric(state.text); };
+			m_undo.erase(std::remove_if(m_undo.begin(), m_undo.end(), invalid), m_undo.end());
+			m_redo.erase(std::remove_if(m_redo.begin(), m_redo.end(), invalid), m_redo.end());
+			m_lastEdit = EditNone;
+		}
 		invalidate();
 	}
 
@@ -683,7 +689,8 @@ namespace gui
 
 		insertTyped(units);
 		invalidate();
-		return Label::onChar(text);
+		Label::onChar(text);
+		return true;
 	}
 
 	void Editbox::insertTyped(const std::wstring& units)

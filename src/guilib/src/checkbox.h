@@ -27,6 +27,7 @@ namespace gui
 		bool onMouseMove() override;
 		bool onMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state) override;
 		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
+		bool onFocusLost(WindowBase* newFocus) override;
 		bool onCaptureLost() override;
 
 		void init(xml::node& node) override;
@@ -55,6 +56,7 @@ namespace gui
 		bool m_checked;
 		bool m_hovered;
 		bool m_pushed;
+		EventArgs::Keys m_activationKey{};
 
 		/// Sets Checked, Hovered and Pressed to what visualState() shows.
 		/// Called wherever one of the three can change.
