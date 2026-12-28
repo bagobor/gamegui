@@ -7,15 +7,16 @@
 // command buffer to beginFrame(), lets gui::System render, then calls
 // endFrame() before ending the render pass and submitting.
 //
-// Textures are uploaded with their own one-time submissions on the given
-// queue, which wait for the queue to go idle: create and update them on the
-// thread that submits the frames, not while another thread uses the queue.
+// endFrame() submits any pending texture copies before the application
+// submits its draws. Use the same graphics queue for both submissions.
+// Serialize queue access and wait for the host frame before reusing its slot.
 
 #include <guilib/guilib.h>
 #include <guilib/src/renderer.h>
 
 #include <vulkan/vulkan.h>
 
+#include <cstdint>
 #include <memory>
 
 namespace gui
@@ -26,7 +27,7 @@ namespace gui
 		{
 			VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
 			VkDevice         device = VK_NULL_HANDLE;
-			/// Family and queue used for texture uploads; must support transfer.
+			/// Graphics queue and family used to submit the GUI frame.
 			uint32_t         queueFamily = 0;
 			VkQueue          queue = VK_NULL_HANDLE;
 			/// The render pass and subpass the GUI is drawn in. The subpass
@@ -57,8 +58,20 @@ namespace gui
 			/// this index. extent: the framebuffer size in pixels, used for
 			/// the viewport and scissor the GUI sets.
 			void beginFrame(VkCommandBuffer cmd, uint32_t frame_index, VkExtent2D extent);
-			/// Stops recording; the command buffer is the application's again.
+			/// Submit pending texture copies. Check isValid() before submitting
+			/// the host frame. If it fails, discard the frame and rebuild the device.
 			void endFrame();
+
+			struct UploadStats
+			{
+				uint64_t bytes = 0;
+				uint64_t copies = 0;
+				uint64_t submissions = 0;
+				uint64_t images = 0;
+				uint64_t stagingAllocations = 0;
+			};
+			/// Cumulative submitted payload (excluding alignment) and allocations.
+			UploadStats uploadStats() const;
 
 			/// The command buffer passed to beginFrame(), for after-render
 			/// callbacks that draw their own content. Null outside a frame.

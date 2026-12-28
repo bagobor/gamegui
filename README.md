@@ -445,6 +445,7 @@ auto device = std::make_shared<gui::vulkan_platform::RenderDeviceVulkan>(fs, inf
 device->beginFrame(commandBuffer, frameIndex, swapchainExtent);
 system->render();
 device->endFrame();
+// Check device->isValid() before submitting this frame on info.queue.
 
 // Software: any RGBA or BGRA buffer, top row first
 using gui::software_platform::RenderDeviceSoftware;
@@ -458,6 +459,12 @@ device->beginFrame(target);
 system->render();
 device->endFrame();
 ```
+
+For Vulkan, submit the draw command buffer on the **same graphics queue** you pass in
+`VulkanInitInfo`. Serialize access to that queue. At `endFrame()` the renderer submits pending
+texture copies in one batch ahead of your draws. If `isValid()` returns false, discard the frame
+and recreate the device. Wait for the host frame's fence before reusing its `frameIndex`.
+See [Vulkan glyph uploads](docs/performance.md#vulkan-glyph-uploads) for measurements and tests.
 
 `app/guitest` is a complete, small host built on GLFW; `graphics_gl.cpp`, `graphics_metal.mm`,
 `graphics_vulkan.cpp` and `graphics_software.cpp` set each API up on its window (the software one

@@ -52,6 +52,12 @@ jobs:
       - name: Test
         run: ctest --test-dir build/cmake -C Release --output-on-failure
 
+      - name: Check offscreen texture uploads with Vulkan validation
+        if: runner.os == 'Linux'
+        run: |
+          VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1 \
+            ctest --test-dir build/cmake -R '^vulkan_upload_test$' --no-tests=error --output-on-failure
+
       # says which system emoji font the runner has, or that it has none
       - name: Emoji test output
         run: ctest --test-dir build/cmake -C Release -R emoji_test -V

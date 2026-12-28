@@ -91,19 +91,20 @@ namespace gui
 		{
 			Imageset* images = nullptr;
 			TexturePtr texture;
-			size_t ordinal = 0;
 			unsigned int size = 0;
 			unsigned int x = 0, y = 0, shelf = 0;
+			// Changed texels since the last upload, with exclusive right and bottom.
+			unsigned int left = 0, top = 0, right = 0, bottom = 0;
 			std::vector<uint8_t> pixels;
 		};
 		ShelfAtlas m_emojiAtlas;
 		ShelfAtlas m_fallbackAtlas;
 		// Finds room for a w by h picture of 'pixels' (rows of w texels),
 		// starting a new atlas when the current one is full, and defines its
-		// image under 'name'. upload() sends what was added to the texture.
+		// image under 'name'. uploadShelf() sends what was added to the texture.
 		const Image* addToShelf(ShelfAtlas& atlas, const uint8_t* pixels, unsigned int w, unsigned int h,
-			Texture::PixelFormat format, const std::string& name, bool& changed);
-		void uploadShelf(ShelfAtlas& atlas, Texture::PixelFormat format, bool& changed);
+			Texture::PixelFormat format, const std::string& name);
+		void uploadShelf(ShelfAtlas& atlas, Texture::PixelFormat format);
 
 		// the fallback fonts asked for, and their faces in the order of
 		// their glyph indices: FallbackBase times 1, 2, ...

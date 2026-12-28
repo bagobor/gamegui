@@ -186,6 +186,76 @@ their 0.9 ms. The software device's present (copying the frame into an OpenGL te
   piece. TaharezLook's frame windows draw through textures, which costs 20 ms of GPU when they all
   change.
 
+## Vulkan glyph uploads
+
+Adding a new emoji or fallback character used to replace a whole texture and wait for a Vulkan
+fence on the calling thread. A new page also took two transfers, one empty and one with glyphs.
+On an Apple M5 with MoltenVK, a gallery replay changed one label 64 times, each time adding a
+CJK character and an emoji. After startup, the old renderer submitted 122 transfers of
+19,202,048 bytes in total. The new renderer sent 226,424 bytes in 64 submissions. The final
+screenshots matched byte for byte. System fonts affect these counts.
+
+The font now fills new pages before creating the texture. For later additions it tracks the
+rectangle covering the glyphs it just packed. Vulkan copies those rows and keeps the image and
+descriptor. If a draw in the current frame already uses that image, the renderer creates a
+replacement so the recorded draw still sees its original pixels. Other backends can use the
+default `Texture::updateRegion`, which receives the complete backing image and calls `update`.
+
+Vulkan keeps a snapshot of pending copies until `endFrame()` and reuses a mapped staging
+buffer and a command buffer per frame slot. Each staging buffer retains its peak capacity
+until device destruction. Submit the draws on the same graphics queue and wait for the frame
+fence before reusing that slot. The renderer uses image barriers to order the transfers and
+shader reads. See [Vulkan synchronization and submission order](https://docs.vulkan.org/spec/latest/chapters/synchronization.html#synchronization-submission-order).
+
+### Run the tests and benchmarks
+
+Use a Release build with Vulkan and tests enabled. The offscreen test needs a graphics queue
+but no window or swapchain. CTest skips it when no Vulkan driver or graphics queue is available.
+The CPU atlas test runs without Vulkan.
+
+```sh
+cmake -S . -B build/rel -DCMAKE_BUILD_TYPE=Release -DGAMEGUI_RENDERER_VULKAN=ON
+cmake --build build/rel --target atlas_upload_test vulkan_upload_test --parallel
+ctest --test-dir build/rel -R '^(atlas|vulkan)_upload_test$' --output-on-failure
+build/rel/tests/vulkan_upload_test --bench-full
+build/rel/tests/vulkan_upload_test --bench
+build/rel/tests/vulkan_upload_test --bench-glyphs bin/data
+```
+
+The first two modes change a 16×16 block in each of two 256×256 textures (A8 and RGBA8)
+for 256 frames after 16 warm-up frames. Both use the current batched renderer. `--bench-full`
+replaces both images. `--bench` updates the two rectangles. On MoltenVK this test keeps
+component swizzling off to exercise A8 expansion to RGBA. That gives 128 MiB versus 512 KiB
+for the timed run. The region path allocated no new images or staging buffers during those frames.
+
+`--bench-glyphs` draws 32 lines with the bundled DejaVu font as the emoji face and the test
+CJK fallback. It repeats the sequence 32 times with the glyphs in cache. The first pass uploaded
+604,276 bytes in 32 batches on this device. The next 1,024 frames uploaded nothing.
+
+### Measurements
+
+These are microseconds on an Apple M5, Apple Clang Release, MoltenVK, two frames in flight.
+Each number is the median of that statistic across seven runs in rotating order. The baseline
+used the same workloads with the original full-update API at `eb3f823`. The percentiles cover
+the CPU work from the start of each update through submission of the draw. The last column
+includes waiting for frame slots and draining the queue at the end of the run.
+
+| Workload | CPU p50 | CPU p95 | CPU p99 | Mean µs/frame including waits |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic, original | 754 | 1,262 | 2,192 | 876 |
+| Synthetic, batched full replacement | 203 | 297 | 396 | 302 |
+| Synthetic, batched regions | 73 | 133 | 220 | 214 |
+| Cold glyphs, original | 585 | 4,118 | 5,861 | 933 |
+| Cold glyphs, batched regions | 112 | 773 | 1,845 | 450 |
+| Warm glyphs, original | 44 | 94 | 137 | 191 |
+| Warm glyphs, batched regions | 40 | 81 | 121 | 185 |
+
+The cold workload took about half as long on this machine. Warm results varied with load.
+An initial 32-frame warm run gave 206 µs before and 233 µs after, so the table uses the
+longer warm workload. With 32 cold frames the cold p99 is the slowest frame of each run.
+Use the copy and allocation counts for regression checks. Timing depends on the driver and
+system load.
+
 ## Styles and animation
 
 `style_bench` times the animator by itself, with no drawing: 10,000 panels, each with one running

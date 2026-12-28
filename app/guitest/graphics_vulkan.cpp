@@ -170,7 +170,16 @@ namespace
 		{
 			Frame& f = m_frames[m_frame];
 			if (auto device = m_renderDevice.lock())
+			{
 				device->endFrame();
+				if (!device->isValid())
+				{
+					// Do not submit draws referencing an uninitialized image.
+					m_uploadFailed = true;
+					glfwSetWindowShouldClose(m_window, GLFW_TRUE);
+					return false;
+				}
+			}
 			vkCmdEndRenderPass(f.cmd);
 			const bool timed = m_gpuTiming && f.queries;
 			if (timed)
@@ -775,9 +784,10 @@ namespace
 		VkDeviceSize m_readbackSize = 0;
 
 		std::weak_ptr<gui::vulkan_platform::RenderDeviceVulkan> m_renderDevice;
+		bool m_uploadFailed = false;
 
 	public:
-		unsigned errors() const override { return s_validationMessages; }
+		unsigned errors() const override { return s_validationMessages + (m_uploadFailed ? 1u : 0u); }
 	};
 
 	unsigned GraphicsVulkan::s_validationMessages = 0;

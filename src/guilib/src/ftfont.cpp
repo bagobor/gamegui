@@ -93,15 +93,29 @@ void FreeTypeFont::rasterize (uint32_t start_glyph, uint32_t end_glyph)
     rasterizeGlyphs (glyphs, false);
 }
 
-void FreeTypeFont::uploadShelf (ShelfAtlas& atlas, Texture::PixelFormat format, bool& changed)
+void FreeTypeFont::uploadShelf(ShelfAtlas& atlas, Texture::PixelFormat format)
 {
-    if (changed)
-        m_render.updateTexture (atlas.texture, atlas.pixels.data (), atlas.pixels.size (), atlas.size, atlas.size, format);
-    changed = false;
+	if (!atlas.images)
+		return;
+	if (!atlas.texture)
+	{
+		// Each imageset has one texture (ordinal zero). Fill its initial
+		// glyphs and transparent padding before creating it.
+		atlas.texture = m_render.createTexture(atlas.pixels.data(), atlas.pixels.size(), atlas.size, atlas.size, format);
+		if (atlas.texture)
+			atlas.images->AppendTexture(atlas.texture);
+	}
+	else if (atlas.right)
+	{
+		m_render.updateTextureRegion(atlas.texture, atlas.pixels.data(), atlas.pixels.size(), atlas.size, atlas.size, format,
+			atlas.left, atlas.top, atlas.right - atlas.left, atlas.bottom - atlas.top);
+	}
+	atlas.left = atlas.top = atlas.size;
+	atlas.right = atlas.bottom = 0;
 }
 
-const Image* FreeTypeFont::addToShelf (ShelfAtlas& atlas, const uint8_t* pixels, unsigned int w, unsigned int h,
-    Texture::PixelFormat format, const std::string& name, bool& changed)
+const Image* FreeTypeFont::addToShelf(ShelfAtlas& atlas, const uint8_t* pixels, unsigned int w, unsigned int h,
+	Texture::PixelFormat format, const std::string& name)
 {
     const unsigned int max_size = std::max (64u, m_render.getMaxTextureSize ());
     const unsigned int pad = INTER_GLYPH_PAD_SPACE;
@@ -117,44 +131,46 @@ const Image* FreeTypeFont::addToShelf (ShelfAtlas& atlas, const uint8_t* pixels,
     }
     if (!atlas.images || atlas.y + h + pad > atlas.size || w + 2 * pad > atlas.size)
     {
-        uploadShelf (atlas, format, changed);
-        // room for some sixty glyphs of this size
-        unsigned int size = 256;
-        while (size < max_size && size < 8 * (std::max (w, h) + pad))
-            size *= 2;
-        size = std::min (size, max_size);
-        atlas = ShelfAtlas ();
-        atlas.size = size;
-        atlas.texture = m_render.createTexture (size, size, format);
-        atlas.images = new Imageset (format == Texture::PF_A8 ? "glyphfallbackset" : "glyphcolourset");
-        atlas.ordinal = atlas.images->AppendTexture (atlas.texture);
-        m_glyphImages.push_back (atlas.images);
-        atlas.pixels.assign ((size_t)size * size * texel, 0);
-        atlas.x = atlas.y = atlas.shelf = pad;
-    }
+		uploadShelf(atlas, format);
+		// room for some sixty glyphs of this size
+		unsigned int size = 256;
+		while (size < max_size && size < 8 * (std::max(w, h) + pad))
+			size *= 2;
+		size = std::min(size, max_size);
+		atlas = ShelfAtlas();
+		atlas.size = size;
+		atlas.images = new Imageset(format == Texture::PF_A8 ? "glyphfallbackset" : "glyphcolourset");
+		m_glyphImages.push_back(atlas.images);
+		atlas.pixels.assign((size_t)size * size * texel, 0);
+		atlas.x = atlas.y = atlas.shelf = pad;
+	}
 
-    for (unsigned int row = 0; row < h; ++row)
-        memcpy (&atlas.pixels [((size_t)(atlas.y + row) * atlas.size + atlas.x) * texel],
-            pixels + (size_t)row * w * texel, (size_t)w * texel);
-    changed = true;
+	if (w && h)
+	{
+		for (unsigned int row = 0; row < h; ++row)
+			memcpy(&atlas.pixels[((size_t)(atlas.y + row) * atlas.size + atlas.x) * texel],
+				pixels + (size_t)row * w * texel, (size_t)w * texel);
+		atlas.left = std::min(atlas.left, atlas.x);
+		atlas.top = std::min(atlas.top, atlas.y);
+		atlas.right = std::max(atlas.right, atlas.x + w);
+		atlas.bottom = std::max(atlas.bottom, atlas.y + h);
+	}
 
-    const Rect src ((float)atlas.x, (float)atlas.y, (float)(atlas.x + w), (float)(atlas.y + h));
-    SubImage info;
-    info.m_ordinal = atlas.ordinal;
-    info.m_src = src;
-    Image::SubImages data;
-    data.push_back (info);
-    atlas.images->DefineImage (name, src.getSize (), data);
+	const Rect src((float)atlas.x, (float)atlas.y, (float)(atlas.x + w), (float)(atlas.y + h));
+	SubImage info;
+	info.m_src = src;
+	Image::SubImages data;
+	data.push_back(info);
+	atlas.images->DefineImage(name, src.getSize(), data);
 
-    atlas.x += w + pad;
-    atlas.shelf = std::max (atlas.shelf, atlas.y + h + pad);
-    return atlas.images->GetImage (name);
+	atlas.x += w + pad;
+	atlas.shelf = std::max(atlas.shelf, atlas.y + h + pad);
+	return atlas.images->GetImage(name);
 }
 
 void FreeTypeFont::rasterizeEmoji (const std::vector<uint32_t>& glyphs)
 {
     const float to_units = 1.0f / m_pixelScale;
-    bool changed = false;
     for (uint32_t index : glyphs)
     {
         if (index < m_emojiBase || index >= m_glyphs.size ())
@@ -163,25 +179,24 @@ void FreeTypeFont::rasterizeEmoji (const std::vector<uint32_t>& glyphs)
         if (!m_shaper.drawEmojiGlyph (index - m_emojiBase, m_emojiPixels, picture))
             continue;
         const unsigned int w = (unsigned int)picture.width, h = (unsigned int)picture.height;
-        const Image* image = addToShelf (m_emojiAtlas, picture.rgba.data (), w, h, Texture::PF_RGBA8888,
-            std::to_string (index), changed);
-        if (!image)
-            continue;
+		const Image* image = addToShelf(m_emojiAtlas, picture.rgba.data(), w, h, Texture::PF_RGBA8888,
+			std::to_string(index));
+		if (!image)
+			continue;
 
-        FontGlyph& glyph = m_glyphs [index];
-        glyph.setOffsetX (picture.left * to_units);
-        glyph.setOffsetY (picture.top * to_units);
-        glyph.setImage (image);
-        glyph.SetSize (w * to_units, h * to_units);
-        glyph.setColoured (picture.coloured);
-    }
-    uploadShelf (m_emojiAtlas, Texture::PF_RGBA8888, changed);
+		FontGlyph& glyph = m_glyphs[index];
+		glyph.setOffsetX(picture.left * to_units);
+		glyph.setOffsetY(picture.top * to_units);
+		glyph.setImage(image);
+		glyph.SetSize(w * to_units, h * to_units);
+		glyph.setColoured(picture.coloured);
+	}
+	uploadShelf(m_emojiAtlas, Texture::PF_RGBA8888);
 }
 
 void FreeTypeFont::rasterizeFallback (const std::vector<uint32_t>& glyphs)
 {
     const float to_units = 1.0f / m_pixelScale;
-    bool changed = false;
     for (uint32_t index : glyphs)
     {
         FontGlyph* glyph = findGlyph (index);
@@ -192,23 +207,23 @@ void FreeTypeFont::rasterizeFallback (const std::vector<uint32_t>& glyphs)
         std::vector<uint8_t> pixels ((size_t)w * h);
         if (!pixels.empty ())
             copyBitmap (slot->bitmap, pixels.data ());
-        const Image* image = addToShelf (m_fallbackAtlas, pixels.data (), w, h, Texture::PF_A8,
-            std::to_string (index), changed);
-        if (!image)
-            continue;
+		const Image* image = addToShelf(m_fallbackAtlas, pixels.data(), w, h, Texture::PF_A8,
+			std::to_string(index));
+		if (!image)
+			continue;
 
-        // A glyph thickened here takes no more room than before (a bold the
-        // font makes itself is spaced for it): keep it in the middle.
-        float thicker = 0.f;
-        if ((styleOf (faceOf (index)) & FontSynthBold) && !(m_style & FontSynthBold))
-            thicker = faceOf (index)->size->metrics.y_ppem / 24.f;
-        glyph->setOffsetX ((slot->metrics.horiBearingX * float(FT_POS_COEF) - thicker / 2.f) * to_units);
-        glyph->setOffsetY (-slot->metrics.horiBearingY * float(FT_POS_COEF) * to_units);
-        glyph->setAdvance (slot->metrics.horiAdvance * float(FT_POS_COEF) * to_units);
-        glyph->setImage (image);
-        glyph->SetSize (w * to_units, h * to_units);
-    }
-    uploadShelf (m_fallbackAtlas, Texture::PF_A8, changed);
+		// A glyph thickened here takes no more room than before (a bold the
+		// font makes itself is spaced for it): keep it in the middle.
+		float thicker = 0.f;
+		if ((styleOf(faceOf(index)) & FontSynthBold) && !(m_style & FontSynthBold))
+			thicker = faceOf(index)->size->metrics.y_ppem / 24.f;
+		glyph->setOffsetX((slot->metrics.horiBearingX * float(FT_POS_COEF) - thicker / 2.f) * to_units);
+		glyph->setOffsetY(-slot->metrics.horiBearingY * float(FT_POS_COEF) * to_units);
+		glyph->setAdvance(slot->metrics.horiAdvance * float(FT_POS_COEF) * to_units);
+		glyph->setImage(image);
+		glyph->SetSize(w * to_units, h * to_units);
+	}
+	uploadShelf(m_fallbackAtlas, Texture::PF_A8);
 }
 
 FT_Face FreeTypeFont::faceOf (uint32_t glyph_index) const
@@ -584,9 +599,7 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
             continue;
         }
 
-        TexturePtr p = m_render.createTexture (size, size, Texture::PF_A8);
         Imageset* is = new Imageset (field ? "glyphfieldset" : "glyphimgset");
-        const size_t ordinal = is->AppendTexture (p);
         m_glyphImages.push_back (is);
 
         std::vector<uint8_t> atlas ((size_t)size * size, 0);
@@ -598,7 +611,6 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
 
             const Rect src ((float)g.x, (float)g.y, (float)(g.x + g.width), (float)(g.y + g.height));
             SubImage info;
-            info.m_ordinal = ordinal;
             info.m_src = src;
             Image::SubImages data;
             data.push_back (info);
@@ -627,9 +639,9 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
                 glyph.SetSize (g.width * to_units, g.height * to_units);
             }
         }
-        m_render.updateTexture (p, atlas.data (), atlas.size (), size, size, Texture::PF_A8);
-        first += count;
-    }
+		is->AppendTexture(m_render.createTexture(atlas.data(), atlas.size(), size, size, Texture::PF_A8));
+		first += count;
+	}
 }
 
 size_t FreeTypeFont::memoryUsage() const
