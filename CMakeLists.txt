@@ -20,9 +20,7 @@ project(gamegui LANGUAGES C CXX)
 
 option(GAMEGUI_BUILD_SAMPLE "Build the guitest sample application" ON)
 option(GAMEGUI_BUILD_TESTS "Build the headless tests" ON)
-# Extra render devices next to the OpenGL one. Metal builds on Apple
-# platforms. Vulkan builds wherever the Vulkan headers and loader are found
-# (the Vulkan SDK, or the distribution's packages); AUTO skips it otherwise.
+option(GAMEGUI_RENDERER_OPENGL "Build the OpenGL 3.3 render device" ON)
 if(APPLE)
 	option(GAMEGUI_RENDERER_METAL "Build the Metal render device" ON)
 	if(GAMEGUI_RENDERER_METAL)
@@ -64,6 +62,7 @@ endif()
 if(EMSCRIPTEN)
 	set(GAMEGUI_BUILD_SAMPLE OFF CACHE BOOL "" FORCE)
 	set(GAMEGUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+	set(GAMEGUI_RENDERER_OPENGL OFF)
 	set(GAMEGUI_RENDERER_VULKAN OFF CACHE STRING "" FORCE)
 	set(GAMEGUI_RENDERER_SOFTWARE ON CACHE BOOL "" FORCE)
 	set(GAMEGUI_DEVTOOLS OFF CACHE BOOL "" FORCE)
@@ -71,6 +70,12 @@ if(EMSCRIPTEN)
 	# exception handling costs nothing until one is thrown.
 	add_compile_options(-fwasm-exceptions)
 	add_link_options(-fwasm-exceptions)
+endif()
+
+# The sample uses OpenGL to present software frames in a GLFW window.
+if(GAMEGUI_BUILD_SAMPLE AND NOT GAMEGUI_RENDERER_OPENGL)
+	message(STATUS "Skipping guitest because the sample requires OpenGL")
+	set(GAMEGUI_BUILD_SAMPLE OFF)
 endif()
 
 # LuaBridge3 and Luau need C++17.
@@ -133,12 +138,6 @@ FetchContent_Declare(freetype
 	GIT_TAG        VER-2-14-3
 	GIT_SHALLOW    TRUE)
 
-# glm (header only)
-FetchContent_Declare(glm
-	GIT_REPOSITORY https://github.com/g-truc/glm.git
-	GIT_TAG        1.0.3
-	GIT_SHALLOW    TRUE)
-
 # Scope the zlib lookup to libpng. OVERRIDE_FIND_PACKAGE would redirect
 # the parent project's versioned find_package(ZLIB) calls as well.
 function(gamegui_fetch_png)
@@ -147,7 +146,15 @@ function(gamegui_fetch_png)
 	FetchContent_MakeAvailable(PNG)
 endfunction()
 gamegui_fetch_png()
-FetchContent_MakeAvailable(freetype glm)
+FetchContent_MakeAvailable(freetype)
+
+if(GAMEGUI_RENDERER_OPENGL)
+	FetchContent_Declare(glm
+		GIT_REPOSITORY https://github.com/g-truc/glm.git
+		GIT_TAG        1.0.3
+		GIT_SHALLOW    TRUE)
+	FetchContent_MakeAvailable(glm)
+endif()
 
 if(GAMEGUI_BUILD_SAMPLE)
 	set(GLFW_BUILD_DOCS OFF)
@@ -380,7 +387,7 @@ function(gamegui_system_headers)
 	endforeach()
 endfunction()
 gamegui_system_headers(Luau.VM Luau.Compiler Luau.Common Luau.Ast Luau.Bytecode
-	freetype png_static zlibstatic glm props::props efsw glfw nlohmann_json)
+	freetype png_static zlibstatic props::props efsw glfw nlohmann_json)
 
 function(gamegui_warnings target)
 	target_compile_options(${target} PRIVATE ${GAMEGUI_WARNING_FLAGS})
@@ -439,7 +446,8 @@ target_link_libraries(guiplatform_common PUBLIC guilib png_static)
 
 # The OpenGL renderer: OpenGL 3.3 core profile, on whatever context the
 # application makes current.
-if(NOT EMSCRIPTEN)
+if(GAMEGUI_RENDERER_OPENGL)
+gamegui_system_headers(glm)
 file(GLOB GUIPLATFORM_SOURCES CONFIGURE_DEPENDS
 	src/guiplatform/stdafx.cpp src/guiplatform/stdafx.h
 	src/guiplatform/renderer_ogl.h
