@@ -29,6 +29,15 @@ if(USE_HOST_ZLIB)
 endif()
 
 add_subdirectory(../.. gamegui)
+# A default build must skip the Luau libraries the app doesn't use.
+# Check the build graph even when an earlier build left archives behind.
+foreach(lib IN ITEMS Luau.Analysis Luau.CodeGen Luau.CLI.lib Luau.Config Luau.Inliner Luau.Require isocline)
+	add_custom_target(unexpected_${lib}
+		COMMAND "${CMAKE_COMMAND}" -E false
+		COMMENT "Unexpected default build of ${lib}")
+	add_dependencies(${lib} unexpected_${lib})
+endforeach()
+
 if(TARGET guiplatform OR TARGET gamegui::guiplatform OR TARGET glm::glm)
 	message(FATAL_ERROR "gamegui added the disabled OpenGL renderer or its GLM dependency")
 endif()

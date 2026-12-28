@@ -232,6 +232,15 @@ FetchContent_Declare(utfcpp
 
 FetchContent_MakeAvailable(luau luabridge3 clay props utfcpp)
 
+# Build Luau through guilib's VM and compiler dependencies. Leave an
+# existing Luau project in the parent build alone. The directory property
+# works with CMake 3.24, before FetchContent supported EXCLUDE_FROM_ALL.
+get_directory_property(gamegui_subdirs SUBDIRECTORIES)
+get_target_property(gamegui_luau_dir Luau.VM SOURCE_DIR)
+if(gamegui_luau_dir IN_LIST gamegui_subdirs)
+	set_property(DIRECTORY "${gamegui_luau_dir}" PROPERTY EXCLUDE_FROM_ALL ON)
+endif()
+
 # Skribidi lays text out: HarfBuzz shapes it (kerning, ligatures, marks,
 # complex scripts), SheenBidi orders mixed left-to-right and right-to-left
 # runs, libunibreak and budouxc find where lines may break. Their own CMake
