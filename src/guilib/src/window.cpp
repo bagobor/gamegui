@@ -751,6 +751,45 @@ void WindowBase::addChildWindow(WindowBase* wnd)
 	if(wnd) add(wnd->ptr());
 }
 
+namespace
+{
+	// Keep the environment and the exact outer userdata on the Luau stack
+	// while the handler runs. Each nested call saves its own pair.
+	class EventArgsScope
+	{
+	public:
+		EventArgsScope(lua_State* state, EventArgs& args)
+			: m_state(state)
+			, m_top(lua_gettop(state))
+		{
+			pushScriptEnvironment(state);
+			if (lua_rawgetfield(state, -1, "eventArgs") == LUA_TNIL)
+			{
+				// After the first top-level event, scripts expect zero.
+				lua_pop(state, 1);
+				lua_pushinteger(state, 0);
+			}
+			if (!script::pushEvent(state, &args))
+				lua_pushnil(state);
+			lua_rawsetfield(state, -3, "eventArgs");
+		}
+
+		~EventArgsScope()
+		{
+			lua_settop(m_state, m_top + 2);
+			lua_rawsetfield(m_state, -2, "eventArgs");
+			lua_pop(m_state, 1);
+		}
+
+		EventArgsScope(const EventArgsScope&) = delete;
+		EventArgsScope& operator=(const EventArgsScope&) = delete;
+
+	private:
+		lua_State* m_state;
+		int m_top;
+	};
+}
+
 void WindowBase::callHandler(EventArgs* arg)
 {
 	if(!arg) return;
@@ -761,11 +800,8 @@ void WindowBase::callHandler(EventArgs* arg)
 	std::string& handler = it->second;
 	if (handler.empty()) return;
 
-	lua_State* L = m_system.getScriptSystem().getLuaState();
-
-	setScriptGlobal(L, arg, "eventArgs");
+	EventArgsScope scope(m_system.getScriptSystem().getLuaState(), *arg);
 	executeScript(arg->name, handler);
-	setScriptGlobal(L, 0, "eventArgs");
 }
 
 bool WindowBase::pushSelf(lua_State* state)
@@ -1632,11 +1668,8 @@ void WindowBase::drawBody(const point& offset, const Rect& clip, const Rect* ble
 		EventArgs a;
 		a.name = "On_Draw";
 
-		lua_State* L = m_system.getScriptSystem().getLuaState();
-
-		setScriptGlobal(L, &a, "eventArgs");
+		EventArgsScope scope(m_system.getScriptSystem().getLuaState(), a);
 		executeScript(a.name, m_drawhandler);
-		setScriptGlobal(L, 0, "eventArgs");
 	}
 
 	// tested here: most windows have none, and the call is then not made
@@ -1852,12 +1885,10 @@ void WindowBase::onNamedEvent(events::NamedEvent& e)
 
 	EventArgs arg("On_ScriptEvent");
 
-	lua_State* L = m_system.getScriptSystem().getLuaState();
-	setScriptGlobal(L, &arg, "eventArgs");
+	EventArgsScope scope(m_system.getScriptSystem().getLuaState(), arg);
 	auto result = script_callback(std::string(arg.name));
 	if (!result)
 		m_system.logEvent(log::error, std::string("Script event handler failed: ") + result.message());
-	setScriptGlobal(L, 0, "eventArgs");
 }
 
 std::string WindowBase::getEventScript(const std::string& ev)

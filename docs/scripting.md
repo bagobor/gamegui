@@ -80,10 +80,10 @@ A handler in a layout replaces the template's handler for the same event, and an
 | `render` | Drawing calls for `On_Draw` handlers. See [`render`](#render) |
 | `log` | Writes to the application's log. See [`log`](#log) |
 
-`this` and `eventArgs` are set for the time the handler runs and cleared afterwards. When a
-handler causes another event (it changes a slider, say, which raises `On_Tracked`), the inner
-handler gets its own `this` and the outer one is restored when it returns; `eventArgs` is not
-restored, so read what you need from it before doing anything that raises another event.
+If a mouse handler changes a slider, the slider's `On_Tracked` handler sees its own `this`
+and `eventArgs`. Once the mouse handler resumes, it sees the same window and mouse arguments
+as before, even if the inner handler raised an error. You can still set `eventArgs.handled`
+to mark the mouse event as handled. Use the arguments only while their handler runs.
 
 A handler that fails is reported in the log, with the name of the event and of the window, and
 the application carries on.
@@ -967,6 +967,6 @@ Windows can send each other events with names of your own:
 - `receiver:unsubscribe(name, sender)` ends the subscription to that name; other names from
   the same sender stay subscribed.
 
-The callback is called with one argument, the string `"On_ScriptEvent"`, and `eventArgs.name` is
-`"On_ScriptEvent"` as well; the name that was sent is not passed on, so use one callback per name.
-The sample data does not use named events and this description comes from `window.cpp` alone.
+The callback receives the string `"On_ScriptEvent"` and sees that same value in `eventArgs.name`.
+Use one callback per name to distinguish the events. After `send` returns, the calling handler
+can read and update its own `eventArgs` again.

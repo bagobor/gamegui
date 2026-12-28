@@ -84,6 +84,14 @@ namespace
 			CHECK(!scripts.ownsState(), "host state: and does not own it");
 			CHECK(fx.holds("assert(gui ~= nil and gui.root ~= nil)"), "host state: the bindings are in it");
 
+			gui::WindowBase& root = fx.system.getRootWindow();
+			CHECK(fx.holds("saved = {} eventArgs = saved"), "host state: set the host's eventArgs");
+			root.addScriptEventHandler("On_Draw", "drawn = eventArgs.name");
+			root.onLoad();
+			fx.system.draw();
+			CHECK(fx.holds("assert(drawn == 'On_Draw' and rawequal(eventArgs, saved))"),
+				"host state: On_Draw restores the host's eventArgs");
+
 			fx.system.reset();
 			CHECK(scripts.getLuaState() == L && !scripts.ownsState(), "host state: kept by reset()");
 			CHECK(fx.holds("assert(gui ~= nil and gui.root ~= nil)"), "host state: bound again after reset()");
@@ -167,6 +175,68 @@ namespace
 			"named events: subscribing a name again replaces its handler");
 	}
 
+	void test_nested_event_args()
+	{
+		Fixture fx;
+		auto* sender = fx.system.createWindow(&fx.system.getRootWindow(), "Sender", "WindowBase");
+		auto* receiver = fx.system.createWindow(&fx.system.getRootWindow(), "Receiver", "WindowBase");
+		if (!CHECK(sender && receiver, "nested events: created both windows"))
+			return;
+
+		receiver->addScriptEventHandler("On_Hide", R"lua(
+			assert(this.name == "Receiver" and eventArgs.name == "On_Hide")
+			eventArgs.handled = true
+			hides += 1
+		)lua");
+		const char* const subscribe = R"lua(
+			hides = 0
+			local receiver = gui:find("Receiver")
+			receiver:subscribe("hide", this, function()
+				local named = eventArgs
+				assert(named.name == "On_ScriptEvent")
+				receiver.visible = false
+				assert(rawequal(eventArgs, named) and not eventArgs.handled)
+			end)
+		)lua";
+		CHECK(fx.holds(subscribe, sender), "nested events: subscribed the receiver");
+		sender->addScriptEventHandler("On_MouseWheel", R"lua(
+			local mouse = eventArgs
+			this:send("hide")
+			assert(rawequal(eventArgs, mouse) and this.name == "Sender")
+			eventArgs.handled = eventArgs.wheelDelta == 42
+		)lua");
+
+		lua_State* L = fx.system.getScriptSystem().getLuaState();
+		const int top = lua_gettop(L);
+		for (int i = 0; i < 3; ++i)
+		{
+			receiver->setVisible(true);
+			CHECK(sender->onMouseWheel(42), "nested events: the outer handler can still update the mouse event");
+			CHECK(lua_gettop(L) == top, "nested events: the Lua stack stays balanced");
+		}
+		CHECK(fx.holds("assert(hides == 3 and eventArgs == 0)"), "nested events: the last handler clears its arguments");
+	}
+
+	void test_nested_event_error()
+	{
+		Fixture fx;
+		auto* w = fx.system.createWindow(&fx.system.getRootWindow(), "Probe", "WindowBase");
+		if (!CHECK(w != nullptr, "nested error: created a window"))
+			return;
+		fx.log.quietErrors = true;
+		w->addScriptEventHandler("On_Hide", "error('expected inner error')");
+		w->addScriptEventHandler("On_MouseWheel", R"lua(
+			local mouse = eventArgs
+			this.visible = false
+			mouse.handled = rawequal(eventArgs, mouse)
+		)lua");
+		CHECK(w->onMouseWheel(1), "nested error: the caller gets its arguments back after an error");
+		CHECK(fx.log.errors.size() == 2 && fx.log.errors.back().find("expected inner error") != std::string::npos,
+			"nested error: the inner failure still reaches the log");
+		fx.log.errors.clear();
+		CHECK(fx.holds("assert(eventArgs == 0)"), "nested error: no handler arguments remain");
+	}
+
 	void test_mouse_in_gui()
 	{
 		Fixture fx;
@@ -240,6 +310,8 @@ int main(int argc, char** argv)
 	test_display_scale_change();
 	test_on_load_once();
 	test_named_event_unsubscribe();
+	test_nested_event_args();
+	test_nested_event_error();
 	test_mouse_in_gui();
 	test_log_levels();
 	test_data_buffer();
