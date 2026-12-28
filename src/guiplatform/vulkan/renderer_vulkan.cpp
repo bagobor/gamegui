@@ -5,10 +5,12 @@
 #include "../common/quad_vertices.h"
 #include "gui_shaders_spv.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace gui
@@ -76,11 +78,21 @@ namespace gui
 			Buffer indexBuffer;
 
 			VkCommandPool uploadPool = VK_NULL_HANDLE;
-			VkCommandBuffer uploadCmd = VK_NULL_HANDLE;
-			VkFence uploadFence = VK_NULL_HANDLE;
+			struct Upload
+			{
+				VkImage image;
+				bool initial;
+				VkBufferImageCopy region;
+				std::vector<uint8_t> pixels;
+			};
+			std::vector<Upload> uploads;
+			UploadStats stats;
+			bool uploadFailed = false;
 
 			struct FrameSlot
 			{
+				VkCommandBuffer uploadCmd = VK_NULL_HANDLE;
+				Buffer staging;
 				Buffer vertices;
 				VkDeviceSize used = 0;
 				// The GUI vertices the last render() in this slot filled:
@@ -97,7 +109,7 @@ namespace gui
 			};
 			std::vector<FrameSlot> slots;
 			uint32_t slot = 0;
-			bool anyFrame = false;
+			uint64_t frameSerial = 0;
 
 			// Valid between beginFrame() and endFrame().
 			VkCommandBuffer cmd = VK_NULL_HANDLE;
@@ -120,7 +132,7 @@ namespace gui
 			// Destroys something once no frame in flight can use it.
 			void retire(std::function<void()> destroy)
 			{
-				if (anyFrame)
+				if (frameSerial)
 					slots[slot].garbage.push_back(std::move(destroy));
 				else
 					destroy();
@@ -323,11 +335,10 @@ namespace gui
 				cbai.commandPool = uploadPool;
 				cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 				cbai.commandBufferCount = 1;
-				if (!check(vkAllocateCommandBuffers(device(), &cbai, &uploadCmd), "vkAllocateCommandBuffers"))
-					return false;
-
-				VkFenceCreateInfo fci = { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-				return check(vkCreateFence(device(), &fci, alloc(), &uploadFence), "vkCreateFence");
+				for (auto& fs : slots)
+					if (!check(vkAllocateCommandBuffers(device(), &cbai, &fs.uploadCmd), "vkAllocateCommandBuffers"))
+						return false;
+				return true;
 			}
 
 			VkDescriptorSet allocateSet(VkDescriptorPool& pool_out)
@@ -371,35 +382,42 @@ namespace gui
 				return set;
 			}
 
-			// Copies staging into image and leaves it ready for sampling.
-			bool submitUpload(const Buffer& staging, VkImage image, uint32_t width, uint32_t height)
+			// Keep an owned snapshot until endFrame, even for updates between frames.
+			void enqueue(VkImage image, bool initial, std::vector<uint8_t> pixels,
+				uint32_t x, uint32_t y, uint32_t width, uint32_t height)
 			{
-				VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
-				bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-				if (!check(vkBeginCommandBuffer(uploadCmd, &bi), "vkBeginCommandBuffer"))
-					return false;
+				VkBufferImageCopy region = {};
+				region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+				region.imageSubresource.layerCount = 1;
+				region.imageOffset = { static_cast<int32_t>(x), static_cast<int32_t>(y), 0 };
+				region.imageExtent = { width, height, 1 };
+				uploads.push_back({ image, initial, region, std::move(pixels) });
+			}
 
+			static void recordCopy(VkCommandBuffer uploadCmd, VkBuffer staging, const Upload& upload)
+			{
 				VkImageMemoryBarrier barrier = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
 				barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 				barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-				barrier.image = image;
+				barrier.image = upload.image;
 				barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 				barrier.subresourceRange.levelCount = 1;
 				barrier.subresourceRange.layerCount = 1;
 
-				barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+				// An append preserves previous glyphs. Order it after reads by
+				// earlier frames and any writes earlier in this batch.
+				barrier.oldLayout = upload.initial ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 				barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+				VkPipelineStageFlags src = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+				if (!upload.initial)
+				{
+					src = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+					barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+				}
 				barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-				vkCmdPipelineBarrier(uploadCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+				vkCmdPipelineBarrier(uploadCmd, src, VK_PIPELINE_STAGE_TRANSFER_BIT,
 					0, 0, nullptr, 0, nullptr, 1, &barrier);
-
-				VkBufferImageCopy region = {};
-				region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-				region.imageSubresource.layerCount = 1;
-				region.imageExtent.width = width;
-				region.imageExtent.height = height;
-				region.imageExtent.depth = 1;
-				vkCmdCopyBufferToImage(uploadCmd, staging.buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+				vkCmdCopyBufferToImage(uploadCmd, staging, upload.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &upload.region);
 
 				barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 				barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -407,19 +425,55 @@ namespace gui
 				barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 				vkCmdPipelineBarrier(uploadCmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
 					0, 0, nullptr, 0, nullptr, 1, &barrier);
+			}
 
-				if (!check(vkEndCommandBuffer(uploadCmd), "vkEndCommandBuffer"))
+			// Each slot owns a reusable staging buffer and command buffer.
+			// The host fence for the following draw also covers this submission.
+			bool submitUploads(FrameSlot& fs)
+			{
+				if (uploads.empty())
+					return true;
+
+				VkDeviceSize bytes = 0;
+				for (auto& upload : uploads)
+				{
+					// Eight bytes covers every native texel size, even after an odd A8 row.
+					upload.region.bufferOffset = (bytes + 7) & ~VkDeviceSize(7);
+					bytes = upload.region.bufferOffset + upload.pixels.size();
+				}
+				if (fs.staging.size < bytes)
+				{
+					destroyBuffer(fs.staging);
+					if (!createBuffer((std::max)(bytes, VkDeviceSize(65536)), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, fs.staging))
+						return false;
+					++stats.stagingAllocations;
+				}
+
+				VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+				bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+				if (!check(vkBeginCommandBuffer(fs.uploadCmd, &bi), "vkBeginCommandBuffer"))
 					return false;
-
+				uint64_t payload = 0;
+				for (const auto& upload : uploads)
+				{
+					auto* dst = static_cast<uint8_t*>(fs.staging.mapped) + upload.region.bufferOffset;
+					memcpy(dst, upload.pixels.data(), upload.pixels.size());
+					payload += upload.pixels.size();
+					recordCopy(fs.uploadCmd, fs.staging.buffer, upload);
+				}
+				if (!check(vkEndCommandBuffer(fs.uploadCmd), "vkEndCommandBuffer"))
+					return false;
 				VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO };
 				si.commandBufferCount = 1;
-				si.pCommandBuffers = &uploadCmd;
-				if (!check(vkQueueSubmit(info.queue, 1, &si, uploadFence), "vkQueueSubmit"))
+				si.pCommandBuffers = &fs.uploadCmd;
+				if (!check(vkQueueSubmit(info.queue, 1, &si, VK_NULL_HANDLE), "vkQueueSubmit"))
 					return false;
-				const bool ok = check(vkWaitForFences(device(), 1, &uploadFence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
-				vkResetFences(device(), 1, &uploadFence);
-				vkResetCommandBuffer(uploadCmd, 0);
-				return ok;
+
+				stats.bytes += payload;
+				stats.copies += uploads.size();
+				++stats.submissions;
+				uploads.clear();
+				return true;
 			}
 
 			// at, when given, gets the offset the vertices were copied to.
@@ -503,17 +557,17 @@ namespace gui
 				{
 					if (!platform_common::copyPixels(data, size, width, height, format, pixels))
 						return false;
-					return upload(pixels, width, height, format);
+					return upload(std::move(pixels), width, height, format);
 				}
 				if (!platform_common::convertToRGBA8(data, size, width, height, format, pixels))
 					return false;
-				return upload(pixels, width, height, PF_RGBA8888);
+				return upload(std::move(pixels), width, height, PF_RGBA8888);
 			}
 
 			// Puts the pixels, tightly packed rows of a native format, in a
 			// new image. The old one, which a frame in flight may still
 			// sample, is destroyed later.
-			bool upload(const std::vector<uint8_t>& pixels, unsigned int width, unsigned int height, PixelFormat format)
+			bool upload(std::vector<uint8_t> pixels, unsigned int width, unsigned int height, PixelFormat format)
 			{
 				RenderDeviceVulkan::Impl& m = m_impl;
 				VkDevice dev = m.device();
@@ -549,17 +603,11 @@ namespace gui
 				if (mai.memoryTypeIndex == UINT32_MAX)
 					mai.memoryTypeIndex = m.findMemoryType(req.memoryTypeBits, 0);
 
-				Buffer staging;
-				bool ok = mai.memoryTypeIndex != UINT32_MAX
-					&& check(vkAllocateMemory(dev, &mai, m.alloc(), &r.memory), "vkAllocateMemory")
-					&& check(vkBindImageMemory(dev, r.image, r.memory, 0), "vkBindImageMemory")
-					&& m.createBuffer(pixels.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging);
-
-				if (ok) {
-					memcpy(staging.mapped, pixels.data(), pixels.size());
-					ok = m.submitUpload(staging, r.image, width, height);
-				}
-				m.destroyBuffer(staging);
+				bool ok = mai.memoryTypeIndex != UINT32_MAX;
+				if (ok)
+					ok = check(vkAllocateMemory(dev, &mai, m.alloc(), &r.memory), "vkAllocateMemory");
+				if (ok)
+					ok = check(vkBindImageMemory(dev, r.image, r.memory, 0), "vkBindImageMemory");
 
 				if (ok) {
 					VkImageViewCreateInfo vci = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
@@ -600,6 +648,8 @@ namespace gui
 
 				release();
 				m_res = r;
+				++m.stats.images;
+				m.enqueue(r.image, true, std::move(pixels), 0, 0, width, height);
 				m_size.width = (float)width;
 				m_size.height = (float)height;
 				m_format = format;
@@ -644,11 +694,56 @@ namespace gui
 				init(data, size, width, height, format);
 			}
 
+			void updateRegion(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format,
+				unsigned int x, unsigned int y, unsigned int regionWidth, unsigned int regionHeight) override
+			{
+				if (!data || !regionWidth || !regionHeight || x >= width || y >= height ||
+					regionWidth > width - x || regionHeight > height - y)
+					return;
+				const bool widen = format == PF_A8 && m_format == PF_RGBA8888;
+				// Copies execute before the host's entire render pass. Keep a
+				// separate image for draws that already reference this version.
+				if (boundThisFrame() || static_cast<float>(width) != m_size.width || static_cast<float>(height) != m_size.height ||
+					(format != m_format && !widen))
+				{
+					update(data, size, width, height, format);
+					return;
+				}
+
+				const size_t bpp = bytesPerPixel(format);
+				const size_t stride = width * bpp;
+				if (size && size < stride * height)
+					return;
+				const size_t rowBytes = regionWidth * bpp;
+				std::vector<uint8_t> pixels(rowBytes * regionHeight);
+				for (unsigned int row = 0; row < regionHeight; ++row)
+				{
+					const auto* src = static_cast<const uint8_t*>(data) + (y + row) * stride + x * bpp;
+					memcpy(pixels.data() + row * rowBytes, src, rowBytes);
+				}
+				if (widen)
+				{
+					std::vector<uint8_t> rgba;
+					if (!platform_common::convertToRGBA8(pixels.data(), pixels.size(), regionWidth, regionHeight, format, rgba))
+						return;
+					pixels.swap(rgba);
+				}
+				m_impl.enqueue(m_res.image, false, std::move(pixels), x, y, regionWidth, regionHeight);
+			}
+
 			VkDescriptorSet descriptorSet() const { return m_res.set; }
+			VkDescriptorSet bind()
+			{
+				m_res.lastUse = m_impl.frameSerial;
+				return m_res.set;
+			}
 
 		private:
+			bool boundThisFrame() const { return m_impl.cmd && m_res.lastUse == m_impl.frameSerial; }
+
 			struct Resources
 			{
+				uint64_t lastUse = 0;
 				VkImage image = VK_NULL_HANDLE;
 				VkDeviceMemory memory = VK_NULL_HANDLE;
 				VkImageView view = VK_NULL_HANDLE;
@@ -670,9 +765,15 @@ namespace gui
 			{
 				if (!m_res.image)
 					return;
+				RenderDeviceVulkan::Impl* m = &m_impl;
+				if (!boundThisFrame())
+				{
+					auto& pending = m->uploads;
+					const auto obsolete = [image = m_res.image](const auto& upload) { return upload.image == image; };
+					pending.erase(std::remove_if(pending.begin(), pending.end(), obsolete), pending.end());
+				}
 				Resources old = m_res;
 				m_res = Resources();
-				RenderDeviceVulkan::Impl* m = &m_impl;
 				m->retire([m, old]() mutable { destroy(*m, old); });
 			}
 
@@ -695,7 +796,7 @@ namespace gui
 			PushConstants pc = { { (float)vp.w, (float)vp.h } };
 			vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
 
-			VkDescriptorSet set = static_cast<TextureVulkan*>(texture)->descriptorSet();
+			VkDescriptorSet set = static_cast<TextureVulkan*>(texture)->bind();
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &set, 0, nullptr);
 		}
 
@@ -718,6 +819,15 @@ namespace gui
 				return;
 			}
 
+			uint32_t familyCount = 0;
+			vkGetPhysicalDeviceQueueFamilyProperties(info.physicalDevice, &familyCount, nullptr);
+			std::vector<VkQueueFamilyProperties> families(familyCount);
+			vkGetPhysicalDeviceQueueFamilyProperties(info.physicalDevice, &familyCount, families.data());
+			if (info.queueFamily >= familyCount || !(families[info.queueFamily].queueFlags & VK_QUEUE_GRAPHICS_BIT))
+			{
+				printf("[VULKAN ERROR] GUI uploads require the graphics queue used for rendering.\n");
+				return;
+			}
 			vkGetPhysicalDeviceMemoryProperties(info.physicalDevice, &m.memoryProperties);
 
 			// A portability device (MoltenVK) has VK_KHR_portability_subset
@@ -765,13 +875,13 @@ namespace gui
 			for (auto& fs : m.slots) {
 				m.flush(fs);
 				m.destroyBuffer(fs.vertices);
+				m.destroyBuffer(fs.staging);
 			}
 			m.destroyBuffer(m.indexBuffer);
 
 			const VkAllocationCallbacks* a = m.info.allocator;
 			for (VkDescriptorPool pool : m.descriptorPools)
 				vkDestroyDescriptorPool(dev, pool, a);
-			if (m.uploadFence) vkDestroyFence(dev, m.uploadFence, a);
 			if (m.uploadPool) vkDestroyCommandPool(dev, m.uploadPool, a);
 			if (m.pipelineAlpha) vkDestroyPipeline(dev, m.pipelineAlpha, a);
 			if (m.pipelineAdditive) vkDestroyPipeline(dev, m.pipelineAdditive, a);
@@ -782,14 +892,14 @@ namespace gui
 
 		bool RenderDeviceVulkan::isValid() const
 		{
-			return m_impl->indexBuffer.buffer != VK_NULL_HANDLE;
+			return m_impl->indexBuffer.buffer != VK_NULL_HANDLE && !m_impl->uploadFailed;
 		}
 
 		void RenderDeviceVulkan::beginFrame(VkCommandBuffer cmd, uint32_t frame_index, VkExtent2D extent)
 		{
 			Impl& m = *m_impl;
 			m.slot = frame_index % (uint32_t)m.slots.size();
-			m.anyFrame = true;
+			++m.frameSerial;
 			// The application waited for the frame that last used this slot.
 			m.flush(m.slots[m.slot]);
 			m.slots[m.slot].used = 0;
@@ -801,7 +911,15 @@ namespace gui
 
 		void RenderDeviceVulkan::endFrame()
 		{
-			m_impl->cmd = VK_NULL_HANDLE;
+			Impl& m = *m_impl;
+			if (m.cmd && !m.uploadFailed && !m.submitUploads(m.slots[m.slot]))
+				m.uploadFailed = true;
+			m.cmd = VK_NULL_HANDLE;
+		}
+
+		RenderDeviceVulkan::UploadStats RenderDeviceVulkan::uploadStats() const
+		{
+			return m_impl->stats;
 		}
 
 		VkCommandBuffer RenderDeviceVulkan::currentCommandBuffer() const
@@ -830,7 +948,7 @@ namespace gui
 				return TexturePtr();
 
 			auto texture = std::make_shared<TextureVulkan>(*this, *m_impl);
-			if (!texture->upload(rgba, width, height, Texture::PF_RGBA8888))
+			if (!texture->upload(std::move(rgba), width, height, Texture::PF_RGBA8888))
 				return TexturePtr();
 			texture->setSource(filename);
 			return texture;

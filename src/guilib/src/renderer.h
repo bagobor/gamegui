@@ -372,9 +372,8 @@ public:
 	std::size_t batchCount() const { return m_num_batches; }
 	std::size_t quadCount() const { return m_num_quads; }
 
-	// Changes whenever a texture is destroyed or its pixels change through
-	// updateTexture(), or invalidateDrawCaches() is called: the window
-	// caches made before are drawn afresh.
+	// Destroying a texture, updating any of its pixels or calling
+	// invalidateDrawCaches() forces windows to rebuild older draw caches.
 	unsigned drawCacheGeneration() const { return Texture::generation(); }
 	void	invalidateDrawCaches() { Texture::touchGeneration(); }
 
@@ -393,6 +392,9 @@ public:
 	// the file texture cache: reuse budget, default texture, statistics
 	TextureCache& getTextureCache() { return m_texmanager; }
 	TexturePtr	updateTexture(TexturePtr p, const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format);
+	/// Full image data and the changed rectangle, as in Texture::updateRegion.
+	void updateTextureRegion(const TexturePtr& texture, const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format,
+		unsigned int x, unsigned int y, unsigned int regionWidth, unsigned int regionHeight);
 
 	/// emoji: the colour font for emoji: a file, "system" for the system's
 	/// emoji font, or nothing.

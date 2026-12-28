@@ -96,6 +96,16 @@ namespace gui
 
 		virtual void update(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format) = 0;
 
+		/// data holds the entire updated image in tightly packed rows of width
+		/// texels. Only the in-bounds rectangle at (x, y), from the top left,
+		/// has changed. Backends without partial uploads can replace the image.
+		/// Use Renderer::updateTextureRegion to invalidate cached draws.
+		virtual void updateRegion(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format,
+			unsigned int /*x*/, unsigned int /*y*/, unsigned int /*regionWidth*/, unsigned int /*regionHeight*/)
+		{
+			update(data, size, width, height, format);
+		}
+
 	private:
 		static std::atomic<unsigned>& counter() { static std::atomic<unsigned> c{0}; return c; }
 
