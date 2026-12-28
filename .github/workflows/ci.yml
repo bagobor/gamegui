@@ -163,7 +163,7 @@ jobs:
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           cmake --build build/cmake-tidy --target png_genfiles
 
-      - name: Build and run consumers with bundled and host zlib
+      - name: Build and run software-only consumers with bundled and host zlib
         run: |
           for host in OFF ON; do
             cmake -S tests/consumer -B "build/consumer-$host" \
@@ -189,18 +189,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install OpenGL packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgl-dev libegl-dev
-
-      - name: Configure
+      - name: Configure the software renderer without OpenGL
         run: >
           cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           "-DCMAKE_C_FLAGS_DEBUG=-g -O1" "-DCMAKE_CXX_FLAGS_DEBUG=-g -O1"
           -DGAMEGUI_SANITIZERS=address,undefined
-          -DGAMEGUI_BUILD_SAMPLE=OFF -DGAMEGUI_RENDERER_VULKAN=OFF
+          -DGAMEGUI_RENDERER_OPENGL=OFF -DGAMEGUI_RENDERER_VULKAN=OFF
 
       - name: Build
         run: cmake --build build/cmake --parallel

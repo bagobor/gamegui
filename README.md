@@ -124,7 +124,7 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
 
 | API | Platforms | Library | CMake option | Sample |
 | --- | --- | --- | --- | --- |
-| OpenGL 3.3 core | Windows, macOS, Linux | `guiplatform` | always built | `guitest --renderer gl` |
+| OpenGL 3.3 core | Windows, macOS, Linux | `guiplatform` | `GAMEGUI_RENDERER_OPENGL` | `guitest --renderer gl` |
 | Metal | macOS | `guiplatform_metal` | `GAMEGUI_RENDERER_METAL` | `guitest --renderer metal` |
 | Vulkan 1.0 | Linux, macOS (MoltenVK); Windows untested | `guiplatform_vulkan` | `GAMEGUI_RENDERER_VULKAN` | `guitest --renderer vulkan` |
 | Software (CPU) | anywhere C++17 builds | `guiplatform_software` | `GAMEGUI_RENDERER_SOFTWARE` | `guitest --renderer software` |
@@ -292,9 +292,9 @@ images and glyphs, or drawing text after the frames it does not overlap.
 
 ## Quick start
 
-You need CMake 3.24 or newer and a C++17 compiler. Every dependency (zlib, libpng, FreeType, glm,
-Luau, LuaBridge3, Clay, UTF8-CPP, Skribidi with HarfBuzz, SheenBidi, libunibreak and budouxc and, for the sample, GLFW and efsw) is downloaded at configure time, at the
-versions pinned in `CMakeLists.txt`.
+You need CMake 3.24 or newer and a C++17 compiler. CMake fetches the library dependencies
+at the versions pinned in `CMakeLists.txt`. The OpenGL renderer adds GLM and the sample adds
+GLFW and efsw.
 
 ```bash
 git clone https://github.com/bagobor/gamegui.git
@@ -309,7 +309,7 @@ Then run the sample:
 build/guitest
 ```
 
-On Linux, install the OpenGL and windowing headers first. On Debian or Ubuntu:
+For the default Linux build, install the OpenGL and windowing headers first. On Debian or Ubuntu:
 
 ```bash
 sudo apt-get install libgl-dev libegl-dev xorg-dev libwayland-dev libxkbcommon-dev wayland-protocols
@@ -318,12 +318,29 @@ sudo apt-get install libgl-dev libegl-dev xorg-dev libwayland-dev libxkbcommon-d
 To get a Visual Studio solution, pick the generator:
 `cmake -S . -B build -G "Visual Studio 17 2022"`.
 
+### Software-only build
+
+To build the CPU renderer and run the headless tests without OpenGL or windowing headers, disable
+the three GPU renderers.
+
+```bash
+cmake -S . -B build/software -DCMAKE_BUILD_TYPE=Release \
+  -DGAMEGUI_RENDERER_OPENGL=OFF -DGAMEGUI_RENDERER_METAL=OFF -DGAMEGUI_RENDERER_VULKAN=OFF
+cmake --build build/software --config Release
+ctest --test-dir build/software -C Release --output-on-failure
+```
+
+The desktop sample uses OpenGL to display the software buffer. With OpenGL off, CMake skips
+`guitest` and its GLFW and efsw dependencies. You can still render into your own pixel buffer
+with `gamegui::guiplatform_software`.
+
 ### Build options
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `GAMEGUI_BUILD_SAMPLE` | `ON` | Build the `guitest` sample application |
+| `GAMEGUI_BUILD_SAMPLE` | `ON` | Build the `guitest` sample application when OpenGL is enabled |
 | `GAMEGUI_BUILD_TESTS` | `ON` | Build the headless tests |
+| `GAMEGUI_RENDERER_OPENGL` | `ON` on native platforms | Build the OpenGL render device (`guiplatform`) and fetch GLM |
 | `GAMEGUI_RENDERER_METAL` | `ON` on Apple platforms | Build the Metal render device (`guiplatform_metal`) |
 | `GAMEGUI_RENDERER_VULKAN` | `AUTO` | Build the Vulkan render device (`guiplatform_vulkan`): `ON`, `OFF`, or `AUTO` to build it when CMake finds the Vulkan headers and loader |
 | `GAMEGUI_RENDERER_SOFTWARE` | `ON` | Build the software render device (`guiplatform_software`) |
@@ -345,11 +362,14 @@ Set the options above as normal variables before you add gamegui with `FetchCont
 include(FetchContent)
 set(GAMEGUI_BUILD_SAMPLE OFF)
 set(GAMEGUI_BUILD_TESTS OFF)
+set(GAMEGUI_RENDERER_OPENGL OFF)
+set(GAMEGUI_RENDERER_METAL OFF)
+set(GAMEGUI_RENDERER_VULKAN OFF)
 FetchContent_Declare(gamegui
 	GIT_REPOSITORY https://github.com/bagobor/gamegui.git
 	GIT_TAG        <commit>)
 FetchContent_MakeAvailable(gamegui)
-target_link_libraries(app PRIVATE gamegui::guilib gamegui::guiplatform_software)
+target_link_libraries(app PRIVATE gamegui::guiplatform_software)
 ```
 
 The targets are `gamegui::guilib`, `gamegui::guiplatform` (OpenGL), `gamegui::guiplatform_metal`,
