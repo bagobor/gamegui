@@ -26,6 +26,8 @@ namespace gui
 			~TextureOGL();
 
 			void update(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) override;
+			void updateRegion(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format,
+				unsigned int x, unsigned int y, unsigned int regionWidth, unsigned int regionHeight) override;
 
 			bool init(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format);
 			bool init(const std::string& filename);

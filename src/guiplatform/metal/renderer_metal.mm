@@ -7,6 +7,7 @@
 #import <Metal/Metal.h>
 #include <dispatch/dispatch.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -102,7 +103,44 @@ namespace gui
 		class TextureMetal : public Texture
 		{
 		public:
-			explicit TextureMetal(RenderDevice& owner) : Texture(owner) {}
+			// A command buffer holds each version it samples until completion.
+			// Only the GUI thread edits the dirty bounds and the frame number.
+			struct Version
+			{
+				id<MTLTexture> image;
+				uint64_t lastFrame = 0;
+				MTLRegion dirty{};
+
+				void include(MTLRegion region)
+				{
+					if (!dirty.size.width)
+					{
+						dirty = region;
+						return;
+					}
+					const auto x = std::min(dirty.origin.x, region.origin.x);
+					const auto y = std::min(dirty.origin.y, region.origin.y);
+					const auto right = std::max(dirty.origin.x + dirty.size.width, region.origin.x + region.size.width);
+					const auto bottom = std::max(dirty.origin.y + dirty.size.height, region.origin.y + region.size.height);
+					dirty = MTLRegionMake2D(x, y, right - x, bottom - y);
+				}
+			};
+			using Readers = std::vector<std::shared_ptr<Version>>;
+
+			TextureMetal(RenderDevice& owner, unsigned int frames)
+				: Texture(owner)
+				, m_maxSpares(frames)
+			{}
+
+			id<MTLTexture> bind(Readers& readers, uint64_t frame)
+			{
+				if (m_current->lastFrame != frame)
+				{
+					readers.push_back(m_current);
+					m_current->lastFrame = frame;
+				}
+				return m_current->image;
+			}
 
 			bool init(id<MTLDevice> device, const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format)
 			{
@@ -150,9 +188,9 @@ namespace gui
 				[texture replaceRegion:MTLRegionMake2D(0, 0, width, height)
 					mipmapLevel:0 withBytes:pixels.data() bytesPerRow:(NSUInteger)width * bytesPerPixel(format)];
 
-				// A frame still on the GPU keeps the old texture alive: command
-				// buffers retain what they reference.
-				m_texture = texture;
+				m_current = std::make_shared<Version>();
+				m_current->image = texture;
+				m_owner.recordTextureUpdate(false, pixels.size());
 				m_size.width = (float)width;
 				m_size.height = (float)height;
 				m_format = format;
@@ -190,10 +228,61 @@ namespace gui
 
 			void update(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format) override
 			{
-				init(m_texture.device, data, size, width, height, format);
+				if (init(m_current->image.device, data, size, width, height, format))
+					m_spares.clear();
 			}
 
-			id<MTLTexture> m_texture;
+			void updateRegion(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format,
+				unsigned int x, unsigned int y, unsigned int regionWidth, unsigned int regionHeight) override
+			{
+				if (!validRegion(data, size, width, height, format, x, y, regionWidth, regionHeight))
+					return;
+				if (format != m_format || width != m_current->image.width || height != m_current->image.height)
+				{
+					update(data, size, width, height, format);
+					return;
+				}
+
+				const MTLRegion patch = MTLRegionMake2D(x, y, regionWidth, regionHeight);
+				// replaceRegion writes on the CPU. Never modify a texture that
+				// a recorded or in-flight draw can still sample.
+				bool fresh = false;
+				if (m_current.use_count() != 1)
+				{
+					const auto idle = std::find_if(m_spares.begin(), m_spares.end(),
+						[](const auto& version) { return version.use_count() == 1; });
+					if (idle != m_spares.end())
+						m_current.swap(*idle);
+					else
+					{
+						auto previous = m_current;
+						if (!init(previous->image.device, data, size, width, height, format))
+							return;
+						if (m_spares.size() < m_maxSpares)
+							m_spares.push_back(std::move(previous));
+						fresh = true;
+					}
+				}
+				for (auto& spare : m_spares)
+					spare->include(patch);
+				if (fresh)
+					return;
+
+				// The full backing image includes edits this version missed.
+				m_current->include(patch);
+				const auto region = m_current->dirty;
+				const size_t bpp = bytesPerPixel(format);
+				const size_t offset = (region.origin.y * width + region.origin.x) * bpp;
+				const auto* src = static_cast<const uint8_t*>(data) + offset;
+				[m_current->image replaceRegion:region mipmapLevel:0 withBytes:src bytesPerRow:width * bpp];
+				m_current->dirty = {};
+				m_owner.recordTextureUpdate(true, region.size.width * region.size.height * bpp);
+			}
+
+		private:
+			unsigned int m_maxSpares;
+			std::shared_ptr<Version> m_current;
+			Readers m_spares;
 		};
 
 		struct RenderDeviceMetal::Impl
@@ -224,6 +313,8 @@ namespace gui
 
 			// Valid between beginFrame() and endFrame().
 			id<MTLRenderCommandEncoder> encoder;
+			uint64_t frameSerial = 0;
+			std::shared_ptr<TextureMetal::Readers> readers;
 			id<MTLRenderPipelineState> boundPipeline;
 			std::vector<QuadVertex> scratch;
 
@@ -325,7 +416,8 @@ namespace gui
 				const RenderDevice::ViewPort& vp = owner.getViewport();
 				const float viewport[2] = { (float)vp.w, (float)vp.h };
 				[encoder setVertexBytes:viewport length:sizeof(viewport) atIndex:VIEWPORT_BUFFER_INDEX];
-				[encoder setFragmentTexture:static_cast<TextureMetal*>(texture)->m_texture atIndex:0];
+				auto image = static_cast<TextureMetal*>(texture)->bind(*readers, frameSerial);
+				[encoder setFragmentTexture:image atIndex:0];
 				[encoder setFragmentSamplerState:sampler atIndex:0];
 			}
 
@@ -406,8 +498,12 @@ namespace gui
 			// filled it.
 			dispatch_semaphore_wait(m.framesFree, DISPATCH_TIME_FOREVER);
 			dispatch_semaphore_t sem = m.framesFree;
+			++m.frameSerial;
+			auto readers = std::make_shared<TextureMetal::Readers>();
+			m.readers = readers;
 			[cmd addCompletedHandler:^(id<MTLCommandBuffer>) {
-				dispatch_semaphore_signal(sem);
+			  readers->clear();
+			  dispatch_semaphore_signal(sem);
 			}];
 
 			m.slot = (m.slot + 1) % m.framesInFlight;
@@ -418,6 +514,7 @@ namespace gui
 
 		void RenderDeviceMetal::endFrame()
 		{
+			m_impl->readers.reset();
 			m_impl->encoder = nil;
 			m_impl->boundPipeline = nil;
 		}
@@ -431,7 +528,7 @@ namespace gui
 		{
 			if (!m_impl->device)
 				return TexturePtr();
-			auto texture = std::make_shared<TextureMetal>(*this);
+			auto texture = std::make_shared<TextureMetal>(*this, m_impl->framesInFlight);
 			if (!texture->init(m_impl->device, data, size, width, height, format))
 				return TexturePtr();
 			return texture;
@@ -447,7 +544,7 @@ namespace gui
 			if (!platform_common::loadImageFile(*m_filesystem, filename, rgba, width, height))
 				return TexturePtr();
 
-			auto texture = std::make_shared<TextureMetal>(*this);
+			auto texture = std::make_shared<TextureMetal>(*this, m_impl->framesInFlight);
 			if (!texture->upload(m_impl->device, rgba, width, height, Texture::PF_RGBA8888))
 				return TexturePtr();
 			texture->setSource(filename);

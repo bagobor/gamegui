@@ -8,6 +8,7 @@
 #include "imageops.h"
 #include "imagesetmanager.h"
 
+#include <atomic>
 #include <functional>
 
 // Keeps a function out of line. For a rare path beside a hot one: inlined, its
@@ -244,6 +245,28 @@ struct RenderDevice {
 	// render() calls that drew last frame's vertices again instead of
 	// filling and uploading them (a device that keeps them counts these)
 	unsigned vertexReuses() const { return m_vertexReuses; }
+
+	// OpenGL, Metal and software count source bytes, including initial
+	// images. Vulkan reports submitted copies through uploadStats().
+	struct TextureUpdateStats
+	{
+		uint64_t fullUpdates = 0;
+		uint64_t fullBytes = 0;
+		uint64_t regionUpdates = 0;
+		uint64_t regionBytes = 0;
+	};
+	TextureUpdateStats textureUpdateStats() const
+	{
+		return { m_fullUpdates.count.load(std::memory_order_relaxed), m_fullUpdates.bytes.load(std::memory_order_relaxed),
+			m_regionUpdates.count.load(std::memory_order_relaxed), m_regionUpdates.bytes.load(std::memory_order_relaxed) };
+	}
+	void recordTextureUpdate(bool region, size_t bytes)
+	{
+		auto& updates = region ? m_regionUpdates : m_fullUpdates;
+		updates.count.fetch_add(1, std::memory_order_relaxed);
+		updates.bytes.fetch_add(bytes, std::memory_order_relaxed);
+	}
+
 protected:
 	// the frame version render() may use, and the damage put back
 	unsigned takeFrameVersion()
@@ -256,6 +279,28 @@ protected:
 	float m_pixelScale = 1.f;
 	FrameDamage m_frameDamage;
 	unsigned m_vertexReuses = 0;
+
+private:
+	// The resource cache may create independent textures on different threads.
+	struct UpdateCounter
+	{
+		std::atomic<uint64_t> count{ 0 };
+		std::atomic<uint64_t> bytes{ 0 };
+
+		UpdateCounter() = default;
+		UpdateCounter(const UpdateCounter& other)
+			: count(other.count.load(std::memory_order_relaxed))
+			, bytes(other.bytes.load(std::memory_order_relaxed))
+		{}
+		UpdateCounter& operator=(const UpdateCounter& other)
+		{
+			count.store(other.count.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			bytes.store(other.bytes.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			return *this;
+		}
+	};
+	UpdateCounter m_fullUpdates, m_regionUpdates;
+
 public:
 
 	const ViewPort& getViewport() const { return viewport; }

@@ -350,17 +350,23 @@ namespace gui
 				return true;
 			}
 
-			void assign(std::vector<uint8_t> rgba, unsigned int width, unsigned int height, PixelFormat format)
+			void pixelsChanged()
 			{
 				static std::atomic<uint64_t> contents{ 0 };
 				m_contents = ++contents;
 				m_alphaLevels.clear();
+			}
+
+			void assign(std::vector<uint8_t> rgba, unsigned int width, unsigned int height, PixelFormat format)
+			{
 				m_pixels = std::move(rgba);
 				m_width = width;
 				m_height = height;
 				m_size.width = (float)width;
 				m_size.height = (float)height;
 				m_format = format;
+				pixelsChanged();
+				m_owner.recordTextureUpdate(false, static_cast<size_t>(width) * height * bytesPerPixel(format));
 			}
 
 			void setSource(const std::string& filename)
@@ -372,6 +378,39 @@ namespace gui
 			void update(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format) override
 			{
 				init(data, size, width, height, format);
+			}
+
+			void updateRegion(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format,
+				unsigned int x, unsigned int y, unsigned int regionWidth, unsigned int regionHeight) override
+			{
+				if (!validRegion(data, size, width, height, format, x, y, regionWidth, regionHeight))
+					return;
+				if (width != m_width || height != m_height || format != m_format || (format != PF_A8 && format != PF_RGBA8888))
+				{
+					update(data, size, width, height, format);
+					return;
+				}
+
+				const size_t bpp = bytesPerPixel(format);
+				for (unsigned int row = 0; row < regionHeight; ++row)
+				{
+					const size_t start = static_cast<size_t>(y + row) * width + x;
+					const auto* src = static_cast<const uint8_t*>(data) + start * bpp;
+					auto* dst = m_pixels.data() + start * 4;
+					if (format == PF_RGBA8888)
+						std::memcpy(dst, src, regionWidth * bpp);
+					else
+					{
+						// Expand coverage to white RGBA only for the changed texels.
+						for (unsigned int col = 0; col < regionWidth; ++col, dst += 4)
+						{
+							dst[0] = dst[1] = dst[2] = 255;
+							dst[3] = src[col];
+						}
+					}
+				}
+				pixelsChanged();
+				m_owner.recordTextureUpdate(true, static_cast<size_t>(regionWidth) * regionHeight * bpp);
 			}
 
 			// The smallest and largest alpha over the texels [x0, x1] x [y0, y1]

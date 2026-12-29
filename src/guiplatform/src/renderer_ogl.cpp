@@ -110,6 +110,49 @@ namespace gui
 				default:					return false;
 				}
 			}
+
+			// Upload from a CPU image on the current texture unit. A host may
+			// have an unpack buffer bound or use a different source layout.
+			struct TextureUpload
+			{
+				struct Setting
+				{
+					GLenum name;
+					GLint value;
+					GLint previous = 0;
+				};
+
+				GLint texture = 0;
+				GLint buffer = 0;
+				Setting settings[5];
+
+				TextureUpload(GLuint target, GLint rowLength)
+					: settings{ { GL_UNPACK_ALIGNMENT, 1 }, { GL_UNPACK_ROW_LENGTH, rowLength },
+						{ GL_UNPACK_SKIP_PIXELS, 0 }, { GL_UNPACK_SKIP_ROWS, 0 }, { GL_UNPACK_SWAP_BYTES, GL_FALSE } }
+				{
+					GL_CHECK(glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture));
+					GL_CHECK(glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &buffer));
+					GL_CHECK(glBindTexture(GL_TEXTURE_2D, target));
+					if (buffer)
+						GL_CHECK(glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0));
+					for (auto& setting : settings)
+					{
+						GL_CHECK(glGetIntegerv(setting.name, &setting.previous));
+						if (setting.previous != setting.value)
+							GL_CHECK(glPixelStorei(setting.name, setting.value));
+					}
+				}
+
+				~TextureUpload()
+				{
+					for (const auto& setting : settings)
+						if (setting.previous != setting.value)
+							GL_CHECK(glPixelStorei(setting.name, setting.previous));
+					if (buffer)
+						GL_CHECK(glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(buffer)));
+					GL_CHECK(glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture)));
+				}
+			};
 		}
 
 		TextureOGL::TextureOGL(RenderDeviceGL& r)
@@ -118,12 +161,14 @@ namespace gui
 			renderer(r)
 		{
 			GL_CHECK(glGenTextures(1, &m_gl_handler));
-			GL_CHECK(glActiveTexture(GL_TEXTURE0));
+			GLint previous = 0;
+			GL_CHECK(glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous));
 			GL_CHECK(glBindTexture(GL_TEXTURE_2D, m_gl_handler));
 			GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST));
 			GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST));
 			GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE));
 			GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE));
+			GL_CHECK(glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous)));
 		}
 
 		TextureOGL::~TextureOGL() {
@@ -137,44 +182,25 @@ namespace gui
 
 		bool TextureOGL::init(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) {
 
-			m_size.width = static_cast<float>(width);
-			m_size.height = static_cast<float>(height);
-			m_format = format;
-			m_image_format = Texture::DF_RAW;
-
 			FormatGL gl;
 			if (!formatGL(format, gl))
 				return false;
 
-			const unsigned int bytesPerRow = width * Texture::bytesPerPixel(format);
-			if (data && size && size < (size_t)bytesPerRow * height)
+			if (data && !validRegion(data, size, width, height, format, 0, 0, width, height))
 				return false;
 
-			if (bytesPerRow % 8 == 0)
-			{
-				GL_CHECK(glPixelStorei(GL_UNPACK_ALIGNMENT, 8));
-			}
-			else if (bytesPerRow % 4 == 0)
-			{
-				GL_CHECK(glPixelStorei(GL_UNPACK_ALIGNMENT, 4));
-			}
-			else if (bytesPerRow % 2 == 0)
-			{
-				GL_CHECK(glPixelStorei(GL_UNPACK_ALIGNMENT, 2));
-			}
-			else
-			{
-				GL_CHECK(glPixelStorei(GL_UNPACK_ALIGNMENT, 1));
-			}
-
-			bind(0);
-
+			m_size.width = static_cast<float>(width);
+			m_size.height = static_cast<float>(height);
+			m_format = format;
+			m_image_format = Texture::DF_RAW;
+			const TextureUpload upload(m_gl_handler, 0);
 			GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, gl.internalFormat, (GLsizei)width, (GLsizei)height, 0, gl.format, gl.type, data));
 
 			// Set on every upload: an update may change the format.
 			const GLint identity[4] = { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA };
 			const GLint alphaOnly[4] = { GL_ONE, GL_ONE, GL_ONE, GL_RED };
 			GL_CHECK(glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, gl.alphaOnly ? alphaOnly : identity));
+			m_owner.recordTextureUpdate(false, static_cast<size_t>(width) * height * bytesPerPixel(format));
 			return true;
 		}
 
@@ -233,6 +259,28 @@ namespace gui
 
 		void TextureOGL::update(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) {
 			init(data, size, width, height, format);
+		}
+
+		void TextureOGL::updateRegion(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format,
+			unsigned int x, unsigned int y, unsigned int regionWidth, unsigned int regionHeight)
+		{
+			if (!validRegion(data, size, width, height, format, x, y, regionWidth, regionHeight))
+				return;
+			if (format != m_format || static_cast<float>(width) != m_size.width || static_cast<float>(height) != m_size.height)
+			{
+				update(data, size, width, height, format);
+				return;
+			}
+
+			FormatGL gl;
+			if (!formatGL(format, gl))
+				return;
+			const size_t bpp = bytesPerPixel(format);
+			const auto* src = static_cast<const unsigned char*>(data) + (static_cast<size_t>(y) * width + x) * bpp;
+			const TextureUpload upload(m_gl_handler, static_cast<GLint>(width));
+			GL_CHECK(glTexSubImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(x), static_cast<GLint>(y),
+				static_cast<GLsizei>(regionWidth), static_cast<GLsizei>(regionHeight), gl.format, gl.type, src));
+			m_owner.recordTextureUpdate(true, static_cast<size_t>(regionWidth) * regionHeight * bpp);
 		}
 
 		using platform_common::QuadVertex;

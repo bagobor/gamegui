@@ -102,7 +102,8 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
   CBDT pictures), set per [font file](docs/window-types.md#how-values-are-written); without one, emoji
   draw from the font's own glyphs in the text colour.
   FreeType rasterises the glyphs at the display's pixel density, so they stay sharp on HiDPI
-  screens.
+  screens. All four renderers support [partial atlas updates](docs/performance.md#partial-glyph-atlas-updates)
+  when a new fallback glyph or emoji appears.
 - **Text effects:** outline, glow and soft shadow from glyph distance fields, set per window in XML
   (`<TextOutline>`, `<TextGlow>`, `<TextShadow>`) or from script, and passed to `render:drawText`
   for text a script draws. The glyphs stay pixel sharp.

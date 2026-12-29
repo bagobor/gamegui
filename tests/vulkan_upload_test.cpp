@@ -4,8 +4,7 @@
 // the same changes as full texture updates.
 // --bench-glyphs <bin/data> compares first use with repeated cached text.
 #include <guiplatform/renderer_vulkan.h>
-#include "test_support.h"
-#include "src/utils.h"
+#include "atlas_benchmark.h"
 
 #include <algorithm>
 #include <array>
@@ -22,13 +21,9 @@ namespace
 	using gui::Texture;
 	using gui::vulkan_platform::RenderDeviceVulkan;
 	using gui::vulkan_platform::VulkanInitInfo;
-	using Bytes = std::vector<uint8_t>;
-
-	void require(bool ok, const char* message)
-	{
-		if (!ok)
-			throw std::runtime_error(message);
-	}
+	using atlas_bench::Atlas;
+	using atlas_bench::Bytes;
+	using atlas_bench::require;
 
 	void checked(VkResult result)
 	{
@@ -267,16 +262,23 @@ namespace
 
 		void draw(Texture& texture, bool right) const
 		{
-			const float side = static_cast<float>(extent.height);
-			const float x = right ? side : 0.f;
-			gui::QuadInfo quad{};
-			quad.positions[0] = { x, 0.f };
-			quad.positions[1] = { x + side, 0.f };
-			quad.positions[2] = { x, side };
-			quad.positions[3] = { x + side, side };
-			quad.texPosition = gui::Rect(0.f, 0.f, 1.f, 1.f);
-			quad.topLeftCol = quad.topRightCol = quad.bottomLeftCol = quad.bottomRightCol = 0xffffffffu;
-			gui->renderImmediate(quad, &texture, false);
+			atlas_bench::drawPage(*gui, texture, right, extent.height);
+		}
+
+		gui::RenderDevice& device() { return *gui; }
+		void finish() { checked(vkQueueWaitIdle(info.queue)); }
+		void end(Bytes*) { submit(); }
+		auto updates() const { return gui->uploadStats(); }
+
+		void reportUpdates(const RenderDeviceVulkan::UploadStats& before) const
+		{
+			const auto after = updates();
+			std::printf("bytes %llu copies %llu submissions %llu images %llu staging allocations %llu\n",
+				static_cast<unsigned long long>(after.bytes - before.bytes),
+				static_cast<unsigned long long>(after.copies - before.copies),
+				static_cast<unsigned long long>(after.submissions - before.submissions),
+				static_cast<unsigned long long>(after.images - before.images),
+				static_cast<unsigned long long>(after.stagingAllocations - before.stagingAllocations));
 		}
 
 		void submit(bool capture = false)
@@ -322,47 +324,13 @@ namespace
 		}
 	};
 
-	// The alpha atlas uses one byte per pixel on the CPU even when the
-	// device stores it as RGBA. All colour patches stay opaque for readback.
-	struct Atlas
-	{
-		const uint32_t side;
-		const Texture::PixelFormat format;
-		const uint32_t bpp;
-		Bytes pixels;
-		gui::TexturePtr texture;
-
-		Atlas(Host& host, Texture::PixelFormat fmt)
-			: side(host.extent.height)
-			, format(fmt)
-			, bpp(Texture::bytesPerPixel(fmt))
-			, pixels(side * side * bpp, 255)
-			, texture(host.gui->createTexture(pixels.data(), pixels.size(), side, side, format))
-		{
-			require(texture != nullptr, "Could not create atlas");
-		}
-
-		void patch(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t value, bool full = false)
-		{
-			for (uint32_t row = y; row < y + h; ++row)
-				for (uint32_t col = x; col < x + w; ++col)
-					pixels[(row * side + col) * bpp] = static_cast<uint8_t>(value + col + row * 7);
-			if (!full)
-			{
-				texture->updateRegion(pixels.data(), pixels.size(), side, side, format, x, y, w, h);
-				return;
-			}
-			texture->update(pixels.data(), pixels.size(), side, side, format);
-		}
-	};
-
 	void test(Host& host)
 	{
-		Atlas alpha(host, Texture::PF_A8);
-		Atlas color(host, Texture::PF_RGBA8888);
+		Atlas alpha(host.device(), Texture::PF_A8, host.extent.height);
+		Atlas color(host.device(), Texture::PF_RGBA8888, host.extent.height);
 		// A dead page before the first frame and overlapping writes before
 		// the initial upload. Modifying the CPU data must not affect a queued copy.
-		Atlas(host, Texture::PF_A8).patch(1, 1, 2, 2, 7);
+		Atlas(host.device(), Texture::PF_A8, host.extent.height).patch(1, 1, 2, 2, 7);
 		alpha.patch(1, 1, 3, 3, 10);
 		alpha.patch(2, 3, 3, 1, 60);
 		color.patch(3, 2, 3, 2, 11);
@@ -376,7 +344,7 @@ namespace
 		host.verify(alpha.pixels, color.pixels);
 		require(host.gui->uploadStats().submissions == 1, "Initial uploads did not share a submission");
 
-		Atlas(host, Texture::PF_RGBA8888).patch(1, 1, 2, 2, 99);
+		Atlas(host.device(), Texture::PF_RGBA8888, host.extent.height).patch(1, 1, 2, 2, 99);
 		const auto before = host.gui->uploadStats();
 		require(before.submissions == 1, "A texture dropped between frames triggered an upload");
 		for (uint32_t i = 0; i < 6; ++i)
@@ -417,94 +385,6 @@ namespace
 		host.verify(alpha.pixels, color.pixels);
 		require(host.gui->uploadStats().submissions == submitted, "An unchanged frame submitted uploads");
 	}
-
-	using Clock = std::chrono::steady_clock;
-	double elapsed(Clock::time_point start)
-	{
-		return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
-	}
-
-	void report(const char* name, std::vector<double>& times)
-	{
-		std::sort(times.begin(), times.end());
-		std::printf("%-26s p50 %8.2f  p95 %8.2f  p99 %8.2f us\n", name, times[times.size() / 2],
-			times[times.size() * 95 / 100], times[times.size() * 99 / 100]);
-	}
-
-	template <class Draw>
-	void measure(Host& host, const char* name, uint32_t frames, Draw draw)
-	{
-		std::vector<double> cpu(frames), wall(frames);
-		checked(vkQueueWaitIdle(host.info.queue));
-		const auto before = host.gui->uploadStats();
-		const auto start = Clock::now();
-		for (uint32_t i = 0; i < frames; ++i)
-		{
-			const auto frame = Clock::now();
-			host.begin();
-			const auto update = Clock::now();
-			draw(i);
-			host.submit();
-			cpu[i] = elapsed(update);
-			wall[i] = elapsed(frame);
-		}
-		checked(vkQueueWaitIdle(host.info.queue));
-		const double total = elapsed(start);
-		std::printf("%s, %u frames, %.2f us/frame including final drain\n", name, frames, total / frames);
-		report("update through submission", cpu);
-		report("including frame slot wait", wall);
-		const auto after = host.gui->uploadStats();
-		std::printf("bytes %llu copies %llu submissions %llu images %llu staging allocations %llu\n",
-			static_cast<unsigned long long>(after.bytes - before.bytes),
-			static_cast<unsigned long long>(after.copies - before.copies),
-			static_cast<unsigned long long>(after.submissions - before.submissions),
-			static_cast<unsigned long long>(after.images - before.images),
-			static_cast<unsigned long long>(after.stagingAllocations - before.stagingAllocations));
-	}
-
-	void benchmark(Host& host, bool full)
-	{
-		Atlas alpha(host, Texture::PF_A8);
-		Atlas color(host, Texture::PF_RGBA8888);
-		const auto draw = [&](uint32_t i) {
-			const uint32_t x = (i % 16) * 16;
-			const uint32_t y = (i / 16) * 16;
-			alpha.patch(x, y, 16, 16, static_cast<uint8_t>(i), full);
-			color.patch(x, y, 16, 16, static_cast<uint8_t>(i + 50), full);
-			host.draw(*alpha.texture, false);
-			host.draw(*color.texture, true);
-		};
-		for (uint32_t i = 0; i < 16; ++i)
-		{
-			host.begin();
-			draw(i + 32);
-			host.submit();
-		}
-		measure(host, full ? "full replacement" : "region update", 256, draw);
-	}
-
-	void benchmarkGlyphs(Host& host, const char* data)
-	{
-		auto fs = std::make_shared<test_support::DiskFilesystem>(std::string(data) + "/");
-		gui::Renderer renderer(*host.gui, fs);
-		const std::string face = "font/DejaVuSans.ttf";
-		auto font = renderer.createFont("Stream", face, 18, face, gui::FontPlain, "test/fallback-cjk.ttf");
-		const gui::Rect area(0.f, 0.f, 512.f, 256.f);
-		const wchar_t fallback[] = { 0x65e5, 0x672c, 0x3042, 0xff08 };
-		std::array<std::string, 32> lines;
-		for (size_t i = 0; i < lines.size(); ++i)
-			lines[i] = gui::UTF16ToUTF8({ fallback[i % 4], 0xd83d, static_cast<wchar_t>(0xde00 + i) });
-		const auto draw = [&](uint32_t i) {
-			renderer.clearRenderList();
-			renderer.beginBatching();
-			font->drawText(lines[i % lines.size()], area, 0.f);
-			renderer.endBatching();
-			require(renderer.quadCount() >= 2, "Missing fallback or emoji glyph");
-			renderer.doRender();
-		};
-		measure(host, "cold glyphs", 32, draw);
-		measure(host, "warm glyphs", 1024, draw);
-	}
 }
 
 int main(int argc, char** argv)
@@ -527,9 +407,9 @@ int main(int argc, char** argv)
 		if (argc == 1)
 			test(host);
 		else if (glyphs)
-			benchmarkGlyphs(host, argv[2]);
+			atlas_bench::benchmarkGlyphs(host, argv[2]);
 		else
-			benchmark(host, full);
+			atlas_bench::benchmark(host, full);
 	}
 	catch (const std::exception& e)
 	{

@@ -1,6 +1,6 @@
 # The headless tests: one program per tests/<name>.cpp, run by ctest.
 #
-# gamegui_add_test(<name> [NO_TEST] [LIBS <targets>...] [ARGS <arguments>...])
+# gamegui_add_test(<name> [NO_TEST] [SOURCE <file>] [LIBS <targets>...] [ARGS <arguments>...])
 #   builds tests/<name>.cpp with gamegui's warning set, links LIBS (default
 #   gamegui::guilib) and registers it with ctest, which passes ARGS. NO_TEST
 #   builds a program that is run by hand (a benchmark) and not by ctest.
@@ -11,11 +11,14 @@ set(GAMEGUI_DATA "${gamegui_SOURCE_DIR}/bin/data")
 set(GAMEGUI_TEST_DATA "${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 function(gamegui_add_test name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "NO_TEST" "" "LIBS;ARGS")
+	cmake_parse_arguments(PARSE_ARGV 1 arg "NO_TEST" "SOURCE" "LIBS;ARGS")
 	if(NOT arg_LIBS)
 		set(arg_LIBS gamegui::guilib)
 	endif()
-	add_executable(${name} ${name}.cpp)
+	if(NOT arg_SOURCE)
+		set(arg_SOURCE ${name}.cpp)
+	endif()
+	add_executable(${name} ${arg_SOURCE})
 	gamegui_warnings(${name})
 	# the tests reach guilib's internal headers as "src/..."
 	target_include_directories(${name} PRIVATE "${gamegui_SOURCE_DIR}/src/guilib")
@@ -28,6 +31,15 @@ endfunction()
 
 gamegui_add_test(script_test ARGS ${GAMEGUI_DATA})
 gamegui_add_test(atlas_upload_test ARGS ${GAMEGUI_DATA})
+if(TARGET guiplatform AND TARGET glfw)
+	gamegui_add_test(opengl_upload_test LIBS gamegui::guiplatform glfw)
+	set_tests_properties(opengl_upload_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+endif()
+if(TARGET guiplatform_metal)
+	gamegui_add_test(metal_upload_test SOURCE metal_upload_test.mm LIBS gamegui::guiplatform_metal)
+	target_compile_options(metal_upload_test PRIVATE -fobjc-arc)
+	set_tests_properties(metal_upload_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+endif()
 if(TARGET guiplatform_vulkan)
 	gamegui_add_test(vulkan_upload_test LIBS gamegui::guiplatform_vulkan)
 	set_tests_properties(vulkan_upload_test PROPERTIES
@@ -98,6 +110,7 @@ if(TARGET guitest_host AND TARGET guidevtools AND GAMEGUI_RENDERER_SOFTWARE)
 endif()
 
 if(GAMEGUI_RENDERER_SOFTWARE)
+	gamegui_add_test(software_upload_test LIBS gamegui::guiplatform_software)
 	gamegui_add_test(software_renderer_test LIBS gamegui::guiplatform_software)
 	# Intercept the actual pthread calls from libstdc++ in this test alone.
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT GAMEGUI_SANITIZERS)

@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -110,6 +111,18 @@ namespace gui
 		static std::atomic<unsigned>& counter() { static std::atomic<unsigned> c{0}; return c; }
 
 	protected:
+		// The caller supplies the entire image, even for a narrow update.
+		// As in copyPixels(), a zero byte count means the size is unspecified.
+		static bool validRegion(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format,
+			unsigned int x, unsigned int y, unsigned int regionWidth, unsigned int regionHeight)
+		{
+			const size_t bpp = bytesPerPixel(format);
+			if (!data || !bpp || !regionWidth || !regionHeight || x >= width || y >= height ||
+				regionWidth > width - x || regionHeight > height - y)
+				return false;
+			return width <= (size ? size : SIZE_MAX) / bpp / height;
+		}
+
 		Texture& operator=(const Texture&) = delete;
 		Texture(const Texture&) = delete;
 
