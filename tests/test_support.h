@@ -96,8 +96,11 @@ namespace test_support
 			if (!fp) return false;
 			char buffer[4096];
 			size_t n;
-			while ((n = fread(buffer, 1, sizeof(buffer), fp)) > 0)
+			do
+			{
+				n = fread(buffer, 1, sizeof(buffer), fp);
 				out.append(buffer, n);
+			} while (n == sizeof(buffer)); // a short read is the end
 			fclose(fp);
 			return true;
 		}

@@ -491,10 +491,13 @@ void WindowManager::loadLeafWindow(window_ptr wnd, const std::string& xml)
 	XmlDocumentPtr pdoc = loadCachedXml(file);
 	if(pdoc)
 	{
+		if (m_scriptsBeforeWindows)
+			loadLuaFile(xml);
 		xml::node n = pdoc->first_child();
 		loadWindowProperties(wnd, n);
 		loadWindowEvents(wnd, n);
-		loadLuaFile(xml, wnd);
+		if (!m_scriptsBeforeWindows)
+			loadLuaFile(xml, wnd);
 	}
 }
 
@@ -518,6 +521,11 @@ window_ptr WindowManager::createFromFile(const std::string& filename, WindowVect
 	if(window.empty() || !isWindowNode(window))
 		return window_ptr();
 
+	// the script may switch it: this load goes by what it was
+	const bool scriptFirst = m_scriptsBeforeWindows;
+	if (scriptFirst)
+		loadLuaFile(filename);
+
 	window_ptr root;
 	{
 		// a template's nodes set defaults, not the window's own values; its
@@ -531,7 +539,8 @@ window_ptr WindowManager::createFromFile(const std::string& filename, WindowVect
 		} depth(m_templateDepth, asTemplate);
 		root = createWindow(window_ptr(), window, newWindows);
 	}
-	loadLuaFile(filename, root);
+	if (!scriptFirst)
+		loadLuaFile(filename, root);
 	return root;
 }
 
@@ -826,10 +835,13 @@ void WindowManager::loadLuaFile(const std::string& xmlfile)
 	if (filename.empty()) return;
 
 	filename += ".lua";
-	LuaFilesVector::iterator it = std::find(m_loadedLuaFiles.begin(), m_loadedLuaFiles.end(), filename);
+	// layouts write a path with either slash: both name one script
+	std::string key = filename;
+	std::replace(key.begin(), key.end(), '\\', '/');
+	LuaFilesVector::iterator it = std::find(m_loadedLuaFiles.begin(), m_loadedLuaFiles.end(), key);
 	if (it != m_loadedLuaFiles.end()) return;
 
-	m_loadedLuaFiles.push_back(filename);
+	m_loadedLuaFiles.push_back(key);
 	//std::string file = m_system.getRenderer().getResourcePath();
 	//file += name;
 	m_system.executeScript(filename);

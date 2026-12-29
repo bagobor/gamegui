@@ -41,6 +41,9 @@ and every button made from `base\closebutton.xml` runs `base/closebutton.lua`. T
   times. Defining functions again is harmless; a script that keeps state in a global table should
   create it only if it is missing.
 
+An application can have these files run before the windows, once each: see
+[Scripts from an older version](#scripts-from-an-older-version).
+
 A script file usually defines one global table of functions for the layout's handlers to call.
 Abridged from `test.lua`:
 
@@ -116,11 +119,47 @@ The library creates its own Luau state and locks it down before any script runs:
 - All scripts share one environment. A global one script defines (`Gallery = {}`) is seen by
   every other script and handler, and `_G` names that environment.
 - A script global cannot take the name of something built in. `FrameWindow = {}` fails with
-  `'FrameWindow' is built in and cannot be replaced`.
+  `'FrameWindow' is built in and cannot be replaced`, unless the application allows that name (see
+  below).
 
 An application that gives the library a `lua_State` of its own keeps that state as it is; it can
 call `ScriptSystem::sandbox()` itself. The scripts run in that state for as long as the
 application keeps it open, across `System::reset()` too.
+
+### Scripts from an older version
+
+Scripts written for the library before it moved to Luau can depend on three things that have
+changed. The application turns each one on in C++, after it creates the `System` and before it
+loads a layout:
+
+```cpp
+#include "src/list.h"
+#include "src/scriptbridge.h"
+#include "src/windowmanager.h"
+
+// scripts may define a global table called Tooltip
+system.getScriptSystem().allowReplacing("Tooltip");
+
+// name.lua runs before the windows of name.xml, once
+system.getWindowManager().setScriptsBeforeWindows(true);
+
+// more names for the methods of a bound class
+luabridge::getGlobalNamespace(system.getScriptSystem().getLuaState())
+	.beginClass<gui::CategorizedList>("CategorizedList")
+	.addFunction("AddCategory", &gui::CategorizedList::addCategory)
+	.endClass();
+```
+
+- `allowReplacing(name)` unlocks one built-in name. Scripts that define it all see their own
+  value. The library goes on using the built-in one.
+- `setScriptsBeforeWindows(true)` runs a layout's script file before the layout's windows are
+  made, and only the first time the file is loaded. The script has no `this` of its own. A layout's
+  script runs before those of the templates it uses, so a template can use what the layout
+  defines. The system menu is loaded with the `System`, before the application can set this.
+- Methods added to a class are found on the classes derived from it too.
+
+The first two hold across `System::reset()`. A reset makes a new Lua state, unless the application
+gave the library its own, so add the methods again after it.
 
 ## Things to know
 
@@ -411,7 +450,7 @@ Older scripts in `bin/data` call `to_statictext` and `to_staticimage`. Neither i
 | `name` | read/write | The window's name |
 | `type` | read-only | The window type as a string, e.g. `"Button"` |
 | `parent` | read-only | The parent window, or `nil` |
-| `area` | read/write | Position and size inside the parent, a `Rect` |
+| `area` | read/write | Position and size inside the parent, a `Rect`. Reading it gives a copy: change the copy and assign it back to move the window |
 | `visible` | read/write | Whether the window and its children are drawn |
 | `tabStop` | read/write | Whether the window takes the focus from a press and from Tab |
 | `tabIndex` | read/write | Its place in the Tab order: above 0 comes first, lowest first |
@@ -429,7 +468,7 @@ Older scripts in `bin/data` call `to_statictext` and `to_staticimage`. Neither i
 | `disableRise` | read/write | Does not come to the front when clicked |
 | `draggable` | read/write | Can be picked up for drag and drop |
 | `acceptDrop` | read/write | Receives `On_DragDropped` |
-| `tag` | read/write | A whole number for the script's own use |
+| `tag` | read/write | A whole number for the script's own use; it may be negative |
 | `preferredSize` | read-only | The size the window would like in a layout, a `Size`: the text's extent for a label, check box or button, the current size for the rest |
 
 The [layout properties](#layout-properties) are listed below.
@@ -578,7 +617,8 @@ fw.movable = not fw.movable
 | `Slider` | `scroll` | read/write | The position, 0–1 |
 | | `step` | read/write | How far one step moves `scroll` |
 | | `document` | read/write | The document size a scroll bar sizes its thumb by |
-| | `getScroll()`, `setScroll(number)`, `getStepSize()`, `setStepSize(number)`, `getDocumentSize()`, `setDocumentSize(number)` | methods | The properties as methods |
+| | `uservalue` | read/write | A number for the script's own use, 0 at first. The slider ignores it |
+| | `getScroll()`, `setScroll(number)`, `getStepSize()`, `setStepSize(number)`, `getDocumentSize()`, `setDocumentSize(number)`, `getUserValue()`, `setUserValue(number)` | methods | The properties as methods |
 | `ScrollBar` | | | No members of its own |
 | `ScrollPane` | `setTarget(window)` | method | The child window the pane scrolls |
 | | `showRect(rect)` | method | Scrolls as little as it takes to show a part of the target, a `Rect` in the target's coordinates |
