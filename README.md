@@ -467,6 +467,11 @@ slots are busy. For a nonblocking reservation, use `tryBeginFrame()` instead. If
 false, defer that pass and retry after earlier work completes. Commit every command buffer
 you reserve, even if you end up drawing nothing. See [submission timing](docs/performance.md#submission-timing).
 
+Metal releases spare texture copies as new command buffers arrive and pages stop changing.
+If you stop submitting work after a batch, call `trimTextureSpares()` to release the cache.
+Pending draws keep the images they need. See [Metal texture memory](docs/performance.md#metal-texture-memory)
+for limits, counters and benchmarks.
+
 For Vulkan, submit the draw command buffer on the **same graphics queue** you pass in
 `VulkanInitInfo`. Serialize access to that queue. At `endFrame()` the renderer submits pending
 texture copies in one batch ahead of your draws. If `isValid()` returns false, discard the frame

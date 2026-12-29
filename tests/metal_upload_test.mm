@@ -13,6 +13,14 @@ namespace
 	using region_test::Width;
 	constexpr unsigned FramesInFlight = 2;
 
+	void reportMemory(const char* phase, const gui::metal_platform::RenderDeviceMetal::TextureMemoryStats& stats)
+	{
+		std::printf("%s live bytes %llu versions %llu spare bytes %llu spares %llu peak bytes %llu allocations %llu\n",
+			phase, static_cast<unsigned long long>(stats.liveBytes), static_cast<unsigned long long>(stats.liveVersions),
+			static_cast<unsigned long long>(stats.spareBytes), static_cast<unsigned long long>(stats.spareVersions),
+			static_cast<unsigned long long>(stats.peakBytes), static_cast<unsigned long long>(stats.allocations));
+	}
+
 	class Host
 	{
 	public:
@@ -115,6 +123,7 @@ namespace
 				static_cast<unsigned long long>(stats.sharedPasses - m_before.sharedPasses),
 				static_cast<unsigned long long>(stats.waits - m_before.waits),
 				static_cast<double>(stats.waitNanoseconds - m_before.waitNanoseconds) / 1000.0);
+			reportMemory("drained", m_gui.textureMemoryStats());
 		}
 
 	private:
@@ -192,6 +201,54 @@ namespace
 		host.finish();
 		require(device.frameStats().acquisitions == 8, "The final drain lost a pass");
 	}
+
+	// Keep all logical pages alive while editing one pair per command.
+	// Draining between pairs makes the retained copies independent of GPU speed.
+	void benchmarkMemory(Host& host, unsigned batch, bool keep)
+	{
+		using atlas_bench::require;
+		using gui::Texture;
+		auto& device = host.device();
+		std::vector<atlas_bench::Atlas> pages;
+		constexpr unsigned pairs = 16;
+		for (unsigned i = 0; i < pairs; ++i)
+		{
+			pages.emplace_back(device, Texture::PF_A8);
+			pages.emplace_back(device, Texture::PF_RGBA8888);
+		}
+		const auto initial = device.textureMemoryStats();
+		reportMemory("initial", initial);
+		host.resetSubmissionStats();
+		for (size_t i = 0; i < pages.size(); i += 2)
+		{
+			@autoreleasepool
+			{
+				for (unsigned pass = 0; pass < batch; ++pass)
+				{
+					host.begin();
+					for (unsigned j = 0; j < 2; ++j)
+					{
+						auto& page = pages[i + j];
+						page.patch(pass * 16, 0, 16, 16, static_cast<uint8_t>(i + pass));
+						atlas_bench::drawPage(device, *page.texture, j != 0);
+					}
+					host.end(nullptr);
+				}
+				host.finish();
+			}
+		}
+		host.reportSubmissions();
+		const auto drained = device.textureMemoryStats();
+		const auto retained = keep ? pairs : FramesInFlight + 1;
+		require(drained.spareVersions == 2 * retained * (batch - 1), "Unexpected spare count after cycling through pages");
+		require(drained.liveBytes == initial.liveBytes + drained.spareBytes, "Unaccounted texture storage after drain");
+		device.trimTextureSpares();
+		const auto trimmed = device.textureMemoryStats();
+		reportMemory("trimmed", trimmed);
+		require(trimmed.liveBytes == initial.liveBytes && !trimmed.spareBytes, "Trimming must retain just the current images");
+		pages.clear();
+		require(!device.textureMemoryStats().liveBytes, "A texture outlived its final owner");
+	}
 }
 
 int main(int argc, char** argv)
@@ -207,7 +264,21 @@ int main(int argc, char** argv)
 		try
 		{
 			std::printf("Metal device: %s\n", gpu.name.UTF8String);
-			Host host(gpu, region_test::batchSize(argc, argv, argc == 1 ? 1u : 2u));
+			const bool keep = argc > 1 && std::string_view(argv[1]) == "--keep-spares";
+			if (keep)
+			{
+				--argc;
+				++argv;
+			}
+			const auto batch = region_test::batchSize(argc, argv, argc == 1 ? 1u : 2u);
+			Host host(gpu, batch);
+			if (keep)
+				host.device().setTextureSpareIdleLimit(0);
+			if (argc == 2 && std::string_view(argv[1]) == "--bench-memory")
+			{
+				benchmarkMemory(host, batch, keep);
+				return 0;
+			}
 			if (argc == 1)
 			{
 				checkNativeUpload(host);
