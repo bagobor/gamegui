@@ -2,7 +2,7 @@
 
 #include "atlas_benchmark.h"
 
-#include <cstring>
+#include <string_view>
 
 namespace region_test
 {
@@ -68,8 +68,8 @@ namespace region_test
 		verify(output, original, edited, side, page.bpp);
 		page.pixels = edited;
 
-		// The first frame has finished. Metal can reuse its earlier image
-		// now, but must include the edit that image missed.
+		// An older copy missed the 4x6 patch. Catch up on it and a distant
+		// 2x2 patch without uploading the rectangle between them.
 		before = device.textureUpdateStats();
 		host.begin();
 		drawPage(device, *page.texture, false, side);
@@ -77,7 +77,29 @@ namespace region_test
 		drawPage(device, *page.texture, true, side);
 		host.end(&output);
 		verify(output, edited, page.pixels, side, page.bpp);
-		require(device.textureUpdateStats().fullUpdates == before.fullUpdates, "An idle copy should be reusable");
+		const auto caughtUp = device.textureUpdateStats();
+		require(caughtUp.fullUpdates == before.fullUpdates, "An idle copy should be reusable");
+		require(caughtUp.regionBytes - before.regionBytes <= 28 * page.bpp, "Sparse edits copied the gap between glyphs");
+
+		// Leave more disjoint edits than the spare can track individually.
+		// An overflow may merge regions but must never drop any pixels.
+		host.begin();
+		drawPage(device, *page.texture, false, side);
+		for (unsigned i = 0; i < 6; ++i)
+			page.patch(2 * i, i % 2 ? 0 : 12, 1, 1, static_cast<uint8_t>(i + 12));
+		host.end(nullptr);
+		host.finish();
+		host.begin();
+		drawPage(device, *page.texture, false, side);
+		const Bytes pending = page.pixels;
+		before = device.textureUpdateStats();
+		page.patch(6, 6, 1, 1, 222);
+		drawPage(device, *page.texture, true, side);
+		host.end(&output);
+		verify(output, pending, page.pixels, side, page.bpp);
+		const auto merged = device.textureUpdateStats();
+		require(merged.fullUpdates == before.fullUpdates && merged.regionUpdates - before.regionUpdates <= 4,
+			"Unbounded catch-up writes");
 
 		// Reuse in-flight storage across frames. Every previous patch must
 		// survive, including disjoint edits that a spare Metal texture missed.
@@ -108,6 +130,35 @@ namespace region_test
 	}
 
 	template <class Host>
+	void testUploadControl(Host& host)
+	{
+		auto& device = host.device();
+		gui::Renderer renderer(device, std::make_shared<test_support::DiskFilesystem>(""));
+		constexpr unsigned side = 13;
+		Atlas page(device, Texture::PF_A8, side);
+		const auto before = device.textureUpdateStats();
+		renderer.setPartialTextureUpdates(false);
+		page.pixels[side + 3] = 53;
+		renderer.updateTextureRegion(page.texture, page.pixels.data(), page.pixels.size(), side, side, page.format, 3, 1, 1, 1);
+		const auto full = device.textureUpdateStats();
+		require(full.fullUpdates == before.fullUpdates + 1 && full.fullBytes - before.fullBytes == page.pixels.size() &&
+				full.regionUpdates == before.regionUpdates,
+			"Full-update control must replace the entire page");
+		renderer.setPartialTextureUpdates(true);
+		page.pixels[2 * side + 6] = 211;
+		renderer.updateTextureRegion(page.texture, page.pixels.data(), page.pixels.size(), side, side, page.format, 6, 2, 1, 1);
+		const auto partial = device.textureUpdateStats();
+		require(partial.fullUpdates == full.fullUpdates && partial.regionBytes - full.regionBytes == 1,
+			"Re-enabling partial updates must copy only the changed texel");
+		Bytes output;
+		host.begin();
+		drawPage(device, *page.texture, false, side);
+		drawPage(device, *page.texture, true, side);
+		host.end(&output);
+		verify(output, page.pixels, page.pixels, side, page.bpp);
+	}
+
+	template <class Host>
 	struct BenchHost
 	{
 		Host& host;
@@ -134,19 +185,23 @@ namespace region_test
 		try
 		{
 			BenchHost<Host> bench{ host };
+			const std::string_view mode = argc > 1 ? argv[1] : "";
 			if (argc == 1)
 			{
 				test(host, Texture::PF_A8);
 				test(host, Texture::PF_RGBA8888);
+				testUploadControl(host);
 				std::puts("A8 and RGBA8 region updates passed");
 			}
-			else if (argc == 3 && std::strcmp(argv[1], "--bench-glyphs") == 0)
-				atlas_bench::benchmarkGlyphs(bench, argv[2]);
-			else if (argc == 2 && (std::strcmp(argv[1], "--bench") == 0 || std::strcmp(argv[1], "--bench-full") == 0))
-				atlas_bench::benchmark(bench, std::strcmp(argv[1], "--bench-full") == 0);
+			else if (argc == 3 && (mode == "--bench-glyphs" || mode == "--bench-glyphs-full"))
+				atlas_bench::benchmarkGlyphs(bench, argv[2], mode == "--bench-glyphs-full");
+			else if (argc == 3 && (mode == "--bench-stream" || mode == "--bench-stream-full"))
+				atlas_bench::benchmarkGlyphs(bench, argv[2], mode == "--bench-stream-full", true);
+			else if (argc == 2 && (mode == "--bench" || mode == "--bench-full"))
+				atlas_bench::benchmark(bench, mode == "--bench-full");
 			else
 			{
-				std::fprintf(stderr, "Usage: %s [--bench | --bench-full | --bench-glyphs <bin/data>]\n", argv[0]);
+				std::fprintf(stderr, "Usage: %s [--bench[-full] | --bench-glyphs[-full] <bin/data> | --bench-stream[-full] <bin/data>]\n", argv[0]);
 				return 2;
 			}
 		}

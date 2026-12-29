@@ -2,12 +2,14 @@
 
 #include "../renderer_metal.h"
 #include "../common/image_decode.h"
+#include "../common/dirty_regions.h"
 #include "../common/quad_vertices.h"
 
 #import <Metal/Metal.h>
 #include <dispatch/dispatch.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <vector>
 
@@ -109,21 +111,7 @@ namespace gui
 			{
 				id<MTLTexture> image;
 				uint64_t lastFrame = 0;
-				MTLRegion dirty{};
-
-				void include(MTLRegion region)
-				{
-					if (!dirty.size.width)
-					{
-						dirty = region;
-						return;
-					}
-					const auto x = std::min(dirty.origin.x, region.origin.x);
-					const auto y = std::min(dirty.origin.y, region.origin.y);
-					const auto right = std::max(dirty.origin.x + dirty.size.width, region.origin.x + region.size.width);
-					const auto bottom = std::max(dirty.origin.y + dirty.size.height, region.origin.y + region.size.height);
-					dirty = MTLRegionMake2D(x, y, right - x, bottom - y);
-				}
+				platform_common::DirtyRegions dirty;
 			};
 			using Readers = std::vector<std::shared_ptr<Version>>;
 
@@ -144,31 +132,33 @@ namespace gui
 
 			bool init(id<MTLDevice> device, const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format)
 			{
-				if (!width || !height)
+				if (!width || !height || width > SIZE_MAX / height / 8)
 					return false;
 
-				// Formats Metal has no match for are widened to RGBA8.
+				// replaceRegion consumes the caller's bytes before it returns.
+				// Only an empty image or a conversion needs temporary storage.
 				std::vector<uint8_t> pixels;
 				MTLPixelFormat native;
 				bool alphaOnly;
 				if (nativeFormat(format, native, alphaOnly))
 				{
-					if (!platform_common::copyPixels(data, size, width, height, format, pixels))
+					const size_t bytes = static_cast<size_t>(width) * height * bytesPerPixel(format);
+					if (data && size && size < bytes)
 						return false;
-					return upload(device, pixels, width, height, format);
+					if (!data)
+					{
+						pixels.resize(bytes);
+						data = pixels.data();
+					}
 				}
-				if (!platform_common::convertToRGBA8(data, size, width, height, format, pixels))
-					return false;
-				return upload(device, pixels, width, height, PF_RGBA8888);
-			}
-
-			/// pixels: tightly packed rows of format, which must be native.
-			bool upload(id<MTLDevice> device, const std::vector<uint8_t>& pixels, unsigned int width, unsigned int height, PixelFormat format)
-			{
-				MTLPixelFormat native;
-				bool alphaOnly;
-				if (!nativeFormat(format, native, alphaOnly))
-					return false;
+				else
+				{
+					if (!platform_common::convertToRGBA8(data, size, width, height, format, pixels))
+						return false;
+					data = pixels.data();
+					format = PF_RGBA8888;
+					native = MTLPixelFormatRGBA8Unorm;
+				}
 
 				MTLTextureDescriptor* desc = [MTLTextureDescriptor
 					texture2DDescriptorWithPixelFormat:native
@@ -185,12 +175,15 @@ namespace gui
 				if (!texture)
 					return false;
 
+				const size_t stride = static_cast<size_t>(width) * bytesPerPixel(format);
 				[texture replaceRegion:MTLRegionMake2D(0, 0, width, height)
-					mipmapLevel:0 withBytes:pixels.data() bytesPerRow:(NSUInteger)width * bytesPerPixel(format)];
+						   mipmapLevel:0
+							 withBytes:data
+						   bytesPerRow:stride];
 
 				m_current = std::make_shared<Version>();
 				m_current->image = texture;
-				m_owner.recordTextureUpdate(false, pixels.size());
+				m_owner.recordTextureUpdate(false, stride * height);
 				m_size.width = (float)width;
 				m_size.height = (float)height;
 				m_format = format;
@@ -243,7 +236,7 @@ namespace gui
 					return;
 				}
 
-				const MTLRegion patch = MTLRegionMake2D(x, y, regionWidth, regionHeight);
+				const platform_common::Patch patch{ x, y, regionWidth, regionHeight };
 				// replaceRegion writes on the CPU. Never modify a texture that
 				// a recorded or in-flight draw can still sample.
 				bool fresh = false;
@@ -264,19 +257,21 @@ namespace gui
 					}
 				}
 				for (auto& spare : m_spares)
-					spare->include(patch);
+					spare->dirty.include(patch);
 				if (fresh)
 					return;
 
 				// The full backing image includes edits this version missed.
-				m_current->include(patch);
-				const auto region = m_current->dirty;
+				m_current->dirty.include(patch);
 				const size_t bpp = bytesPerPixel(format);
-				const size_t offset = (region.origin.y * width + region.origin.x) * bpp;
-				const auto* src = static_cast<const uint8_t*>(data) + offset;
-				[m_current->image replaceRegion:region mipmapLevel:0 withBytes:src bytesPerRow:width * bpp];
-				m_current->dirty = {};
-				m_owner.recordTextureUpdate(true, region.size.width * region.size.height * bpp);
+				for (const auto& r : m_current->dirty)
+				{
+					const size_t offset = (static_cast<size_t>(r.y) * width + r.x) * bpp;
+					const auto* src = static_cast<const uint8_t*>(data) + offset;
+					[m_current->image replaceRegion:MTLRegionMake2D(r.x, r.y, r.width, r.height) mipmapLevel:0 withBytes:src bytesPerRow:width * bpp];
+					m_owner.recordTextureUpdate(true, static_cast<size_t>(r.area()) * bpp);
+				}
+				m_current->dirty.clear();
 			}
 
 		private:
@@ -293,8 +288,15 @@ namespace gui
 			id<MTLSamplerState> sampler;
 			id<MTLBuffer> indexBuffer;
 
+			struct FrameReaders
+			{
+				TextureMetal::Readers versions;
+				std::atomic<bool> complete{ true };
+			};
+
 			struct FrameSlot
 			{
+				std::shared_ptr<FrameReaders> readers;
 				id<MTLBuffer> vertices;
 				size_t used = 0;
 				// The GUI vertices the last render() in this slot filled:
@@ -314,7 +316,6 @@ namespace gui
 			// Valid between beginFrame() and endFrame().
 			id<MTLRenderCommandEncoder> encoder;
 			uint64_t frameSerial = 0;
-			std::shared_ptr<TextureMetal::Readers> readers;
 			id<MTLRenderPipelineState> boundPipeline;
 			std::vector<QuadVertex> scratch;
 
@@ -416,7 +417,7 @@ namespace gui
 				const RenderDevice::ViewPort& vp = owner.getViewport();
 				const float viewport[2] = { (float)vp.w, (float)vp.h };
 				[encoder setVertexBytes:viewport length:sizeof(viewport) atIndex:VIEWPORT_BUFFER_INDEX];
-				auto image = static_cast<TextureMetal*>(texture)->bind(*readers, frameSerial);
+				auto image = static_cast<TextureMetal*>(texture)->bind(slots[slot].readers->versions, frameSerial);
 				[encoder setFragmentTexture:image atIndex:0];
 				[encoder setFragmentSamplerState:sampler atIndex:0];
 			}
@@ -499,14 +500,20 @@ namespace gui
 			dispatch_semaphore_wait(m.framesFree, DISPATCH_TIME_FOREVER);
 			dispatch_semaphore_t sem = m.framesFree;
 			++m.frameSerial;
-			auto readers = std::make_shared<TextureMetal::Readers>();
-			m.readers = readers;
+			m.slot = (m.slot + 1) % m.framesInFlight;
+			// Keep the vector capacity between frames. A completion for a
+			// different slot may have signalled the shared semaphore.
+			auto& stored = m.slots[m.slot].readers;
+			if (!stored || !stored->complete.load(std::memory_order_acquire))
+				stored = std::make_shared<Impl::FrameReaders>();
+			const auto readers = stored;
+			readers->complete.store(false, std::memory_order_relaxed);
 			[cmd addCompletedHandler:^(id<MTLCommandBuffer>) {
-			  readers->clear();
+			  readers->versions.clear();
+			  readers->complete.store(true, std::memory_order_release);
 			  dispatch_semaphore_signal(sem);
 			}];
 
-			m.slot = (m.slot + 1) % m.framesInFlight;
 			m.slots[m.slot].used = 0;
 			m.encoder = (__bridge id<MTLRenderCommandEncoder>)encoder;
 			m.boundPipeline = nil;
@@ -514,7 +521,6 @@ namespace gui
 
 		void RenderDeviceMetal::endFrame()
 		{
-			m_impl->readers.reset();
 			m_impl->encoder = nil;
 			m_impl->boundPipeline = nil;
 		}
@@ -545,7 +551,7 @@ namespace gui
 				return TexturePtr();
 
 			auto texture = std::make_shared<TextureMetal>(*this, m_impl->framesInFlight);
-			if (!texture->upload(m_impl->device, rgba, width, height, Texture::PF_RGBA8888))
+			if (!texture->init(m_impl->device, rgba.data(), rgba.size(), width, height, Texture::PF_RGBA8888))
 				return TexturePtr();
 			texture->setSource(filename);
 			return texture;

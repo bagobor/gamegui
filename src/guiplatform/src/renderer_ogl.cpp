@@ -7,6 +7,9 @@
 
 #include "render_gl.h"
 #include "../common/image_decode.h"
+#include "../common/dirty_regions.h"
+
+#include <utility>
 #include "../common/quad_vertices.h"
 
 
@@ -111,6 +114,21 @@ namespace gui
 				}
 			}
 
+			GLuint createTextureName()
+			{
+				GLuint name = 0;
+				GL_CHECK(glGenTextures(1, &name));
+				GLint previous = 0;
+				GL_CHECK(glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous));
+				GL_CHECK(glBindTexture(GL_TEXTURE_2D, name));
+				GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST));
+				GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST));
+				GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE));
+				GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE));
+				GL_CHECK(glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous)));
+				return name;
+			}
+
 			// Upload from a CPU image on the current texture unit. A host may
 			// have an unpack buffer bound or use a different source layout.
 			struct TextureUpload
@@ -155,27 +173,25 @@ namespace gui
 			};
 		}
 
-		TextureOGL::TextureOGL(RenderDeviceGL& r)
-			: Texture(r),
-			m_gl_handler(0),
-			renderer(r)
+		struct TextureOGL::Spare
 		{
-			GL_CHECK(glGenTextures(1, &m_gl_handler));
-			GLint previous = 0;
-			GL_CHECK(glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous));
-			GL_CHECK(glBindTexture(GL_TEXTURE_2D, m_gl_handler));
-			GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST));
-			GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST));
-			GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE));
-			GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE));
-			GL_CHECK(glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous)));
-		}
+			GLuint name = createTextureName();
+			platform_common::DirtyRegions missed;
+			~Spare() { GL_CHECK(glDeleteTextures(1, &name)); }
+		};
+
+		TextureOGL::TextureOGL(RenderDeviceGL& r)
+			: Texture(r)
+			, m_gl_handler(createTextureName())
+			, renderer(r)
+		{}
 
 		TextureOGL::~TextureOGL() {
 			GL_CHECK(glDeleteTextures(1, &m_gl_handler));
 		}
 
 		void TextureOGL::bind(size_t slot){
+			m_sampled = true;
 			GL_CHECK(glActiveTexture((GLenum)(GL_TEXTURE0 + slot)));
 			GL_CHECK(glBindTexture(GL_TEXTURE_2D, m_gl_handler));
 		}
@@ -193,6 +209,9 @@ namespace gui
 			m_size.height = static_cast<float>(height);
 			m_format = format;
 			m_image_format = Texture::DF_RAW;
+			m_sampled = false;
+			if (m_spare)
+				m_spare->missed.clear();
 			const TextureUpload upload(m_gl_handler, 0);
 			GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, gl.internalFormat, (GLsizei)width, (GLsizei)height, 0, gl.format, gl.type, data));
 
@@ -275,12 +294,40 @@ namespace gui
 			FormatGL gl;
 			if (!formatGL(format, gl))
 				return;
+			const platform_common::Patch patch{ x, y, regionWidth, regionHeight };
+			platform_common::DirtyRegions dirty;
+			// Overwriting the last sampled image can serialize the CPU with
+			// the GPU. Alternate two names only on pages edited after use.
+			if (m_sampled && (format == PF_A8 || format == PF_RGBA8888))
+			{
+				if (!m_spare)
+					m_spare = std::make_unique<Spare>();
+				std::swap(m_gl_handler, m_spare->name);
+				m_sampled = false;
+				if (m_spare->missed.empty())
+				{
+					// First use or a full replacement changed the page.
+					init(data, size, width, height, format);
+					m_spare->missed.include(patch);
+					return;
+				}
+				dirty = m_spare->missed;
+				m_spare->missed.clear();
+				m_spare->missed.include(patch);
+			}
+			else if (m_spare && !m_spare->missed.empty())
+				m_spare->missed.include(patch);
+
+			dirty.include(patch);
 			const size_t bpp = bytesPerPixel(format);
-			const auto* src = static_cast<const unsigned char*>(data) + (static_cast<size_t>(y) * width + x) * bpp;
 			const TextureUpload upload(m_gl_handler, static_cast<GLint>(width));
-			GL_CHECK(glTexSubImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(x), static_cast<GLint>(y),
-				static_cast<GLsizei>(regionWidth), static_cast<GLsizei>(regionHeight), gl.format, gl.type, src));
-			m_owner.recordTextureUpdate(true, static_cast<size_t>(regionWidth) * regionHeight * bpp);
+			for (const auto& r : dirty)
+			{
+				const auto* src = static_cast<const unsigned char*>(data) + (static_cast<size_t>(r.y) * width + r.x) * bpp;
+				GL_CHECK(glTexSubImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(r.x), static_cast<GLint>(r.y),
+					static_cast<GLsizei>(r.width), static_cast<GLsizei>(r.height), gl.format, gl.type, src));
+				m_owner.recordTextureUpdate(true, static_cast<size_t>(r.area()) * bpp);
+			}
 		}
 
 		using platform_common::QuadVertex;

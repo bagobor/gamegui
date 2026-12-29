@@ -74,9 +74,9 @@ namespace atlas_bench
 	}
 
 	using Clock = std::chrono::steady_clock;
-	inline double elapsed(Clock::time_point start)
+	inline double elapsed(Clock::time_point start, Clock::time_point end = Clock::now())
 	{
-		return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+		return std::chrono::duration<double, std::micro>(end - start).count();
 	}
 
 	inline void report(const char* name, std::vector<double>& times)
@@ -89,7 +89,7 @@ namespace atlas_bench
 	template <class Host, class Draw>
 	void measure(Host& host, const char* name, uint32_t frames, Draw draw)
 	{
-		std::vector<double> cpu(frames), wall(frames), edits(frames);
+		std::vector<double> cpu(frames), wall(frames), edits(frames), begin(frames), end(frames);
 		host.finish();
 		const auto before = host.updates();
 		const auto start = Clock::now();
@@ -99,9 +99,13 @@ namespace atlas_bench
 			host.begin();
 			const auto update = Clock::now();
 			edits[i] = draw(i);
+			const auto submit = Clock::now();
 			host.end(nullptr);
-			cpu[i] = elapsed(update);
-			wall[i] = elapsed(frame);
+			const auto done = Clock::now();
+			begin[i] = elapsed(frame, update);
+			end[i] = elapsed(submit, done);
+			cpu[i] = elapsed(update, done);
+			wall[i] = elapsed(frame, done);
 		}
 		host.finish();
 		const double total = elapsed(start);
@@ -109,6 +113,8 @@ namespace atlas_bench
 		report("prepare and update", edits);
 		report("update through submission", cpu);
 		report("including frame slot wait", wall);
+		report("begin incl. slot wait", begin);
+		report("end and submit", end);
 		host.reportUpdates(before);
 	}
 
@@ -138,29 +144,49 @@ namespace atlas_bench
 	}
 
 	template <class Host>
-	void benchmarkGlyphs(Host& host, const char* data)
+	void benchmarkGlyphs(Host& host, const char* data, bool full = false, bool stream = false)
 	{
 		auto fs = std::make_shared<test_support::DiskFilesystem>(std::string(data) + "/");
 		gui::Renderer renderer(host.device(), fs);
+		if (full)
+			renderer.setPartialTextureUpdates(false);
 		const std::string face = "font/DejaVuSans.ttf";
-		auto font = renderer.createFont("Stream", face, 18, face, gui::FontPlain, "test/fallback-cjk.ttf");
+		// Load the font files before timing. A separate font per pass
+		// starts with empty glyph pages even when the GPU is warm.
+		constexpr uint32_t passes = 16, lineCount = 32;
+		std::vector<gui::FontPtr> fonts(stream ? passes + 1 : 1);
+		for (auto& font : fonts)
+			font = renderer.createFont("Stream", face, 18, face, gui::FontPlain, "test/fallback-cjk.ttf");
 		const gui::Rect area(0.f, 0.f, 512.f, 256.f);
 		const wchar_t fallback[] = { 0x65e5, 0x672c, 0x3042, 0xff08 };
-		std::array<std::string, 32> lines;
+		std::array<std::string, lineCount> lines;
 		for (size_t i = 0; i < lines.size(); ++i)
 			lines[i] = gui::UTF16ToUTF8({ fallback[i % 4], 0xd83d, static_cast<wchar_t>(0xde00 + i) });
 		const auto draw = [&](uint32_t i) {
 			const auto start = Clock::now();
 			renderer.clearRenderList();
 			renderer.beginBatching();
-			font->drawText(lines[i % lines.size()], area, 0.f);
+			fonts[stream ? i / lineCount : 0]->drawText(lines[i % lineCount], area, 0.f);
 			renderer.endBatching();
 			require(renderer.quadCount() >= 2, "Missing fallback or emoji glyph");
 			const double updated = elapsed(start);
 			renderer.doRender();
 			return updated;
 		};
-		measure(host, "cold glyphs", 32, draw);
-		measure(host, "warm glyphs", 1024, draw);
+		if (stream)
+		{
+			// Warm the pipeline using the final font. measure() drains those
+			// frames and snapshots the counters before starting the clock.
+			for (uint32_t i = 0; i < lineCount; ++i)
+			{
+				host.begin();
+				draw(passes * lineCount + i);
+				host.end(nullptr);
+			}
+			measure(host, full ? "stream glyphs full" : "stream glyphs", passes * lineCount, draw);
+			return;
+		}
+		measure(host, full ? "cold glyphs full" : "cold glyphs", lineCount, draw);
+		measure(host, full ? "warm glyphs full" : "warm glyphs", 1024, draw);
 	}
 }

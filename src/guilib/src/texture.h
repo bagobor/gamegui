@@ -111,6 +111,7 @@ namespace gui
 		static std::atomic<unsigned>& counter() { static std::atomic<unsigned> c{0}; return c; }
 
 	protected:
+		friend class Renderer;
 		// The caller supplies the entire image, even for a narrow update.
 		// As in copyPixels(), a zero byte count means the size is unspecified.
 		static bool validRegion(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format,

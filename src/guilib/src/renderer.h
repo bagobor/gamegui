@@ -437,6 +437,8 @@ public:
 	// the file texture cache: reuse budget, default texture, statistics
 	TextureCache& getTextureCache() { return m_texmanager; }
 	TexturePtr	updateTexture(TexturePtr p, const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format);
+	/// Use full replacements to compare upload costs on the host's driver.
+	void setPartialTextureUpdates(bool enabled) { m_partialTextureUpdates = enabled; }
 	/// Full image data and the changed rectangle, as in Texture::updateRegion.
 	void updateTextureRegion(const TexturePtr& texture, const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format,
 		unsigned int x, unsigned int y, unsigned int regionWidth, unsigned int regionHeight);
@@ -538,6 +540,7 @@ protected:
 	unsigned m_lastTransformId = 0;
 
 	bool m_isQueueing;
+	bool m_partialTextureUpdates = true;
 	//bool m_autoScale;
 
 	const float	GuiZInitialValue;

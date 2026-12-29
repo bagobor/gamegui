@@ -21,6 +21,43 @@ namespace
 		return reinterpret_cast<void*>(glfwGetProcAddress(name));
 	}
 
+	// The hidden window can throttle glFlush on macOS. Keep the original
+	// workload and offer an offscreen target to isolate that wait.
+	struct Offscreen
+	{
+		GLuint framebuffer = 0;
+		GLuint color = 0;
+
+		void create()
+		{
+			const auto gen = reinterpret_cast<PFNGLGENFRAMEBUFFERSPROC>(glfwGetProcAddress("glGenFramebuffers"));
+			const auto bind = reinterpret_cast<PFNGLBINDFRAMEBUFFERPROC>(glfwGetProcAddress("glBindFramebuffer"));
+			const auto attach = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DPROC>(glfwGetProcAddress("glFramebufferTexture2D"));
+			const auto status = reinterpret_cast<PFNGLCHECKFRAMEBUFFERSTATUSPROC>(glfwGetProcAddress("glCheckFramebufferStatus"));
+			if (!gen || !bind || !attach || !status)
+				throw std::runtime_error("OpenGL framebuffer entry points unavailable");
+			gen(1, &framebuffer);
+			bind(GL_FRAMEBUFFER, framebuffer);
+			glGenTextures(1, &color);
+			glBindTexture(GL_TEXTURE_2D, color);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, Width, Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+			attach(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+			glBindTexture(GL_TEXTURE_2D, 0);
+			if (status(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+				throw std::runtime_error("Offscreen framebuffer incomplete");
+		}
+
+		~Offscreen()
+		{
+			if (framebuffer)
+			{
+				if (const auto remove = reinterpret_cast<PFNGLDELETEFRAMEBUFFERSPROC>(glfwGetProcAddress("glDeleteFramebuffers")))
+					remove(1, &framebuffer);
+				glDeleteTextures(1, &color);
+			}
+		}
+	};
+
 	struct Host
 	{
 		gui::ogl_platform::RenderDeviceGL gl{ nullptr, 1024, getProc };
@@ -104,6 +141,38 @@ namespace
 		if (glGetError() != GL_NO_ERROR || actual != page)
 			throw std::runtime_error("OpenGL upload used the host's unpack settings");
 	}
+
+	void checkRotation(Host& host)
+	{
+		using atlas_bench::require;
+		atlas_bench::Atlas atlas(host.gl, gui::Texture::PF_A8, 13);
+		auto& texture = static_cast<gui::ogl_platform::TextureOGL&>(*atlas.texture);
+		const auto first = texture.m_gl_handler;
+		host.begin();
+		atlas_bench::drawPage(host.gl, texture, false, atlas.side);
+		const auto old = atlas.pixels;
+		atlas.patch(1, 2, 2, 2, 23);
+		const auto second = texture.m_gl_handler;
+		require(first != second, "Updated the last sampled GL texture in place");
+		atlas.patch(8, 9, 2, 2, 90);
+		require(texture.m_gl_handler == second, "An unsampled texture must not rotate");
+		atlas_bench::drawPage(host.gl, texture, true, atlas.side);
+		Bytes output;
+		host.end(&output);
+		region_test::verify(output, old, atlas.pixels, atlas.side, atlas.bpp);
+		atlas.patch(6, 5, 1, 1, 21);
+		require(texture.m_gl_handler == first, "An edited GL page needs only two names");
+		// A replacement invalidates the previous spare, including its layout.
+		std::fill(atlas.pixels.begin(), atlas.pixels.end(), 107);
+		texture.update(atlas.pixels.data(), atlas.pixels.size(), atlas.side, atlas.side, atlas.format);
+		host.begin();
+		atlas_bench::drawPage(host.gl, texture, false, atlas.side);
+		const auto replaced = atlas.pixels;
+		atlas.patch(1, 1, 3, 2, 41);
+		atlas_bench::drawPage(host.gl, texture, true, atlas.side);
+		host.end(&output);
+		region_test::verify(output, replaced, atlas.pixels, atlas.side, atlas.bpp);
+	}
 }
 
 int main(int argc, char** argv)
@@ -132,9 +201,19 @@ int main(int argc, char** argv)
 	{
 		std::printf("OpenGL device: %s\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
 		Host host;
+		Offscreen target;
+		if (argc > 1 && std::strcmp(argv[1], "--offscreen") == 0)
+		{
+			target.create();
+			--argc;
+			++argv;
+		}
 		result = region_test::run(host, argc, argv);
 		if (result == 0 && argc == 1)
+		{
+			checkRotation(host);
 			checkUnpackState(host);
+		}
 	}
 	catch (const std::exception& e)
 	{
