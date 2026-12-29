@@ -804,6 +804,36 @@ namespace
 		}
 	}
 
+	void testRegionInvalidatesFieldCaches()
+	{
+		std::printf("partial updates invalidate field tiles and cached glyph coverage\n");
+		RenderDeviceSoftware device(nullptr);
+		Canvas canvas(32, 16);
+		gui::QuadInfo q = quad(0, 0, 32, 16, 0xFFFFFFFF);
+		q.sdfEdge = 0.5f;
+		q.sdfSoftness = 0.08f;
+		for (auto format : { gui::Texture::PF_A8, gui::Texture::PF_RGBA8888 })
+		{
+			const size_t bpp = gui::Texture::bytesPerPixel(format);
+			std::vector<uint8_t> pixels(canvas.w * canvas.h * bpp, 0);
+			auto field = device.createTexture(pixels.data(), pixels.size(), canvas.w, canvas.h, format);
+			// Build the alpha blocks, record an empty coverage mask and replay it.
+			RenderDeviceSoftware::clear(canvas.target, 0, 0, 0, 255);
+			for (int frame = 0; frame < 3; ++frame)
+				draw(device, canvas, { q }, field.get());
+			CHECK(canvas.at(9, 4)[0] == 0);
+
+			for (unsigned y = 4; y < 9; ++y)
+				for (unsigned x = 9; x < 12; ++x)
+					pixels[(y * canvas.w + x + 1) * bpp - 1] = 255;
+			field->updateRegion(pixels.data(), pixels.size(), canvas.w, canvas.h, format, 9, 4, 3, 5);
+			draw(device, canvas, { q }, field.get());
+			for (unsigned y = 0; y < canvas.h; ++y)
+				for (unsigned x = 0; x < canvas.w; ++x)
+					CHECK(canvas.at(x, y)[0] == (x >= 9 && x < 12 && y >= 4 && y < 9 ? 255 : 0));
+		}
+	}
+
 	void testBgraOrderAndStride()
 	{
 		std::printf("BGRA targets with padded rows\n");
@@ -963,6 +993,7 @@ int main()
 	testHiddenPixelsMatchPerPixel();
 	testVectorLoopsMatchScalar();
 	testCoverageCacheMatchesPerPixel();
+	testRegionInvalidatesFieldCaches();
 	testBgraOrderAndStride();
 	testViewportScalesToTarget();
 	testThreadLimit();

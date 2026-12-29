@@ -186,6 +186,89 @@ their 0.9 ms. The software device's present (copying the frame into an OpenGL te
   piece. TaharezLook's frame windows draw through textures, which costs 20 ms of GPU when they all
   change.
 
+## Partial glyph atlas updates
+
+The font packs fallback glyphs into single-channel A8 pages and emoji into RGBA8 pages.
+When a new glyph fits on an existing page, the font passes the full CPU image and the bounds
+of the changed texels to `Renderer::updateTextureRegion`. The full image gives each row its
+stride and lets a backend rebuild the texture when necessary. Use the renderer entry point
+to invalidate cached draws. Custom backends can keep the default full-image implementation.
+
+- **OpenGL** uses `glTexSubImage2D` with the source page's row length. After the upload, the
+  host retains its texture binding, pixel-unpack buffer and unpack settings.
+- **Metal** writes with [`replaceRegion`](https://developer.apple.com/documentation/metal/mtltexture/replace%28region%3Amipmaplevel%3Awithbytes%3Abytesperrow%3A%29) when the texture has no outstanding GPU readers.
+  A draw can still reference an earlier version, even within the same frame. In that case
+  the renderer reuses an idle texture or fills a new one. Each idle texture catches up on
+  missed edits using their bounding rectangle. The renderer keeps up to `frames_in_flight`
+  spare textures per edited page. The GUI's logical texture size excludes those spares.
+- **Software** copies RGBA rows or expands A8 to white with the supplied alpha inside the
+  rectangle. It invalidates cached alpha ranges and glyph coverage for that texture.
+- **Vulkan** batches the copies ahead of the draw submission. See [Vulkan glyph uploads](#vulkan-glyph-uploads).
+
+### Tests and benchmarks
+
+Build the tests in Release mode. Each backend has the same three benchmark modes. For example,
+from the repository root on macOS, run the following commands.
+
+```sh
+cmake -S . -B build/rel -DCMAKE_BUILD_TYPE=Release
+cmake --build build/rel --parallel
+ctest --test-dir build/rel -C Release -R 'upload_test|software_renderer_test' --output-on-failure
+for api in opengl metal software; do
+  test_bin="build/rel/tests/${api}_upload_test"
+  "$test_bin" --bench-full
+  "$test_bin" --bench
+  "$test_bin" --bench-glyphs bin/data
+done
+```
+
+Use the executables for the backends in your build. Metal needs an Apple device. The OpenGL
+test uses GLFW from the sample build and a hidden core-profile window. On a headless Linux
+host, use `xvfb-run -a` before the command. CTest reports a skip if the display or GPU
+is unavailable. The software test uses one thread and no window.
+
+The tests compare pixels before and after overlapping edits, including an odd source stride,
+changes between draws, and reuse across frames. They reject out-of-bounds edits and short
+buffers. The OpenGL test also binds a pixel-unpack buffer and sets nondefault unpack values.
+The software tests check that cached distance-field coverage changes after an edit.
+
+`--bench-full` and `--bench` change one 16×16 block on each of two 256×256 pages per frame
+for 256 frames after 16 warm-ups. The first replaces both pages. The second submits the
+rectangles. `--bench-glyphs` draws 32 lines using the bundled fallback and emoji faces,
+then draws the cached sequence for 1,024 frames. The preparation timer includes the CPU
+pixel edits or text shaping, rasterization and quad generation. The frame mean also includes
+drawing, synchronization and the final drain. No mode presents to the display.
+
+For these three devices, `RenderDevice::textureUpdateStats()` counts full and regional writes
+and their byte sizes, including initial images. The software counters measure input bytes
+before A8 expansion. Metal counts the actual catch-up rectangles. These figures describe
+how many bytes the renderer processed. They do not measure traffic on a GPU bus.
+
+### Partial update measurements
+
+On an Apple M5 with macOS and Apple Clang in Release mode, we ran each case seven times
+in rotating order. Each cell gives the median of that statistic across runs. The byte counts
+cover an entire run. For the cold glyph control, we built a second executable with
+`Renderer::updateTextureRegion` calling `texture->update(data, size, width, height, format)`
+to force the full-image path. Both builds used the same benchmark and renderer settings.
+
+| Renderer and workload | Full bytes | Partial bytes | Prepare p50, full → partial (µs) | Mean frame, full → partial (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| OpenGL, synthetic | 83,886,080 | 327,680 | 175.12 → 189.54 | 279 → 340 |
+| Metal, synthetic | 83,886,080 | 1,283,840 | 54.17 → 0.71 | 196 → 170 |
+| Software, synthetic | 83,886,080 | 327,680 | 8.62 → 0.25 | 284 → 269 |
+| OpenGL, cold glyphs | 8,650,752 | 404,068 | 459.54 → 457.67 | 668 → 603 |
+| Metal, cold glyphs | 8,650,752 | 933,900 | 50.67 → 17.83 | 200 → 360 |
+| Software, cold glyphs | 8,650,752 | 404,068 | 15.79 → 11.17 | 31 → 26 |
+
+All three renderers wrote zero texture bytes over the 1,024 warm frames. The relative timings
+varied with the workload. OpenGL spent more time on synthetic region edits on this machine.
+Metal spent less CPU time preparing cold glyphs, but the frames took longer including GPU
+waits. A follow-up with 15 alternating Metal trials measured 317 µs per frame for full
+replacements and 352 µs for regions. Compare both timings on the target device before
+estimating a frame budget. The regression tests check pixels and write counts without
+imposing timing thresholds.
+
 ## Vulkan glyph uploads
 
 Adding a new emoji or fallback character used to replace a whole texture and wait for a Vulkan
@@ -198,8 +281,7 @@ screenshots matched byte for byte. System fonts affect these counts.
 The font now fills new pages before creating the texture. For later additions it tracks the
 rectangle covering the glyphs it just packed. Vulkan copies those rows and keeps the image and
 descriptor. If a draw in the current frame already uses that image, the renderer creates a
-replacement so the recorded draw still sees its original pixels. Other backends can use the
-default `Texture::updateRegion`, which receives the complete backing image and calls `update`.
+replacement so the recorded draw still sees its original pixels.
 
 Vulkan keeps a snapshot of pending copies until `endFrame()` and reuses a mapped staging
 buffer and a command buffer per frame slot. Each staging buffer retains its peak capacity
