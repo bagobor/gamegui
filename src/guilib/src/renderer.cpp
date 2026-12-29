@@ -685,9 +685,12 @@ TexturePtr	Renderer::updateTexture(TexturePtr p, const void* data, size_t size, 
 void Renderer::updateTextureRegion(const TexturePtr& texture, const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format,
 	unsigned int x, unsigned int y, unsigned int regionWidth, unsigned int regionHeight)
 {
-	if (!texture || !regionWidth || !regionHeight || x >= width || y >= height || regionWidth > width - x || regionHeight > height - y)
+	if (!texture || !Texture::validRegion(data, size, width, height, format, x, y, regionWidth, regionHeight))
 		return;
-	texture->updateRegion(data, size, width, height, format, x, y, regionWidth, regionHeight);
+	if (m_partialTextureUpdates)
+		texture->updateRegion(data, size, width, height, format, x, y, regionWidth, regionHeight);
+	else
+		texture->update(data, size, width, height, format);
 	invalidateDrawCaches();
 }
 

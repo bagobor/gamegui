@@ -108,6 +108,31 @@ namespace
 		id<MTLCommandBuffer> m_last;
 		gui::metal_platform::RenderDeviceMetal m_gui;
 	};
+
+	void checkNativeUpload(Host& host)
+	{
+		constexpr unsigned side = 13;
+		for (auto format : { gui::Texture::PF_A8, gui::Texture::PF_RGBA8888 })
+		{
+			const unsigned bpp = gui::Texture::bytesPerPixel(format);
+			auto page = host.device().createTexture(nullptr, 0, side, side, format);
+			atlas_bench::require(page != nullptr, "Unable to create an empty texture");
+			region_test::Bytes pixels(side * side * bpp, 255);
+			const auto before = host.device().textureUpdateStats();
+			page->update(pixels.data(), pixels.size() - 1, side, side, format);
+			atlas_bench::require(host.device().textureUpdateStats().fullUpdates == before.fullUpdates,
+				"Metal accepted a short buffer");
+			host.begin();
+			atlas_bench::drawPage(host.device(), *page, false, side);
+			page->update(pixels.data(), pixels.size(), side, side, format);
+			atlas_bench::drawPage(host.device(), *page, true, side);
+			const auto expected = pixels;
+			std::fill(pixels.begin(), pixels.end(), 0);
+			region_test::Bytes result;
+			host.end(&result);
+			region_test::verify(result, pixels, expected, side, bpp);
+		}
+	}
 }
 
 int main(int argc, char** argv)
@@ -124,6 +149,8 @@ int main(int argc, char** argv)
 		{
 			std::printf("Metal device: %s\n", gpu.name.UTF8String);
 			Host host(gpu);
+			if (argc == 1)
+				checkNativeUpload(host);
 			return region_test::run(host, argc, argv);
 		}
 		catch (const std::exception& e)

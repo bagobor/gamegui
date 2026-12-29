@@ -194,20 +194,29 @@ of the changed texels to `Renderer::updateTextureRegion`. The full image gives e
 stride and lets a backend rebuild the texture when necessary. Use the renderer entry point
 to invalidate cached draws. Custom backends can keep the default full-image implementation.
 
-- **OpenGL** uses `glTexSubImage2D` with the source page's row length. After the upload, the
-  host retains its texture binding, pixel-unpack buffer and unpack settings.
+- **OpenGL** uses `glTexSubImage2D` with the source page's row length. After a draw samples
+  an A8 or RGBA8 page, the next edit switches to a second texture so the driver can finish
+  reading the first one. Further edits before the next draw use the same texture. The host
+  retains its texture binding, pixel-unpack buffer and unpack settings. Use `TextureOGL::bind`
+  for each draw because the current OpenGL name can change.
 - **Metal** writes with [`replaceRegion`](https://developer.apple.com/documentation/metal/mtltexture/replace%28region%3Amipmaplevel%3Awithbytes%3Abytesperrow%3A%29) when the texture has no outstanding GPU readers.
   A draw can still reference an earlier version, even within the same frame. In that case
-  the renderer reuses an idle texture or fills a new one. Each idle texture catches up on
-  missed edits using their bounding rectangle. The renderer keeps up to `frames_in_flight`
-  spare textures per edited page. The GUI's logical texture size excludes those spares.
+  the renderer reuses an idle texture or fills a new one. It keeps up to `frames_in_flight`
+  spare textures per edited page and recycles the list of readers after GPU completion.
 - **Software** copies RGBA rows or expands A8 to white with the supplied alpha inside the
   rectangle. It invalidates cached alpha ranges and glyph coverage for that texture.
 - **Vulkan** batches the copies ahead of the draw submission. See [Vulkan glyph uploads](#vulkan-glyph-uploads).
 
+OpenGL and Metal track up to four changed rectangles per spare. They merge nearby edits when
+the combined rectangle adds at most 25% padding. This keeps distant glyphs at a shelf wrap
+separate. If all four slots are full, the next edit joins the rectangle that adds the least
+extra area. The GUI's logical texture size excludes spare copies. To compare full replacements
+on a particular driver, call `renderer.setPartialTextureUpdates(false)`. This affects updates
+through that renderer. Direct calls to `Texture::updateRegion` still use the backend's own path.
+
 ### Tests and benchmarks
 
-Build the tests in Release mode. Each backend has the same three benchmark modes. For example,
+Build the tests in Release mode. For example,
 from the repository root on macOS, run the following commands.
 
 ```sh
@@ -219,13 +228,20 @@ for api in opengl metal software; do
   "$test_bin" --bench-full
   "$test_bin" --bench
   "$test_bin" --bench-glyphs bin/data
+  "$test_bin" --bench-glyphs-full bin/data
+  "$test_bin" --bench-stream bin/data
+  "$test_bin" --bench-stream-full bin/data
 done
+build/rel/tests/opengl_upload_test --offscreen --bench
+build/rel/tests/opengl_upload_test --offscreen --bench-full
 ```
 
 Use the executables for the backends in your build. Metal needs an Apple device. The OpenGL
 test uses GLFW from the sample build and a hidden core-profile window. On a headless Linux
 host, use `xvfb-run -a` before the command. CTest reports a skip if the display or GPU
 is unavailable. The software test uses one thread and no window.
+Pass `--offscreen` first to draw OpenGL into an RGBA8 framebuffer instead of the hidden
+window's back buffer. Both modes create the same GLFW context and call `glFlush` each frame.
 
 The tests compare pixels before and after overlapping edits, including an odd source stride,
 changes between draws, and reuse across frames. They reject out-of-bounds edits and short
@@ -237,14 +253,54 @@ for 256 frames after 16 warm-ups. The first replaces both pages. The second subm
 rectangles. `--bench-glyphs` draws 32 lines using the bundled fallback and emoji faces,
 then draws the cached sequence for 1,024 frames. The preparation timer includes the CPU
 pixel edits or text shaping, rasterization and quad generation. The frame mean also includes
-drawing, synchronization and the final drain. No mode presents to the display.
+drawing, synchronization and the final drain. The begin and end timers separate frame-slot
+waits from submission costs. No mode presents to the display.
+
+For a longer cold test, `--bench-stream` preloads 17 independent fonts. It uses one to warm
+the pipeline, waits for that work to finish, then draws 32 lines with each of the 16 fresh
+fonts, for 512 timed frames. Add `-full` to either glyph mode to force full-page replacements
+in the same executable. The synthetic tests call the texture API directly.
 
 For these three devices, `RenderDevice::textureUpdateStats()` counts full and regional writes
 and their byte sizes, including initial images. The software counters measure input bytes
 before A8 expansion. Metal counts the actual catch-up rectangles. These figures describe
 how many bytes the renderer processed. They do not measure traffic on a GPU bus.
 
-### Partial update measurements
+### Atlas latency investigation
+
+The earlier windowed OpenGL and cold Metal slowdowns did not repeat consistently. To
+separate CPU work from waiting, we ran the same benchmark harness against the renderers at
+`4bf1abf` and the revised renderers. Each trial ran both versions and a full-replacement
+control in shuffled order. The control used the revised renderer with partial updates off.
+The table gives the median of each run's mean frame time in microseconds, including the final
+GPU drain, on an Apple M5 with macOS and Apple Clang in Release mode.
+
+| Workload | Trials | Full replacement | Previous regions | Revised regions |
+| --- | ---: | ---: | ---: | ---: |
+| OpenGL window, synthetic | 32 | 267 | 260 | 260 |
+| OpenGL window, 512-frame stream | 11 | 226 | 241 | 240 |
+| OpenGL offscreen, synthetic | 11 | 254 | 281 | 144 |
+| OpenGL offscreen, 512-frame stream | 11 | 217 | 247 | 107 |
+| Metal, 32 cold frames | 32 | 227 | 210 | 213 |
+| Metal, 512-frame stream | 11 | 132 | 139 | 136 |
+| Metal, synthetic | 11 | 131 | 117 | 118 |
+| Metal, 1,024 cached frames | 32 | 95 | 104 | 109 |
+
+On the OpenGL window target, alternating textures reduced median synthetic preparation
+time from 182 to 3 µs. The median end-of-frame time rose from 29 to 211 µs. The window
+still waited in `glFlush`. With an offscreen framebuffer, both workloads finished faster
+in all 11 trials. The spare doubles synthetic region traffic from 320 to 640 KiB over
+256 frames, against 80 MiB for full replacements. Allow one extra texture per edited page.
+
+On Metal, the earlier implementation copied the gap between distant glyphs. Keeping
+those edits separate cut synthetic region traffic from 1,285,120 to 655,360 bytes.
+For 32 cold frames the median fell from 939,084 to 808,572 bytes. The median frame-start
+time, including the wait for a free slot, was 136 µs with the revised code. Preparing
+the glyphs took 18 µs. Metal timings varied across trials, including the cached runs
+with zero texture writes. The measurements support lower transfer volume but do not
+establish a consistent Metal frame-time improvement.
+
+### Earlier partial update measurements (4bf1abf)
 
 On an Apple M5 with macOS and Apple Clang in Release mode, we ran each case seven times
 in rotating order. Each cell gives the median of that statistic across runs. The byte counts

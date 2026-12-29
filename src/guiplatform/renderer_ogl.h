@@ -36,8 +36,14 @@ namespace gui
 
 			bool loadPNG(data_ptr data);
 
+			// The current name can change on an atlas edit. Bind via bind().
 			unsigned m_gl_handler;
 			RenderDeviceGL& renderer;
+
+		private:
+			struct Spare;
+			std::unique_ptr<Spare> m_spare;
+			bool m_sampled = false;
 		};
 
 		class RenderDeviceGL : public RenderDevice

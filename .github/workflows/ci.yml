@@ -72,6 +72,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           xvfb-run -a ./build/cmake/tests/opengl_upload_test
+          xvfb-run -a ./build/cmake/tests/opengl_upload_test --offscreen
           xvfb-run -a ./build/cmake/guitest --frames 30
           xvfb-run -a ./build/cmake/guitest --script guitest/controls.script
           xvfb-run -a ./build/cmake/guitest --check-formats
