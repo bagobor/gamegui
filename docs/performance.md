@@ -201,7 +201,7 @@ to invalidate cached draws. Custom backends can keep the default full-image impl
   for each draw because the current OpenGL name can change.
 - **Metal** writes with [`replaceRegion`](https://developer.apple.com/documentation/metal/mtltexture/replace%28region%3Amipmaplevel%3Awithbytes%3Abytesperrow%3A%29) when the texture has no outstanding GPU readers.
   A draw can still reference an earlier version, even within the same frame. In that case
-  the renderer reuses an idle texture or fills a new one. It keeps up to `frames_in_flight`
+  the renderer reuses an idle texture or fills a new one. By default it keeps up to `frames_in_flight`
   spare textures per edited page and recycles the list of readers after GPU completion.
 - **Software** copies RGBA rows or expands A8 to white with the supplied alpha inside the
   rectangle. It invalidates cached alpha ranges and glyph coverage for that texture.
@@ -241,7 +241,7 @@ test uses GLFW from the sample build and a hidden core-profile window. On a head
 host, use `xvfb-run -a` before the command. CTest reports a skip if the display or GPU
 is unavailable. The software test uses one thread and no window.
 Pass `--offscreen` first to draw OpenGL into an RGBA8 framebuffer instead of the hidden
-window's back buffer. Both modes create the same GLFW context and call `glFlush` each frame.
+window's back buffer. Both modes create the same GLFW context and use the same flush policy.
 
 The tests compare pixels before and after overlapping edits, including an odd source stride,
 changes between draws, and reuse across frames. They reject out-of-bounds edits and short
@@ -266,7 +266,93 @@ and their byte sizes, including initial images. The software counters measure in
 before A8 expansion. Metal counts the actual catch-up rectangles. These figures describe
 how many bytes the renderer processed. They do not measure traffic on a GPU bus.
 
-### Atlas latency investigation
+### Submission timing
+
+The OpenGL and Metal upload benchmarks draw without presenting. Use `--batch 1` to submit
+every pass as in the original measurements. Compare that with a bounded group of passes
+for a throughput workload. Put `--offscreen` before `--batch` on OpenGL.
+
+```sh
+for n in 1 8; do
+  build/rel/tests/opengl_upload_test --batch "$n" --bench
+  build/rel/tests/opengl_upload_test --offscreen --batch "$n" --bench-stream bin/data
+done
+for n in 1 2; do
+  build/rel/tests/metal_upload_test --batch "$n" --bench
+  build/rel/tests/metal_upload_test --batch "$n" --bench-stream bin/data
+done
+```
+
+Both accept 1 to 16 passes per batch. The OpenGL benchmark host flushes every eight passes
+by default. A synchronous pixel read consumes pending work without a preceding `glFlush`.
+At each measurement boundary the host calls `glFinish` and resets the count. This policy
+bounds the interval between explicit flushes. The driver controls actual queue depth.
+The OpenGL library issues no explicit flush. The desktop sample still swaps each presented
+frame, so the throughput measurements do not predict window presentation latency.
+
+The Metal benchmark host records two passes per command buffer by default, with at most
+two command buffers in flight. It commits a partial batch before readback or the final wait.
+During a benchmark it budgets one spare texture per pass per slot with
+`setTextureSpareLimit`. This setting affects textures created after the call. A larger batch
+can retain more texture memory, since later edits must preserve earlier draws.
+
+In a Metal application, encode passes on one host thread. End each encoder before opening
+the next. The first GUI draw on a command buffer reserves a slot. Other passes on the
+same buffer append vertices there and keep earlier texture versions alive. An empty pass
+needs no slot. If the host must avoid blocking, call `tryBeginFrame` to reserve up front
+and draw only on success. Commit every accepted command buffer before waiting on more work.
+The renderer releases each slot from its own [Metal completion handler](https://developer.apple.com/documentation/metal/mtlcommandbuffer/addcompletedhandler%28_%3A%29),
+so buffers on separate queues can finish out of order.
+
+The benchmark reports explicit flushes or command buffer counts and a separate final
+drain time. The mean includes that drain. Per-pass percentiles exclude it. Metal slot waits
+can occur inside a draw, so use `frameStats().waitNanoseconds` to distinguish them from
+CPU preparation. Waiting remains necessary if the host saturates all slots and chooses
+the blocking path.
+
+### Submission measurements
+
+On an Apple M5 running macOS, we compared the previous implementation (`fd0c702`), the
+revised code with `--batch 1`, and the new throughput defaults. We ran 14 trials in shuffled
+order with Apple Clang Release builds. The table gives the median of each run's mean time
+per pass in microseconds, including the final drain. The machine was under heavy load.
+Use the comparisons within this table, not the absolute times from earlier runs.
+
+| Workload | Previous | One pass per submission | Grouped passes |
+| --- | ---: | ---: | ---: |
+| OpenGL hidden window, 256 synthetic edits | 468 | 476 | 114 |
+| OpenGL hidden window, 512 glyph passes | 466 | 429 | 159 |
+| Metal, 256 synthetic edits | 541 | 500 | 247 |
+| Metal, 512 glyph passes | 1,375 | 1,019 | 896 |
+
+For the OpenGL glyph stream, eight passes per batch cut explicit flushes from 512 to 64.
+With the revised host, time inside `glFlush` fell from 301 to 54 µs per pass. The grouped
+run finished faster than the one-pass control in all 14 pairs.
+
+For Metal, we measured the old semaphore wait with the same nonblocking probe and timer
+as the revised code. The median number of waits over 512 glyph passes fell from 237 to
+209.5 with one pass per command and 98.5 with two. The corresponding wait time per pass
+was 702, 494 and 357 µs. Two passes kept more texture versions live and increased median
+total source bytes from 12.9 MB on the old build to 30.1 MB. Grouping beat the revised
+one-pass control in 8 of 14 glyph-stream pairs. Choose a batch size using the target
+driver, latency requirements and memory budget. For interactive applications, keep
+presenting each frame.
+
+After the load fell, we repeated seven trials on the same machine. The table below uses
+the same units and includes the final drain. On the 512-pass stream, grouped OpenGL spent
+26 µs per pass inside `glFlush` versus 196 µs for the revised one-pass control. The
+corresponding Metal slot waits took 34 versus 81 µs per pass. These are throughput
+measurements for draws without presentation. Grouping passes delays submission of the
+first pass in each group.
+
+| Workload | Previous | One pass per submission | Grouped passes |
+| --- | ---: | ---: | ---: |
+| OpenGL hidden window, 256 synthetic edits | 313 | 363 | 79 |
+| OpenGL hidden window, 512 glyph passes | 249 | 284 | 108 |
+| Metal, 256 synthetic edits | 183 | 152 | 90 |
+| Metal, 512 glyph passes | 197 | 191 | 128 |
+
+### Earlier atlas latency investigation (fd0c702)
 
 The earlier windowed OpenGL and cold Metal slowdowns did not repeat consistently. To
 separate CPU work from waiting, we ran the same benchmark harness against the renderers at

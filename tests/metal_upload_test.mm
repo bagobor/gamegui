@@ -11,14 +11,18 @@ namespace
 {
 	using region_test::Height;
 	using region_test::Width;
+	constexpr unsigned FramesInFlight = 2;
 
 	class Host
 	{
 	public:
-		explicit Host(id<MTLDevice> gpu)
+		Host(id<MTLDevice> gpu, unsigned batch)
 			: m_queue([gpu newCommandQueue])
-			, m_gui(nullptr, (__bridge void*)gpu, MTLPixelFormatRGBA8Unorm, 2)
+			, m_batch(batch)
+			, m_gui(nullptr, (__bridge void*)gpu, MTLPixelFormatRGBA8Unorm, FramesInFlight)
 		{
+			// Each pass may edit the same atlas before either command retires.
+			m_gui.setTextureSpareLimit(batch * FramesInFlight);
 			auto* desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:Width height:Height mipmapped:NO];
 			desc.usage = MTLTextureUsageRenderTarget;
 			desc.storageMode = MTLStorageModePrivate;
@@ -34,10 +38,11 @@ namespace
 			// If a check failed mid-frame, still release the renderer's frame slot.
 			if (m_encoder)
 				end(nullptr);
+			commit();
 			[m_last waitUntilCompleted];
 		}
 
-		gui::RenderDevice& device() { return m_gui; }
+		gui::metal_platform::RenderDeviceMetal& device() { return m_gui; }
 
 		void begin()
 		{
@@ -48,7 +53,8 @@ namespace
 				pass.colorAttachments[0].loadAction = MTLLoadActionClear;
 				pass.colorAttachments[0].storeAction = MTLStoreActionStore;
 				pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
-				m_cmd = [m_queue commandBuffer];
+				if (!m_cmd)
+					m_cmd = [m_queue commandBuffer];
 				m_encoder = [m_cmd renderCommandEncoderWithDescriptor:pass];
 				if (!m_encoder)
 					throw std::runtime_error("Could not begin Metal render pass");
@@ -77,20 +83,21 @@ namespace
 						destinationBytesPerImage:Width * Height * 4];
 					[copy endEncoding];
 				}
-				[m_cmd commit];
-				m_last = m_cmd;
-				m_cmd = nil;
+				++m_pending;
 				if (pixels)
 				{
 					finish();
 					const auto* src = static_cast<const uint8_t*>(m_readback.contents);
 					pixels->assign(src, src + Width * Height * 4);
 				}
+				else if (m_pending == m_batch)
+					commit();
 			}
 		}
 
 		void finish()
 		{
+			commit();
 			if (!m_last)
 				return;
 			[m_last waitUntilCompleted];
@@ -99,13 +106,37 @@ namespace
 			m_last = nil;
 		}
 
+		void resetSubmissionStats() { m_before = m_gui.frameStats(); }
+		void reportSubmissions() const
+		{
+			const auto stats = m_gui.frameStats();
+			std::printf("batch %u commands %llu shared passes %llu slot waits %llu slot wait time %.2f us\n", m_batch,
+				static_cast<unsigned long long>(stats.acquisitions - m_before.acquisitions),
+				static_cast<unsigned long long>(stats.sharedPasses - m_before.sharedPasses),
+				static_cast<unsigned long long>(stats.waits - m_before.waits),
+				static_cast<double>(stats.waitNanoseconds - m_before.waitNanoseconds) / 1000.0);
+		}
+
 	private:
+		void commit()
+		{
+			if (!m_cmd)
+				return;
+			[m_cmd commit];
+			m_last = m_cmd;
+			m_cmd = nil;
+			m_pending = 0;
+		}
+
 		id<MTLCommandQueue> m_queue;
 		id<MTLTexture> m_target;
 		id<MTLBuffer> m_readback;
 		id<MTLCommandBuffer> m_cmd;
 		id<MTLRenderCommandEncoder> m_encoder;
 		id<MTLCommandBuffer> m_last;
+		unsigned m_batch;
+		unsigned m_pending = 0;
+		gui::metal_platform::RenderDeviceMetal::FrameStats m_before;
 		gui::metal_platform::RenderDeviceMetal m_gui;
 	};
 
@@ -133,6 +164,34 @@ namespace
 			region_test::verify(result, pixels, expected, side, bpp);
 		}
 	}
+
+	void checkBatches(id<MTLDevice> gpu)
+	{
+		using atlas_bench::require;
+		constexpr unsigned batch = 2;
+		Host host(gpu, batch);
+		auto& device = host.device();
+		atlas_bench::Atlas page(device, gui::Texture::PF_A8, 13);
+		region_test::Bytes pixels;
+		for (unsigned i = 0; i < 13; ++i)
+		{
+			host.begin();
+			page.patch(i, i, 1, 1, 41);
+			atlas_bench::drawPage(device, *page.texture, false, page.side);
+			atlas_bench::drawPage(device, *page.texture, true, page.side);
+			host.end(i == 12 ? &pixels : nullptr);
+		}
+		region_test::verify(pixels, page.pixels, page.pixels, page.side, page.bpp);
+		const auto stats = device.frameStats();
+		require(stats.acquisitions == 7 && stats.sharedPasses == 6, "Readback must submit the incomplete batch");
+		require(device.textureUpdateStats().fullUpdates <= 1 + batch * FramesInFlight,
+			"Repeated passes keep replacing the atlas");
+		host.begin();
+		atlas_bench::drawPage(device, *page.texture, true, page.side);
+		host.end(nullptr);
+		host.finish();
+		require(device.frameStats().acquisitions == 8, "The final drain lost a pass");
+	}
 }
 
 int main(int argc, char** argv)
@@ -148,9 +207,12 @@ int main(int argc, char** argv)
 		try
 		{
 			std::printf("Metal device: %s\n", gpu.name.UTF8String);
-			Host host(gpu);
+			Host host(gpu, region_test::batchSize(argc, argv, argc == 1 ? 1u : 2u));
 			if (argc == 1)
+			{
 				checkNativeUpload(host);
+				checkBatches(gpu);
+			}
 			return region_test::run(host, argc, argv);
 		}
 		catch (const std::exception& e)

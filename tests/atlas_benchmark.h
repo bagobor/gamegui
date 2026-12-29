@@ -107,9 +107,12 @@ namespace atlas_bench
 			cpu[i] = elapsed(update, done);
 			wall[i] = elapsed(frame, done);
 		}
+		const auto drain = Clock::now();
 		host.finish();
-		const double total = elapsed(start);
+		const auto done = Clock::now();
+		const double total = elapsed(start, done);
 		std::printf("%s, %u frames, %.2f us/frame including final drain\n", name, frames, total / frames);
+		std::printf("final drain %.2f us\n", elapsed(drain, done));
 		report("prepare and update", edits);
 		report("update through submission", cpu);
 		report("including frame slot wait", wall);
