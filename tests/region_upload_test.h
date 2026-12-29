@@ -2,6 +2,7 @@
 
 #include "atlas_benchmark.h"
 
+#include <charconv>
 #include <string_view>
 
 namespace region_test
@@ -14,6 +15,22 @@ namespace region_test
 	using Stats = gui::RenderDevice::TextureUpdateStats;
 	constexpr unsigned Width = 512;
 	constexpr unsigned Height = 256;
+
+	// Non-presenting GPU benchmarks can group a bounded number of passes.
+	inline unsigned batchSize(int& argc, char**& argv, unsigned fallback)
+	{
+		if (argc < 2 || std::string_view(argv[1]) != "--batch")
+			return fallback;
+		require(argc >= 4, "--batch needs a count and a benchmark mode");
+		const std::string_view arg(argv[2]);
+		unsigned count = 0;
+		const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), count);
+		require(parsed.ec == std::errc{} && parsed.ptr == arg.data() + arg.size() && count >= 1 && count <= 16,
+			"--batch must be between 1 and 16");
+		argv += 2;
+		argc -= 2;
+		return count;
+	}
 
 	// Compare every texel of two adjacent quads, including untouched padding.
 	inline void verify(const Bytes& output, const Bytes& left, const Bytes& right, unsigned side, unsigned bpp)
@@ -166,11 +183,16 @@ namespace region_test
 		void begin() { host.begin(); }
 		void end(Bytes* pixels) { host.end(pixels); }
 		void finish() { host.finish(); }
-		Stats updates() { return device().textureUpdateStats(); }
+		Stats updates()
+		{
+			host.resetSubmissionStats();
+			return device().textureUpdateStats();
+		}
 
 		void reportUpdates(const Stats& before)
 		{
-			const auto after = updates();
+			host.reportSubmissions();
+			const auto after = device().textureUpdateStats();
 			std::printf("full updates %llu full bytes %llu region updates %llu region bytes %llu\n",
 				static_cast<unsigned long long>(after.fullUpdates - before.fullUpdates),
 				static_cast<unsigned long long>(after.fullBytes - before.fullBytes),

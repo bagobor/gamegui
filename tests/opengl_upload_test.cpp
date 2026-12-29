@@ -61,6 +61,10 @@ namespace
 	struct Host
 	{
 		gui::ogl_platform::RenderDeviceGL gl{ nullptr, 1024, getProc };
+		unsigned batch = 8;
+		unsigned pending = 0;
+		unsigned flushes = 0;
+		double flushUs = 0;
 
 		Host()
 		{
@@ -81,24 +85,74 @@ namespace
 		}
 		void end(Bytes* pixels)
 		{
-			glFlush();
 			if (pixels)
 			{
-				// OpenGL starts with the bottom row.
+				// A synchronous read already covers the preceding commands.
 				constexpr size_t stride = Width * 4;
 				pixels->resize(stride * Height);
 				glReadPixels(0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, pixels->data());
+				pending = 0;
 				for (size_t y = 0; y < Height / 2; ++y)
 				{
 					auto* row = pixels->data() + y * stride;
 					std::swap_ranges(row, row + stride, pixels->data() + (Height - y - 1) * stride);
 				}
 			}
+			else if (++pending == batch)
+			{
+				const auto start = atlas_bench::Clock::now();
+				glFlush();
+				flushUs += atlas_bench::elapsed(start);
+				++flushes;
+				pending = 0;
+			}
 			if (glGetError() != GL_NO_ERROR)
 				throw std::runtime_error("OpenGL frame failed");
 		}
-		void finish() { glFinish(); }
+		void finish()
+		{
+			glFinish();
+			pending = 0;
+		}
+		void resetSubmissionStats()
+		{
+			flushes = 0;
+			flushUs = 0;
+		}
+		void reportSubmissions() const
+		{
+			std::printf("batch %u explicit flushes %u flush time %.2f us\n", batch, flushes, flushUs);
+		}
 	};
+
+	void checkFlushBoundaries(Host& host)
+	{
+		using atlas_bench::require;
+		host.finish();
+		host.resetSubmissionStats();
+		atlas_bench::Atlas page(host.gl, gui::Texture::PF_RGBA8888, 8);
+		for (unsigned i = 0; i < 2 * host.batch + 1; ++i)
+		{
+			host.begin();
+			atlas_bench::drawPage(host.gl, *page.texture, false, page.side);
+			host.end(nullptr);
+		}
+		require(host.flushes == 2 && host.pending == 1, "Expected two flushes and an incomplete batch");
+		host.finish();
+		require(!host.pending && host.flushes == 2, "A final drain must reset the batch without an extra flush");
+
+		Bytes result;
+		for (unsigned i = 0; i < host.batch; ++i)
+		{
+			host.begin();
+			page.patch(i % 8, i / 8, 1, 1, 13);
+			atlas_bench::drawPage(host.gl, *page.texture, false, page.side);
+			atlas_bench::drawPage(host.gl, *page.texture, true, page.side);
+			host.end(i + 1 == host.batch ? &result : nullptr);
+		}
+		require(host.flushes == 2 && !host.pending, "Readback must consume the batch without glFlush");
+		region_test::verify(result, page.pixels, page.pixels, page.side, page.bpp);
+	}
 
 	void checkUnpackState(Host& host)
 	{
@@ -208,9 +262,11 @@ int main(int argc, char** argv)
 			--argc;
 			++argv;
 		}
+		host.batch = region_test::batchSize(argc, argv, host.batch);
 		result = region_test::run(host, argc, argv);
 		if (result == 0 && argc == 1)
 		{
+			checkFlushBoundaries(host);
 			checkRotation(host);
 			checkUnpackState(host);
 		}

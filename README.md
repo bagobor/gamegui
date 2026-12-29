@@ -461,6 +461,12 @@ system->render();
 device->endFrame();
 ```
 
+For Metal, pair `beginFrame()` and `endFrame()` for each render encoder. Passes in the
+same command buffer share one slot. The first draw on a new command buffer can wait if all
+slots are busy. For a nonblocking reservation, use `tryBeginFrame()` instead. If it returns
+false, defer that pass and retry after earlier work completes. Commit every command buffer
+you reserve, even if you end up drawing nothing. See [submission timing](docs/performance.md#submission-timing).
+
 For Vulkan, submit the draw command buffer on the **same graphics queue** you pass in
 `VulkanInitInfo`. Serialize access to that queue. At `endFrame()` the renderer submits pending
 texture copies in one batch ahead of your draws. If `isValid()` returns false, discard the frame

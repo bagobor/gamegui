@@ -36,6 +36,8 @@ namespace
 				*pixels = frame;
 		}
 		void finish() {}
+		void resetSubmissionStats() {}
+		void reportSubmissions() {}
 	};
 }
 

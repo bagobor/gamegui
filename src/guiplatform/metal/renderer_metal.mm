@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <vector>
 
@@ -115,9 +116,9 @@ namespace gui
 			};
 			using Readers = std::vector<std::shared_ptr<Version>>;
 
-			TextureMetal(RenderDevice& owner, unsigned int frames)
+			TextureMetal(RenderDevice& owner, unsigned int maxSpares)
 				: Texture(owner)
-				, m_maxSpares(frames)
+				, m_maxSpares(maxSpares)
 			{}
 
 			id<MTLTexture> bind(Readers& readers, uint64_t frame)
@@ -296,7 +297,10 @@ namespace gui
 
 			struct FrameSlot
 			{
-				std::shared_ptr<FrameReaders> readers;
+				std::shared_ptr<FrameReaders> readers = std::make_shared<FrameReaders>();
+				// Identity only. A pending command owns its completion handler.
+				void* command = nullptr;
+				uint64_t serial = 0;
 				id<MTLBuffer> vertices;
 				size_t used = 0;
 				// The GUI vertices the last render() in this slot filled:
@@ -312,12 +316,75 @@ namespace gui
 			size_t slot = 0;
 			dispatch_semaphore_t framesFree;
 			unsigned int framesInFlight = 0;
+			unsigned int textureSpareLimit = 0;
 
 			// Valid between beginFrame() and endFrame().
 			id<MTLRenderCommandEncoder> encoder;
-			uint64_t frameSerial = 0;
+			id<MTLCommandBuffer> pendingCommand;
+			FrameStats stats;
 			id<MTLRenderPipelineState> boundPipeline;
 			std::vector<QuadVertex> scratch;
+
+			bool acquire(id<MTLCommandBuffer> cmd, bool wait)
+			{
+				void* command = (__bridge void*)cmd;
+				// A second encoder on an uncommitted command must not wait
+				// for that same command or overwrite its earlier vertices.
+				for (size_t i = 0; i < slots.size(); ++i)
+				{
+					const auto& fs = slots[i];
+					if (fs.command == command && !fs.readers->complete.load(std::memory_order_acquire))
+					{
+						slot = i;
+						++stats.sharedPasses;
+						return true;
+					}
+				}
+
+				if (dispatch_semaphore_wait(framesFree, DISPATCH_TIME_NOW) != 0)
+				{
+					if (!wait)
+					{
+						++stats.busy;
+						return false;
+					}
+					using namespace std::chrono;
+					const auto start = steady_clock::now();
+					dispatch_semaphore_wait(framesFree, DISPATCH_TIME_FOREVER);
+					stats.waitNanoseconds += static_cast<uint64_t>(duration_cast<nanoseconds>(steady_clock::now() - start).count());
+					++stats.waits;
+				}
+
+				// A permit guarantees *some* slot completed. Separate queues
+				// may finish in a different order from the one we encoded.
+				do
+				{
+					slot = (slot + 1) % slots.size();
+				} while (!slots[slot].readers->complete.load(std::memory_order_acquire));
+
+				auto& fs = slots[slot];
+				fs.command = command;
+				fs.serial = ++stats.acquisitions;
+				fs.used = 0;
+				const auto readers = fs.readers;
+				readers->complete.store(false, std::memory_order_relaxed);
+				dispatch_semaphore_t sem = framesFree;
+				[cmd addCompletedHandler:^(id<MTLCommandBuffer>) {
+				  readers->versions.clear();
+				  readers->complete.store(true, std::memory_order_release);
+				  dispatch_semaphore_signal(sem);
+				}];
+				return true;
+			}
+
+			void ensureSlot()
+			{
+				if (pendingCommand)
+				{
+					acquire(pendingCommand, true);
+					pendingCommand = nil;
+				}
+			}
 
 			bool buildPipelines(unsigned long colorFormat)
 			{
@@ -417,9 +484,18 @@ namespace gui
 				const RenderDevice::ViewPort& vp = owner.getViewport();
 				const float viewport[2] = { (float)vp.w, (float)vp.h };
 				[encoder setVertexBytes:viewport length:sizeof(viewport) atIndex:VIEWPORT_BUFFER_INDEX];
-				auto image = static_cast<TextureMetal*>(texture)->bind(slots[slot].readers->versions, frameSerial);
+				auto image = static_cast<TextureMetal*>(texture)->bind(slots[slot].readers->versions, slots[slot].serial);
 				[encoder setFragmentTexture:image atIndex:0];
 				[encoder setFragmentSamplerState:sampler atIndex:0];
+			}
+
+			void runCallback(const RenderCallbackInfo& callback)
+			{
+				if (callback.window && callback.afterRenderCallback)
+				{
+					callback.afterRenderCallback(callback.window, callback.dest, callback.clip);
+					boundPipeline = nil;
+				}
 			}
 
 			void draw(size_t quadCount)
@@ -444,6 +520,7 @@ namespace gui
 			Impl& m = *m_impl;
 			m.device = (__bridge id<MTLDevice>)mtl_device;
 			m.framesInFlight = frames_in_flight ? frames_in_flight : 1;
+			m.textureSpareLimit = m.framesInFlight;
 			m.slots.resize(m.framesInFlight);
 			m.slot = m.framesInFlight - 1;
 			m.framesFree = dispatch_semaphore_create(m.framesInFlight);
@@ -492,35 +569,36 @@ namespace gui
 
 		void RenderDeviceMetal::beginFrame(void* command_buffer, void* encoder)
 		{
-			Impl& m = *m_impl;
-			id<MTLCommandBuffer> cmd = (__bridge id<MTLCommandBuffer>)command_buffer;
+			// Let the CPU prepare glyphs and quads while an older command
+			// finishes. An empty pass needs no vertex buffer or readers.
+			m_impl->pendingCommand = (__bridge id<MTLCommandBuffer>)command_buffer;
+			m_impl->encoder = command_buffer ? (__bridge id<MTLRenderCommandEncoder>)encoder : nil;
+			m_impl->boundPipeline = nil;
+		}
 
-			// Reuse a slot only once the GPU is done with the frame that last
-			// filled it.
-			dispatch_semaphore_wait(m.framesFree, DISPATCH_TIME_FOREVER);
-			dispatch_semaphore_t sem = m.framesFree;
-			++m.frameSerial;
-			m.slot = (m.slot + 1) % m.framesInFlight;
-			// Keep the vector capacity between frames. A completion for a
-			// different slot may have signalled the shared semaphore.
-			auto& stored = m.slots[m.slot].readers;
-			if (!stored || !stored->complete.load(std::memory_order_acquire))
-				stored = std::make_shared<Impl::FrameReaders>();
-			const auto readers = stored;
-			readers->complete.store(false, std::memory_order_relaxed);
-			[cmd addCompletedHandler:^(id<MTLCommandBuffer>) {
-			  readers->versions.clear();
-			  readers->complete.store(true, std::memory_order_release);
-			  dispatch_semaphore_signal(sem);
-			}];
+		bool RenderDeviceMetal::tryBeginFrame(void* command_buffer, void* encoder)
+		{
+			if (!command_buffer || !encoder || m_impl->encoder || !m_impl->acquire((__bridge id<MTLCommandBuffer>)command_buffer, false))
+				return false;
+			m_impl->pendingCommand = nil;
+			m_impl->encoder = (__bridge id<MTLRenderCommandEncoder>)encoder;
+			m_impl->boundPipeline = nil;
+			return true;
+		}
 
-			m.slots[m.slot].used = 0;
-			m.encoder = (__bridge id<MTLRenderCommandEncoder>)encoder;
-			m.boundPipeline = nil;
+		RenderDeviceMetal::FrameStats RenderDeviceMetal::frameStats() const
+		{
+			return m_impl->stats;
+		}
+
+		void RenderDeviceMetal::setTextureSpareLimit(unsigned int limit)
+		{
+			m_impl->textureSpareLimit = limit;
 		}
 
 		void RenderDeviceMetal::endFrame()
 		{
+			m_impl->pendingCommand = nil;
 			m_impl->encoder = nil;
 			m_impl->boundPipeline = nil;
 		}
@@ -534,7 +612,7 @@ namespace gui
 		{
 			if (!m_impl->device)
 				return TexturePtr();
-			auto texture = std::make_shared<TextureMetal>(*this, m_impl->framesInFlight);
+			auto texture = std::make_shared<TextureMetal>(*this, m_impl->textureSpareLimit);
 			if (!texture->init(m_impl->device, data, size, width, height, format))
 				return TexturePtr();
 			return texture;
@@ -550,7 +628,7 @@ namespace gui
 			if (!platform_common::loadImageFile(*m_filesystem, filename, rgba, width, height))
 				return TexturePtr();
 
-			auto texture = std::make_shared<TextureMetal>(*this, m_impl->framesInFlight);
+			auto texture = std::make_shared<TextureMetal>(*this, m_impl->textureSpareLimit);
 			if (!texture->init(m_impl->device, rgba.data(), rgba.size(), width, height, Texture::PF_RGBA8888))
 				return TexturePtr();
 			texture->setSource(filename);
@@ -563,6 +641,7 @@ namespace gui
 			if (!m.encoder || !m.pipelineAlpha || !texture)
 				return;
 
+			m.ensureSlot();
 			QuadVertex vertices[platform_common::VERTICES_PER_QUAD];
 			QuadVertex* v = vertices;
 			platform_common::fillQuadVertices(q, v, 1.f, 1.f, m_pixelScale);
@@ -579,6 +658,18 @@ namespace gui
 			if (!m.encoder || !m.pipelineAlpha || !num_batches)
 				return;
 
+			// Empty batches can still have callbacks. Let an immediate draw
+			// from a callback acquire the slot if it needs one.
+			size_t b = 0;
+			while (b < num_batches && (!batches[b].texture || !batches[b].numQuads))
+			{
+				m.runCallback(batches[b].callbackInfo);
+				++b;
+			}
+			if (b == num_batches)
+				return;
+
+			m.ensureSlot();
 			// The same frame as when this slot last filled its vertices: draw
 			// them again. Only from the start of the slot's buffer, so a
 			// second render() in a frame fills its own.
@@ -594,7 +685,7 @@ namespace gui
 			fs.reallocated = false;
 			size_t draw = 0;
 
-			for (size_t b = 0; b < num_batches; ++b)
+			for (; b < num_batches; ++b)
 			{
 				const BatchInfo& batch = batches[b];
 				if (batch.texture && batch.numQuads)
@@ -636,12 +727,7 @@ namespace gui
 					}
 				}
 
-				if (batch.callbackInfo.window && batch.callbackInfo.afterRenderCallback)
-				{
-					batch.callbackInfo.afterRenderCallback(batch.callbackInfo.window, batch.callbackInfo.dest, batch.callbackInfo.clip);
-					// The callback may have changed the encoder's state.
-					m.boundPipeline = nil;
-				}
+				m.runCallback(batch.callbackInfo);
 			}
 
 			if (reuse && draw == fs.drawOffsets.size())
