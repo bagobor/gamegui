@@ -103,6 +103,16 @@ namespace gui
 	{
 		using platform_common::QuadVertex;
 
+		// The host allocates versions, but a command completion can release
+		// the last reference on a Metal thread.
+		struct TextureUsage
+		{
+			std::atomic<uint64_t> bytes{ 0 };
+			std::atomic<uint64_t> versions{ 0 };
+			uint64_t peak = 0;
+			uint64_t allocations = 0;
+		};
+
 		class TextureMetal : public Texture
 		{
 		public:
@@ -110,15 +120,73 @@ namespace gui
 			// Only the GUI thread edits the dirty bounds and the frame number.
 			struct Version
 			{
+				Version(id<MTLTexture> texture, const std::shared_ptr<TextureUsage>& counters, uint64_t payload)
+					: image(texture)
+					, usage(counters)
+					, bytes(payload)
+				{
+					if (@available(macOS 10.13, iOS 11.0, *))
+						bytes = texture.allocatedSize;
+					const auto live = usage->bytes.fetch_add(bytes, std::memory_order_relaxed) + bytes;
+					usage->peak = std::max(usage->peak, live);
+					usage->versions.fetch_add(1, std::memory_order_relaxed);
+					++usage->allocations;
+				}
+
+				~Version()
+				{
+					usage->bytes.fetch_sub(bytes, std::memory_order_relaxed);
+					usage->versions.fetch_sub(1, std::memory_order_relaxed);
+				}
+
+				Version(const Version&) = delete;
+				Version& operator=(const Version&) = delete;
+
 				id<MTLTexture> image;
+				std::shared_ptr<TextureUsage> usage;
+				uint64_t bytes;
 				uint64_t lastFrame = 0;
 				platform_common::DirtyRegions dirty;
 			};
 			using Readers = std::vector<std::shared_ptr<Version>>;
 
-			TextureMetal(RenderDevice& owner, unsigned int maxSpares)
+			struct Spares
+			{
+				Readers copies;
+				uint64_t lastEdit = 0;
+			};
+
+			// Track pages with spare copies only. A weak entry must never
+			// extend the lifetime of a font, texture or its copies.
+			struct Cache
+			{
+				std::shared_ptr<TextureUsage> usage = std::make_shared<TextureUsage>();
+				std::vector<std::weak_ptr<Spares>> pages;
+				uint64_t command = 0;
+				uint64_t idleLimit = 0;
+
+				void trim(bool all)
+				{
+					const auto expired = [this, all](const auto& weak) {
+						if (!all && !idleLimit)
+							return weak.expired();
+						const auto page = weak.lock();
+						if (!page)
+							return true;
+						if (!all && command - page->lastEdit < idleLimit)
+							return false;
+						// Outstanding draws hold their own references until completion.
+						page->copies.clear();
+						return true;
+					};
+					pages.erase(std::remove_if(pages.begin(), pages.end(), expired), pages.end());
+				}
+			};
+
+			TextureMetal(RenderDevice& owner, unsigned int maxSpares, const std::shared_ptr<Cache>& cache)
 				: Texture(owner)
 				, m_maxSpares(maxSpares)
+				, m_cache(cache)
 			{}
 
 			id<MTLTexture> bind(Readers& readers, uint64_t frame)
@@ -182,8 +250,7 @@ namespace gui
 							 withBytes:data
 						   bytesPerRow:stride];
 
-				m_current = std::make_shared<Version>();
-				m_current->image = texture;
+				m_current = std::make_shared<Version>(texture, m_cache->usage, stride * height);
 				m_owner.recordTextureUpdate(false, stride * height);
 				m_size.width = (float)width;
 				m_size.height = (float)height;
@@ -223,7 +290,7 @@ namespace gui
 			void update(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format) override
 			{
 				if (init(m_current->image.device, data, size, width, height, format))
-					m_spares.clear();
+					m_spares.reset();
 			}
 
 			void updateRegion(const void* data, size_t size, unsigned int width, unsigned int height, PixelFormat format,
@@ -243,22 +310,36 @@ namespace gui
 				bool fresh = false;
 				if (m_current.use_count() != 1)
 				{
-					const auto idle = std::find_if(m_spares.begin(), m_spares.end(),
+					if (!m_maxSpares)
+					{
+						update(data, size, width, height, format);
+						return;
+					}
+					if (!m_spares)
+						m_spares = std::make_shared<Spares>();
+					auto& copies = m_spares->copies;
+					const auto idle = std::find_if(copies.begin(), copies.end(),
 						[](const auto& version) { return version.use_count() == 1; });
-					if (idle != m_spares.end())
+					if (idle != copies.end())
 						m_current.swap(*idle);
 					else
 					{
 						auto previous = m_current;
 						if (!init(previous->image.device, data, size, width, height, format))
 							return;
-						if (m_spares.size() < m_maxSpares)
-							m_spares.push_back(std::move(previous));
+						if (copies.empty())
+							m_cache->pages.push_back(m_spares);
+						if (copies.size() < m_maxSpares)
+							copies.push_back(std::move(previous));
 						fresh = true;
 					}
 				}
-				for (auto& spare : m_spares)
-					spare->dirty.include(patch);
+				if (m_spares)
+				{
+					m_spares->lastEdit = m_cache->command;
+					for (auto& spare : m_spares->copies)
+						spare->dirty.include(patch);
+				}
 				if (fresh)
 					return;
 
@@ -278,7 +359,8 @@ namespace gui
 		private:
 			unsigned int m_maxSpares;
 			std::shared_ptr<Version> m_current;
-			Readers m_spares;
+			std::shared_ptr<Cache> m_cache;
+			std::shared_ptr<Spares> m_spares;
 		};
 
 		struct RenderDeviceMetal::Impl
@@ -317,6 +399,7 @@ namespace gui
 			dispatch_semaphore_t framesFree;
 			unsigned int framesInFlight = 0;
 			unsigned int textureSpareLimit = 0;
+			std::shared_ptr<TextureMetal::Cache> cache = std::make_shared<TextureMetal::Cache>();
 
 			// Valid between beginFrame() and endFrame().
 			id<MTLRenderCommandEncoder> encoder;
@@ -365,6 +448,8 @@ namespace gui
 				auto& fs = slots[slot];
 				fs.command = command;
 				fs.serial = ++stats.acquisitions;
+				cache->command = fs.serial;
+				cache->trim(false);
 				fs.used = 0;
 				const auto readers = fs.readers;
 				readers->complete.store(false, std::memory_order_relaxed);
@@ -521,6 +606,9 @@ namespace gui
 			m.device = (__bridge id<MTLDevice>)mtl_device;
 			m.framesInFlight = frames_in_flight ? frames_in_flight : 1;
 			m.textureSpareLimit = m.framesInFlight;
+			// Keep a full rotation of commands plus the edit that can happen
+			// before the first draw acquires its slot.
+			m.cache->idleLimit = static_cast<uint64_t>(m.framesInFlight) + 1;
 			m.slots.resize(m.framesInFlight);
 			m.slot = m.framesInFlight - 1;
 			m.framesFree = dispatch_semaphore_create(m.framesInFlight);
@@ -596,6 +684,36 @@ namespace gui
 			m_impl->textureSpareLimit = limit;
 		}
 
+		void RenderDeviceMetal::setTextureSpareIdleLimit(unsigned int commands)
+		{
+			m_impl->cache->idleLimit = commands;
+		}
+
+		void RenderDeviceMetal::trimTextureSpares()
+		{
+			m_impl->cache->trim(true);
+		}
+
+		RenderDeviceMetal::TextureMemoryStats RenderDeviceMetal::textureMemoryStats() const
+		{
+			const auto& cache = *m_impl->cache;
+			TextureMemoryStats stats;
+			stats.liveBytes = cache.usage->bytes.load(std::memory_order_relaxed);
+			stats.liveVersions = cache.usage->versions.load(std::memory_order_relaxed);
+			stats.peakBytes = cache.usage->peak;
+			stats.allocations = cache.usage->allocations;
+			for (const auto& weak : cache.pages)
+			{
+				if (const auto page = weak.lock())
+				{
+					stats.spareVersions += page->copies.size();
+					for (const auto& copy : page->copies)
+						stats.spareBytes += copy->bytes;
+				}
+			}
+			return stats;
+		}
+
 		void RenderDeviceMetal::endFrame()
 		{
 			m_impl->pendingCommand = nil;
@@ -612,7 +730,7 @@ namespace gui
 		{
 			if (!m_impl->device)
 				return TexturePtr();
-			auto texture = std::make_shared<TextureMetal>(*this, m_impl->textureSpareLimit);
+			auto texture = std::make_shared<TextureMetal>(*this, m_impl->textureSpareLimit, m_impl->cache);
 			if (!texture->init(m_impl->device, data, size, width, height, format))
 				return TexturePtr();
 			return texture;
@@ -628,7 +746,7 @@ namespace gui
 			if (!platform_common::loadImageFile(*m_filesystem, filename, rgba, width, height))
 				return TexturePtr();
 
-			auto texture = std::make_shared<TextureMetal>(*this, m_impl->textureSpareLimit);
+			auto texture = std::make_shared<TextureMetal>(*this, m_impl->textureSpareLimit, m_impl->cache);
 			if (!texture->init(m_impl->device, rgba.data(), rgba.size(), width, height, Texture::PF_RGBA8888))
 				return TexturePtr();
 			texture->setSource(filename);

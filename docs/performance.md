@@ -222,7 +222,7 @@ from the repository root on macOS, run the following commands.
 ```sh
 cmake -S . -B build/rel -DCMAKE_BUILD_TYPE=Release
 cmake --build build/rel --parallel
-ctest --test-dir build/rel -C Release -R 'upload_test|software_renderer_test' --output-on-failure
+ctest --test-dir build/rel -C Release -R 'upload_test|metal_.*test|software_renderer_test' --output-on-failure
 for api in opengl metal software; do
   test_bin="build/rel/tests/${api}_upload_test"
   "$test_bin" --bench-full
@@ -309,6 +309,67 @@ drain time. The mean includes that drain. Per-pass percentiles exclude it. Metal
 can occur inside a draw, so use `frameStats().waitNanoseconds` to distinguish them from
 CPU preparation. Waiting remains necessary if the host saturates all slots and chooses
 the blocking path.
+
+### Metal texture memory
+
+When a batch edits a page between draws, Metal needs the old pixels until those draws
+finish. Previously each page kept its spare textures even after the last edit. A stream
+that used one font at a time could leave every font holding a full set of spares.
+
+The renderer now drops a page's spares after `frames_in_flight + 1` new command buffer
+reservations without a region edit. Reading the page doesn't reset that count. Passes
+sharing a reservation don't advance it. A pending draw keeps its own reference until
+completion, so eviction never waits on the GPU.
+
+- Call `trimTextureSpares()` when a batch ends and the host stops submitting work.
+- Use `setTextureSpareIdleLimit(n)` to tune the interval for existing and new pages.
+  Zero restores the previous retention policy. A longer interval can save a full upload
+  when a page starts changing again while a draw still needs its previous image.
+- Use `setTextureSpareLimit(0)` before creating textures to disable caching altogether.
+  Neither setting limits the images needed by outstanding commands.
+
+On the encoding thread, `textureMemoryStats()` reports live texture versions and bytes,
+including images held by pending draws. Spare bytes are part of that total. Peak bytes
+and allocation count cover the device's lifetime, including warm-up. For a stable snapshot,
+wait for the last command on each queue to finish. The renderer sums Metal's
+[`allocatedSize`](https://developer.apple.com/documentation/metal/mtlresource/allocatedsize)
+for its textures and falls back to pixel payload size on older systems. These counts
+exclude host render targets, buffers, CPU images and driver overhead.
+
+```sh
+metal=build/rel/tests/metal_upload_test
+for batch in 1 2 4 8; do
+  for policy in --keep-spares ''; do
+    "$metal" $policy --batch "$batch" --bench-memory
+    "$metal" $policy --batch "$batch" --bench-stream bin/data
+    "$metal" $policy --batch "$batch" --bench
+  done
+done
+```
+
+`--bench-memory` holds 16 pairs of 256×256 A8 and RGBA8 pages. It edits one pair per
+command and waits for completion before starting the next pair. On an Apple M5 with
+four passes per command, the old policy kept 96 spares (16.50 MiB). The default kept
+18 (3.09 MiB). Both allocated 128 images in total. Explicit trimming left just the
+32 current images (5.50 MiB). The CTest case checks counts and bytes without timing
+thresholds. The slot tests check pixel values across expiry and trimming.
+
+The table shows medians of nine paired Release runs of the 512-pass glyph stream on
+the same M5. Each cell compares `--keep-spares` with the default, in that order.
+The test alternated which policy ran first. Live bytes were sampled after the final
+wait with all 17 fonts alive. Uploaded MB count source bytes during the timed passes.
+
+| Passes per command | Live MiB | Peak MiB | Uploaded MB | µs/pass including drain |
+|---:|---:|---:|---:|---:|
+| 1 | 17.53 → 6.38 | 17.53 → 6.72 | 19.28 → 19.29 | 167 → 186 |
+| 2 | 27.66 → 6.91 | 27.66 → 7.86 | 30.51 → 30.47 | 122 → 119 |
+| 4 | 45.95 → 7.97 | 45.95 → 10.33 | 50.48 → 50.45 | 93 → 82 |
+| 8 | 81.81 → 10.09 | 81.81 → 14.23 | 85.18 → 85.22 | 67 → 80 |
+
+Timings varied under load. At eight passes the default took longer in eight of nine
+pairs. The synthetic benchmark kept editing the same two pages, so both policies
+retained the same median storage at each batch size. For that workload, smaller
+batches or a lower spare limit can reduce memory further.
 
 ### Submission measurements
 

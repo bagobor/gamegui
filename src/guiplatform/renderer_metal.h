@@ -14,6 +14,7 @@
 #include <guilib/guilib.h>
 #include <guilib/src/renderer.h>
 
+#include <cstdint>
 #include <memory>
 
 namespace gui
@@ -59,6 +60,24 @@ namespace gui
 			/// Hosts editing an atlas in several passes per command buffer may
 			/// trade more retained memory for fewer full replacements.
 			void setTextureSpareLimit(unsigned int limit);
+			/// Drop cached copies after this many new command buffers without
+			/// a region edit. Defaults to frames_in_flight + 1. Zero disables aging.
+			void setTextureSpareIdleLimit(unsigned int commands);
+			/// Release all spare references without waiting for GPU readers.
+			void trimTextureSpares();
+
+			struct TextureMemoryStats
+			{
+				uint64_t liveBytes = 0;
+				uint64_t liveVersions = 0;
+				uint64_t peakBytes = 0;
+				uint64_t allocations = 0;
+				uint64_t spareBytes = 0;
+				uint64_t spareVersions = 0;
+			};
+			/// Renderer-owned Metal texture versions, including in-flight draws.
+			/// Spares are a subset of live versions. Query on the encoding thread.
+			TextureMemoryStats textureMemoryStats() const;
 			/// Stops recording; the encoder is the application's again.
 			void endFrame();
 

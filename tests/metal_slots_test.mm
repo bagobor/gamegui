@@ -94,6 +94,8 @@ namespace
 		device.setViewport({ 0, 0, Width, Height });
 		Atlas page(device, gui::Texture::PF_A8, Side);
 		const auto original = page.pixels;
+		const auto initial = device.textureMemoryStats();
+		require(initial.liveVersions == 1 && initial.liveBytes >= original.size(), "Expected one allocated atlas");
 		Command first([gpu newCommandQueue]);
 		Command next([gpu newCommandQueue]);
 		require(first.draw(device, page, false), "First command did not acquire its slot");
@@ -109,12 +111,93 @@ namespace
 		require(!device.currentEncoder(), "Refused acquisition installed an encoder");
 		page.patch(1, 2, 3, 4, 20);
 		require(first.draw(device, page, true, true), "Another pass on the same command must share its slot");
+		const auto edited = device.textureMemoryStats();
+		require(edited.spareVersions == 1 && edited.spareBytes == initial.liveBytes, "Missing spare for the original image");
+		require(edited.liveVersions == 2 && edited.liveBytes == 2 * initial.liveBytes && edited.peakBytes == edited.liveBytes,
+			"Count each live texture version once, even when both a command and the cache hold it");
+		device.trimTextureSpares();
+		device.trimTextureSpares();
+		const auto trimmed = device.textureMemoryStats();
+		require(!trimmed.spareVersions && !trimmed.spareBytes && trimmed.liveBytes == edited.liveBytes,
+			"Trimming drops cache references while the uncommitted command keeps its images");
 		first.verify(original, page.pixels);
+		require(device.textureMemoryStats().liveBytes == initial.liveBytes, "Completion must release the trimmed version");
 		require(next.draw(device, page, true), "Completed command did not return its slot");
 		next.verify(Bytes(Side * Side, 0), page.pixels);
+		require(device.textureMemoryStats().allocations == edited.allocations, "Drawing the current page after trim allocated an image");
 		const auto stats = device.frameStats();
 		require(stats.acquisitions == 2 && stats.sharedPasses == 1 && stats.busy == 1 && !stats.waits,
 			"Slot sharing and nonblocking refusal must not introduce a wait");
+	}
+
+	void checkSpareAging(id<MTLDevice> gpu)
+	{
+		RenderDeviceMetal device(nullptr, (__bridge void*)gpu, Format, 1);
+		require(device.isValid(), "Could not initialize Metal");
+		device.setViewport({ 0, 0, Width, Height });
+		id<MTLCommandQueue> queue = [gpu newCommandQueue];
+		const Bytes blank(Side * Side, 0);
+		Atlas page(device, gui::Texture::PF_A8, Side);
+		Command edited(queue);
+		require(edited.draw(device, page, false), "Could not draw the original page");
+		page.patch(1, 1, 2, 2, 15);
+		for (int i = 0; i < 3; ++i)
+			require(edited.draw(device, page, true), "Could not draw the edited page");
+		edited.verify(blank, page.pixels);
+		require(device.textureMemoryStats().spareVersions == 1, "Passes sharing one command aged the spare");
+
+		// A one-slot renderer keeps the spare through one more command.
+		// Reading an unchanged page must not keep its spare hot.
+		for (unsigned i = 0; i < 2; ++i)
+		{
+			Command draw(queue);
+			require(draw.draw(device, page, true), "Could not draw the unchanged page");
+			draw.verify(blank, page.pixels);
+			const auto stats = device.textureMemoryStats();
+			require(stats.spareVersions == 1 - i && stats.liveVersions == 2 - i && stats.allocations == 2,
+				"Spare lifetime must follow distinct commands since the last edit");
+		}
+		// Edit the same page again. Its new spare must rejoin the cache
+		// and serve subsequent edits without another allocation.
+		device.setTextureSpareIdleLimit(0);
+		for (unsigned i = 0; i < 3; ++i)
+		{
+			const auto before = page.pixels;
+			Command draw(queue);
+			require(draw.draw(device, page, false), "Could not draw the page after expiry");
+			page.patch(i, 0, 1, 1, 42);
+			require(draw.draw(device, page, true, true), "Could not draw the next edit");
+			draw.verify(before, page.pixels);
+			const auto stats = device.textureMemoryStats();
+			require(stats.spareVersions == 1 && stats.allocations == 3, "Failed to reuse the new spare");
+		}
+		page.texture.reset();
+		require(!device.textureMemoryStats().liveBytes, "The last page left an allocation behind");
+	}
+
+	void checkSpareLimits(id<MTLDevice> gpu)
+	{
+		RenderDeviceMetal device(nullptr, (__bridge void*)gpu, Format, 1);
+		require(device.isValid(), "Could not initialize Metal");
+		device.setViewport({ 0, 0, Width, Height });
+		id<MTLCommandQueue> queue = [gpu newCommandQueue];
+		for (unsigned limit : { 0u, 1u })
+		{
+			device.setTextureSpareLimit(limit);
+			Atlas page(device, gui::Texture::PF_A8, Side);
+			const auto original = page.pixels;
+			Command draw(queue);
+			require(draw.draw(device, page, false), "Could not draw the page before replacement");
+			page.patch(1, 1, 2, 2, 25);
+			require(device.textureMemoryStats().spareVersions == limit, "The configured spare limit was ignored");
+			page.patch(2, 2, 1, 1, 71, true);
+			require(!device.textureMemoryStats().spareBytes, "Full replacement retained obsolete spares");
+			require(draw.draw(device, page, true, true), "Could not draw the full replacement");
+			page.texture.reset();
+			require(device.textureMemoryStats().liveVersions == 2, "Uncommitted draws lost their images on destruction");
+			draw.verify(original, page.pixels);
+			require(!device.textureMemoryStats().liveVersions, "The last command left a destroyed page alive");
+		}
 	}
 
 	void checkOutOfOrder(id<MTLDevice> gpu)
@@ -134,11 +217,15 @@ namespace
 
 		// Only the second slot is free. A round-robin choice overwrites
 		// the first command's left quad with the new right quad.
+		device.setTextureSpareIdleLimit(1);
 		page.patch(2, 1, 3, 4, 90);
 		Command reuse(queue);
 		require(reuse.draw(device, page, true), "Failed to reuse the completed slot");
 		reuse.verify(blank, page.pixels);
+		const auto stats = device.textureMemoryStats();
+		require(!stats.spareVersions && stats.liveVersions == 2, "Expiry must preserve the first command's image");
 		held.verify(original, blank);
+		require(device.textureMemoryStats().liveVersions == 1, "Completion failed to release the expired spare");
 	}
 }
 
@@ -152,6 +239,8 @@ int main()
 		try
 		{
 			checkPasses(gpu);
+			checkSpareAging(gpu);
+			checkSpareLimits(gpu);
 			checkOutOfOrder(gpu);
 		}
 		catch (const std::exception& e)
