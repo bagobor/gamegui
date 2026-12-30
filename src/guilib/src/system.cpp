@@ -2061,6 +2061,9 @@ bool System::startDrag(WindowBase* wnd, point offset)
 {
 	if(!wnd) return false;
 
+	// a script or the host may call this outside an event: a window its
+	// handlers remove lives until it returns, as in one
+	const Dispatch dispatch(*this);
 	m_dragContainer->rise();
 	DragContainer* dc = getDragContainer();
 	if(wnd->isDraggable() && dc->startDrag(wnd, offset))
@@ -2080,6 +2083,7 @@ bool System::stopDrag(void)
 	if (m_dragfreeze)
 		return false;
 
+	const Dispatch dispatch(*this);
 	if(m_dragfired)
 	{
 		DragContainer* dc = getDragContainer();

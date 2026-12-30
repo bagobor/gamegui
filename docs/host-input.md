@@ -27,14 +27,15 @@ events.
 ## Removing windows in a handler
 
 A handler may take any window out of the tree, its own included: a button closes the dialog it
-sits in, a row deletes itself. While `handle_event`, one of the `handle…` calls or `System::tick`
-runs, the system keeps a removed window alive until that call returns, because the handler and the
-code that called it may still be running in the window. In that time the system treats the window
-as gone:
+sits in, a row deletes itself. While `handle_event`, one of the `handle…` calls, `System::tick`,
+`startDrag` or `stopDrag` runs, the system keeps a removed window alive until that call returns,
+because the handler and the code that called it may still be running in the window. In that time
+the system treats the window as gone:
 
 - it is offered no more of the event, and neither is a window around it that was removed;
 - the focus, the capture, the hover and exclusive input read as empty if they were in it;
-- a window removed during a tick is not ticked.
+- a window removed during a tick is not ticked;
+- a drag of it ends without `On_DragStopped`, and it takes no drop.
 
 When the call returns, the window is destroyed, unless the host or a script still holds a pointer to
 it. A handler that takes a window out and puts it back, in the same place or another, keeps it and

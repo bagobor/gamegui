@@ -1,5 +1,6 @@
 #pragma once
 #include "window.h"
+#include "windowhandle.h"
 
 namespace gui
 {
@@ -26,9 +27,15 @@ namespace gui
 		bool forgetWindow(WindowBase* wnd);
 
 	protected:
-		WindowBase* m_dragSubject;
+		/// The window dragged, or null when it is gone or leaving the tree.
+		WindowBase* subject() const { return present(m_dragSubject); }
+		/// The window under the cursor, or null in the same cases.
+		WindowBase* dropTarget() const { return present(m_dropTarget); }
+		WindowBase* present(const WindowHandle& wnd) const;
 
-		WindowBase* m_dropTarget;
+		WindowHandle m_dragSubject;
+
+		WindowHandle m_dropTarget;
 		point		m_childOffset;
 	};
 }

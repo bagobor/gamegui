@@ -151,7 +151,10 @@ namespace
 			Tick,
 			Navigate,
 			Accept,
-			TouchScroll
+			TouchScroll,
+			/// The window is moved or sized: a script does it with
+			/// `this.area = this.area`, which is how a drag handler strikes.
+			Moved
 		};
 
 		Doomed(gui::System& sys, const std::string& name)
@@ -169,6 +172,8 @@ namespace
 		/// how many of these windows the reset left.
 		bool resets = false;
 		bool touchScrolls = false;
+		/// Asks the system to end the drag when the button comes up on it.
+		bool stopsDrag = false;
 		/// Counts in `heard` the events that reach this window.
 		bool listens = false;
 		static int alive;
@@ -224,12 +229,30 @@ namespace
 		bool onMouseButton(K::MouseButtons b, K::ButtonState s) override
 		{
 			hear();
+			gui::System& sys = m_system;
+			const bool stops = stopsDrag && s == K::Up;
 			if ((when == Press && s == K::Down) || (when == Release && s == K::Up))
+			{
+				strike();
+				if (stops)
+					sys.stopDrag();
+				return false;
+			}
+			if (stops)
+			{
+				sys.stopDrag();
+				return true;
+			}
+			return WindowBase::onMouseButton(b, s);
+		}
+		bool onMoved() override
+		{
+			if (when == Moved)
 			{
 				strike();
 				return false;
 			}
-			return WindowBase::onMouseButton(b, s);
+			return WindowBase::onMoved();
 		}
 		bool onMouseDouble(K::MouseButtons b) override
 		{
@@ -842,6 +865,148 @@ namespace
 		settled(fx, "drag");
 	}
 
+	/// A drag under way: `subject` is dragged and the cursor is over
+	/// `target`, which takes drops. A handler that runs marks its window
+	/// with one of the tags below.
+	struct Drag
+	{
+		std::shared_ptr<Doomed> subject;
+		std::shared_ptr<Doomed> target;
+	};
+	const size_t Stopped = 1;
+	const size_t Dropped = 2;
+	const char* const StrikeInScript = "this.area = this.area";
+
+	Drag draggable(Fixture& fx)
+	{
+		gui::WindowBase* s = stage(fx);
+		Drag drag;
+		drag.subject = doomed(fx, *s, "Subject", Doomed::Never, 10.f, 10.f, 60.f, 40.f);
+		drag.target = doomed(fx, *s, "Target", Doomed::Never, 100.f, 10.f, 60.f, 40.f);
+		drag.subject->setDraggable(true);
+		drag.subject->addScriptEventHandler("On_DragStarted", "eventArgs.handled = true");
+		drag.subject->addScriptEventHandler("On_DragStopped", "this.tag = 1 eventArgs.handled = true");
+		drag.target->setAcceptDrop(true);
+		drag.target->addScriptEventHandler("On_DragDropped", "this.tag = 2");
+		return drag;
+	}
+	Drag dragging(Fixture& fx)
+	{
+		Drag drag = draggable(fx);
+		fx.mouseMove(20.f, 20.f);
+		fx.mouseButton(true);
+		fx.mouseMove(40.f, 30.f); // past the threshold: the drag starts
+		fx.mouseMove(120.f, 30.f); // over the target
+		CHECK(fx.system.getDragContainer()->getVisible(), "drag: the subject is being dragged");
+		return drag;
+	}
+
+	void drag_start_removes_the_window()
+	{
+		Fixture fx;
+		// The handler that is asked whether the drag may start removes its
+		// window and says yes. The host starts the drag itself, outside any
+		// event: the window still lives until the call returns.
+		Drag drag = draggable(fx);
+		drag.subject->addScriptEventHandler("On_DragStarted", std::string(StrikeInScript) + " eventArgs.handled = true");
+		drag.subject->when = Doomed::Moved;
+		gui::WindowBase* subject = drag.subject.get();
+		drag.subject.reset();
+		CHECK(!fx.system.startDrag(subject, gui::point(5.f, 5.f)), "drag start: no drag of a window that left");
+		CHECK(Doomed::strikes == 1 && Doomed::alive == 1, "drag start: the window is destroyed");
+		CHECK(!fx.system.getDragContainer()->getVisible(), "drag start: nothing is dragged");
+		CHECK(fx.system.stopDrag() && !drag.target->getUserData(), "drag start: and nothing is dropped");
+		fx.carryOn();
+	}
+
+	void drag_start_removes_the_window_and_is_kept()
+	{
+		Fixture fx;
+		// the same from a mouse move, with a window the host holds
+		Drag drag = draggable(fx);
+		drag.subject->addScriptEventHandler("On_DragStarted", std::string(StrikeInScript) + " eventArgs.handled = true");
+		drag.subject->when = Doomed::Moved;
+		fx.mouseMove(20.f, 20.f);
+		fx.mouseButton(true);
+		fx.mouseMove(40.f, 30.f);
+		CHECK(Doomed::strikes == 1 && !drag.subject->getParentConst(), "drag start, kept: the window is out of the tree");
+		CHECK(!fx.system.getDragContainer()->getVisible(), "drag start, kept: nothing is dragged");
+		drag.subject->when = Doomed::Never;
+		fx.mouseMove(120.f, 30.f);
+		fx.mouseButton(false);
+		CHECK(fx.system.stopDrag() && !drag.target->getUserData() && !drag.subject->getUserData(), "drag start, kept: nothing is dropped or stopped");
+		fx.carryOn();
+	}
+
+	void drop_removes_the_dragged_window()
+	{
+		Fixture fx;
+		// the drop consumes what was dragged: the target's handler removes
+		// the dragged window. The host ends the drag outside any event.
+		Drag drag = dragging(fx);
+		drag.target->addScriptEventHandler("On_DragDropped", std::string("this.tag = 2 ") + StrikeInScript);
+		drag.target->when = Doomed::Moved;
+		drag.target->victim = drag.subject.get();
+		drag.subject.reset();
+		CHECK(fx.system.stopDrag(), "drop: the drag ends with the window dragged");
+		CHECK(Doomed::strikes == 1 && Doomed::alive == 1, "drop: the dragged window is destroyed");
+		CHECK(drag.target->getUserData() == Dropped, "drop: the target took it");
+		CHECK(!fx.system.getDragContainer()->getVisible(), "drop: nothing is dragged after");
+		drag.target->when = Doomed::Never;
+		fx.carryOn();
+	}
+
+	void drop_removes_the_dragged_window_and_is_kept()
+	{
+		Fixture fx;
+		// The same inside an event, with a dragged window the host holds: it
+		// left the tree in the drop, so it is not told the drag stopped.
+		Drag drag = dragging(fx);
+		drag.target->addScriptEventHandler("On_DragDropped", std::string("this.tag = 2 ") + StrikeInScript);
+		drag.target->when = Doomed::Moved;
+		drag.target->victim = drag.subject.get();
+		drag.target->stopsDrag = true;
+		fx.mouseButton(false);
+		CHECK(Doomed::strikes == 1 && !drag.subject->getParentConst(), "drop, kept: the dragged window is out of the tree");
+		CHECK(drag.target->getUserData() == Dropped, "drop, kept: the target took it");
+		CHECK(!drag.subject->getUserData(), "drop, kept: a window that left is not told the drag stopped");
+		CHECK(!fx.system.getDragContainer()->getVisible(), "drop, kept: the drag ended");
+		drag.target->when = Doomed::Never;
+		fx.carryOn();
+	}
+
+	void drop_removes_the_drop_target()
+	{
+		Fixture fx;
+		// the target's handler removes the target itself, outside any event
+		Drag drag = dragging(fx);
+		drag.target->addScriptEventHandler("On_DragDropped", std::string("this.tag = 2 ") + StrikeInScript);
+		drag.target->when = Doomed::Moved;
+		drag.target.reset();
+		CHECK(fx.system.stopDrag(), "drop, target: the drag ends");
+		CHECK(Doomed::strikes == 1 && Doomed::alive == 1, "drop, target: the target is destroyed");
+		CHECK(drag.subject->getUserData() == Stopped, "drop, target: the dragged window is told the drag stopped");
+		CHECK(!fx.system.getDragContainer()->getVisible(), "drop, target: nothing is dragged after");
+		fx.carryOn();
+	}
+
+	void drop_on_a_window_that_left()
+	{
+		Fixture fx;
+		// the window under the cursor removes itself as the button comes up
+		// and then ends the drag: it takes no drop
+		Drag drag = dragging(fx);
+		drag.target->when = Doomed::Release;
+		drag.target->stopsDrag = true;
+		fx.mouseButton(false);
+		CHECK(Doomed::strikes == 1 && !drag.target->getParentConst(), "drop, left: the target is out of the tree");
+		CHECK(!drag.target->getUserData(), "drop, left: a window that left takes no drop");
+		CHECK(drag.subject->getUserData() == Stopped, "drop, left: the dragged window is told the drag stopped");
+		CHECK(!fx.system.getDragContainer()->getVisible(), "drop, left: the drag ended");
+		drag.target->when = Doomed::Never;
+		fx.carryOn();
+	}
+
 	void reset_takes_the_removed_windows()
 	{
 		Fixture fx;
@@ -972,6 +1137,12 @@ namespace
 		{ "touch_scroll_removes_the_scroller", touch_scroll_removes_the_scroller },
 		{ "exclusive_window_removes_itself", exclusive_window_removes_itself },
 		{ "dragged_window_removes_itself", dragged_window_removes_itself },
+		{ "drag_start_removes_the_window", drag_start_removes_the_window },
+		{ "drag_start_removes_the_window_and_is_kept", drag_start_removes_the_window_and_is_kept },
+		{ "drop_removes_the_dragged_window", drop_removes_the_dragged_window },
+		{ "drop_removes_the_dragged_window_and_is_kept", drop_removes_the_dragged_window_and_is_kept },
+		{ "drop_removes_the_drop_target", drop_removes_the_drop_target },
+		{ "drop_on_a_window_that_left", drop_on_a_window_that_left },
 		{ "reset_takes_the_removed_windows", reset_takes_the_removed_windows },
 		{ "handle_follows_the_window", handle_follows_the_window },
 		{ "click_closes_the_dialog", click_closes_the_dialog },
