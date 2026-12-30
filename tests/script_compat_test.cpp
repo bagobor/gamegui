@@ -2,7 +2,8 @@
 // from: a window's area is a value a script can change and assign back; tag
 // takes negative numbers; a slider keeps a uservalue; a host can add names to
 // the bound classes, let scripts replace chosen built-in names, and have a
-// layout's script file run before the layout's windows, once.
+// layout's script file run before the layout's windows, once. A scheme can
+// have text drawn as that library drew it.
 // Argument: the bin/data directory.
 
 #include "guilib.h"
@@ -46,6 +47,16 @@ namespace
 				{ "probe/part.lua", "trace('part', this or 0)" },
 				// another layout that uses the template
 				{ "probe/more.xml", "<root><Children><WindowBase name=\"C\" file=\"probe\\part.xml\" /></Children></root>\n" },
+				// a window of each kind that draws text of its own
+				{ "probe/text.xml",
+					"<root><Children>\n"
+					"<Label name=\"Label\" file=\"base\\label.xml\"><Properties><Area>10 10 200 40</Area><Text>Word</Text></Properties></Label>\n"
+					"<Button name=\"Button\" file=\"base\\button.xml\"><Properties><Area>10 10 200 40</Area><Text>Word</Text></Properties></Button>\n"
+					"<Editbox name=\"Edit\" file=\"base\\editbox.xml\"><Properties><Area>10 10 200 40</Area><Text>Word</Text></Properties></Editbox>\n"
+					"<Editbox name=\"Lines\" file=\"base\\editbox.xml\"><Properties><Area>10 10 200 80</Area><MultiLine>true</MultiLine><Text>Word</Text></Properties></Editbox>\n"
+					"<KeyBinder name=\"Key\" file=\"base\\keybinder.xml\"><Properties><Area>10 10 200 40</Area><Text>Word</Text></Properties></KeyBinder>\n"
+					"<CategorizedList name=\"Groups\" file=\"base\\categorizedlist.xml\"><Properties><Area>10 10 200 80</Area></Properties></CategorizedList>\n"
+					"</Children></root>\n" },
 				// a script that loads the layout it belongs to
 				{ "probe/self.xml", "<root />\n" },
 				{ "probe/self.lua", "selfRuns = (selfRuns or 0) + 1\nif selfRuns < 3 then gui:loadXml('probe/self.xml') end" },
@@ -53,6 +64,20 @@ namespace
 			asked.push_back(filename);
 			std::string name = filename;
 			std::replace(name.begin(), name.end(), '\\', '/');
+			// the default scheme with a rule for text added
+			const std::string prefix = "scheme/text-";
+			if (name.compare(0, prefix.size(), prefix) == 0)
+			{
+				static const std::map<std::string, std::string> rules = {
+					{ "scheme/text-back.scheme", "<Text color=\"backcolor\" offset=\"-2\" />" },
+					{ "scheme/text-fore.scheme", "<Text color=\"forecolor\" />" },
+					{ "scheme/text-shadow.scheme", "<Text shadow=\"1\" />" },
+					{ "scheme/text-bad.scheme", "<Text color=\"sideways\" offset=\"up\" shadow=\"dark\" />" },
+				};
+				std::string scheme = DiskFilesystem::load_text("scheme/default.scheme");
+				const size_t end = scheme.rfind("</Scheme>");
+				return end == std::string::npos ? scheme : scheme.insert(end, rules.at(name));
+			}
 			const auto file = files.find(name);
 			return file != files.end() ? file->second : DiskFilesystem::load_text(filename);
 		}
@@ -68,10 +93,10 @@ namespace
 		gui::Renderer renderer;
 		gui::System system;
 
-		Fixture()
+		explicit Fixture(const char* scheme = "default")
 			: fs(std::make_shared<ProbeFilesystem>(g_root))
 			, renderer(device, fs)
-			, system(renderer, "default", nullptr, log)
+			, system(renderer, scheme, nullptr, log)
 		{
 		}
 
@@ -270,6 +295,120 @@ namespace
 		CHECK(f.runs("expect('part:-')"), "switched on it runs once, on its own");
 		CHECK(w->getName() == "Leaf", "the window is the one it was");
 	}
+
+	// The quads of a frame in one colour: how many, which are the first and
+	// the last, and where the highest is.
+	struct Drawn
+	{
+		int count = 0;
+		int first = 0, last = 0;
+		float top = 1e9f;
+	};
+
+	Drawn drawnIn(const NullDevice& device, gui::Color color)
+	{
+		Drawn found;
+		int index = -1;
+		for (const gui::QuadInfo& q : device.drawn)
+		{
+			++index;
+			if (q.topLeftCol != color.getARGB())
+				continue;
+			if (!found.count++)
+				found.first = index;
+			found.last = index;
+			found.top = (std::min)(found.top, (std::min)(q.positions[0].y, q.positions[2].y));
+		}
+		return found;
+	}
+
+	const gui::Color s_back(1.f, 0.f, 0.f), s_fore(0.f, 0.f, 1.f);
+
+	void drawOnly(Fixture& f, const std::string& name)
+	{
+		for (const char* other : { "Label", "Button", "Edit", "Lines", "Key", "Groups" })
+		{
+			gui::WindowBase* w = f.system.getRootPtr()->child(other).get();
+			w->setVisible(name == other);
+			w->setBackColor(s_back);
+			w->setForeColor(s_fore);
+		}
+		f.system.tick(1.f);
+		f.system.draw();
+		f.system.render();
+	}
+
+	// The library this one grew from drew a window's text in its backcolor and
+	// centred a label 2 units higher. A scheme can ask for both.
+	void test_scheme_text_rule()
+	{
+		Fixture plain, fore("text-fore"), back("text-back");
+		for (Fixture* f : { &plain, &fore, &back })
+		{
+			if (!CHECK(f->system.loadXml("probe/text.xml"), "the layout loads"))
+				return;
+			auto* groups = dynamic_cast<gui::CategorizedList*>(f->system.getRootPtr()->child("Groups").get());
+			if (!CHECK(groups != nullptr, "the list is there"))
+				return;
+			groups->addCategory("Group");
+		}
+
+		for (const char* name : { "Label", "Button", "Edit", "Lines", "Key", "Groups" })
+		{
+			const std::string who = name;
+			drawOnly(plain, who);
+			CHECK(drawnIn(plain.device, s_fore).count > 0, (who + ": text is drawn in the forecolor").c_str());
+			drawOnly(fore, who);
+			CHECK(drawnIn(fore.device, s_fore).count == drawnIn(plain.device, s_fore).count,
+				(who + ": asking for the forecolor changes nothing").c_str());
+			drawOnly(back, who);
+			CHECK(drawnIn(back.device, s_fore).count == 0 && drawnIn(back.device, s_back).count > 0,
+				(who + ": the scheme has text drawn in the backcolor").c_str());
+		}
+
+		drawOnly(plain, "Label");
+		drawOnly(back, "Label");
+		const float moved = drawnIn(back.device, s_back).top - drawnIn(plain.device, s_fore).top;
+		CHECK(moved == -2.f, "the scheme moves a centred label");
+	}
+
+	// It drew a black copy of every line under the text too.
+	void test_scheme_text_shadow()
+	{
+		const gui::Color black(0.f, 0.f, 0.f);
+		Fixture plain, shadow("text-shadow");
+		for (Fixture* f : { &plain, &shadow })
+			if (!CHECK(f->system.loadXml("probe/text.xml"), "the layout loads"))
+				return;
+
+		for (const char* name : { "Label", "Button", "Edit", "Lines", "Key" })
+		{
+			const std::string who = name;
+			drawOnly(plain, who);
+			drawOnly(shadow, who);
+			const Drawn text = drawnIn(shadow.device, s_fore), under = drawnIn(shadow.device, black);
+			CHECK(drawnIn(plain.device, black).count == 0, (who + ": no shadow unless the scheme asks").c_str());
+			CHECK(text.count > 0 && under.count == text.count, (who + ": each glyph has a shadow").c_str());
+			CHECK(under.top - text.top == 1.f, (who + ": the shadow is as far down as the scheme says").c_str());
+			CHECK(under.last < text.first, (who + ": the shadow is under the whole line").c_str());
+		}
+
+		// a font loaded later than the scheme has it as well
+		auto* label = dynamic_cast<gui::Label*>(shadow.system.getRootPtr()->child("Label").get());
+		label->setFont("bigdefault");
+		drawOnly(shadow, "Label");
+		CHECK(drawnIn(shadow.device, black).count > 0, "a font loaded later has the shadow");
+	}
+
+	void test_scheme_text_rule_unread()
+	{
+		Fixture f("text-bad");
+		CHECK(f.log.warnings.size() == 3, "a colour, an offset and a shadow the scheme cannot read are logged");
+		if (!CHECK(f.system.loadXml("probe/text.xml"), "the layout loads"))
+			return;
+		drawOnly(f, "Label");
+		CHECK(drawnIn(f.device, s_fore).count > 0, "and text keeps its forecolor");
+	}
 }
 
 int main(int argc, char** argv)
@@ -292,6 +431,9 @@ int main(int argc, char** argv)
 	test_scripts_after_windows();
 	test_scripts_before_windows();
 	test_leaf_script_before_windows();
+	test_scheme_text_rule();
+	test_scheme_text_shadow();
+	test_scheme_text_rule_unread();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures ? 1 : 0;

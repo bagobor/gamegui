@@ -83,6 +83,14 @@ namespace gui
 		/// (<Disabled opacity="..."> in the .scheme file; 0.38 without it).
 		float getDisabledOpacity() const { return m_disabledOpacity; }
 
+		/// How the scheme has windows draw their text (<Text color="..."
+		/// offset="..." shadow="..."> in the .scheme file): in the backcolor
+		/// instead of the forecolor, centred labels moved down by so many
+		/// units, and a black shadow so far down and to the right.
+		bool getTextInBackColor() const { return m_textInBackColor; }
+		float getTextOffset() const { return m_textOffset; }
+		float getTextShadow() const { return m_textShadow; }
+
 		/// The scheme's mark of the keyboard focus: an image drawn round the
 		/// focused window. With a spacing it is repeated along the rectangle
 		/// that far apart (a dotted line); without, stretched over it once.
@@ -137,6 +145,9 @@ namespace gui
 		std::map<std::string, Color> m_schemeColors;
 		float m_transitionDuration = 0.f;
 		float m_disabledOpacity = 0.38f;
+		bool m_textInBackColor = false;
+		float m_textOffset = 0.f;
+		float m_textShadow = 0.f;
 		std::map<const Font*, std::string> m_fontSources;	// the .font file each font came from
 		FocusMark m_focusMark;
 		Easing m_transitionEasing = Easing::standard();

@@ -1577,7 +1577,7 @@ namespace gui
 			float offset = (rc.getHeight() - height) / 2;
 			rc.offset(point(0.f, offset));
 
-			m_font->drawText(outtext, rc, 1.0f, clip, m_format, m_foreColor, 1.f, 1.f, textEffects());
+			m_font->drawText(outtext, rc, 1.0f, clip, m_format, getTextColor(), 1.f, 1.f, textEffects());
 
 			// text being composed is underlined
 			if (!m_composition.empty() && !m_password && m_caretImg)
@@ -1592,7 +1592,7 @@ namespace gui
 			// an empty box says what belongs in it
 			if (outtext.empty() && !m_placeholder.empty())
 			{
-				Color muted = m_foreColor;
+				Color muted = getTextColor();
 				muted.setAlpha(muted.getAlpha() * 0.5f);
 				const std::wstring hint = UTF8ToUTF16(m_placeholder);
 				Rect place(rc);
@@ -1674,7 +1674,7 @@ namespace gui
 			{
 				const std::wstring part = text.substr(line.begin, line.end - line.begin);
 				const Rect rc(left, y, left + width, y + h);
-				m_font->drawText(part, rc, 1.0f, clip, LeftAligned, m_foreColor, 1.f, 1.f, textEffects());
+				m_font->drawText(part, rc, 1.0f, clip, LeftAligned, getTextColor(), 1.f, 1.f, textEffects());
 			}
 
 			// text being composed is underlined
@@ -1690,7 +1690,7 @@ namespace gui
 		// an empty box says what belongs in it
 		if (text.empty() && !m_placeholder.empty())
 		{
-			Color muted = m_foreColor;
+			Color muted = getTextColor();
 			muted.setAlpha(muted.getAlpha() * 0.5f);
 			const Rect place(left, finalRect.m_top + LinesMargin, left + width, finalRect.m_top + LinesMargin + view);
 			m_font->drawText(UTF8ToUTF16(m_placeholder), place, 1.0f, clip, WordWrapLeftAligned,
@@ -1943,7 +1943,7 @@ namespace gui
 
 			// centre the line vertically, as the edit box does
 			dest.offset(point(0.f, (dest.getHeight() - m_font->getLineSpacing()) / 2));
-			m_font->drawText(m_text, dest, 1.0f, clip, m_format, m_foreColor, 1.f, 1.f, textEffects());
+			m_font->drawText(m_text, dest, 1.0f, clip, m_format, getTextColor(), 1.f, 1.f, textEffects());
 		}
 	}
 

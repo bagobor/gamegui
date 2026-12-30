@@ -565,19 +565,32 @@ namespace gui
 
 		prepareFallbackGlyphs(shaped);
 		const ShapedLine& l = shaped.lines[line];
-		float extra = 0.f;
-		for (uint32_t i = 0; i < l.glyphCount; ++i)
+		const auto drawGlyphs = [&](const vec3& from, const ColorRect& tint, bool shadow) {
+			float extra = 0.f;
+			for (uint32_t i = 0; i < l.glyphCount; ++i)
+			{
+				const ShapedGlyph& g = shaped.glyphs[l.firstGlyph + i];
+				// glyph 0 is the font's "missing" box: such characters draw nothing
+				if (g.glyph)
+					if (const FontGlyph* glyph = getGlyphData(g.glyph))
+						if (glyph->getImage() && !(shadow && glyph->isColoured()))
+							drawGlyph(g.glyph, *glyph, vec3(from.x + g.x * x_scale + extra, from.y + g.y * y_scale, from.z),
+								clip_rect, tint, x_scale, y_scale);
+				if (g.space)
+					extra += per_space;
+			}
+		};
+
+		// under the whole line, so that no glyph's shadow covers its neighbour
+		if (m_shadow != 0.f && !m_layer.active)
 		{
-			const ShapedGlyph& g = shaped.glyphs[l.firstGlyph + i];
-			// glyph 0 is the font's "missing" box: such characters draw nothing
-			if (g.glyph)
-				if (const FontGlyph* glyph = getGlyphData(g.glyph))
-					if (glyph->getImage())
-						drawGlyph(g.glyph, *glyph, vec3(pen.x + g.x * x_scale + extra, pen.y + g.y * y_scale, pen.z),
-							clip_rect, colours, x_scale, y_scale);
-			if (g.space)
-				extra += per_space;
+			const auto black = [](const Color& c) { return Color(0.f, 0.f, 0.f, c.getAlpha()); };
+			drawGlyphs(vec3(pen.x + m_shadow * x_scale, pen.y + m_shadow * y_scale, pen.z),
+				ColorRect(black(colours.m_top_left), black(colours.m_top_right),
+					black(colours.m_bottom_left), black(colours.m_bottom_right)),
+				true);
 		}
+		drawGlyphs(pen, colours, false);
 	}
 
 	void Font::prepareDistanceFields(const std::wstring& text, const Rect& draw_area, TextFormatting fmt, float x_scale)

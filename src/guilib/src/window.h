@@ -254,6 +254,9 @@ namespace gui
 			invalidate();
 		}
 		Color getForeColor() const { return m_foreColor; }
+		/// The colour the window's own text is drawn in: the forecolor, or the
+		/// backcolor where the scheme asks for it (<Text color="backcolor">).
+		Color getTextColor() const;
 
 		/// Outline, glow and soft shadow drawn under the window's text, from
 		/// the font's distance field. Null when the window sets none.
