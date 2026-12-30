@@ -57,6 +57,12 @@ namespace
 					"<KeyBinder name=\"Key\" file=\"base\\keybinder.xml\"><Properties><Area>10 10 200 40</Area><Text>Word</Text></Properties></KeyBinder>\n"
 					"<CategorizedList name=\"Groups\" file=\"base\\categorizedlist.xml\"><Properties><Area>10 10 200 80</Area></Properties></CategorizedList>\n"
 					"</Children></root>\n" },
+				// a label with a shadow of its own
+				{ "probe/shadow.xml",
+					"<root><Children>\n"
+					"<Label name=\"Label\" file=\"base\\label.xml\"><Properties><Area>10 10 200 40</Area><Text>Word</Text>"
+					"<Font shadow=\"1\" shadow_scale=\"1 1\" shadow_offset=\"1 1\" /></Properties></Label>\n"
+					"</Children></root>\n" },
 				// a script that loads the layout it belongs to
 				{ "probe/self.xml", "<root />\n" },
 				{ "probe/self.lua", "selfRuns = (selfRuns or 0) + 1\nif selfRuns < 3 then gui:loadXml('probe/self.xml') end" },
@@ -305,7 +311,7 @@ namespace
 		float top = 1e9f;
 	};
 
-	Drawn drawnIn(const NullDevice& device, gui::Color color)
+	Drawn drawnIn(const NullDevice& device, const gui::Color& color)
 	{
 		Drawn found;
 		int index = -1;
@@ -400,6 +406,30 @@ namespace
 		CHECK(drawnIn(shadow.device, black).count > 0, "a font loaded later has the shadow");
 	}
 
+	// A label's own shadow has the colour its text does not.
+	void test_label_shadow_color()
+	{
+		Fixture plain, back("text-back");
+		for (Fixture* f : { &plain, &back })
+		{
+			if (!CHECK(f->system.loadXml("probe/shadow.xml"), "the layout loads"))
+				return;
+			gui::WindowBase* label = f->system.getRootPtr()->child("Label").get();
+			label->setBackColor(s_back);
+			label->setForeColor(s_fore);
+			f->system.tick(1.f);
+			f->system.draw();
+			f->system.render();
+		}
+
+		const Drawn text = drawnIn(plain.device, s_fore), under = drawnIn(plain.device, s_back);
+		CHECK(text.count > 0 && under.count == text.count && under.last < text.first,
+			"the shadow is in the backcolor, under the text");
+		const Drawn backText = drawnIn(back.device, s_back), backUnder = drawnIn(back.device, s_fore);
+		CHECK(backText.count == text.count && backUnder.count == text.count && backUnder.last < backText.first,
+			"with text in the backcolor the shadow is in the forecolor");
+	}
+
 	void test_scheme_text_rule_unread()
 	{
 		Fixture f("text-bad");
@@ -433,6 +463,7 @@ int main(int argc, char** argv)
 	test_leaf_script_before_windows();
 	test_scheme_text_rule();
 	test_scheme_text_shadow();
+	test_label_shadow_color();
 	test_scheme_text_rule_unread();
 
 	printf("%d checks, %d failures\n", g_checks, g_failures);

@@ -258,7 +258,9 @@ namespace gui
 		if (m_shadow_enabled) {
 			Rect shadow_rect = rc;
 			shadow_rect.offset(m_shadow_offset);
-			m_font->drawText(text, shadow_rect, 1.f, finalClip, m_format, m_backColor, m_shadow_scale.width, m_shadow_scale.height);
+			// the colour the text does not have
+			const Color& shadow = m_system.getWindowManager().getTextInBackColor() ? m_foreColor : m_backColor;
+			m_font->drawText(text, shadow_rect, 1.f, finalClip, m_format, shadow, m_shadow_scale.width, m_shadow_scale.height);
 		}
 		// a label is usually as small as its text: let the effects reach past
 		// it, while the glyphs stay clipped as they are without effects
