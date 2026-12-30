@@ -24,6 +24,26 @@ Send the modifier keys too (`K_SHIFT`, `K_CONTROL`, `K_MENU` for Alt or Option, 
 for Command or the Windows key): the library tracks which are held from their key-down and key-up
 events.
 
+## Removing windows in a handler
+
+A handler may take any window out of the tree, its own included: a button closes the dialog it
+sits in, a row deletes itself. While `handle_event`, one of the `handle…` calls or `System::tick`
+runs, the system keeps a removed window alive until that call returns, because the handler and the
+code that called it may still be running in the window. In that time the system treats the window
+as gone:
+
+- it is offered no more of the event, and neither is a window around it that was removed;
+- the focus, the capture, the hover and exclusive input read as empty if they were in it;
+- a window removed during a tick is not ticked.
+
+When the call returns, the window is destroyed, unless the host or a script still holds a pointer to
+it. A handler that takes a window out and puts it back, in the same place or another, keeps it and
+what it held. `System::isLeaving` tells whether a window is waiting to go this way.
+
+Outside those calls a removed window is destroyed as soon as its last owner lets go. The same
+holds for one a host removes from a handler it called itself, such as a direct
+`window->onMouseButton(...)`.
+
 ## Where a key goes
 
 `handle_event` returns whether a window used the event, so the host knows which keys are left for

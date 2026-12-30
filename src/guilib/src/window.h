@@ -604,6 +604,9 @@ namespace gui
 
 		friend struct LayoutAccess;
 		friend class Animator;	// sets m_hasTracks
+		friend class WindowHandle;
+		// what the handles to this window watch; made with the first one
+		std::shared_ptr<void> m_handleToken;
 		/// What placeByLayout() changed, for notifyLaidOut().
 		enum { LayoutMoved = 1, LayoutResized = 2 };
 		/// The first half of a solve's apply: records the sizes the solve
