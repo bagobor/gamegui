@@ -44,6 +44,11 @@ namespace gui
 			/// feature enabled. Otherwise Texture::PF_A8 textures, which need
 			/// a swizzled view, are stored as RGBA8.
 			bool             portabilitySwizzle = false;
+			/// How a texture is sampled where it is drawn at another size than
+			/// its own. Nearest keeps texels crisp; linear blends them, for
+			/// artwork stretched over a scaled layout. Text and pictures drawn
+			/// pixel for pixel look the same with either.
+			VkFilter filter = VK_FILTER_NEAREST;
 		};
 
 		class RenderDeviceVulkan : public RenderDevice

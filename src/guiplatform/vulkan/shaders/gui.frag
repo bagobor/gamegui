@@ -9,7 +9,8 @@ layout(set = 0, binding = 0) uniform sampler2D u_texture;
 layout(location = 0) out vec4 o_color;
 
 // The texture's alpha at uv, filtered bilinearly by hand: textures are
-// sampled nearest, which would make a scaled field blocky.
+// sampled nearest unless the host asks for linear, and nearest would make a
+// scaled field blocky.
 float fieldAt(vec2 uv)
 {
 	ivec2 size = textureSize(u_texture, 0);
