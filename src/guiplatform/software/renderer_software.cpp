@@ -28,6 +28,7 @@
 
 namespace
 {
+	using gui::platform_common::GlassRegion;
 	using gui::platform_common::QuadVertex;
 	using gui::software_platform::RenderDeviceSoftware;
 
@@ -569,7 +570,7 @@ namespace gui
 			bool additive;
 			// A distance field triangle covers where the texture's alpha is
 			// above sdfEdge, fading over sdfSoftness either side; 0 marks an
-			// ordinary one. See QuadVertex.
+			// ordinary one. A negative edge encodes a glass radius.
 			float sdfEdge;
 			float sdfSoftness;
 			const TextureSoftware* texture;
@@ -595,6 +596,8 @@ namespace gui
 		{
 			Target target;
 			std::vector<QuadVertex> scratch;
+			std::unique_ptr<TextureSoftware> glassSnapshot;
+			std::vector<GlassRegion> glassRegions, pendingGlass;
 			std::vector<Triangle> queue;
 			std::vector<Occluder> occluders;
 			// What each band of rows draws: indices into queue and occluders.
@@ -717,7 +720,9 @@ namespace gui
 					if (sdfEdge > 0.f) {
 						if (saturated(t))
 							t.solid = Triangle::SolidField;
-					} else if (uniformTexels(t)) {
+					}
+					else if (sdfEdge == 0.f && uniformTexels(t))
+					{
 						t.solid = Triangle::SolidTexels;
 					}
 				}
@@ -1160,6 +1165,114 @@ namespace gui
 				return runs[(field ? 4 : 0) + (flat ? 2 : 0) + (additive ? 1 : 0)];
 			}
 
+			// Glass UVs measure the distance from the flat centre in GUI units.
+			// Sample the backdrop in screen space so a moving window refracts
+			// the scene at its new position, including on a partial repaint.
+			void glassRun(const Triangle& t, const PixelSetup& s, uint8_t* dst, int64_t x, int64_t y,
+				int64_t w0, int64_t w1, int64_t dx0, int64_t dx1, int64_t count) const
+			{
+				const auto& owner = t.texture->getRenderer();
+				const auto& vp = owner.getViewport();
+				const float blur = owner.getGlassBlur();
+				const int reach = 3 + (int)((std::max)(blur - 0.5f, 0.f));
+				const int side = 2 * reach + 1;
+				const float du = 1.f / (float)vp.w, dv = 1.f / (float)vp.h;
+				const float radius = -t.sdfEdge;
+				const float shoulder = (std::min)(radius, 18.f + 0.18f * radius);
+				const float frost = blur * (std::min)(3.f, 0.25f * radius);
+				const float fu = frost * du, fv = frost * dv;
+				const float screenY = ((float)y + 0.5f) / (float)target.height;
+				const float* unorm = kUnorm8.value;
+				const auto smooth = [](float z) {
+					z = std::clamp(z, 0.f, 1.f);
+					return z * z * (3.f - 2.f * z);
+				};
+				const auto nearest = [](float uv, int size) {
+					const float p = uv * (float)size;
+					return !(p > 0.f) ? 0 : (p >= (float)size ? size - 1 : (int)p);
+				};
+				const auto sample = [&](int col, int row) {
+					return s.texels + ((size_t)row * s.tw + col) * 4;
+				};
+				for (int64_t i = 0; i < count; ++i, w0 += dx0, w1 += dx1, dst += 4)
+				{
+					const float a = (float)((double)w0 * s.invArea), b = (float)((double)w1 * s.invArea);
+					const float c = 1.f - a - b;
+					const float qx = a * s.A.u + b * s.B.u + c * s.C.u;
+					const float qy = a * s.A.v + b * s.B.v + c * s.C.v;
+					const float len = std::sqrt(qx * qx + qy * qy);
+					const float d = radius - len;
+					const float alpha = (t.flatColour ? s.A.a : a * s.A.a + b * s.B.a + c * s.C.a) * smooth(d + 0.5f);
+					if (!(alpha > 0.f))
+						continue;
+
+					const float slope = std::clamp(1.f - d / shoulder, 0.f, 1.f);
+					const float norm = (std::max)(len, 0.001f);
+					const float nx = qx / norm, ny = qy / norm;
+					// Snell's law for a rounded surface, air to glass (index 1.5).
+					// Normalise tan(incident - transmitted) at grazing incidence.
+					const float cosI = 1.f - slope * slope;
+					const float sinI = slope * std::sqrt(1.f + cosI);
+					const float sinT = (2.f / 3.f) * sinI;
+					const float cosT = std::sqrt(1.f - sinT * sinT);
+					const float tangent = (sinI * cosT - cosI * sinT) / (cosI * cosT + sinI * sinT);
+					const float bend = std::abs(t.sdfSoftness) * (0.5f + 0.5f * slope) * ((2.f / std::sqrt(5.f)) * tangent);
+					const float u = ((float)(x + i) + 0.5f) / (float)target.width - nx * bend * du;
+					const float v = screenY - ny * bend * dv;
+					float rgb[3] = {};
+					if (blur == 0.f)
+					{
+						const auto* pixel = sample(nearest(u, s.tw), nearest(v, s.th));
+						for (int ch = 0; ch < 3; ++ch)
+							rgb[ch] = unorm[pixel[ch]];
+					}
+					else if (t.sdfSoftness < 0.f)
+					{
+						// Match the rotated grid in the glass shaders.
+						const float step = blur * (2.25f / (float)reach) * (1.f - 0.55f * slope * slope);
+						int sum[3] = {};
+						for (int row = -reach; row <= reach; ++row)
+							for (int col = -reach; col <= reach; ++col)
+							{
+								const int px = nearest(u + (2.f * col - 0.87f * row) * step * du, s.tw);
+								const int py = nearest(v + (0.87f * col + 2.f * row) * step * dv, s.th);
+								const auto* pixel = sample(px, py);
+								for (int ch = 0; ch < 3; ++ch)
+									sum[ch] += pixel[ch];
+							}
+						for (int ch = 0; ch < 3; ++ch)
+							rgb[ch] = (float)sum[ch] / (side * side * 255.f);
+					}
+					else
+					{
+						const int left = nearest(u - fu, s.tw), right = nearest(u + fu, s.tw);
+						const int top = nearest(v - fv, s.th), bottom = nearest(v + fv, s.th);
+						const uint8_t* centre = sample(nearest(u, s.tw), nearest(v, s.th));
+						const uint8_t *tl = sample(left, top), *tr = sample(right, top);
+						const uint8_t *bl = sample(left, bottom), *br = sample(right, bottom);
+						for (int ch = 0; ch < 3; ++ch)
+							rgb[ch] = 0.4f * unorm[centre[ch]] + 0.15f * (unorm[tl[ch]] + unorm[tr[ch]] + unorm[bl[ch]] + unorm[br[ch]]);
+					}
+					// Two opposing reflections, with a dimmer contour between them.
+					const float rim = 1.f - smooth(d / 1.4f);
+					const float axis = 0.5f * nx + 0.8660254f * ny;
+					const float facing = axis * axis;
+					const float lobe = facing * facing;
+					const float grazing = slope * slope * slope * slope;
+					const float shine = (std::min)(1.f, rim * (0.16f + 0.78f * lobe) + grazing * (0.07f + 0.14f * facing));
+					const float shade = 1.f - 0.32f * rim * (1.f - facing);
+					const float k = t.additive ? 1.f : 1.f - alpha;
+					const auto channel = [&](int src, int out, float ca, float cb, float cc) {
+						const float colour = t.flatColour ? ca : a * ca + b * cb + c * cc;
+						dst[out] = blendChannel((rgb[src] * shade * (1.f - shine) + shine) * colour, alpha, unorm[dst[out]], k);
+					};
+					channel(0, s.ri, s.A.r, s.B.r, s.C.r);
+					channel(1, 1, s.A.g, s.B.g, s.C.g);
+					channel(2, s.bi, s.A.b, s.B.b, s.C.b);
+					dst[3] = blendChannel(alpha, alpha, unorm[dst[3]], k);
+				}
+			}
+
 			// Blends n pixels of a flat-coloured distance field triangle
 			// with their recorded coverage: the per-pixel path's arithmetic
 			// from the coverage on.
@@ -1475,7 +1588,10 @@ namespace gui
 					}
 
 					if (!byTiles) {
-						run(pixels, dst, row0 + lo * dx0, row1 + lo * dx1, dx0, dx1, hi - lo + 1, nullptr);
+						if (t.sdfEdge < 0.f)
+							glassRun(t, pixels, dst, t.x0 + lo, y, row0 + lo * dx0, row1 + lo * dx1, dx0, dx1, hi - lo + 1);
+						else
+							run(pixels, dst, row0 + lo * dx0, row1 + lo * dx1, dx0, dx1, hi - lo + 1, nullptr);
 						return;
 					}
 
@@ -1782,6 +1898,67 @@ namespace gui
 				RenderDeviceSoftware::clear(part, background[0], background[1], background[2], background[3]);
 			}
 
+			bool touchesGlass(const GlassRegion& r) const
+			{
+				return r.width && r.height && touchesTiles(r.x, r.y, r.x + r.width - 1, r.y + r.height - 1);
+			}
+
+			// Repaint the whole source of any lens touching dirty tiles. A
+			// clean tile still has last frame's upper layers, so sampling it
+			// would feed the lens its own output. Include the old regions to
+			// restore a control that no longer overlaps another.
+			void expandGlassDamage()
+			{
+				auto& pending = pendingGlass;
+				pending.insert(pending.end(), glassRegions.begin(), glassRegions.end());
+				size_t before;
+				do
+				{
+					before = pending.size();
+					for (size_t i = pending.size(); i > 0; --i)
+					{
+						const GlassRegion& r = pending[i - 1];
+						if (!touchesGlass(r))
+							continue;
+						markPixels(r.x, r.y, r.x + r.width, r.y + r.height, 0);
+						pending[i - 1] = pending.back();
+						pending.pop_back();
+					}
+				} while (pending.size() != before && !pending.empty());
+			}
+
+			// Complete lower layers before copying the pixels the next lenses
+			// can read. Keep full-screen coordinates in the reusable texture.
+			void captureGlass(RenderDevice& owner, const GlassRegion& region)
+			{
+				flush();
+				if (!glassSnapshot)
+					glassSnapshot = std::make_unique<TextureSoftware>(owner);
+				TextureSoftware& snapshot = *glassSnapshot;
+				snapshot.m_width = target.width;
+				snapshot.m_height = target.height;
+				const size_t rowBytes = (size_t)target.width * 4;
+				snapshot.m_pixels.resize(rowBytes * target.height);
+				for (unsigned y = region.y; y < region.y + region.height; ++y)
+				{
+					const auto* src = target.pixels + y * stride() + (size_t)region.x * 4;
+					auto* dst = snapshot.m_pixels.data() + y * rowBytes + (size_t)region.x * 4;
+					if (target.order == RGBA)
+						std::memcpy(dst, src, (size_t)region.width * 4);
+					else
+					{
+						for (unsigned x = 0; x < region.width; ++x, src += 4, dst += 4)
+						{
+							dst[0] = src[2];
+							dst[1] = src[1];
+							dst[2] = src[0];
+							dst[3] = src[3];
+						}
+					}
+				}
+				snapshot.pixelsChanged();
+			}
+
 			void quads(const RenderDevice& owner, const QuadVertex* v, size_t count, const TextureSoftware& tex, bool additive)
 			{
 				const RenderDevice::ViewPort& vp = owner.getViewport();
@@ -1997,9 +2174,17 @@ namespace gui
 				|| !viewport.w || !viewport.h;
 			for (size_t b = 0; !full && b < num_batches; ++b)
 				if (batches[b].callbackInfo.window && batches[b].callbackInfo.afterRenderCallback)
-					full = true;	// draws what nothing keeps track of
+					full = true;
 
 			m.dirty.clear();
+			if (!full && damage.rects.empty() && m.immediate.empty())
+				return;
+			m.pendingGlass.swap(m.glassRegions);
+			m.glassRegions.clear();
+			for (size_t b = 0; b < num_batches; ++b)
+				if (batches[b].captureGlass)
+					m.glassRegions.push_back(platform_common::glassRegion(batches[b], *this, scale, t.width, t.height));
+
 			if (!full) {
 				m.tilesX = (t.width + kTile - 1) / kTile;
 				m.tilesY = (t.height + kTile - 1) / kTile;
@@ -2016,6 +2201,8 @@ namespace gui
 					m.markPixels(r.m_left * sx, r.m_top * sy, r.m_right * sx, r.m_bottom * sy, pad);
 				for (const PixelRect& r : m.immediate)
 					m.markPixels(r.x, r.y, (double)r.x + r.width, (double)r.y + r.height);
+				if (!m.pendingGlass.empty() || !m.glassRegions.empty())
+					m.expandGlassDamage();
 				// most of it: drawing it whole costs about the same
 				if (m.dirtyFromTiles() > 0.75) {
 					full = true;
@@ -2047,9 +2234,18 @@ namespace gui
 				m.clipping = true;
 			}
 
+			size_t captureIndex = 0;
+			bool capturedGlass = false;
 			for (size_t b = 0; b < num_batches; ++b)
 			{
 				const BatchInfo& batch = batches[b];
+				if (batch.captureGlass)
+				{
+					const auto& region = m.glassRegions[captureIndex++];
+					capturedGlass = region.width && region.height && (!m.clipping || m.touchesGlass(region));
+					if (capturedGlass)
+						m.captureGlass(*this, region);
+				}
 				if (batch.texture && batch.numQuads)
 				{
 					m.scratch.resize(batch.numQuads * platform_common::VERTICES_PER_QUAD);
@@ -2058,8 +2254,10 @@ namespace gui
 					for (size_t i = 0; i < batch.numQuads; ++i, ++quad)
 						platform_common::fillQuadVertices(*quad, v, scale.width, scale.height, m_pixelScale);
 
-					m.quads(*this, m.scratch.data(), batch.numQuads,
-						*static_cast<TextureSoftware*>(batch.texture), batch.isAdditiveBlend);
+					const auto* source = batch.sampleGlass && capturedGlass
+						? m.glassSnapshot.get()
+						: static_cast<TextureSoftware*>(batch.texture);
+					m.quads(*this, m.scratch.data(), batch.numQuads, *source, batch.isAdditiveBlend);
 				}
 
 				if (batch.callbackInfo.window && batch.callbackInfo.afterRenderCallback) {

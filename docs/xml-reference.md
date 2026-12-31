@@ -588,11 +588,74 @@ and from the faint look takes the time and curve of `<Transitions>`.
 | Scheme | Imageset | |
 | --- | --- | --- |
 | `default` | `material.imageset` | Material 3: every image is distance field layers over ten shapes (`material_field.png`, 696 × 72 texels), sharp at any size |
+| `glass` | `glass.imageset` | Translucent surfaces with a frosted backdrop and refraction at the edges |
 | `classic` | `skin.imageset` | The bitmap skin the library started with |
 
-`guitest --scheme classic` shows the gallery with the other one. A window can still name an imageset
+Try `guitest --scheme glass` or `guitest --scheme classic`. A window can still name an imageset
 itself (`<Button imageset="skin" ...>`, or `<imageset>skin</imageset>` for an image box; an empty
 `<imageset />` gives an image box the scheme's).
+
+### Glass
+
+Drag a window in `guitest --scheme glass` to see the background bend at its edges.
+Use **Glass settings** at the bottom of the gallery to tune the effect without reloading.
+**Transparency** controls the frame body from opaque to clear and scales the other glass
+tints with it. **Blur** and **Refraction** show percentages of the theme's blur radius
+and sampling offset. Drag the thumbs or use the mouse wheel. **Reset** restores 49%
+transparency, 100% blur and 100% refraction.
+
+In your game, choose `"glass"` when you construct `gui::System`. Before calling
+`System::draw()`, give the renderer a scene texture from the same device.
+
+```cpp
+auto scene = renderer.createTexture(rgba, byteCount, width, height, gui::Texture::PF_RGBA8888);
+renderer.setGlassBackdrop(scene, true);
+```
+
+Pass `true` to draw the texture behind the GUI. Omit that argument if you draw the
+scene yourself. Use an opaque texture with the top row first, mapped to the full
+viewport. For a moving scene, call `renderer.updateTexture(...)` before drawing.
+Call `renderer.setGlassBackdrop(nullptr)` to keep the translucent fills without refraction.
+
+Use `renderer.setGlassSettings(tint, blur, refraction)` in C++ or
+`render:setGlassSettings(tint, blur, refraction)` in Luau. Each argument scales the
+corresponding material value. Use 0 to 2 for tint alpha and refraction, and 0 to 3
+for blur. Pass `(1, 1, 1)` to restore the imageset values.
+
+Drag a slider to see the track bend through its thumb. Glass controls sample the
+UI beneath them before drawing their own shadows, outlines and fills. A button
+over a panel sees the panel, and an edit box over another window sees the
+composited window. Text, check marks, carets and focus rings stay sharp.
+The glass skin runs the track under the thumb and uses the thumb image's width
+for the horizontal drag target.
+
+Each capture covers the control and the pixels its lens can reach. Adjacent
+controls can share a snapshot when nothing has changed underneath them.
+Without a readable target, glass samples the supplied scene texture.
+
+| Renderer | How to enable UI refraction |
+| --- | --- |
+| OpenGL | Use the same single-sample framebuffer for reading and drawing. |
+| Metal | After `beginFrame()`, call `setGlassTarget()` with the stored, blit-readable colour texture. Fetch `currentEncoder()` before `endFrame()` and end that encoder. See `app/guitest/graphics_metal.mm`. |
+| Vulkan | After `beginFrame()`, pass the transfer source image and a compatible load pass to `setGlassTarget()`. See `app/guitest/graphics_vulkan.cpp`. |
+| Software | No extra setup. With frame caching, a change repaints the affected lenses and the regions they sample. An unchanged frame skips the copy. |
+
+To add glass to an image, use the circle in `material_field.png` with a uniform
+[`slice`](#sliced-layers) and omit `sliceTexels`. For example, use this layer in a
+32 × 32 image with the atlas named `field`.
+
+```xml
+<Rect texture="field" left="72" top="0" right="144" bottom="72" field="12"
+      slice="20" glass="0.98" refraction="35" color="0.98 0.995 1 0.51" />
+```
+
+Set `glass` between 0 and 1 to control how much of the softened scene you see
+under the tint. Set `refraction` to the maximum sampling offset in GUI units,
+up to twice the corner radius before the live multiplier. Both default to zero.
+The shader approximates a curved air-to-glass surface with a refractive index of 1.5.
+It bends the scene most at the rim and leaves the flat centre in place. Use the alpha in `color` to adjust the tint for text contrast.
+
+### Material
 
 The material skin takes its colour roles, corner sizes, elevations and state layers from the Material 3
 design tokens (the Expressive update, as published in `androidx.compose.material3`): tonal pill

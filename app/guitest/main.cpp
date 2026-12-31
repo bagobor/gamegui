@@ -27,7 +27,7 @@ namespace
 			"  --renderer <api>     gl, metal, vulkan or software (default gl); this build has: %s\n"
 			"  --data <dir>         GUI data directory (default: ./data, then the source tree's bin/data)\n"
 			"  --scheme <name>      the skin, scheme/<name>.scheme in the data directory: default\n"
-			"                       (the material skin) or classic (the bitmap one)\n"
+			"                       (material), glass (refractive) or classic (bitmap)\n"
 			"  --size <w> <h>       window size (default 1024 768)\n"
 			"  --layout <file>      the layout to show, in the data directory (default\n"
 			"                       guitest/test.xml, the gallery; try guitest/shop_demo.xml)\n"

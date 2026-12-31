@@ -30,6 +30,7 @@ namespace gui
 			struct PushConstants
 			{
 				float viewportSize[2];
+				float glassBlur;
 			};
 
 			const char* resultString(VkResult r)
@@ -52,6 +53,16 @@ namespace gui
 				printf("[VULKAN ERROR] %s failed: %s (%d)\n", what, resultString(r), (int)r);
 				return false;
 			}
+
+			struct ImageResources
+			{
+				uint64_t lastUse = 0;
+				VkImage image = VK_NULL_HANDLE;
+				VkDeviceMemory memory = VK_NULL_HANDLE;
+				VkImageView view = VK_NULL_HANDLE;
+				VkDescriptorPool pool = VK_NULL_HANDLE;
+				VkDescriptorSet set = VK_NULL_HANDLE;
+			};
 
 			struct Buffer
 			{
@@ -94,6 +105,9 @@ namespace gui
 				VkCommandBuffer uploadCmd = VK_NULL_HANDLE;
 				Buffer staging;
 				Buffer vertices;
+				ImageResources glass;
+				VkExtent2D glassExtent{};
+				VkFormat glassFormat = VK_FORMAT_UNDEFINED;
 				VkDeviceSize used = 0;
 				// The GUI vertices the last render() in this slot filled:
 				// where each draw's start, and where they end. Drawn again
@@ -114,6 +128,15 @@ namespace gui
 			// Valid between beginFrame() and endFrame().
 			VkCommandBuffer cmd = VK_NULL_HANDLE;
 			VkExtent2D extent = { 0, 0 };
+			struct GlassTarget
+			{
+				VkImage image = VK_NULL_HANDLE;
+				VkFormat format = VK_FORMAT_UNDEFINED;
+				VkFramebuffer framebuffer = VK_NULL_HANDLE;
+				VkRenderPass loadPass = VK_NULL_HANDLE;
+				VkImageLayout finalLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+			} target;
+			VkDescriptorSet captureGlass(const platform_common::GlassRegion& region);
 			VkPipeline boundPipeline = VK_NULL_HANDLE;
 			bool stateDirty = true;
 			std::vector<QuadVertex> scratch;
@@ -526,7 +549,7 @@ namespace gui
 				stateDirty = false;
 			}
 
-			void bindState(const RenderDevice& owner, bool additive, Texture* texture);
+			void bindState(const RenderDevice& owner, bool additive, VkDescriptorSet set);
 
 			void draw(size_t quadCount)
 			{
@@ -570,13 +593,27 @@ namespace gui
 			bool upload(std::vector<uint8_t> pixels, unsigned int width, unsigned int height, PixelFormat format)
 			{
 				RenderDeviceVulkan::Impl& m = m_impl;
-				VkDevice dev = m.device();
-
 				VkFormat native;
 				bool alphaOnly;
 				if (!nativeFormat(format, native, alphaOnly))
 					return false;
 
+				ImageResources r;
+				if (!createImage(m, r, width, height, native, alphaOnly))
+					return false;
+				release();
+				m_res = r;
+				++m.stats.images;
+				m.enqueue(r.image, true, std::move(pixels), 0, 0, width, height);
+				m_size.width = (float)width;
+				m_size.height = (float)height;
+				m_format = format;
+				return true;
+			}
+
+			static bool createImage(RenderDeviceVulkan::Impl& m, ImageResources& r, uint32_t width, uint32_t height, VkFormat native, bool alphaOnly)
+			{
+				VkDevice dev = m.device();
 				VkImageCreateInfo ici = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
 				ici.imageType = VK_IMAGE_TYPE_2D;
 				ici.format = native;
@@ -591,7 +628,6 @@ namespace gui
 				ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 				ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
-				Resources r;
 				if (!check(vkCreateImage(dev, &ici, m.alloc(), &r.image), "vkCreateImage"))
 					return false;
 
@@ -646,13 +682,6 @@ namespace gui
 					return false;
 				}
 
-				release();
-				m_res = r;
-				++m.stats.images;
-				m.enqueue(r.image, true, std::move(pixels), 0, 0, width, height);
-				m_size.width = (float)width;
-				m_size.height = (float)height;
-				m_format = format;
 				return true;
 			}
 
@@ -738,28 +767,18 @@ namespace gui
 				return m_res.set;
 			}
 
-		private:
-			bool boundThisFrame() const { return m_impl.cmd && m_res.lastUse == m_impl.frameSerial; }
-
-			struct Resources
-			{
-				uint64_t lastUse = 0;
-				VkImage image = VK_NULL_HANDLE;
-				VkDeviceMemory memory = VK_NULL_HANDLE;
-				VkImageView view = VK_NULL_HANDLE;
-				VkDescriptorPool pool = VK_NULL_HANDLE;
-				VkDescriptorSet set = VK_NULL_HANDLE;
-			};
-
-			static void destroy(RenderDeviceVulkan::Impl& m, Resources& r)
+			static void destroy(RenderDeviceVulkan::Impl& m, ImageResources& r)
 			{
 				VkDevice dev = m.device();
 				if (r.set) vkFreeDescriptorSets(dev, r.pool, 1, &r.set);
 				if (r.view) vkDestroyImageView(dev, r.view, m.alloc());
 				if (r.image) vkDestroyImage(dev, r.image, m.alloc());
 				if (r.memory) vkFreeMemory(dev, r.memory, m.alloc());
-				r = Resources();
+				r = ImageResources();
 			}
+
+		private:
+			bool boundThisFrame() const { return m_impl.cmd && m_res.lastUse == m_impl.frameSerial; }
 
 			void release()
 			{
@@ -772,16 +791,89 @@ namespace gui
 					const auto obsolete = [image = m_res.image](const auto& upload) { return upload.image == image; };
 					pending.erase(std::remove_if(pending.begin(), pending.end(), obsolete), pending.end());
 				}
-				Resources old = m_res;
-				m_res = Resources();
+				ImageResources old = m_res;
+				m_res = ImageResources();
 				m->retire([m, old]() mutable { destroy(*m, old); });
 			}
 
 			RenderDeviceVulkan::Impl& m_impl;
-			Resources m_res;
+			ImageResources m_res;
 		};
 
-		void RenderDeviceVulkan::Impl::bindState(const RenderDevice& owner, bool additive, Texture* texture)
+		VkDescriptorSet RenderDeviceVulkan::Impl::captureGlass(const platform_common::GlassRegion& region)
+		{
+			if (!target.image || !target.framebuffer || !target.loadPass || target.format == VK_FORMAT_UNDEFINED || info.subpass != 0 || !region.width || !region.height)
+				return VK_NULL_HANDLE;
+
+			// Each slot owns its copy until that frame's fence signals. Reuse
+			// it for all overlapping windows within the frame, in draw order.
+			auto& fs = slots[slot];
+			const bool fresh = !fs.glass.image || fs.glassExtent.width != extent.width || fs.glassExtent.height != extent.height || fs.glassFormat != target.format;
+			if (fresh)
+			{
+				VkImageFormatProperties props;
+				if (vkGetPhysicalDeviceImageFormatProperties(info.physicalDevice, target.format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+						VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 0, &props) != VK_SUCCESS)
+					return VK_NULL_HANDLE;
+				TextureVulkan::destroy(*this, fs.glass);
+				ImageResources image;
+				if (!TextureVulkan::createImage(*this, image, extent.width, extent.height, target.format, false))
+					return VK_NULL_HANDLE;
+				fs.glass = image;
+				fs.glassExtent = extent;
+				fs.glassFormat = target.format;
+			}
+
+			vkCmdEndRenderPass(cmd);
+			VkImageMemoryBarrier barriers[2] = {};
+			for (auto& barrier : barriers)
+			{
+				barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+				barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+				barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+				barrier.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+			}
+			auto& src = barriers[0];
+			auto& dst = barriers[1];
+			src.image = target.image;
+			src.oldLayout = target.finalLayout;
+			src.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+			src.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+			src.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+			dst.image = fs.glass.image;
+			dst.oldLayout = fresh ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+			dst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+			dst.srcAccessMask = fresh ? 0 : VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+			dst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+			const VkPipelineStageFlags drawStages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+			vkCmdPipelineBarrier(cmd, drawStages | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
+
+			VkImageCopy copy = {};
+			copy.srcSubresource = copy.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+			copy.srcOffset = copy.dstOffset = { (int32_t)region.x, (int32_t)region.y, 0 };
+			copy.extent = { region.width, region.height, 1 };
+			vkCmdCopyImage(cmd, src.image, src.newLayout, dst.image, dst.newLayout, 1, &copy);
+
+			src.oldLayout = src.newLayout;
+			src.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+			src.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+			src.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+			dst.oldLayout = dst.newLayout;
+			dst.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+			dst.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+			dst.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, drawStages, 0, 0, nullptr, 0, nullptr, 2, barriers);
+
+			VkRenderPassBeginInfo rp = { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
+			rp.renderPass = target.loadPass;
+			rp.framebuffer = target.framebuffer;
+			rp.renderArea.extent = extent;
+			vkCmdBeginRenderPass(cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
+			stateDirty = true;
+			return fs.glass.set;
+		}
+
+		void RenderDeviceVulkan::Impl::bindState(const RenderDevice& owner, bool additive, VkDescriptorSet set)
 		{
 			if (stateDirty)
 				setFrameState();
@@ -793,10 +885,9 @@ namespace gui
 			}
 
 			const RenderDevice::ViewPort& vp = owner.getViewport();
-			PushConstants pc = { { (float)vp.w, (float)vp.h } };
+			PushConstants pc = { { (float)vp.w, (float)vp.h }, owner.getGlassBlur() };
 			vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
 
-			VkDescriptorSet set = static_cast<TextureVulkan*>(texture)->bind();
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &set, 0, nullptr);
 		}
 
@@ -874,6 +965,7 @@ namespace gui
 			vkDeviceWaitIdle(dev);
 			for (auto& fs : m.slots) {
 				m.flush(fs);
+				TextureVulkan::destroy(m, fs.glass);
 				m.destroyBuffer(fs.vertices);
 				m.destroyBuffer(fs.staging);
 			}
@@ -906,7 +998,14 @@ namespace gui
 
 			m.cmd = cmd;
 			m.extent = extent;
+			m.target = {};
 			m.stateDirty = true;
+		}
+
+		void RenderDeviceVulkan::setGlassTarget(VkImage image, VkFormat format, VkFramebuffer framebuffer, VkRenderPass loadPass, VkImageLayout finalLayout)
+		{
+			if (m_impl->cmd && !m_impl->target.image)
+				m_impl->target = { image, format, framebuffer, loadPass, finalLayout };
 		}
 
 		void RenderDeviceVulkan::endFrame()
@@ -964,7 +1063,7 @@ namespace gui
 			QuadVertex* v = vertices;
 			platform_common::fillQuadVertices(q, v, 1.f, 1.f, m_pixelScale);
 
-			m.bindState(*this, isAdditive, texture);
+			m.bindState(*this, isAdditive, static_cast<TextureVulkan*>(texture)->bind());
 			if (m.pushVertices(vertices, platform_common::VERTICES_PER_QUAD))
 				m.draw(1);
 		}
@@ -990,13 +1089,17 @@ namespace gui
 				fs.drawOffsets.clear();
 			fs.reallocated = false;
 			size_t draw = 0;
+			VkDescriptorSet glass = VK_NULL_HANDLE;
 
 			for (size_t b = 0; b < num_batches; ++b)
 			{
 				const BatchInfo& batch = batches[b];
+				if (batch.captureGlass)
+					glass = m.captureGlass(platform_common::glassRegion(batch, *this, scale, m.extent.width, m.extent.height));
 				if (batch.texture && batch.numQuads && static_cast<TextureVulkan*>(batch.texture)->descriptorSet())
 				{
-					m.bindState(*this, batch.isAdditiveBlend, batch.texture);
+					const auto set = batch.sampleGlass && glass ? glass : static_cast<TextureVulkan*>(batch.texture)->bind();
+					m.bindState(*this, batch.isAdditiveBlend, set);
 
 					const QuadInfo* quad = &quads[batch.startQuad];
 					size_t remaining = batch.numQuads;

@@ -62,6 +62,10 @@ namespace gui
 			m_thumb = dynamic_cast<Thumb*>(thumb.get());
 			if(m_thumb)
 			{
+				// Use the lens width for both drawing and pointer capture.
+				const Image* face = m_thumb->getStateImage(Button::Normal);
+				if (m_thumb->isHorizontal() && face && face->hasGlassLayers() && face->size().width > m_thumb->getSize().width && face->size().width < getSize().width)
+					m_thumb->setSize(Size(face->size().width, m_thumb->getSize().height));
 				subscribe<events::TrackEvent, Slider> (&Slider::onTrack, m_thumb);
 				updateThumb();
 			}
@@ -185,10 +189,16 @@ namespace gui
 		if(!m_thumb || (!m_activeImg && !m_inactiveImg && !m_stopImg))
 			return;
 
-		// The track up to the thumb, then the rest of it. The gap between the
-		// two is the thumb's: whatever its image leaves clear.
+		// A glass thumb refracts the joint between the two track colours.
+		// Other skins keep the gap reserved for the thumb.
 		Renderer& r = m_system.getRenderer();
-		const Rect thumb = m_thumb->getArea();
+		Rect thumb = m_thumb->getArea();
+		const Image* face = m_thumb->getStateImage(Button::Normal);
+		if (face && face->hasGlassLayers())
+		{
+			thumb.m_left = thumb.m_right = (thumb.m_left + thumb.m_right) * 0.5f;
+			thumb.m_top = thumb.m_bottom = (thumb.m_top + thumb.m_bottom) * 0.5f;
+		}
 		Rect part(finalRect);
 		if(!m_thumb->isHorizontal())
 		{

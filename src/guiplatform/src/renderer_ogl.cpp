@@ -16,70 +16,134 @@
 // GLSL 3.30 core: the oldest version every OpenGL 3.3 core context accepts,
 // and the newest one macOS offers a shader language for alongside 4.1.
 const char* vertex_shader_src =
-"#version 330 core\n"
-"\n"
-"in vec2 a_position;\n"
-"in vec2 a_texCoord;\n"
-"in vec4 a_color;\n"
-"in vec2 a_sdf;\n"
-"uniform vec2 v_viewportSize;\n"
-"out vec4 v_fragmentColor;\n"
-"out vec2 v_texCoord;\n"
-"flat out vec2 v_sdf;\n"
+	"#version 330 core\n"
+	"\n"
+	"in vec2 a_position;\n"
+	"in vec2 a_texCoord;\n"
+	"in vec4 a_color;\n"
+	"in vec2 a_sdf;\n"
+	"uniform vec4 u_viewport; // width, height, glass blur, padding\n"
+	"out vec4 v_fragmentColor;\n"
+	"out vec2 v_texCoord;\n"
+	"flat out vec3 v_sdf;\n"
+	"out vec4 v_screen;\n"
 
-"void main()\n"
-"{\n"
-"    gl_Position = vec4(\n"
-"		(2.0 * a_position.x / v_viewportSize.x) - 1.0,\n"
-"		1.0 - (2.0 * a_position.y / v_viewportSize.y),\n"
-"		0.5,\n"
-"		1.0\n"
-"	);\n"
-"\n"
-"	// colours arrive as packed ARGB words: the bytes read b, g, r, a\n"
-"	v_fragmentColor = a_color.bgra;\n"
-"	v_texCoord = a_texCoord;\n"
-"	v_sdf = a_sdf;\n"
-"}\n";
+	"void main()\n"
+	"{\n"
+	"    gl_Position = vec4(\n"
+	"		(2.0 * a_position.x / u_viewport.x) - 1.0,\n"
+	"		1.0 - (2.0 * a_position.y / u_viewport.y),\n"
+	"		0.5,\n"
+	"		1.0\n"
+	"	);\n"
+	"\n"
+	"	// colours arrive as packed ARGB words: the bytes read b, g, r, a\n"
+	"	v_fragmentColor = a_color.bgra;\n"
+	"	v_texCoord = a_texCoord;\n"
+	"	v_sdf = vec3(a_sdf, u_viewport.z);\n"
+	"	v_screen = vec4(a_position / u_viewport.xy, 1.0 / u_viewport.xy);\n"
+	"}\n";
 
 
 const char* fragment_shader_src =
-"#version 330 core\n"
-"\n"
-"in vec4 v_fragmentColor;\n"
-"in vec2 v_texCoord;\n"
-"flat in vec2 v_sdf;\n"
-"uniform sampler2D Texture0;\n"
-"out vec4 color;\n"
-"\n"
-"// The texture's alpha at v_texCoord, filtered bilinearly by hand: textures\n"
-"// are sampled nearest, which would make a scaled field blocky.\n"
-"float fieldAt(vec2 uv)\n"
-"{\n"
-"	ivec2 size = textureSize(Texture0, 0);\n"
-"	vec2 p = uv * vec2(size) - 0.5;\n"
-"	vec2 f = fract(p);\n"
-"	ivec2 i = ivec2(floor(p));\n"
-"	ivec2 hi = size - 1;\n"
-"	float a = texelFetch(Texture0, clamp(i, ivec2(0), hi), 0).a;\n"
-"	float b = texelFetch(Texture0, clamp(i + ivec2(1, 0), ivec2(0), hi), 0).a;\n"
-"	float c = texelFetch(Texture0, clamp(i + ivec2(0, 1), ivec2(0), hi), 0).a;\n"
-"	float d = texelFetch(Texture0, clamp(i + ivec2(1, 1), ivec2(0), hi), 0).a;\n"
-"	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n"
-"}\n"
-"\n"
-"void main()\n"
-"{\n"
-"	if (v_sdf.x > 0.0)\n"
-"	{\n"
-"		// distance field: cover above the edge, fading over the softness\n"
-"		float soft = max(v_sdf.y, 1e-5);\n"
-"		float a = smoothstep(v_sdf.x - soft, v_sdf.x + soft, fieldAt(v_texCoord));\n"
-"		color = vec4(v_fragmentColor.rgb, v_fragmentColor.a * a);\n"
-"	}\n"
-"	else\n"
-"		color = v_fragmentColor * texture(Texture0, v_texCoord);\n"
-"}\n";
+	"#version 330 core\n"
+	"\n"
+	"in vec4 v_fragmentColor;\n"
+	"in vec2 v_texCoord;\n"
+	"flat in vec3 v_sdf;\n"
+	"in vec4 v_screen;\n"
+	"uniform sampler2D Texture0;\n"
+	"uniform float u_flipGlass;\n"
+	"out vec4 color;\n"
+	"\n"
+	"// The texture's alpha at v_texCoord, filtered bilinearly by hand: textures\n"
+	"// are sampled nearest, which would make a scaled field blocky.\n"
+	"float fieldAt(vec2 uv)\n"
+	"{\n"
+	"	ivec2 size = textureSize(Texture0, 0);\n"
+	"	vec2 p = uv * vec2(size) - 0.5;\n"
+	"	vec2 f = fract(p);\n"
+	"	ivec2 i = ivec2(floor(p));\n"
+	"	ivec2 hi = size - 1;\n"
+	"	float a = texelFetch(Texture0, clamp(i, ivec2(0), hi), 0).a;\n"
+	"	float b = texelFetch(Texture0, clamp(i + ivec2(1, 0), ivec2(0), hi), 0).a;\n"
+	"	float c = texelFetch(Texture0, clamp(i + ivec2(0, 1), ivec2(0), hi), 0).a;\n"
+	"	float d = texelFetch(Texture0, clamp(i + ivec2(1, 1), ivec2(0), hi), 0).a;\n"
+	"	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n"
+	"}\n"
+	"\n"
+	"// Glass UVs measure the distance from the flat centre in GUI units.\n"
+	"// Bend the view towards the centre at the rim and soften the scene behind it.\n"
+	"vec4 glass()\n"
+	"{\n"
+	"	float radius = -v_sdf.x;\n"
+	"	float len = length(v_texCoord);\n"
+	"	float d = radius - len;\n"
+	"	float shoulder = min(radius, 18.0 + 0.18 * radius);\n"
+	"	float t = clamp(1.0 - d / shoulder, 0.0, 1.0);\n"
+	"	// Snell's law for a rounded surface, air to glass (index 1.5).\n"
+	"	// Normalise tan(incident - transmitted) at grazing incidence.\n"
+	"	float cosI = 1.0 - t * t;\n"
+	"	float sinI = t * sqrt(1.0 + cosI);\n"
+	"	float sinT = (2.0 / 3.0) * sinI;\n"
+	"	float cosT = sqrt(1.0 - sinT * sinT);\n"
+	"	float tangent = (sinI * cosT - cosI * sinT) / (cosI * cosT + sinI * sinT);\n"
+	"	float bend = abs(v_sdf.y) * (0.5 + 0.5 * t) * ((2.0 / sqrt(5.0)) * tangent);\n"
+	"	vec2 n = v_texCoord / max(len, 0.001);\n"
+	"	vec2 uv = v_screen.xy - n * bend * v_screen.zw;\n"
+	"	if (u_flipGlass > 0.0) uv.y = 1.0 - uv.y;\n"
+	"	vec3 rgb = vec3(0.0);\n"
+	"	if (v_sdf.z == 0.0)\n"
+	"		rgb = textureLod(Texture0, uv, 0.0).rgb;\n"
+	"	else if (v_sdf.y < 0.0)\n"
+	"	{\n"
+	"		// A rotated grid softens lettering without repeating its strokes.\n"
+	"		// Narrow the filter near the rim to keep the bend visible.\n"
+	"		int reach = 3 + int(max(v_sdf.z - 0.5, 0.0));\n"
+	"		vec2 stepUV = v_sdf.z * (2.25 / float(reach)) * (1.0 - 0.55 * t * t) * v_screen.zw;\n"
+	"		if (u_flipGlass > 0.0) stepUV.y = -stepUV.y;\n"
+	"		for (int y = -reach; y <= reach; ++y)\n"
+	"			for (int x = -reach; x <= reach; ++x)\n"
+	"			{\n"
+	"				vec2 offset = vec2(2.0 * x - 0.87 * y, 0.87 * x + 2.0 * y) * stepUV;\n"
+	"				rgb += textureLod(Texture0, uv + offset, 0.0).rgb;\n"
+	"			}\n"
+	"		float side = float(2 * reach + 1);\n"
+	"		rgb /= side * side;\n"
+	"	}\n"
+	"	else\n"
+	"	{\n"
+	"		vec2 a = v_sdf.z * min(3.0, radius * 0.25) * v_screen.zw;\n"
+	"		vec2 b = vec2(a.x, -a.y);\n"
+	"		rgb = 0.4 * textureLod(Texture0, uv, 0.0).rgb\n"
+	"			+ 0.15 * (textureLod(Texture0, uv + a, 0.0).rgb + textureLod(Texture0, uv - a, 0.0).rgb\n"
+	"			        + textureLod(Texture0, uv + b, 0.0).rgb + textureLod(Texture0, uv - b, 0.0).rgb);\n"
+	"	}\n"
+	"	// Two opposing reflections, with a dimmer contour between them.\n"
+	"	float rim = 1.0 - smoothstep(0.0, 1.4, d);\n"
+	"	float axis = 0.5 * n.x + 0.8660254 * n.y;\n"
+	"	float facing = axis * axis;\n"
+	"	float lobe = facing * facing;\n"
+	"	float grazing = t * t * t * t;\n"
+	"	float shine = min(1.0, rim * (0.16 + 0.78 * lobe) + grazing * (0.07 + 0.14 * facing));\n"
+	"	float shade = 1.0 - 0.32 * rim * (1.0 - facing);\n"
+	"	return v_fragmentColor * vec4(mix(rgb * shade, vec3(1.0), shine), smoothstep(-0.5, 0.5, d));\n"
+	"}\n"
+	"\n"
+	"void main()\n"
+	"{\n"
+	"	if (v_sdf.x > 0.0)\n"
+	"	{\n"
+	"		// distance field: cover above the edge, fading over the softness\n"
+	"		float soft = max(v_sdf.y, 1e-5);\n"
+	"		float a = smoothstep(v_sdf.x - soft, v_sdf.x + soft, fieldAt(v_texCoord));\n"
+	"		color = vec4(v_fragmentColor.rgb, v_fragmentColor.a * a);\n"
+	"	}\n"
+	"	else if (v_sdf.x < 0.0)\n"
+	"		color = glass();\n"
+	"	else\n"
+	"		color = v_fragmentColor * texture(Texture0, v_texCoord);\n"
+	"}\n";
 
 namespace gui
 {
@@ -449,8 +513,8 @@ namespace gui
 			{
 
 				auto vp = getViewport();
-				glm::vec2 viewport_size = { vp.w,vp.h };
-				m_shader->set("v_viewportSize", viewport_size);
+				const glm::vec4 viewport_size = { (float)vp.w, (float)vp.h, getGlassBlur(), 0.f };
+				m_shader->set("u_viewport", viewport_size);
 				m_shader->set("Texture0", (TextureOGL*)texture);
 
 				static QuadVertex buffmem[VERTEX_PER_QUAD];
@@ -489,6 +553,36 @@ namespace gui
 
 		QuadVertex buffmem[QUADS_BUFFER * VERTEX_PER_QUAD];
 
+		TextureOGL* RenderDeviceGL::captureGlass(const BatchInfo& batch, Size scale)
+		{
+			// A multisampled or separate read target needs a host resolve.
+			GLint read = 0, draw = 0, readBuffer = 0, drawBuffer = 0, samples = 0, area[4] = {};
+			GL_CHECK(glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read));
+			GL_CHECK(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw));
+			GL_CHECK(glGetIntegerv(GL_READ_BUFFER, &readBuffer));
+			GL_CHECK(glGetIntegerv(GL_DRAW_BUFFER0, &drawBuffer));
+			GL_CHECK(glGetIntegerv(GL_SAMPLES, &samples));
+			GL_CHECK(glGetIntegerv(GL_VIEWPORT, area));
+			if (read != draw || readBuffer == GL_NONE || (draw && readBuffer != drawBuffer) || samples > 1 || area[2] <= 0 || area[3] <= 0)
+				return nullptr;
+
+			const auto region = platform_common::glassRegion(batch, *this, scale, area[2], area[3]);
+			if (!region.width || !region.height)
+				return nullptr;
+			if (!m_glassSnapshot)
+				m_glassSnapshot = std::make_unique<TextureOGL>(*this);
+			auto& copy = *m_glassSnapshot;
+			if (copy.getWidth() != area[2] || copy.getHeight() != area[3])
+				copy.init(nullptr, 0, area[2], area[3], Texture::PF_RGBA8888);
+			copy.bind(0);
+			// Both the framebuffer and its copy count rows from the bottom.
+			// Only the framebuffer includes the viewport offset.
+			const GLint x = (GLint)region.x;
+			const GLint y = area[3] - (GLint)(region.y + region.height);
+			GL_CHECK(glCopyTexSubImage2D(GL_TEXTURE_2D, 0, x, y, area[0] + x, area[1] + y, region.width, region.height));
+			return &copy;
+		}
+
 		void RenderDeviceGL::render(const Batches& _batches, const Quads& _quads, size_t num_batches, Size scale)
 		{
 			const unsigned version = takeFrameVersion();
@@ -508,7 +602,7 @@ namespace gui
 			float scaleY = scale.height;
 
 			auto vp = getViewport();
-			glm::vec2 viewport_size = { vp.w,vp.h };
+			const glm::vec4 viewport_size = { (float)vp.w, (float)vp.h, getGlassBlur(), 0.f };
 
 			//if(m_autoScale)
 			//{
@@ -524,6 +618,7 @@ namespace gui
 			const BatchInfo* batches = &_batches.front();
 			const QuadInfo* quads = &_quads.front();
 
+			TextureOGL* snapshot = nullptr;
 			m_shader->begin();
 			for (std::size_t b = 0; b < num_batches; ++b)
 			{
@@ -541,9 +636,15 @@ namespace gui
 				//if (!buffmem)
 				//	break;
 
-				TextureOGL* texture = (TextureOGL*)batch.texture;
+				if (batch.captureGlass)
+					snapshot = captureGlass(batch, scale);
+				const bool useSnapshot = batch.sampleGlass && snapshot;
+				TextureOGL* texture = useSnapshot ? snapshot : static_cast<TextureOGL*>(batch.texture);
+				// Framebuffer copies have their first row at the bottom.
+				if (useSnapshot)
+					GL_CHECK(glUniform1f(m_shader->get_handle("u_flipGlass").id, 1.f));
 				m_shader->set("Texture0", texture);
-				m_shader->set("v_viewportSize", viewport_size);
+				m_shader->set("u_viewport", viewport_size);
 
 				// The vertex and index buffers hold QUADS_BUFFER quads, so a
 				// larger batch is drawn in several pieces.
@@ -585,6 +686,8 @@ namespace gui
 					remaining -= numQ;
 				}
 
+				if (useSnapshot)
+					GL_CHECK(glUniform1f(m_shader->get_handle("u_flipGlass").id, 0.f));
 				if (batch.callbackInfo.window && batch.callbackInfo.afterRenderCallback)
 				{
 					batch.callbackInfo.afterRenderCallback(batch.callbackInfo.window, batch.callbackInfo.dest, batch.callbackInfo.clip);

@@ -16,6 +16,11 @@ namespace gui
 		RenderHelper(Renderer& r) : m_render(r) {}
 		~RenderHelper() {}
 
+		void setGlassSettings(float tint, float blur, float refraction)
+		{
+			m_render.setGlassSettings(tint, blur, refraction);
+		}
+
 		void drawImage(const Image* img, Rect& dest, Rect& clip, Color col, ImageOps h, ImageOps v)
 		{
 			assert(img);

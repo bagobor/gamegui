@@ -427,10 +427,6 @@ void System::makeLuaBinding(void)
 			.addFunction("msg", &log::msg)
 			.addFunction("crit", &log::crit)
 		.endClass()
-		.beginClass<RenderHelper>("RenderHelper")
-			.addFunction("drawImage", &RenderHelper::drawImage)
-			.addFunction("drawText", &RenderHelper::drawText)
-		.endClass()
 		.beginClass<WindowManager>("WindowManager")
 			.addFunction("getImageset", &WindowManager::getImageset)
 			.addFunction("getFont", &WindowManager::getFont)
@@ -901,6 +897,13 @@ void System::makeLuaBinding(void)
 		.addFunction("to_animationargs", &event_caster<AnimationEventArgs>::apply)
 		.addFunction("to_itemargs", &event_caster<ItemEventArgs>::apply)
 		.addFunction("to_bindargs", &event_caster<BinderEventArgs>::apply);
+
+	luabridge::getGlobalNamespace(state)
+		.beginClass<RenderHelper>("RenderHelper")
+		.addFunction("setGlassSettings", &RenderHelper::setGlassSettings)
+		.addFunction("drawImage", &RenderHelper::drawImage)
+		.addFunction("drawText", &RenderHelper::drawText)
+		.endClass();
 
 	registerConstants(state);
 

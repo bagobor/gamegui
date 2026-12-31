@@ -38,19 +38,21 @@ struct VertexOut {
 	float4 position [[position]];
 	float4 color;
 	float2 texCoord;
-	float2 sdf [[flat]];
+	float3 sdf [[flat]];
+	float4 screen;
 };
 
 vertex VertexOut gui_vertex(VertexIn in [[stage_in]],
-                            constant float2& viewportSize [[buffer(1)]])
+                            constant float4& viewport [[buffer(1)]])
 {
 	VertexOut out;
-	out.position = float4(2.0 * in.position.x / viewportSize.x - 1.0,
-	                      1.0 - 2.0 * in.position.y / viewportSize.y,
+	out.position = float4(2.0 * in.position.x / viewport.x - 1.0,
+	                      1.0 - 2.0 * in.position.y / viewport.y,
 	                      0.5, 1.0);
 	out.color = in.color.zyxw;
 	out.texCoord = in.texCoord;
-	out.sdf = in.sdf;
+	out.sdf = float3(in.sdf, viewport.z);
+	out.screen = float4(in.position / viewport.xy, 1.0 / viewport.xy);
 	return out;
 }
 
@@ -70,6 +72,62 @@ static float fieldAt(texture2d<float> tex, float2 uv)
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// Glass UVs measure the distance from the flat centre in GUI units.
+// Bend the view towards the centre at the rim and soften the scene behind it.
+static float4 glass(VertexOut in, texture2d<float> tex, sampler smp)
+{
+	const float radius = -in.sdf.x;
+	const float len = length(in.texCoord);
+	const float d = radius - len;
+	const float shoulder = min(radius, 18.0 + 0.18 * radius);
+	const float t = clamp(1.0 - d / shoulder, 0.0, 1.0);
+	// Snell's law for a rounded surface, air to glass (index 1.5).
+	// Normalise tan(incident - transmitted) at grazing incidence.
+	const float cosI = 1.0 - t * t;
+	const float sinI = t * sqrt(1.0 + cosI);
+	const float sinT = (2.0 / 3.0) * sinI;
+	const float cosT = sqrt(1.0 - sinT * sinT);
+	const float tangent = (sinI * cosT - cosI * sinT) / (cosI * cosT + sinI * sinT);
+	const float bend = abs(in.sdf.y) * (0.5 + 0.5 * t) * ((2.0 / sqrt(5.0)) * tangent);
+	const float2 n = in.texCoord / max(len, 0.001);
+	const float2 uv = in.screen.xy - n * bend * in.screen.zw;
+	float3 rgb = float3(0.0);
+	if (in.sdf.z == 0.0)
+		rgb = tex.sample(smp, uv, level(0.0)).rgb;
+	else if (in.sdf.y < 0.0)
+	{
+		// A rotated grid softens lettering without repeating its strokes.
+		// Narrow the filter near the rim to keep the bend visible.
+		int reach = 3 + int(max(in.sdf.z - 0.5, 0.0));
+		float2 stepUV = in.sdf.z * (2.25 / float(reach)) * (1.0 - 0.55 * t * t) * in.screen.zw;
+		for (int y = -reach; y <= reach; ++y)
+			for (int x = -reach; x <= reach; ++x)
+			{
+				float2 offset = float2(2.0 * x - 0.87 * y, 0.87 * x + 2.0 * y) * stepUV;
+				rgb += tex.sample(smp, uv + offset, level(0.0)).rgb;
+			}
+		float side = float(2 * reach + 1);
+		rgb /= side * side;
+	}
+	else
+	{
+		const float2 a = in.sdf.z * min(3.0, radius * 0.25) * in.screen.zw;
+		const float2 b = float2(a.x, -a.y);
+		rgb = 0.4 * tex.sample(smp, uv, level(0.0)).rgb
+			+ 0.15 * (tex.sample(smp, uv + a, level(0.0)).rgb + tex.sample(smp, uv - a, level(0.0)).rgb
+			        + tex.sample(smp, uv + b, level(0.0)).rgb + tex.sample(smp, uv - b, level(0.0)).rgb);
+	}
+	// Two opposing reflections, with a dimmer contour between them.
+	const float rim = 1.0 - smoothstep(0.0, 1.4, d);
+	const float axis = 0.5 * n.x + 0.8660254 * n.y;
+	const float facing = axis * axis;
+	const float lobe = facing * facing;
+	const float grazing = t * t * t * t;
+	const float shine = min(1.0, rim * (0.16 + 0.78 * lobe) + grazing * (0.07 + 0.14 * facing));
+	const float shade = 1.0 - 0.32 * rim * (1.0 - facing);
+	return in.color * float4(mix(rgb * shade, float3(1.0), shine), smoothstep(-0.5, 0.5, d));
+}
+
 fragment float4 gui_fragment(VertexOut in [[stage_in]],
                              texture2d<float> tex [[texture(0)]],
                              sampler smp [[sampler(0)]])
@@ -81,6 +139,8 @@ fragment float4 gui_fragment(VertexOut in [[stage_in]],
 		const float a = smoothstep(in.sdf.x - soft, in.sdf.x + soft, fieldAt(tex, in.texCoord));
 		return float4(in.color.rgb, in.color.a * a);
 	}
+	if (in.sdf.x < 0.0)
+		return glass(in, tex, smp);
 	return in.color * tex.sample(smp, in.texCoord);
 }
 )msl";
@@ -384,6 +444,7 @@ namespace gui
 				void* command = nullptr;
 				uint64_t serial = 0;
 				id<MTLBuffer> vertices;
+				id<MTLTexture> glassSnapshot;
 				size_t used = 0;
 				// The GUI vertices the last render() in this slot filled:
 				// where each draw's start, and where they end. Drawn again
@@ -403,7 +464,9 @@ namespace gui
 
 			// Valid between beginFrame() and endFrame().
 			id<MTLRenderCommandEncoder> encoder;
-			id<MTLCommandBuffer> pendingCommand;
+			id<MTLCommandBuffer> frameCommand;
+			id<MTLTexture> glassTarget;
+			bool needsSlot = false;
 			FrameStats stats;
 			id<MTLRenderPipelineState> boundPipeline;
 			std::vector<QuadVertex> scratch;
@@ -464,10 +527,10 @@ namespace gui
 
 			void ensureSlot()
 			{
-				if (pendingCommand)
+				if (needsSlot)
 				{
-					acquire(pendingCommand, true);
-					pendingCommand = nil;
+					acquire(frameCommand, true);
+					needsSlot = false;
 				}
 			}
 
@@ -559,7 +622,52 @@ namespace gui
 				return true;
 			}
 
-			void bindState(const RenderDevice& owner, bool additive, Texture* texture)
+			id<MTLTexture> captureGlass(const BatchInfo& batch, const RenderDevice& owner, Size scale)
+			{
+				if (!glassTarget || glassTarget.framebufferOnly || glassTarget.textureType != MTLTextureType2D)
+					return nil;
+
+				// Reuse one private copy per in-flight command. The render and
+				// blit encoders on this command access the copy in draw order.
+				const NSUInteger w = glassTarget.width, h = glassTarget.height;
+				const auto region = platform_common::glassRegion(batch, owner, scale, (unsigned)w, (unsigned)h);
+				if (!region.width || !region.height)
+					return nil;
+				auto& copy = slots[slot].glassSnapshot;
+				if (!copy || copy.width != w || copy.height != h || copy.pixelFormat != glassTarget.pixelFormat)
+				{
+					auto* desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:glassTarget.pixelFormat width:w height:h mipmapped:NO];
+					desc.storageMode = MTLStorageModePrivate;
+					desc.usage = MTLTextureUsageShaderRead;
+					copy = [device newTextureWithDescriptor:desc];
+					if (!copy)
+						return nil;
+				}
+
+				[encoder endEncoding];
+				id<MTLBlitCommandEncoder> blit = [frameCommand blitCommandEncoder];
+				const MTLOrigin origin = MTLOriginMake(region.x, region.y, 0);
+				[blit copyFromTexture:glassTarget
+						  sourceSlice:0
+						  sourceLevel:0
+						 sourceOrigin:origin
+						   sourceSize:MTLSizeMake(region.width, region.height, 1)
+							toTexture:copy
+					 destinationSlice:0
+					 destinationLevel:0
+					destinationOrigin:origin];
+				[blit endEncoding];
+
+				auto* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+				pass.colorAttachments[0].texture = glassTarget;
+				pass.colorAttachments[0].loadAction = MTLLoadActionLoad;
+				pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+				encoder = [frameCommand renderCommandEncoderWithDescriptor:pass];
+				boundPipeline = nil;
+				return blit ? copy : nil;
+			}
+
+			void bindState(const RenderDevice& owner, bool additive, Texture* texture, id<MTLTexture> image = nil)
 			{
 				id<MTLRenderPipelineState> pipeline = additive ? pipelineAdditive : pipelineAlpha;
 				if (pipeline != boundPipeline) {
@@ -567,9 +675,10 @@ namespace gui
 					boundPipeline = pipeline;
 				}
 				const RenderDevice::ViewPort& vp = owner.getViewport();
-				const float viewport[2] = { (float)vp.w, (float)vp.h };
+				const float viewport[4] = { (float)vp.w, (float)vp.h, owner.getGlassBlur(), 0.f };
 				[encoder setVertexBytes:viewport length:sizeof(viewport) atIndex:VIEWPORT_BUFFER_INDEX];
-				auto image = static_cast<TextureMetal*>(texture)->bind(slots[slot].readers->versions, slots[slot].serial);
+				if (!image)
+					image = static_cast<TextureMetal*>(texture)->bind(slots[slot].readers->versions, slots[slot].serial);
 				[encoder setFragmentTexture:image atIndex:0];
 				[encoder setFragmentSamplerState:sampler atIndex:0];
 			}
@@ -659,7 +768,9 @@ namespace gui
 		{
 			// Let the CPU prepare glyphs and quads while an older command
 			// finishes. An empty pass needs no vertex buffer or readers.
-			m_impl->pendingCommand = (__bridge id<MTLCommandBuffer>)command_buffer;
+			m_impl->frameCommand = (__bridge id<MTLCommandBuffer>)command_buffer;
+			m_impl->needsSlot = command_buffer != nullptr;
+			m_impl->glassTarget = nil;
 			m_impl->encoder = command_buffer ? (__bridge id<MTLRenderCommandEncoder>)encoder : nil;
 			m_impl->boundPipeline = nil;
 		}
@@ -668,10 +779,17 @@ namespace gui
 		{
 			if (!command_buffer || !encoder || m_impl->encoder || !m_impl->acquire((__bridge id<MTLCommandBuffer>)command_buffer, false))
 				return false;
-			m_impl->pendingCommand = nil;
+			m_impl->frameCommand = (__bridge id<MTLCommandBuffer>)command_buffer;
+			m_impl->needsSlot = false;
+			m_impl->glassTarget = nil;
 			m_impl->encoder = (__bridge id<MTLRenderCommandEncoder>)encoder;
 			m_impl->boundPipeline = nil;
 			return true;
+		}
+
+		void RenderDeviceMetal::setGlassTarget(void* texture)
+		{
+			m_impl->glassTarget = (__bridge id<MTLTexture>)texture;
 		}
 
 		RenderDeviceMetal::FrameStats RenderDeviceMetal::frameStats() const
@@ -716,7 +834,9 @@ namespace gui
 
 		void RenderDeviceMetal::endFrame()
 		{
-			m_impl->pendingCommand = nil;
+			m_impl->frameCommand = nil;
+			m_impl->needsSlot = false;
+			m_impl->glassTarget = nil;
 			m_impl->encoder = nil;
 			m_impl->boundPipeline = nil;
 		}
@@ -779,7 +899,7 @@ namespace gui
 			// Empty batches can still have callbacks. Let an immediate draw
 			// from a callback acquire the slot if it needs one.
 			size_t b = 0;
-			while (b < num_batches && (!batches[b].texture || !batches[b].numQuads))
+			while (b < num_batches && !batches[b].captureGlass && (!batches[b].texture || !batches[b].numQuads))
 			{
 				m.runCallback(batches[b].callbackInfo);
 				++b;
@@ -803,12 +923,15 @@ namespace gui
 			fs.reallocated = false;
 			size_t draw = 0;
 
+			id<MTLTexture> snapshot = nil;
 			for (; b < num_batches; ++b)
 			{
 				const BatchInfo& batch = batches[b];
+				if (batch.captureGlass)
+					snapshot = m.captureGlass(batch, *this, scale);
 				if (batch.texture && batch.numQuads)
 				{
-					m.bindState(*this, batch.isAdditiveBlend, batch.texture);
+					m.bindState(*this, batch.isAdditiveBlend, batch.texture, batch.sampleGlass ? snapshot : nil);
 
 					// One draw reaches MAX_QUADS_PER_DRAW quads through 16-bit
 					// indices; a larger batch takes several.

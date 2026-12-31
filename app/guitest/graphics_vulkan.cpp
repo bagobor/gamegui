@@ -54,6 +54,8 @@ namespace
 					if (m_frames[i].imageAvailable) vkDestroySemaphore(m_device, m_frames[i].imageAvailable, nullptr);
 				}
 				if (m_commandPool) vkDestroyCommandPool(m_device, m_commandPool, nullptr);
+				if (m_loadPass)
+					vkDestroyRenderPass(m_device, m_loadPass, nullptr);
 				if (m_renderPass) vkDestroyRenderPass(m_device, m_renderPass, nullptr);
 				vkDestroyDevice(m_device, nullptr);
 			}
@@ -162,7 +164,11 @@ namespace
 			m_fb_h = (int)m_extent.height;
 
 			if (auto device = m_renderDevice.lock())
+			{
 				device->beginFrame(f.cmd, m_frame, m_extent);
+				if (m_canReadBack)
+					device->setGlassTarget(m_images[m_image].image, m_format.format, rp.framebuffer, m_loadPass, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+			}
 			return true;
 		}
 
@@ -464,7 +470,7 @@ namespace
 			dep.dstSubpass = 0;
 			dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 			dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-			dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+			dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
 
 			VkRenderPassCreateInfo rpci = { VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO };
 			rpci.attachmentCount = 1;
@@ -473,7 +479,13 @@ namespace
 			rpci.pSubpasses = &subpass;
 			rpci.dependencyCount = 1;
 			rpci.pDependencies = &dep;
-			return vkOk(vkCreateRenderPass(m_device, &rpci, nullptr, &m_renderPass), "vkCreateRenderPass");
+			if (!vkOk(vkCreateRenderPass(m_device, &rpci, nullptr, &m_renderPass), "vkCreateRenderPass"))
+				return false;
+
+			// Continue drawing after a glass snapshot with the same framebuffer.
+			color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+			color.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+			return vkOk(vkCreateRenderPass(m_device, &rpci, nullptr, &m_loadPass), "vkCreateRenderPass");
 		}
 
 		bool createFrames()
@@ -768,6 +780,7 @@ namespace
 		bool m_portabilitySwizzle = false;
 		VkSurfaceFormatKHR m_format = {};
 		VkRenderPass m_renderPass = VK_NULL_HANDLE;
+		VkRenderPass m_loadPass = VK_NULL_HANDLE;
 		VkCommandPool m_commandPool = VK_NULL_HANDLE;
 		Frame m_frames[FRAMES_IN_FLIGHT];
 		uint32_t m_frame = 0;

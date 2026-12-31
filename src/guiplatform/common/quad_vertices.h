@@ -9,6 +9,8 @@
 
 #include <guilib/guilib.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -16,6 +18,28 @@ namespace gui
 {
 	namespace platform_common
 	{
+		struct GlassRegion
+		{
+			unsigned x, y, width, height;
+		};
+
+		// All backends copy the same top-left rectangle. Round outwards to
+		// cover fractional viewport scales and clamp to the actual target.
+		inline GlassRegion glassRegion(const BatchInfo& batch, const RenderDevice& device, Size scale, unsigned width, unsigned height)
+		{
+			const auto& vp = device.getViewport();
+			const Rect& area = batch.glassRegion;
+			if (!vp.w || !vp.h || area.empty())
+				return {};
+			const double sx = (double)width * scale.width / vp.w;
+			const double sy = (double)height * scale.height / vp.h;
+			const auto x = (unsigned)std::clamp(std::floor(area.m_left * sx), 0.0, (double)width);
+			const auto y = (unsigned)std::clamp(std::floor(area.m_top * sy), 0.0, (double)height);
+			const auto right = (unsigned)std::clamp(std::ceil(area.m_right * sx), (double)x, (double)width);
+			const auto bottom = (unsigned)std::clamp(std::ceil(area.m_bottom * sy), (double)y, (double)height);
+			return { x, y, right - x, bottom - y };
+		}
+
 		struct QuadVertex
 		{
 			float x, y;           //!< position in GUI units, origin top left

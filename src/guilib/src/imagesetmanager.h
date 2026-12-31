@@ -49,6 +49,11 @@ namespace gui
 		Rect m_slice = Rect(0.f, 0.f, 0.f, 0.f);
 		Rect m_sliceTexels = Rect(0.f, 0.f, 0.f, 0.f);
 
+		// On a sliced circle, sample the backdrop under the fill. The
+		// strength is the maximum shift of the sample in GUI units.
+		float m_glass = 0.f;
+		float m_refraction = 0.f;
+
 		bool isField() const { return m_fieldSpread > 0.f; }
 		bool isSliced() const { return m_slice.m_left + m_slice.m_right > 0.f || m_slice.m_top + m_slice.m_bottom > 0.f; }
 	};
@@ -95,6 +100,7 @@ namespace gui
 		/// @brief - true if the image has distance field layers. Such an
 		/// image is always stretched over its area, never tiled.
 		bool hasFieldLayers() const { return m_hasFieldLayers; }
+		bool hasGlassLayers() const { return m_hasGlassLayers; }
 
 		/// @brief - how far (left, top, right, bottom, in GUI units) the
 		/// image may draw past the area it is given: room for a shadow or a
@@ -110,6 +116,7 @@ namespace gui
 		std::string m_name;
 		bool m_isAdditiveBlend;
 		bool m_hasFieldLayers = false;
+		bool m_hasGlassLayers = false;
 		Rect m_bleed = Rect(0.f, 0.f, 0.f, 0.f);
 	};
 

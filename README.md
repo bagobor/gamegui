@@ -50,6 +50,14 @@ other colours, outlines, glows and shadows. A
 [sliced](docs/xml-reference.md#sliced-layers) layer keeps its corners when the control grows, so one
 rounded box is a button, a panel and a window.
 
+![Two overlapping gallery windows with the glass skin](docs/images/gallery-glass.png)
+
+Run `guitest --scheme glass` and drag one window over another. Buttons and edit boxes refract
+the UI behind them. Drag a slider to see the track through its glass thumb.
+Use **Glass settings** at the bottom of the gallery to adjust transparency, blur and refraction
+as you drag. **Reset** restores the theme defaults.
+To use your own scene, [supply a backdrop texture](docs/xml-reference.md#glass).
+
 ![The same gallery with the bitmap skin](docs/images/gallery-classic.png)
 
 The bitmap skin the library started with is the `classic` scheme (`guitest --scheme classic`); see
@@ -90,8 +98,8 @@ The bitmap skin the library started with is the `classic` scheme (`guitest --sch
   coloured in the imageset, with an outline, a glow and a shadow, sharp at any size, sliced so that
   corners keep their size, and with shadows that fall outside the control.
   `tools/make_distance_field.py` makes the fields from masks.
-- **Two skins:** `material` (the default, all distance fields) and `classic` (bitmaps), chosen by
-  the [scheme](docs/xml-reference.md#skins); the base templates work with either.
+- **Three skins** use the same base templates. Choose Material (the default), refractive glass
+  or classic bitmaps through the [scheme](docs/xml-reference.md#skins).
 - **Shaped text** through [Skribidi](https://github.com/memononen/Skribidi): HarfBuzz kerning,
   ligatures, marks and Arabic and Indic forms, right-to-left and mixed-direction text through
   SheenBidi, and Unicode line breaking (libunibreak, with BudouX for Japanese and Chinese).
@@ -501,7 +509,7 @@ any directory. F5 reloads the layout, and the layout reloads by itself when a da
 | --- | --- |
 | `--renderer gl\|metal\|vulkan\|software` | Draw with this API (default `gl`); `--help` lists the ones the build has |
 | `--data <dir>` | Use another data directory |
-| `--scheme <name>` | Use another scheme (`default`, the material skin, or `classic`, the bitmap one) |
+| `--scheme <name>` | Choose `default` (Material), `glass` or `classic` (bitmaps) |
 | `--size <width> <height>` | Window size |
 | `--layout <file>` | Show another layout from the data directory, e.g. `guitest/shop_demo.xml` (10 000 goods in a `VirtualList`) |
 | `--frames <n>` | Exit after `n` frames; exit code 1 if the GUI logged an error |

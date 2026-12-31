@@ -463,10 +463,7 @@ namespace
 		for (int i = 0; i < 4; ++i)
 			if (a.positions[i].x != b.positions[i].x || a.positions[i].y != b.positions[i].y)
 				return false;
-		return a.z == b.z && a.texPosition == b.texPosition
-			&& a.topLeftCol == b.topLeftCol && a.topRightCol == b.topRightCol
-			&& a.bottomLeftCol == b.bottomLeftCol && a.bottomRightCol == b.bottomRightCol
-			&& a.sdfEdge == b.sdfEdge && a.sdfSoftness == b.sdfSoftness;
+		return a.z == b.z && a.texPosition == b.texPosition && a.topLeftCol == b.topLeftCol && a.topRightCol == b.topRightCol && a.bottomLeftCol == b.bottomLeftCol && a.bottomRightCol == b.bottomRightCol && a.sdfEdge == b.sdfEdge && a.sdfSoftness == b.sdfSoftness && a.startsGlass == b.startsGlass;
 	}
 }
 
@@ -576,10 +573,55 @@ void Renderer::clearRenderList(void)
 	m_num_batches = 0;
 }
 
+void Renderer::setGlassBackdrop(const TexturePtr& scene, bool drawBackground)
+{
+	if (scene && &scene->getRenderer() != &m_render_device)
+		return;
+	if (m_glassBackdrop == scene && m_drawBackground == drawBackground)
+		return;
+	m_glassBackdrop = scene;
+	m_drawBackground = drawBackground;
+	invalidateDrawCaches();
+}
+
+void Renderer::setGlassSettings(float tint, float blur, float refraction)
+{
+	if (!std::isfinite(tint) || !std::isfinite(blur) || !std::isfinite(refraction))
+		return;
+	tint = std::clamp(tint, 0.f, 2.f);
+	blur = std::clamp(blur, 0.f, 3.f);
+	refraction = std::clamp(refraction, 0.f, 2.f);
+	if (m_glassTint == tint && m_render_device.getGlassBlur() == blur && m_glassRefraction == refraction)
+		return;
+	m_glassTint = tint;
+	m_render_device.m_glassBlur = blur;
+	m_glassRefraction = refraction;
+	invalidateDrawCaches();
+}
+
+void Renderer::beginGlassWindow(const Rect& visible)
+{
+	m_glassWindow = true;
+	const Rect bounds = m_transform ? m_transform->map(visible).getIntersection(m_transform->clip) : visible;
+	if (bounds.empty())
+		return;
+	// The backdrop alone needs no copy. Anything the UI has already
+	// painted here, including controls outside a frame, belongs in the lens.
+	const size_t sceneQuads = m_drawBackground ? 1 : 0;
+	bool covered = m_frameHasCallback;
+	for (size_t i = m_num_quads; !covered && i > sceneQuads; --i)
+		covered = !bounds.getIntersection(quadBounds(m_quads[i - 1])).empty();
+	m_captureGlass = m_sampleGlass = covered;
+}
+
 void Renderer::beginBatching()
 {
 	m_needToAddCallback = false;
 	clearRenderList();
+
+	// Keep the texture alive until the batches that reference it are gone.
+	m_frameBackdrop = m_glassBackdrop;
+	endGlassWindow();
 
 	// Paint over last frame's uncached draws even when none follow.
 	// A callback could have drawn anywhere.
@@ -602,6 +644,16 @@ void Renderer::beginBatching()
 		m_damage.setFull();
 	}
 	m_inLooseRun = false;
+	if (m_drawBackground && m_frameBackdrop && viewport.width > 0.f && viewport.height > 0.f)
+	{
+		// A change to the scene or viewport already damages the whole frame.
+		RenderImageInfo scene{};
+		scene.texture = m_frameBackdrop.get();
+		QuadInfo quad;
+		fillQuad(quad, Rect(point(0.f, 0.f), viewport), Rect(0.f, 0.f, 1.f, 1.f),
+			GuiZInitialValue, scene, ColorRect(Color(1.f, 1.f, 1.f, 1.f)));
+		pushQuad(quad, scene.texture, false);
+	}
 }
 
 void Renderer::endBatching()
@@ -639,6 +691,78 @@ void Renderer::endBatching()
 	}
 	m_needToAddCallback = false;
 	m_batches[m_num_batches - 1].callbackInfo = m_callbackInfo;
+	if (m_frameBackdrop)
+		prepareGlass();
+}
+
+// Resolve captures after batching, when the device-space transforms and
+// clips are known. A frame's caption and body share one pre-shadow image.
+void Renderer::prepareGlass()
+{
+	BatchInfo* capture = nullptr;
+	bool any = false;
+	for (size_t i = 0; i < m_num_batches; ++i)
+	{
+		BatchInfo& batch = m_batches[i];
+		if (batch.captureGlass)
+		{
+			capture = &batch;
+			any = false;
+		}
+		if (!capture || !batch.sampleGlass)
+			continue;
+		for (size_t j = 0; j < batch.numQuads; ++j)
+		{
+			const QuadInfo& q = m_quads[batch.startQuad + j];
+			const float shift = std::abs(q.sdfSoftness);
+			// The rotated overlap filter reaches 2.25 * (2 + .87)
+			// units per blur step. The smaller kernel uses four diagonals.
+			const float blur = q.sdfSoftness < 0.f ? 6.5f : (std::min)(3.f, -q.sdfEdge * 0.25f);
+			const float pad = blur * m_render_device.getGlassBlur() + 1.f / m_pixelScale;
+			Rect area = quadBounds(q);
+			// Each sliced cell bends towards the centre on each axis.
+			// Include the displaced pixels even for a partly clipped lens.
+			const Rect& uv = q.texPosition;
+			area.m_left -= pad + (uv.m_right > 0.f ? shift : 0.f);
+			area.m_top -= pad + (uv.m_bottom > 0.f ? shift : 0.f);
+			area.m_right += pad + (uv.m_left < 0.f ? shift : 0.f);
+			area.m_bottom += pad + (uv.m_top < 0.f ? shift : 0.f);
+			unite(capture->glassRegion, area, any);
+		}
+	}
+
+	// Neighbouring controls can reuse a capture if no intervening draw
+	// touched the pixels the next lens needs. Keep the copied area local.
+	BatchInfo* previous = nullptr;
+	for (size_t i = 0; i < m_num_batches; ++i)
+	{
+		BatchInfo& batch = m_batches[i];
+		if (batch.captureGlass && batch.glassRegion.empty())
+			batch.captureGlass = false;
+		if (batch.captureGlass)
+		{
+			if (previous && batch.startQuad - previous->startQuad < 256)
+			{
+				const Rect& area = batch.glassRegion;
+				Rect combined = previous->glassRegion;
+				bool valid = true;
+				unite(combined, area, valid);
+				auto pixels = [](const Rect& r) { return r.getWidth() * r.getHeight(); };
+				bool share = pixels(combined) <= 1.5f * (pixels(previous->glassRegion) + pixels(area));
+				for (size_t j = previous->startQuad; share && j < batch.startQuad; ++j)
+					share = quadBounds(m_quads[j]).getIntersection(area).empty();
+				if (share)
+				{
+					previous->glassRegion = combined;
+					batch.captureGlass = false;
+				}
+			}
+			if (batch.captureGlass)
+				previous = &batch;
+		}
+		if (batch.callbackInfo.afterRenderCallback)
+			previous = nullptr;
+	}
 }
 
 
@@ -767,6 +891,7 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 	quad.isAdditiveBlend = img.isAdditiveBlend;
 	quad.sdfEdge = m_sdfEdge;
 	quad.sdfSoftness = m_sdfSoftness;
+	quad.startsGlass = m_startsGlass;
 
 	if (m_transform)
 	{
@@ -909,6 +1034,7 @@ bool Renderer::transformQuad(QuadInfo& q) const
 
 void Renderer::emitQuad(const QuadInfo& quad, Texture* texture, bool additive)
 {
+	m_startsGlass = false;
 	// if not queering, render directly (as in, right now!)
 	if (!m_isQueueing)
 	{
@@ -968,11 +1094,19 @@ void Renderer::pushQuad(const QuadInfo& quad, Texture* texture, bool additive)
 
 	const bool isFirstBatch = m_num_quads == 0;
 
-	bool needNewBatch = isFirstBatch || m_needToAddCallback;
+	if (!m_glassWindow && quad.startsGlass)
+		m_captureGlass = true;
+	const bool sampleGlass = quad.sdfEdge < 0.f && (!m_glassWindow || m_sampleGlass);
+	// A negative shift selects the denser filter for overlapping text.
+	// Change the frame copy, leaving the window's cached quads untouched.
+	if (sampleGlass && m_glassWindow)
+		m_quads[m_num_quads].sdfSoftness = -(std::max)(quad.sdfSoftness, 1e-6f);
+	bool needNewBatch = isFirstBatch || m_needToAddCallback || m_captureGlass;
 
 	if (!isFirstBatch) {
 		needNewBatch |= ((m_num_quads - batches[m_num_batches - 1].startQuad + 1)*VERTEX_PER_QUAD >= VERTEXBUFFER_CAPACITY);
 		needNewBatch |= batches[m_num_batches - 1].texture != texture;
+		needNewBatch |= batches[m_num_batches - 1].sampleGlass != sampleGlass;
 		needNewBatch |= batches[m_num_batches - 1].isAdditiveBlend != additive;
 	}
 
@@ -996,6 +1130,11 @@ void Renderer::pushQuad(const QuadInfo& quad, Texture* texture, bool additive)
 		batches[m_num_batches].startQuad = m_num_quads;
 		batches[m_num_batches].numQuads = 0;
 		batches[m_num_batches].isAdditiveBlend = additive;
+		if (m_captureGlass)
+			batches[m_num_batches].glassRegion = Rect();
+		batches[m_num_batches].captureGlass = m_captureGlass;
+		batches[m_num_batches].sampleGlass = sampleGlass;
+		m_captureGlass = false;
 
 		++m_num_batches;
 	}

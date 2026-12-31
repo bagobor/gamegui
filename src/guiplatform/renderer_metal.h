@@ -45,6 +45,13 @@ namespace gui
 			/// busy. Commit each accepted command buffer, even for empty passes.
 			bool tryBeginFrame(void* command_buffer, void* encoder);
 
+			/// Call after starting each frame to refract windows behind glass.
+			/// Supply the pass's sole colour attachment (id<MTLTexture>),
+			/// a full-size, blit-readable 2D target with MTLStoreActionStore.
+			/// A capture ends the encoder and resumes with MTLLoadActionLoad.
+			/// Get currentEncoder() before endFrame() and end that encoder.
+			void setGlassTarget(void* texture);
+
 			struct FrameStats
 			{
 				uint64_t acquisitions = 0;
@@ -81,8 +88,8 @@ namespace gui
 			/// Stops recording; the encoder is the application's again.
 			void endFrame();
 
-			/// The encoder passed to beginFrame(), for after-render callbacks
-			/// that draw their own content. Null outside a frame.
+			/// The active encoder, including after a glass capture. Fetch it
+			/// inside each after-render callback. Null outside a frame.
 			void* currentEncoder() const;
 
 			/// False if the shaders did not build; nothing is drawn then.

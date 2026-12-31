@@ -116,6 +116,10 @@ if(TARGET guitest_host AND TARGET guidevtools AND GAMEGUI_RENDERER_SOFTWARE)
 endif()
 
 if(GAMEGUI_RENDERER_SOFTWARE)
+	if(TARGET guitest)
+		add_test(NAME glass_controls_test COMMAND guitest --headless --renderer software --no-vsync
+			--data ${GAMEGUI_DATA} --scheme glass --script guitest/glass.script)
+	endif()
 	gamegui_add_test(software_upload_test LIBS gamegui::guiplatform_software)
 	gamegui_add_test(software_renderer_test LIBS gamegui::guiplatform_software)
 	# Intercept the actual pthread calls from libstdc++ in this test alone.
