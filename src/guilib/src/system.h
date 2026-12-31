@@ -6,6 +6,7 @@
 #include "scripthost.h"
 #include "memorystats.h"
 #include "renderer.h"
+#include "windowhandle.h"
 
 #include <cstring>
 #include <unordered_set>
@@ -213,7 +214,7 @@ namespace gui
 		void setDoubleClickTime(float seconds) { m_doubleClickTime = seconds > 0.f ? seconds : 0.f; }
 		float getDoubleClickTime() const { return m_doubleClickTime; }
 
-		bool isInputCaptured() { return m_captureWindow != nullptr; }
+		bool isInputCaptured() { return captureWnd() != nullptr; }
 
 		Cursor& getCursor() { return m_cursor; }
 		const Cursor& getCursorConst() const { return m_cursor; }
@@ -262,6 +263,18 @@ namespace gui
 		/// every non-owning pointer it still holds to that window. The
 		/// attached automation hears of it first.
 		void onWindowDestroyed(WindowBase* wnd);
+
+		/// Called by a window one of whose children was taken out of it.
+		/// While the system handles an event or ticks, it keeps such a
+		/// window alive until that is done: the handler that removed it, and
+		/// the code that called the handler, may still be running in it.
+		/// Until then the system reads the window as gone (isLeaving).
+		void windowRemoved(WindowBase& wnd);
+		/// True for a window that a handler took out of the tree, alone or
+		/// inside another, while the event being handled is not yet done.
+		/// It gets no further events and is destroyed when the event ends,
+		/// unless something else holds it or it was put back.
+		bool isLeaving(const WindowBase* wnd) const;
 
 		/// The automation core its windows report tree changes to; null, the
 		/// default, for none. Automation's constructor attaches it and its
@@ -338,7 +351,7 @@ namespace gui
 		WindowBase*	findRootWindow() const { return m_rootWindow.get(); }
 		window_ptr		getRootPtr();
 
-		WindowBase*	getWindowWithFocus() const { return m_focusWindow; }
+		WindowBase* getWindowWithFocus() const { return focusWnd(); }
 		/// Moves the focus as Tab does (backward as Shift+Tab does): to the
 		/// next tab stop of the frame window the focus is in, or of the
 		/// windows outside every frame, round from the last to the first.
@@ -395,7 +408,7 @@ namespace gui
 		void			setTouchSlop(float units) { m_touchSlop = units > 0.f ? units : 0.f; }
 		float			getTouchSlop() const { return m_touchSlop; }
 		/// True while a finger scrolls a window or the window coasts on.
-		bool			isTouchScrolling() const { return m_touchScroller != nullptr; }
+		bool isTouchScrolling() const { return resolve(m_touchScroller) != nullptr; }
 
 		/// Text an input method is composing (UTF-8), for the window with
 		/// the input focus to show at its caret; 'caret' is the caret
@@ -446,9 +459,9 @@ namespace gui
 		/// cancel the gesture it started.
 		uint64_t pointerGesture() const { return m_pointerGesture; }
 		void cancelPointerGesture(uint64_t gesture);
-		WindowBase*	getCaptureWindow() const { return m_captureWindow; }
+		WindowBase* getCaptureWindow() const { return captureWnd(); }
 		/// The window the cursor is on, if any.
-		WindowBase*	getMouseWindow() const { return m_containsMouse; }
+		WindowBase* getMouseWindow() const { return hoverWnd(); }
 		/// Tells the window under the cursor that it is hovered, or is no
 		/// longer, when it has been enabled or disabled since it was told:
 		/// a disabled window is not hovered. A window calls it after its
@@ -459,7 +472,7 @@ namespace gui
 
 		/// Cancel input owned by a subtree before hiding, disabling or recycling it.
 		void releaseInputFor(WindowBase& root, WindowBase* fallback = nullptr);
-		bool hasExclusiveInput(const WindowBase* wnd) const { return wnd == m_exclusiveInputWindow; }
+		bool hasExclusiveInput(const WindowBase* wnd) const { return wnd == exclusiveWnd(); }
 		void			EnterExclusiveInputMode(WindowBase* wnd);
 		void			LeaveExclusiveInputMode();
 
@@ -535,8 +548,8 @@ namespace gui
 		point		m_touchMoved;			// how far it scrolled since the last tick
 		point		m_touchVelocity;		// GUI units a second
 		bool		m_touchDragging = false;	// the finger scrolls m_touchScroller
-		WindowBase*	m_touchScroller = nullptr;	// scrolled by the finger, or coasting
-		WindowBase*	m_touchCandidate = nullptr;	// what the finger scrolls if it goes on up or down
+		WindowHandle m_touchScroller; // scrolled by the finger, or coasting
+		WindowHandle m_touchCandidate; // what the finger scrolls if it goes on up or down
 		float		m_touchSlop = 8.f;
 
 	protected:
@@ -552,13 +565,13 @@ namespace gui
 
 
 		Cursor		m_cursor;
-		WindowBase*	m_exclusiveInputWindow;
+		WindowHandle m_exclusiveInputWindow;
 
 		window_ptr		m_rootWindow;
-		WindowBase*	m_focusWindow;
-		WindowBase*	m_captureWindow;
+		WindowHandle m_focusWindow;
+		WindowHandle m_captureWindow;
 		uint64_t m_pointerGesture = 0;
-		WindowBase*	m_containsMouse;
+		WindowHandle m_containsMouse;
 		bool		m_hoverSent = false;	// m_containsMouse was told it is hovered
 		// sets the window's Hovered bit, unless the control keeps it, and
 		// calls onMouseEnter or onMouseLeave
@@ -581,9 +594,51 @@ namespace gui
 		bool	m_dragfired;
 		point	m_dragOffset;
 		float	m_dragThreshold;
-		WindowBase*	m_dragWindow;
+		WindowHandle m_dragWindow;
 
 		bool routeMouseButton(EventArgs::MouseButtons btn, EventArgs::ButtonState state);
+
+		// What a handle names, for the system's own use: null too for a
+		// window that is leaving, which reads as the destroyed one it is
+		// about to be.
+		WindowBase* resolve(const WindowHandle& h) const
+		{
+			WindowBase* wnd = h.get();
+			return (wnd && !m_released.empty() && isLeaving(wnd)) ? nullptr : wnd;
+		}
+		WindowBase* focusWnd() const { return resolve(m_focusWindow); }
+		WindowBase* captureWnd() const { return resolve(m_captureWindow); }
+		WindowBase* hoverWnd() const { return resolve(m_containsMouse); }
+		WindowBase* dragWnd() const { return resolve(m_dragWindow); }
+		WindowBase* exclusiveWnd() const { return resolve(m_exclusiveInputWindow); }
+
+		// Alive while the system handles an event or ticks, nested ones
+		// included. Windows removed from the tree meanwhile are kept in
+		// m_released and let go when the outermost one ends.
+		class Dispatch
+		{
+		public:
+			explicit Dispatch(System& sys)
+				: m_sys(sys)
+			{
+				++m_sys.m_dispatchDepth;
+			}
+			~Dispatch() { m_sys.endDispatch(); }
+			Dispatch(const Dispatch&) = delete;
+			Dispatch& operator=(const Dispatch&) = delete;
+
+		private:
+			System& m_sys;
+		};
+		void endDispatch();
+		int m_dispatchDepth = 0;
+		std::vector<window_ptr> m_released;
+
+		// Offers an event to a window and then to each window around it,
+		// until one takes it. A handler may remove any of them: the event
+		// ends at a window that is gone or leaving.
+		template <class Offer>
+		bool bubble(WindowBase* from, Offer offer);
 
 		float			m_doubleClickTime = 0.f;
 		double			m_clock = 0.;			// seconds ticked so far
@@ -616,8 +671,8 @@ namespace gui
 
 		Automation*	m_automation = nullptr;
 
-		std::vector<WindowBase*>	m_tickedWnd;
-		std::vector<WindowBase*>	m_subscribeTickWnd;
+		std::vector<WindowHandle> m_tickedWnd;
+		std::vector<WindowHandle> m_subscribeTickWnd;
 		// subscribeDraw(); while m_inPrepareDraw a destroyed window blanks
 		// its slot instead of erasing it
 		std::vector<WindowBase*>	m_drawPreparedWnd;

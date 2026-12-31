@@ -5,10 +5,8 @@
 
 namespace gui
 {
-	DragContainer::DragContainer(System& sys, const std::string& name) :
-		WindowBase(sys, name),
-		m_dragSubject(nullptr),
-		m_dropTarget(nullptr)
+	DragContainer::DragContainer(System& sys, const std::string& name)
+		: WindowBase(sys, name)
 	{
 		reset();
 	}
@@ -20,6 +18,13 @@ namespace gui
 			m_parent->moveChild(*this, m_parent->getChildren().size() - 1);
 	}
 
+	WindowBase* DragContainer::present(const WindowHandle& wnd) const
+	{
+		WindowBase* w = wnd.get();
+		// a window a handler removed during this event is as good as gone
+		return (w && !m_system.isLeaving(w)) ? w : nullptr;
+	}
+
 	void DragContainer::update(WindowBase* target, const point& pt)
 	{
 		m_dropTarget = target;
@@ -28,10 +33,10 @@ namespace gui
 
 	bool DragContainer::forgetWindow(WindowBase* wnd)
 	{
-		if (m_dropTarget == wnd)
+		if (m_dropTarget.get() == wnd)
 			m_dropTarget = nullptr;
 
-		if (m_dragSubject != wnd)
+		if (m_dragSubject.get() != wnd)
 			return false;
 
 		// The window being dragged is gone: abandon the drag. This runs from
@@ -60,8 +65,15 @@ namespace gui
 		DragEventArgs de;
 		de.name = "On_DragStarted";
 		de.offset = off;
-		de.subj = m_dragSubject;
+		de.subj = subj;
 		subj->callHandler(&de);
+
+		// the handler removed the window: there is nothing to drag
+		if (!subject())
+		{
+			reset();
+			return false;
+		}
 
 		m_childOffset = de.offset;
 		return de.handled;
@@ -69,24 +81,41 @@ namespace gui
 
 	bool DragContainer::stopDrag(void)
 	{
-		if(!m_dropTarget)
-			m_dropTarget = m_system.getRootPtr().get();
-
-		// a disabled window takes no drop: the subject is dropped on nothing
-		if(m_dropTarget->isAcceptDrop() && m_dropTarget->isEnabled())
+		WindowBase* subj = subject();
+		if (subj)
 		{
-			DragEventArgs de;
-			de.name = "On_DragDropped";
-			de.subj = m_dragSubject;
-			m_dropTarget->callHandler(&de);
+			// with no window under the cursor, or one that is gone, the
+			// root is the target
+			WindowBase* target = dropTarget();
+			if (!target)
+				target = m_system.getRootPtr().get();
+
+			// a disabled window takes no drop: the subject is dropped on nothing
+			if (target && target->isAcceptDrop() && target->isEnabled())
+			{
+				DragEventArgs de;
+				de.name = "On_DragDropped";
+				de.subj = subj;
+				target->callHandler(&de);
+				// the drop may have removed the window dragged
+				subj = subject();
+			}
+		}
+
+		// The window dragged is gone: the drag ends with it, and it is not
+		// told so.
+		if (!subj)
+		{
+			reset();
+			return true;
 		}
 
 		if (!m_system.isDragFrozen())
 		{
 			DragEventArgs de;
 			de.name = "On_DragStopped";
-			de.subj = m_dragSubject;
-			m_dragSubject->callHandler(&de);
+			de.subj = subj;
+			subj->callHandler(&de);
 
 			if (de.handled)
 			{

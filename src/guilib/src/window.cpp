@@ -190,6 +190,18 @@ WindowBase::~WindowBase()
 {
 	send(events::DestroyedEvent());
 	m_system.onWindowDestroyed(this);
+	// from here on every handle to the window reads as null
+	m_handleToken.reset();
+}
+
+WindowHandle::WindowHandle(WindowBase* wnd)
+	: m_wnd(wnd)
+{
+	if (!wnd)
+		return;
+	if (!wnd->m_handleToken)
+		wnd->m_handleToken = std::make_shared<char>();
+	m_alive = wnd->m_handleToken;
 }
 
 namespace
@@ -416,6 +428,8 @@ void WindowBase::onChildRemoved(WindowBase& child)
 {
 	if (Automation* automation = m_system.automation())
 		automation->childRemoved(*this, child);
+	// last: the system may be all that keeps the child alive from here on
+	m_system.windowRemoved(child);
 }
 
 void WindowBase::onChildMoved(WindowBase& child, size_t index)

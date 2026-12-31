@@ -955,6 +955,10 @@ does (`dragcontainer.cpp`, `system.cpp`) without a tested example.
   `On_DragStopped` is raised on the dragged window; the drag ends, and the container is hidden,
   only if that handler sets `handled` to `true`.
 - After `gui:freezeDrag()`, `stopDrag` does nothing until `gui:unfreezeDrag()`.
+- A drag handler may remove the dragged window or the window it is dropped on. When
+  `On_DragStarted` removes its window, the drag does not start. When `On_DragDropped` removes the
+  dragged window, the drag ends there and `On_DragStopped` is not raised. A window that was
+  removed earlier in the same event takes no drop: the root window is asked in its place.
 
 ### Named events
 
