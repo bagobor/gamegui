@@ -33,6 +33,8 @@
 
 #include <LuaBridge/Vector.h>
 
+#include <cstddef>
+
 namespace gui
 {
 
@@ -255,6 +257,14 @@ namespace
 			lua_pop(L, 1);
 		}
 	}
+
+	// A copy: a reference would reach the script as a read-only view of the
+	// window's own area, one that outlives the window.
+	Rect windowArea(const WindowBase* wnd) { return wnd->getArea(); }
+
+	// The user data as scripts see it: signed, so that -1 can mean "none".
+	std::ptrdiff_t windowTag(const WindowBase* wnd) { return static_cast<std::ptrdiff_t>(wnd->getUserData()); }
+	void setWindowTag(WindowBase* wnd, std::ptrdiff_t tag) { wnd->setUserData(static_cast<size_t>(tag)); }
 }
 
 void System::makeLuaBinding(void)
@@ -263,6 +273,8 @@ void System::makeLuaBinding(void)
 
 	lua_State* state = m_scriptSys.getLuaState();
 
+	// The indentation shows which class a member belongs to.
+	// clang-format off
 	luabridge::getGlobalNamespace(state)
 		.beginClass<System>("System")
 			.addProperty("root", &System::getRootWindow)
@@ -468,7 +480,7 @@ void System::makeLuaBinding(void)
 				return luabridge::LuaRef(L);
 			})
 			.addProperty("parent", (WindowBase* (WindowBase::*)() const)&WindowBase::getParentConst)
-			.addProperty("area", &WindowBase::getArea, &WindowBase::setArea)
+			.addProperty("area", &windowArea, &WindowBase::setArea)
 			.addProperty("type", &WindowBase::getType)
 			.addProperty("visible", &WindowBase::getVisible, &WindowBase::setVisible)
 			.addProperty("enabled", &WindowBase::getEnabled, &WindowBase::setEnabled)
@@ -492,7 +504,7 @@ void System::makeLuaBinding(void)
 			.addProperty("textEffects",
 				+[](const WindowBase* self) { return self->getTextEffects(); },
 				+[](WindowBase* self, const TextEffects& fx) { self->setTextEffects(fx); })
-			.addProperty("tag", &WindowBase::getUserData, &WindowBase::setUserData)
+			.addProperty("tag", &windowTag, &setWindowTag)
 			.addProperty("alwaysOnTop", &WindowBase::getAlwaysOnTop, &WindowBase::setAlwaysOnTop)
 			.addProperty("draggable", &WindowBase::isDraggable, &WindowBase::setDraggable)
 			.addProperty("acceptDrop", &WindowBase::isAcceptDrop, &WindowBase::setAcceptDrop)
@@ -524,7 +536,7 @@ void System::makeLuaBinding(void)
 			.addFunction("setName", &WindowBase::setName)
 			.addFunction("getType", &WindowBase::getType)
 			.addFunction("setArea", &WindowBase::setArea)
-			.addFunction("getArea", &WindowBase::getArea)
+			.addFunction("getArea", &windowArea)
 			.addFunction("isCursorInside", &WindowBase::isCursorInside)
 			.addFunction("hitTest", &WindowBase::hitTest)
 			.addFunction("setVisible", &WindowBase::setVisible)
@@ -542,8 +554,8 @@ void System::makeLuaBinding(void)
 			.addFunction("getBackColor", &WindowBase::getBackColor)
 			.addFunction("setForeColor", &WindowBase::setForeColor)
 			.addFunction("getForeColor", &WindowBase::getForeColor)
-			.addFunction("setUserData", &WindowBase::setUserData)
-			.addFunction("getUserData", &WindowBase::getUserData)
+			.addFunction("setUserData", &setWindowTag)
+			.addFunction("getUserData", &windowTag)
 			.addFunction("moveToFront", (void(WindowBase::*)(void))&WindowBase::moveToFront)
 			.addFunction("bringToBack", (void(WindowBase::*)(void))&WindowBase::bringToBack)
 			.addFunction("setAlwaysOnTop", &WindowBase::setAlwaysOnTop)
@@ -739,6 +751,9 @@ void System::makeLuaBinding(void)
 			.addProperty("step", &Slider::getStepSize, &Slider::setStepSize)
 			.addFunction("getStepSize", &Slider::getStepSize)
 			.addFunction("setStepSize", &Slider::setStepSize)
+			.addProperty("uservalue", &Slider::getUserValue, &Slider::setUserValue)
+			.addFunction("getUserValue", &Slider::getUserValue)
+			.addFunction("setUserValue", &Slider::setUserValue)
 		.endClass()
 		.deriveClass<ScrollBar, Slider>("ScrollBar")
 		.endClass()
@@ -901,6 +916,7 @@ void System::makeLuaBinding(void)
 		.addFunction("to_animationargs", &event_caster<AnimationEventArgs>::apply)
 		.addFunction("to_itemargs", &event_caster<ItemEventArgs>::apply)
 		.addFunction("to_bindargs", &event_caster<BinderEventArgs>::apply);
+	// clang-format on
 
 	registerConstants(state);
 

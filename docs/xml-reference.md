@@ -32,7 +32,8 @@ Each window element is named after its type and has three optional sections: `Pr
 `Events` and `Children`. The `file` attribute loads a template first (for example
 `base\button.xml`), so the element only needs to state what differs from it. A window is found from
 script by its dotted path, e.g. `gui:find("TestWindow.TestButton")`. A layout `name.xml` runs the
-script `name.lua` next to it, if there is one, before its handlers fire.
+script `name.lua` next to it, if there is one, before its handlers fire
+([when it runs](scripting.md#where-scripts-live)).
 
 ## Window types
 

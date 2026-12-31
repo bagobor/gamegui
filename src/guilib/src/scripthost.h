@@ -84,6 +84,11 @@ namespace gui
 		/// keeps it as it is, or calls this after its own setup.
 		void sandbox();
 		bool isSandboxed() const { return m_sandboxed; }
+		/// Lets scripts define a global called name although a built-in has
+		/// it, "Tooltip" say: they then see their own, and the library goes on
+		/// using the built-in. Takes effect at once and holds across reset().
+		/// A state that is not sandboxed lets scripts replace every name.
+		void allowReplacing(const std::string& name);
 		bool ownsState() const { return !m_ext; }
 		/// The host's state while the host keeps it open; nullptr once it is
 		/// closed, and for a state the script system created itself.
@@ -192,6 +197,7 @@ namespace gui
 		ScriptStack m_thisStack;
 		bool m_ext;
 		bool m_sandboxed = false;
+		std::set<std::string> m_replaceable; // see allowReplacing
 
 		filesystem_ptr m_filesystem;
 

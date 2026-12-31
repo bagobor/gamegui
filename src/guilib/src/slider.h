@@ -23,6 +23,11 @@ namespace gui
 		float getDocumentSize() const;
 		void setDocumentSize(float p);
 
+		/// A number for the host's or a script's own use, such as what the
+		/// low end of the slider stands for. The slider does not read it.
+		float getUserValue() const { return m_user; }
+		void setUserValue(float v) { m_user = v; }
+
 		bool onLoad() override;
 		bool onSized(bool update = true) override;
 		bool onKeyboardButton(EventArgs::Keys key, EventArgs::ButtonState state) override;
@@ -56,6 +61,7 @@ namespace gui
 		float m_pos;
 		float m_doc;
 		float m_step;
+		float m_user = 0.f;
 	};
 
 	class ScrollBar : public Slider

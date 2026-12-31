@@ -60,17 +60,26 @@ namespace
 	// Registry keys of the script environment and of the locked globals.
 	const char* const kEnvironmentKey = "gamegui.environment";
 	const char* const kBuiltinsKey = "gamegui.builtins";
+	// And of the names among them that scripts may replace (a set).
+	const char* const kReplaceableKey = "gamegui.replaceable";
 
-	bool isBuiltin(lua_State* L, int key)
+	// Whether the set under a registry key has the name at stack index key.
+	bool inRegistryTable(lua_State* L, const char* table, int key)
 	{
-		if (lua_type(L, key) != LUA_TSTRING)
-			return false;
-		lua_getfield(L, LUA_REGISTRYINDEX, kBuiltinsKey);
+		lua_getfield(L, LUA_REGISTRYINDEX, table);
 		lua_pushvalue(L, key);
 		lua_rawget(L, -2);
-		const bool builtin = !lua_isnil(L, -1);
+		const bool found = !lua_isnil(L, -1);
 		lua_pop(L, 2);
-		return builtin;
+		return found;
+	}
+
+	// Whether the name at stack index key is a built-in's that scripts may
+	// not replace.
+	bool isBuiltin(lua_State* L, int key)
+	{
+		return lua_type(L, key) == LUA_TSTRING && inRegistryTable(L, kBuiltinsKey, key) &&
+			!inRegistryTable(L, kReplaceableKey, key);
 	}
 
 	// __newindex of the environment: a new global is stored in the environment,
@@ -260,6 +269,14 @@ void ScriptSystem::sandbox()
 	lua_pushvalue(L, LUA_GLOBALSINDEX);
 	lua_setfield(L, LUA_REGISTRYINDEX, kBuiltinsKey);
 
+	lua_newtable(L);
+	for (const std::string& name : m_replaceable)
+	{
+		lua_pushboolean(L, true);
+		lua_rawsetfield(L, -2, name.c_str());
+	}
+	lua_setfield(L, LUA_REGISTRYINDEX, kReplaceableKey);
+
 	// Makes the globals, every table in them (the libraries and the bindings)
 	// and the string metatable read-only.
 	luaL_sandbox(L);
@@ -288,6 +305,17 @@ void ScriptSystem::sandbox()
 
 	lua_setfield(L, LUA_REGISTRYINDEX, kEnvironmentKey);
 	m_sandboxed = true;
+}
+
+void ScriptSystem::allowReplacing(const std::string& name)
+{
+	m_replaceable.insert(name);
+	if (!m_sandboxed || !hostStateOpen())
+		return; // sandbox() hands the names over
+	lua_getfield(m_state, LUA_REGISTRYINDEX, kReplaceableKey);
+	lua_pushboolean(m_state, true);
+	lua_rawsetfield(m_state, -2, name.c_str());
+	lua_pop(m_state, 1);
 }
 
 ScriptSystem::~ScriptSystem()

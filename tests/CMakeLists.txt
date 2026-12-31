@@ -30,6 +30,7 @@ function(gamegui_add_test name)
 endfunction()
 
 gamegui_add_test(script_test ARGS ${GAMEGUI_DATA})
+gamegui_add_test(script_compat_test ARGS ${GAMEGUI_DATA})
 gamegui_add_test(atlas_upload_test ARGS ${GAMEGUI_DATA})
 if(TARGET guiplatform AND TARGET glfw)
 	gamegui_add_test(opengl_upload_test LIBS gamegui::guiplatform glfw)

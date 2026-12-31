@@ -61,6 +61,17 @@ namespace gui
 
 		void reset(bool complete);
 
+		/// When the script file beside a layout (name.lua for name.xml) runs.
+		/// Off, the default: after the file's windows are made, each time the
+		/// file is loaded, with `this` set to its root window. On: before they
+		/// are made and only the first time, until reset(), so without a `this`
+		/// of its own; the scripts of the templates it links to run after it.
+		/// That is the order scripts written for older versions expect. Holds
+		/// across reset(). The system menu is loaded with the System, before a
+		/// host can set this.
+		void setScriptsBeforeWindows(bool on) { m_scriptsBeforeWindows = on; }
+		bool getScriptsBeforeWindows() const { return m_scriptsBeforeWindows; }
+
 		// A colour the scheme names for its skin (<Colors> in the .scheme
 		// file), such as "text": the fallback where it names none.
 		Color getSchemeColor(const std::string& name, const Color& fallback) const;
@@ -148,6 +159,7 @@ namespace gui
 
 		typedef std::vector<std::string> LuaFilesVector;
 		LuaFilesVector m_loadedLuaFiles;
+		bool m_scriptsBeforeWindows = false;
 
 		ImagesetManager m_imagesetsManager;
 	};
