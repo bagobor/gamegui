@@ -27,7 +27,16 @@ float fieldAt(vec2 uv)
 
 void main()
 {
-	if (v_sdf.x > 0.0)
+	// See packTileAxis in quad_vertices.h.
+	uvec2 bits = floatBitsToUint(v_sdf.xy);
+	if ((bits.x >> 28) == 6u)
+	{
+		vec2 origin = vec2(bits & 0x3fffu);
+		vec2 size = vec2((bits >> 14) & 0x3fffu) + 1.0;
+		vec2 offset = clamp(fract(v_texCoord) * size, vec2(0.5), size - 0.5);
+		o_color = v_color * textureLod(u_texture, (origin + offset) / vec2(textureSize(u_texture, 0)), 0.0);
+	}
+	else if (v_sdf.x > 0.0)
 	{
 		// distance field: cover above the edge, fading over the softness
 		float soft = max(v_sdf.y, 1e-5);

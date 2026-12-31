@@ -146,6 +146,74 @@ namespace region_test
 		verify(output, resized, resized, smaller, Texture::bytesPerPixel(other));
 	}
 
+	// Use a 16x8 corner of each backend's readback target. The clip starts
+	// inside a tile and the destination ends partway through another.
+	template <class Host>
+	void testTiling(Host& host)
+	{
+		using gui::ImageOps;
+		auto& device = host.device();
+		gui::Renderer renderer(device, std::make_shared<test_support::DiskFilesystem>(""));
+		Atlas page(device, Texture::PF_RGBA8888, 8);
+		page.patch(0, 0, 8, 8, 13);
+		gui::Imageset set("tiles");
+		const auto texture = set.AppendTexture(page.texture);
+		auto tile = [&](float left) {
+			gui::Image::SubImages parts(1);
+			parts[0].m_ordinal = texture;
+			parts[0].m_src = gui::Rect(left, 1, left + 3, 3);
+			return gui::Image(&set, "tile", gui::Size(3, 2), parts);
+		};
+		const auto a = tile(1), b = tile(4);
+		const gui::ColorRect white(gui::Color(1.f, 1.f, 1.f, 1.f));
+		const gui::Rect dest(-2, -2, 14, 8), clip(2, 1, 16, 7);
+		for (auto xOp : { ImageOps::Tile, ImageOps::Stretch })
+			for (auto yOp : { ImageOps::Tile, ImageOps::Stretch })
+			{
+				Bytes pixels;
+				host.begin();
+				renderer.beginBatching();
+				renderer.draw(a, dest, 1.f, clip, white, xOp, yOp);
+				renderer.endBatching();
+				renderer.doRender();
+				host.end(&pixels);
+				require(renderer.quadCount() == 1, "Expected one quad for the clipped image");
+				const unsigned stride = device.getViewport().w;
+				require(stride >= 16 && pixels.size() >= stride * 8 * 4, "Missing tile readback");
+				for (unsigned y = 0; y < 8; ++y)
+					for (unsigned x = 0; x < 16; ++x)
+					{
+						// Sample at the pixel centre relative to the unclipped origin.
+						const unsigned u = xOp == ImageOps::Tile ? (x + 2) % 3 : (2 * x + 5) * 3 / 32;
+						const unsigned v = yOp == ImageOps::Tile ? (y + 2) % 2 : (2 * y + 5) * 2 / 20;
+						const bool inside = x >= 2 && x < 14 && y >= 1 && y < 7;
+						const auto expected = inside ? page.pixels[((1 + v) * page.side + 1 + u) * 4] : 0;
+						require(pixels[(y * stride + x) * 4] == expected, "Wrong tile phase, stretch or atlas texel");
+					}
+			}
+
+		gui::DrawCache cache;
+		renderer.beginBatching();
+		auto capture = [&](const gui::Image& img) {
+			const auto previous = renderer.beginCapture(cache);
+			renderer.draw(img, dest, 1.f, clip, white, ImageOps::Tile, ImageOps::Tile);
+			return renderer.endCapture(previous);
+		};
+		require(capture(a) && !capture(a) && capture(b), "Switching atlas rectangles must invalidate a cached tile");
+		renderer.appendCached(cache);
+		renderer.draw(a, dest, 1.f, clip, white, ImageOps::Tile, ImageOps::Tile);
+		renderer.draw(a, dest, 1.f, clip, white);
+		renderer.endBatching();
+		require(renderer.quadCount() == 3 && renderer.batchCount() == 1, "Cached, tiled and ordinary quads should share a batch");
+
+		gui::ColorRect gradient = white;
+		gradient.setLeftAlpha(0.f);
+		renderer.beginBatching();
+		renderer.draw(a, dest, 1.f, clip, gradient, ImageOps::Tile, ImageOps::Tile);
+		renderer.endBatching();
+		require(renderer.quadCount() == 5 * 4, "The colour gradient must restart on each visible tile");
+	}
+
 	template <class Host>
 	void testUploadControl(Host& host)
 	{
@@ -213,6 +281,7 @@ namespace region_test
 				test(host, Texture::PF_A8);
 				test(host, Texture::PF_RGBA8888);
 				testUploadControl(host);
+				testTiling(host);
 				std::puts("A8 and RGBA8 region updates passed");
 			}
 			else if (argc == 3 && (mode == "--bench-glyphs" || mode == "--bench-glyphs-full"))

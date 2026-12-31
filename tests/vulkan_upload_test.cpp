@@ -4,7 +4,7 @@
 // the same changes as full texture updates.
 // --bench-glyphs <bin/data> compares first use with repeated cached text.
 #include <guiplatform/renderer_vulkan.h>
-#include "atlas_benchmark.h"
+#include "region_upload_test.h"
 
 #include <algorithm>
 #include <array>
@@ -267,7 +267,17 @@ namespace
 
 		gui::RenderDevice& device() { return *gui; }
 		void finish() { checked(vkQueueWaitIdle(info.queue)); }
-		void end(Bytes*) { submit(); }
+		void end(Bytes* pixels)
+		{
+			submit(pixels != nullptr);
+			if (!pixels)
+				return;
+			pixels->resize(extent.width * extent.height * 4);
+			void* raw = nullptr;
+			checked(vkMapMemory(info.device, readMemory, 0, VK_WHOLE_SIZE, 0, &raw));
+			std::memcpy(pixels->data(), raw, pixels->size());
+			vkUnmapMemory(info.device, readMemory);
+		}
 		auto updates() const { return gui->uploadStats(); }
 
 		void reportUpdates(const RenderDeviceVulkan::UploadStats& before) const
@@ -418,6 +428,23 @@ namespace
 			require(row[i] >= row[i - 1], "A stretched texture is not monotonic");
 		const bool between = row[3] > 64 && row[3] < 128 && row[4] > 128 && row[4] < 192;
 		require(between == linear, linear ? "Linear filtering did not blend the texels" : "Nearest filtering blended the texels");
+
+		// Repeat vertically and stretch horizontally. The ramp must still
+		// match the host's filter, including the first and last texels.
+		gui::Renderer renderer(host.device(), std::make_shared<test_support::DiskFilesystem>(""));
+		gui::Imageset set("filter");
+		gui::Image::SubImages parts(1);
+		parts[0].m_ordinal = set.AppendTexture(texture);
+		parts[0].m_src = gui::Rect(0, 0, 2, 1);
+		const gui::Image image(&set, "ramp", gui::Size(2, 1), parts);
+		const gui::Rect dest(0, 0, 8, 8);
+		host.begin();
+		renderer.beginBatching();
+		renderer.draw(image, dest, 1.f, dest, gui::Color(1.f, 1.f, 1.f, 1.f), gui::ImageOps::Stretch, gui::ImageOps::Tile);
+		renderer.endBatching();
+		renderer.doRender();
+		host.submit(true);
+		require(renderer.quadCount() == 1 && host.firstRow() == row, "Tiling changed the Vulkan filter");
 	}
 }
 
@@ -442,6 +469,7 @@ int main(int argc, char** argv)
 		{
 			test(host);
 			testFilter(host, false);
+			region_test::testTiling(host);
 			Host smooth;
 			smooth.info.filter = VK_FILTER_LINEAR;
 			require(smooth.open(8u), "The second device did not open");
