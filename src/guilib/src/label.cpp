@@ -253,18 +253,20 @@ namespace gui
 			size_t count = m_font->getFormattedLineCount(text, rc, m_format);
 			float height = m_font->getLineSpacing() * count;
 			float offset = (rc.getHeight() - height) / 2;
-			rc.offset(point(0.f, offset));
+			rc.offset(point(0.f, offset + m_system.getWindowManager().getTextOffset()));
 		}
 		if (m_shadow_enabled) {
 			Rect shadow_rect = rc;
 			shadow_rect.offset(m_shadow_offset);
-			m_font->drawText(text, shadow_rect, 1.f, finalClip, m_format, m_backColor, m_shadow_scale.width, m_shadow_scale.height);
+			// the colour the text does not have
+			const Color& shadow = m_system.getWindowManager().getTextInBackColor() ? m_foreColor : m_backColor;
+			m_font->drawText(text, shadow_rect, 1.f, finalClip, m_format, shadow, m_shadow_scale.width, m_shadow_scale.height);
 		}
 		// a label is usually as small as its text: let the effects reach past
 		// it, while the glyphs stay clipped as they are without effects
 		if (const TextEffects* effects = textEffects())
-			m_font->drawTextEffects(text, rc, 1.f, textEffectsClip(finalRect), m_format, m_foreColor, 1.f, 1.f, effects);
-		m_font->drawText(text, rc, 1.f, finalClip, m_format, m_foreColor, 1.f, 1.f);
+			m_font->drawTextEffects(text, rc, 1.f, textEffectsClip(finalRect), m_format, getTextColor(), 1.f, 1.f, effects);
+		m_font->drawText(text, rc, 1.f, finalClip, m_format, getTextColor(), 1.f, 1.f);
 	}
 
 	void Label::setFont(const std::string& font_name)

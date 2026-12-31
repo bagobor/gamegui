@@ -222,6 +222,39 @@ void WindowManager::loadScheme(const std::string& scheme)
 			m_disabledOpacity = value;
 	}
 
+	// which colour text takes, where a centred label puts it, its shadow
+	m_textInBackColor = false;
+	m_textOffset = 0.f;
+	m_textShadow = 0.f;
+	xml::node text = schemenode("Text");
+	if (!text.empty())
+	{
+		const std::string color = text["color"].value();
+		m_textInBackColor = color == "backcolor";
+		if (!color.empty() && color != "backcolor" && color != "forecolor")
+			m_system.logEvent(log::warning, "The scheme " + scheme + " has a text colour it cannot read: \"" + color + "\". It is backcolor or forecolor; text is drawn in the forecolor.");
+
+		const auto units = [&](const char* attribute, const char* otherwise) {
+			const std::string written = text[attribute].value();
+			if (written.empty())
+				return 0.f;
+			char* end = nullptr;
+			const float value = strtof(written.c_str(), &end);
+			if (!*end && std::isfinite(value))
+				return value;
+			m_system.logEvent(log::warning, "The scheme " + scheme + " has a text " + attribute + " it cannot read: \"" + written + "\". " + otherwise);
+			return 0.f;
+		};
+		m_textOffset = units("offset", "Centred labels are not moved.");
+		m_textShadow = units("shadow", "Text has no shadow.");
+	}
+	// the fonts there are; createFont does it for later ones
+	if (m_defaultFont)
+		m_defaultFont->setShadow(m_textShadow);
+	for (const auto& font : m_fontRegistry)
+		if (font.second)
+			font.second->setShadow(m_textShadow);
+
 	// the mark of the keyboard focus
 	m_focusMark = FocusMark();
 	xml::node focus = schemenode("FocusMark");
@@ -450,7 +483,10 @@ FontPtr WindowManager::createFont(const std::string& filename, bool bold, bool i
 	}
 
 	if (retval)
+	{
+		retval->setShadow(m_textShadow);
 		m_fontSources[retval.get()] = filename;
+	}
 	return retval;
 }
 

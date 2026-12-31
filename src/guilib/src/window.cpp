@@ -167,6 +167,11 @@ float WindowBase::shownOpacity() const
 	return 1.f + (m_system.getWindowManager().getDisabledOpacity() - 1.f) * disabled;
 }
 
+Color WindowBase::getTextColor() const
+{
+	return m_system.getWindowManager().getTextInBackColor() ? m_backColor : m_foreColor;
+}
+
 void WindowBase::rise()
 {
 	if (getDisableRise() || !m_parent) return;

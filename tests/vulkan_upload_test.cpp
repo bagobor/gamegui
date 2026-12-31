@@ -322,6 +322,19 @@ namespace
 			}
 			vkUnmapMemory(info.device, readMemory);
 		}
+
+		// The red channel of the left half's top row, after submit(true).
+		Bytes firstRow() const
+		{
+			void* raw = nullptr;
+			checked(vkMapMemory(info.device, readMemory, 0, VK_WHOLE_SIZE, 0, &raw));
+			const auto* pixels = static_cast<const uint8_t*>(raw);
+			Bytes row;
+			for (uint32_t x = 0; x < extent.height; ++x)
+				row.push_back(pixels[4 * x]);
+			vkUnmapMemory(info.device, readMemory);
+			return row;
+		}
 	};
 
 	void test(Host& host)
@@ -387,6 +400,27 @@ namespace
 	}
 }
 
+namespace
+{
+	// A texture of one black and one white texel over eight pixels: nearest
+	// sampling draws two flat halves, linear sampling a ramp between them.
+	void testFilter(Host& host, bool linear)
+	{
+		const uint8_t texels[] = { 0, 0, 0, 255, 255, 255, 255, 255 };
+		auto texture = host.device().createTexture(texels, sizeof(texels), 2, 1, Texture::PF_RGBA8888);
+		require(texture != nullptr, "The filter texture was not created");
+		host.begin();
+		host.draw(*texture, false);
+		host.submit(true);
+		const Bytes row = host.firstRow();
+		require(row[0] == 0 && row[7] == 255, "The ends of a stretched texture changed colour");
+		for (size_t i = 1; i < row.size(); ++i)
+			require(row[i] >= row[i - 1], "A stretched texture is not monotonic");
+		const bool between = row[3] > 64 && row[3] < 128 && row[4] > 128 && row[4] < 192;
+		require(between == linear, linear ? "Linear filtering did not blend the texels" : "Nearest filtering blended the texels");
+	}
+}
+
 int main(int argc, char** argv)
 {
 	try
@@ -405,7 +439,16 @@ int main(int argc, char** argv)
 			return 77;
 		}
 		if (argc == 1)
+		{
 			test(host);
+			testFilter(host, false);
+			Host smooth;
+			smooth.info.filter = VK_FILTER_LINEAR;
+			require(smooth.open(8u), "The second device did not open");
+			// Atlas texels drawn one to one come out the same with either filter.
+			test(smooth);
+			testFilter(smooth, true);
+		}
 		else if (glyphs)
 			atlas_bench::benchmarkGlyphs(host, argv[2]);
 		else

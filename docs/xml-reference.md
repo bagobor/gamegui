@@ -586,6 +586,22 @@ A disabled window is drawn at 38 percent of its opacity, Material's value. The s
 `opacity` is from 0 to 1. A value the scheme cannot read is logged and 0.38 is kept. The change to
 and from the faint look takes the time and curve of `<Transitions>`.
 
+### Colour, height and shadow of text
+
+Labels, buttons, edit boxes, key binders and category names draw their text in the window's
+`Forecolor`. The library gamegui grew from drew it in the `Backcolor`, the colour of the window's
+images, put the text of a centred label 2 units higher and drew a black shadow under all text. A
+scheme for layouts and scripts written for that library asks for all three:
+
+```xml
+<Text color="backcolor" offset="-2" shadow="0.5" />
+```
+
+`color` is `forecolor` (the default) or `backcolor`. `offset` is in GUI units, down for a positive
+number, and moves the text of labels with `Centred` on. `shadow` is how far down and to the right
+the shadow lies, in GUI units; it is as transparent as the text. A value the scheme cannot read is
+logged and the default is kept.
+
 | Scheme | Imageset | |
 | --- | --- | --- |
 | `default` | `material.imageset` | Material 3: every image is distance field layers over ten shapes (`material_field.png`, 696 × 72 texels), sharp at any size |

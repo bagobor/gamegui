@@ -175,6 +175,12 @@ namespace gui
 		void setSpacing(float spacing) { m_spacing = spacing; }
 		float getSpacing() const { return m_spacing; }
 
+		/// A black copy of each line under it, so many units down and to the
+		/// right, as transparent as the text; 0 draws none. A colour emoji
+		/// has none.
+		void setShadow(float offset) { m_shadow = offset; }
+		float getShadow() const { return m_shadow; }
+
 		/// Where the parts of one line of text are on the screen, from its left
 		/// edge, by its shaped glyphs: positions are offsets into the text.
 		/// The caret before the character at 'pos': at the trailing edge of
@@ -341,6 +347,7 @@ namespace gui
 		float m_height;
 
 		float m_spacing;
+		float m_shadow = 0.f;
 
 		/// The distance field: a value of 128/255 lies on the outline, and
 		/// it changes by 128/255 over m_fieldSpread texels, which are device
