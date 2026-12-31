@@ -8,9 +8,9 @@
 #include "imageops.h"
 #include "imagesetmanager.h"
 
-#include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 
 // Keeps a function out of line. For a rare path beside a hot one: inlined, its
@@ -69,11 +69,36 @@ struct QuadInfo
 	float				sdfEdge;
 	float				sdfSoftness;
 
-	// For a nonzero width, texPosition counts repeats of this atlas
-	// rectangle (left, top, width, height in texels). Wrap within it.
+	// Tiled quads store the atlas rectangle in the two distance-field
+	// slots. texPosition counts repeats. The tag keeps both floats finite
+	// and outside the range of distance-field edges, so the cache can
+	// compare them as usual and the GPU can read the same bits.
+	struct Tile
+	{
+		uint16_t x, y, width, height;
+	};
 	static constexpr unsigned MaxTileExtent = 1u << 14;
-	using Tile = std::array<uint16_t, 4>;
-	Tile tile{};
+
+	static float packTileAxis(uint16_t origin, uint16_t length)
+	{
+		// Each axis has a 14-bit origin and a 14-bit length minus one.
+		const uint32_t bits = 0x60000000u | ((uint32_t(length) - 1u) << 14) | origin;
+		float value;
+		std::memcpy(&value, &bits, sizeof(value));
+		return value;
+	}
+
+	// A zero width identifies a non-tiled quad.
+	static Tile unpackTile(float edge, float softness)
+	{
+		uint32_t x, y;
+		std::memcpy(&x, &edge, sizeof(x));
+		if ((x >> 28) != 6u)
+			return {};
+		std::memcpy(&y, &softness, sizeof(y));
+		constexpr unsigned mask = MaxTileExtent - 1;
+		return { uint16_t(x & mask), uint16_t(y & mask), uint16_t(((x >> 14) & mask) + 1), uint16_t(((y >> 14) & mask) + 1) };
+	}
 
 	__inline bool operator<(const QuadInfo& other) const
 	{
@@ -230,7 +255,7 @@ struct RenderDevice {
 
 	virtual ~RenderDevice() {}
 
-	// Devices that understand QuadInfo::tile can draw a repeated image
+	// Devices that understand QuadInfo::unpackTile can draw a repeated image
 	// in one quad. Other devices receive individual clipped tiles.
 	virtual bool supportsTiledQuads() const { return false; }
 

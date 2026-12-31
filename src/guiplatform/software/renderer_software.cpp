@@ -554,7 +554,8 @@ namespace gui
 				SolidTexels,
 			} solid;
 			uint8_t texel[4];			// what a SolidTexels triangle samples
-			int texelBox[4];			// its uniform texels: x first, x last, y first, y last
+			// Texels of the repeat tile or the uniform fill, inclusive.
+			int texelBox[4]; // x first, x last, y first, y last
 			float slackU, slackV;		// texelSlack() of its coordinates
 			// A distance field triangle that is not solid as a whole: draw()
 			// skips or fills the tiles of it where the field is past the
@@ -567,15 +568,12 @@ namespace gui
 			// Whether the per-pixel loop may take four pixels at a time.
 			bool vector;
 			bool additive;
+			bool tiled;
 			// A distance field triangle covers where the texture's alpha is
 			// above sdfEdge, fading over sdfSoftness either side; 0 marks an
 			// ordinary one. See QuadVertex.
 			float sdfEdge;
 			float sdfSoftness;
-			struct
-			{
-				uint16_t x, y, width, height;
-			} tile;
 			const TextureSoftware* texture;
 		};
 
@@ -657,7 +655,7 @@ namespace gui
 
 			// Sets one triangle of a quad up and queues it; positions are in pixels.
 			void setup(const float (&pos)[3][2], const Attributes (&attr)[3],
-				const TextureSoftware& tex, bool additive, const QuadInfo& quad)
+				const TextureSoftware& tex, bool additive, const QuadVertex& vertex, const QuadInfo::Tile& tile)
 			{
 				// Beyond 2^22 pixels the fixed-point edge products would
 				// overflow; NaN or infinite positions draw nothing.
@@ -713,9 +711,16 @@ namespace gui
 				t.flatColour = t.A.r == t.B.r && t.A.r == t.C.r && t.A.g == t.B.g && t.A.g == t.C.g
 					&& t.A.b == t.B.b && t.A.b == t.C.b && t.A.a == t.B.a && t.A.a == t.C.a;
 				t.additive = additive;
-				t.sdfEdge = quad.sdfEdge;
-				t.sdfSoftness = quad.sdfSoftness;
-				t.tile = { quad.tile[0], quad.tile[1], quad.tile[2], quad.tile[3] };
+				t.tiled = tile.width != 0;
+				t.sdfEdge = t.tiled ? 0.f : vertex.sdfEdge;
+				t.sdfSoftness = t.tiled ? 0.f : vertex.sdfSoftness;
+				if (t.tiled)
+				{
+					t.texelBox[0] = tile.x;
+					t.texelBox[1] = tile.x + tile.width - 1;
+					t.texelBox[2] = tile.y;
+					t.texelBox[3] = tile.y + tile.height - 1;
+				}
 				t.texture = &tex;
 				t.solid = Triangle::NotSolid;
 				if (solidFills && t.flatColour) {
@@ -880,12 +885,12 @@ namespace gui
 				const int tw = (int)tex.m_width, th = (int)tex.m_height;
 				int x0, x1, y0, y1;
 				// Repeats can reach any texel of the tile, but none outside it.
-				if (t.tile.width)
+				if (t.tiled)
 				{
-					x0 = t.tile.x;
-					x1 = x0 + t.tile.width - 1;
-					y0 = t.tile.y;
-					y1 = y0 + t.tile.height - 1;
+					x0 = t.texelBox[0];
+					x1 = t.texelBox[1];
+					y0 = t.texelBox[2];
+					y1 = t.texelBox[3];
 				}
 				else if (!nearestTexels((std::min)({ t.A.u, t.B.u, t.C.u }), (std::max)({ t.A.u, t.B.u, t.C.u }), tw, x0, x1) || !nearestTexels((std::min)({ t.A.v, t.B.v, t.C.v }), (std::max)({ t.A.v, t.B.v, t.C.v }), th, y0, y1))
 					return false;
@@ -1427,17 +1432,17 @@ namespace gui
 				pixels.texels = texels;
 				pixels.tw = tw; pixels.th = th;
 				pixels.rowTexels = tw;
-				if (t.tile.width)
+				if (t.tiled)
 				{
-					pixels.texels += ((size_t)t.tile.y * tw + t.tile.x) * 4;
-					pixels.tw = t.tile.width;
-					pixels.th = t.tile.height;
+					pixels.texels += ((size_t)t.texelBox[2] * tw + t.texelBox[0]) * 4;
+					pixels.tw = t.texelBox[1] - t.texelBox[0] + 1;
+					pixels.th = t.texelBox[3] - t.texelBox[2] + 1;
 				}
 				pixels.ri = ri; pixels.bi = bi;
 				pixels.fieldLo = fieldLo; pixels.fieldInvRange = fieldInvRange;
 				pixels.vector = t.vector;
 				const PixelRunFn run = field ? pixelRunFor<Sampling::Field>(flat, additive)
-					: t.tile.width           ? pixelRunFor<Sampling::Tile>(flat, additive)
+					: t.tiled                ? pixelRunFor<Sampling::Tile>(flat, additive)
 											 : pixelRunFor<Sampling::Texture>(flat, additive);
 				CoverageMask* const mask = t.mask;
 				const PixelRunFn record = additive ? pixelRun<Sampling::Field, true, true, true> : pixelRun<Sampling::Field, true, false, true>;
@@ -1503,7 +1508,7 @@ namespace gui
 				// functions at t.x0 are row0 and row1.
 				const auto span = [&](int64_t y, int64_t lo, int64_t hi) {
 					uint8_t* dst = target.pixels + (size_t)y * pitch + (size_t)(t.x0 + lo) * 4;
-					if (solid && (t.solid == Triangle::SolidField || t.tile.width || uniformRow(lo, hi)))
+					if (solid && (t.solid == Triangle::SolidField || t.tiled || uniformRow(lo, hi)))
 					{
 						fillSolid(dst, hi - lo + 1);
 						return;
@@ -1702,7 +1707,7 @@ namespace gui
 					return true;
 				// Clamping keeps every sample inside the texture or repeat tile.
 				const TextureSoftware& tex = *t.texture;
-				return t.solid == Triangle::SolidTexels && t.texel[3] == 255 && (t.tile.width || (t.texelBox[0] == 0 && t.texelBox[1] == (int)tex.m_width - 1 && t.texelBox[2] == 0 && t.texelBox[3] == (int)tex.m_height - 1));
+				return t.solid == Triangle::SolidTexels && t.texel[3] == 255 && (t.tiled || (t.texelBox[0] == 0 && t.texelBox[1] == (int)tex.m_width - 1 && t.texelBox[2] == 0 && t.texelBox[3] == (int)tex.m_height - 1));
 			}
 
 			// Records the quad whose triangles were just queued at first and
@@ -1828,7 +1833,7 @@ namespace gui
 				RenderDeviceSoftware::clear(part, background[0], background[1], background[2], background[3]);
 			}
 
-			void quads(const RenderDevice& owner, const QuadVertex* v, const QuadInfo* quads, size_t count, const TextureSoftware& tex, bool additive)
+			void quads(const RenderDevice& owner, const QuadVertex* v, size_t count, const TextureSoftware& tex, bool additive)
 			{
 				const RenderDevice::ViewPort& vp = owner.getViewport();
 				if (!vp.w || !vp.h || tex.m_pixels.empty())
@@ -1838,9 +1843,8 @@ namespace gui
 
 				for (size_t q = 0; q < count; ++q, v += platform_common::VERTICES_PER_QUAD)
 				{
-					const QuadInfo& quad = quads[q];
-					const auto& tile = quad.tile;
-					if (tile[2] && (quad.sdfEdge != 0.f || !tile[3] || tile[0] + (unsigned)tile[2] > tex.m_width || tile[1] + (unsigned)tile[3] > tex.m_height))
+					const auto tile = QuadInfo::unpackTile(v[0].sdfEdge, v[0].sdfSoftness);
+					if (tile.width && (tile.x + (unsigned)tile.width > tex.m_width || tile.y + (unsigned)tile.height > tex.m_height))
 						continue;
 					float pos[4][2];
 					Attributes attr[4];
@@ -1853,10 +1857,10 @@ namespace gui
 					const float t0[3][2] = { { pos[0][0], pos[0][1] }, { pos[2][0], pos[2][1] }, { pos[1][0], pos[1][1] } };
 					const Attributes a0[3] = { attr[0], attr[2], attr[1] };
 					const size_t first = queue.size();
-					setup(t0, a0, tex, additive, quad);
+					setup(t0, a0, tex, additive, v[0], tile);
 					const float t1[3][2] = { { pos[1][0], pos[1][1] }, { pos[2][0], pos[2][1] }, { pos[3][0], pos[3][1] } };
 					const Attributes a1[3] = { attr[1], attr[2], attr[3] };
-					setup(t1, a1, tex, additive, quad);
+					setup(t1, a1, tex, additive, v[0], tile);
 					if (solidFills && queue.size() == first + 2)
 						addOccluder(pos, first);
 				}
@@ -1987,7 +1991,7 @@ namespace gui
 			QuadVertex vertices[platform_common::VERTICES_PER_QUAD];
 			QuadVertex* v = vertices;
 			platform_common::fillQuadVertices(q, v, 1.f, 1.f, m_pixelScale);
-			m.quads(*this, vertices, &q, 1, *static_cast<TextureSoftware*>(texture), isAdditive);
+			m.quads(*this, vertices, 1, *static_cast<TextureSoftware*>(texture), isAdditive);
 			m.flush();
 
 			// what it drew over, for the host to show and the next render()
@@ -2108,7 +2112,7 @@ namespace gui
 					for (size_t i = 0; i < batch.numQuads; ++i, ++quad)
 						platform_common::fillQuadVertices(*quad, v, scale.width, scale.height, m_pixelScale);
 
-					m.quads(*this, m.scratch.data(), &quads[batch.startQuad], batch.numQuads,
+					m.quads(*this, m.scratch.data(), batch.numQuads,
 						*static_cast<TextureSoftware*>(batch.texture), batch.isAdditiveBlend);
 				}
 

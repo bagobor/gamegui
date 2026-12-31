@@ -70,7 +70,7 @@ const char* fragment_shader_src =
 	"\n"
 	"void main()\n"
 	"{\n"
-	"	// See packTileAxis in quad_vertices.h.\n"
+	"	// See QuadInfo::packTileAxis in renderer.h.\n"
 	"	uvec2 bits = floatBitsToUint(v_sdf.xy);\n"
 	"	if ((bits.x >> 28) == 6u)\n"
 	"	{\n"

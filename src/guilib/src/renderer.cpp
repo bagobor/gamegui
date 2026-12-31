@@ -459,8 +459,6 @@ namespace
 		for (int i = 0; i < 4; ++i)
 			if (a.positions[i].x != b.positions[i].x || a.positions[i].y != b.positions[i].y)
 				return false;
-		if (a.tile != b.tile)
-			return false;
 		return a.z == b.z && a.texPosition == b.texPosition
 			&& a.topLeftCol == b.topLeftCol && a.topRightCol == b.topRightCol
 			&& a.bottomLeftCol == b.bottomLeftCol && a.bottomRightCol == b.bottomRightCol
@@ -749,7 +747,6 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 
 	quad.z = z;
 	quad.texPosition = tex_rect;
-	quad.tile = tile;
 	quad.topLeftCol = colors.m_top_left.getARGB();
 	quad.topRightCol = colors.m_top_right.getARGB();
 	quad.bottomLeftCol = colors.m_bottom_left.getARGB();
@@ -765,8 +762,8 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 		}
 	}
 	quad.isAdditiveBlend = img.isAdditiveBlend;
-	quad.sdfEdge = m_sdfEdge;
-	quad.sdfSoftness = m_sdfSoftness;
+	quad.sdfEdge = tile.width ? QuadInfo::packTileAxis(tile.x, tile.width) : m_sdfEdge;
+	quad.sdfSoftness = tile.width ? QuadInfo::packTileAxis(tile.y, tile.height) : m_sdfSoftness;
 
 	if (m_transform)
 	{

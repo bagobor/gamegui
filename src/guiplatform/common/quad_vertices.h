@@ -11,7 +11,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 namespace gui
 {
@@ -32,19 +31,6 @@ namespace gui
 		};
 
 		static_assert(sizeof(QuadVertex) == 28, "Keep the shared vertex stride at 28 bytes");
-
-		// A tile and a distance field never share a quad. Each axis uses
-		// 14 bits for the origin and 14 for length minus one. The high
-		// nibble marks a finite float far above any distance field edge.
-		// The fragment shaders recover these bits from the flat attribute.
-		inline float packTileAxis(uint16_t origin, uint16_t length)
-		{
-			static_assert(QuadInfo::MaxTileExtent == 16384);
-			const uint32_t bits = 0x60000000u | ((uint32_t(length) - 1u) << 14) | origin;
-			float value;
-			std::memcpy(&value, &bits, sizeof(value));
-			return value;
-		}
 
 		enum
 		{
@@ -89,9 +75,8 @@ namespace gui
 			v2.color = (uint32_t)q.bottomLeftCol;
 			v3.color = (uint32_t)q.bottomRightCol;
 
-			const auto& tile = q.tile;
-			v0.sdfEdge = v1.sdfEdge = v2.sdfEdge = v3.sdfEdge = tile[2] ? packTileAxis(tile[0], tile[2]) : q.sdfEdge;
-			v0.sdfSoftness = v1.sdfSoftness = v2.sdfSoftness = v3.sdfSoftness = tile[2] ? packTileAxis(tile[1], tile[3]) : q.sdfSoftness;
+			v0.sdfEdge = v1.sdfEdge = v2.sdfEdge = v3.sdfEdge = q.sdfEdge;
+			v0.sdfSoftness = v1.sdfSoftness = v2.sdfSoftness = v3.sdfSoftness = q.sdfSoftness;
 		}
 
 		/// What a device's kept vertices were made from: the renderer's frame

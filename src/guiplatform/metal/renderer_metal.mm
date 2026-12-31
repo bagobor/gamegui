@@ -74,7 +74,7 @@ fragment float4 gui_fragment(VertexOut in [[stage_in]],
                              texture2d<float> tex [[texture(0)]],
                              sampler smp [[sampler(0)]])
 {
-	// See packTileAxis in quad_vertices.h.
+	// See QuadInfo::packTileAxis in renderer.h.
 	const uint2 bits = as_type<uint2>(in.sdf.xy);
 	if ((bits.x >> 28) == 6u)
 	{

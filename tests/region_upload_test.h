@@ -151,6 +151,10 @@ namespace region_test
 	template <class Host>
 	void testTiling(Host& host)
 	{
+		static_assert(sizeof(gui::QuadInfo) == (sizeof(unsigned long) == 8 ? 104 : 80), "Tiling must preserve the CPU quad size");
+		const auto limits = gui::QuadInfo::unpackTile(gui::QuadInfo::packTileAxis(16383, 1), gui::QuadInfo::packTileAxis(0, 16384));
+		require(limits.x == 16383 && limits.y == 0 && limits.width == 1 && limits.height == 16384, "Lost bits in tile bounds");
+		require(gui::QuadInfo::unpackTile(0.5f, 0.03f).width == 0, "Distance field mistaken for a tile");
 		using gui::ImageOps;
 		auto& device = host.device();
 		gui::Renderer renderer(device, std::make_shared<test_support::DiskFilesystem>(""));

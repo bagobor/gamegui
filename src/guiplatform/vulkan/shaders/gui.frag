@@ -27,7 +27,7 @@ float fieldAt(vec2 uv)
 
 void main()
 {
-	// See packTileAxis in quad_vertices.h.
+	// See QuadInfo::packTileAxis in renderer.h.
 	uvec2 bits = floatBitsToUint(v_sdf.xy);
 	if ((bits.x >> 28) == 6u)
 	{
