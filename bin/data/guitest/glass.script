@@ -3,33 +3,45 @@ frames 3
 lua Gallery.expect("GlassSettings.TransparencyValue", "49%")
 lua Gallery.expect("GlassSettings.BlurValue", "100%")
 lua Gallery.expect("GlassSettings.RefractionValue", "100%")
+lua Gallery.expect("GlassSettings.ReflectionValue", "55%")
 
 # Check the displayed value mid-drag, before releasing the thumb.
 move GlassSettings.Transparency.thumb
 down
-move 185 723
+move GlassSettings.Transparency 114 8
 frames 2
 lua Gallery.expectBetween("GlassSettings.TransparencyValue", 72, 74)
 up
 move GlassSettings.Blur.thumb
 down
-move 515 723
+move GlassSettings.Blur 160 8
 up
 move GlassSettings.Refraction.thumb
 down
-move 772 723
+move GlassSettings.Refraction 160 8
 up
 frames 2
 lua Gallery.expect("GlassSettings.BlurValue", "300%")
 lua Gallery.expect("GlassSettings.RefractionValue", "200%")
 
+move GlassSettings.Reflection.thumb
+down
+move GlassSettings.Reflection 0 8
+frames 2
+lua Gallery.expect("GlassSettings.ReflectionValue", "0%")
+move GlassSettings.Reflection 160 8
+frames 2
+lua Gallery.expect("GlassSettings.ReflectionValue", "100%")
+up
 lua gui:find("GlassSettings.Refraction"):setInputFocus(true)
 key HOME
 frames 2
 lua Gallery.expect("GlassSettings.RefractionValue", "0%")
 lua Gallery.expect("GlassSettings.BlurValue", "300%")
+lua Gallery.expect("GlassSettings.ReflectionValue", "100%")
 click GlassSettings.Reset
 frames 2
 lua Gallery.expect("GlassSettings.TransparencyValue", "49%")
 lua Gallery.expect("GlassSettings.BlurValue", "100%")
 lua Gallery.expect("GlassSettings.RefractionValue", "100%")
+lua Gallery.expect("GlassSettings.ReflectionValue", "55%")

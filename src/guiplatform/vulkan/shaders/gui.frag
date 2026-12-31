@@ -2,7 +2,7 @@
 
 layout(location = 0) in vec4 v_color;
 layout(location = 1) in vec2 v_texCoord;
-layout(location = 2) flat in vec3 v_sdf;
+layout(location = 2) flat in vec4 v_sdf;
 layout(location = 3) in vec4 v_screen;
 
 layout(set = 0, binding = 0) uniform sampler2D u_texture;
@@ -70,7 +70,20 @@ vec4 glass()
 			+ 0.15 * (textureLod(u_texture, uv + a, 0.0).rgb + textureLod(u_texture, uv - a, 0.0).rgb
 			        + textureLod(u_texture, uv + b, 0.0).rgb + textureLod(u_texture, uv - b, 0.0).rgb);
 	}
-	// Two opposing reflections, with a dimmer contour between them.
+	// Mirror the scene across the rounded edge. Soften along the
+	// tangent and weight grazing angles more heavily (Schlick).
+	float band = min(radius, 6.0);
+	if (v_sdf.w > 0.0 && d < band)
+	{
+		vec2 mirrorUV = v_screen.xy + n * (1.5 * max(d, 0.0)) * v_screen.zw;
+		vec2 along = vec2(-n.y, n.x) * v_screen.zw;
+		vec3 reflected = 0.5 * textureLod(u_texture, mirrorUV, 0.0).rgb
+			+ 0.25 * (textureLod(u_texture, mirrorUV + along, 0.0).rgb + textureLod(u_texture, mirrorUV - along, 0.0).rgb);
+		float fresnel = 0.04 + 0.96 * pow(1.0 - cosI, 5.0);
+		float weight = v_sdf.w * (0.5 + 0.5 * fresnel) * (1.0 - smoothstep(0.0, band, d));
+		rgb += weight * (reflected - rgb * (0.15 + 0.85 * reflected));
+	}
+	// Directional glints define the silhouette even on a flat scene.
 	float rim = 1.0 - smoothstep(0.0, 1.4, d);
 	float axis = 0.5 * n.x + 0.8660254 * n.y;
 	float facing = axis * axis;

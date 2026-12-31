@@ -31,6 +31,7 @@ namespace gui
 			{
 				float viewportSize[2];
 				float glassBlur;
+				float glassReflection;
 			};
 
 			const char* resultString(VkResult r)
@@ -885,7 +886,7 @@ namespace gui
 			}
 
 			const RenderDevice::ViewPort& vp = owner.getViewport();
-			PushConstants pc = { { (float)vp.w, (float)vp.h }, owner.getGlassBlur() };
+			PushConstants pc = { { (float)vp.w, (float)vp.h }, owner.getGlassBlur(), owner.getGlassReflection() };
 			vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
 
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &set, 0, nullptr);

@@ -245,6 +245,7 @@ struct RenderDevice {
 	void setPixelScale(float scale) { m_pixelScale = scale > 0.f ? scale : 1.f; }
 	float getPixelScale() const { return m_pixelScale; }
 	float getGlassBlur() const { return m_glassBlur; }
+	float getGlassReflection() const { return m_glassReflection; }
 
 	// What changed since the last render(): set by the renderer just before
 	// each render(). A device that uses it puts it back to "everything,
@@ -294,6 +295,7 @@ protected:
 private:
 	friend class Renderer;
 	float m_glassBlur = 1.f;
+	float m_glassReflection = 0.55f;
 
 	// The resource cache may create independent textures on different threads.
 	struct UpdateCounter
@@ -348,6 +350,8 @@ public:
 	/// Multipliers for the skin's tint alpha, blur radius and edge shift.
 	/// Use (1, 1, 1) to restore the imageset values.
 	void setGlassSettings(float tint, float blur, float refraction);
+	/// Strength of the mirrored scene along glass edges, from 0 to 1.
+	void setGlassReflection(float strength);
 
 	void	drawLine(const Image& img, const vec2* p, size_t size, float z, const Rect& clip_rect, const Color& color, float width);
 
@@ -550,6 +554,7 @@ protected:
 	float m_glassRefraction = 1.f;
 	bool m_drawBackground = false;
 	bool m_glassWindow = false;
+	bool m_glassOverlap = false;
 	bool m_startsGlass = false;
 	bool m_captureGlass = false;
 	bool m_sampleGlass = false;

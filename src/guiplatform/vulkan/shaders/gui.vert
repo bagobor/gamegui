@@ -12,11 +12,12 @@ layout(location = 3) in vec2 a_sdf;     // positive edge for fields, negative ra
 layout(push_constant) uniform PushConstants {
 	vec2 viewportSize;
 	float glassBlur;
+	float glassReflection;
 } pc;
 
 layout(location = 0) out vec4 v_color;
 layout(location = 1) out vec2 v_texCoord;
-layout(location = 2) flat out vec3 v_sdf;
+layout(location = 2) flat out vec4 v_sdf;
 layout(location = 3) out vec4 v_screen;
 
 void main()
@@ -28,6 +29,6 @@ void main()
 		1.0);
 	v_color = a_color.bgra;
 	v_texCoord = a_texCoord;
-	v_sdf = vec3(a_sdf, pc.glassBlur);
+	v_sdf = vec4(a_sdf, pc.glassBlur, pc.glassReflection);
 	v_screen = vec4(a_position / pc.viewportSize, 1.0 / pc.viewportSize);
 }

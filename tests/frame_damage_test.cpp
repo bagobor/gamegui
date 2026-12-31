@@ -376,8 +376,9 @@ namespace
 		auto red = [&](unsigned x, unsigned y = 200) { return f.pixels[(y * kWidth + x) * 4 + 2]; };
 		const int refracted = red(12);
 
-		// Isolate the lens from frost and tint. Halfway across the bevel,
-		// the new profile picks up the thin green line six units away.
+		// Isolate refraction from the reflected backdrop and tint.
+		f.renderer.setGlassReflection(0.f);
+		// Halfway across the bevel, the lens picks up a thin green line six units away.
 		f.renderer.setGlassSettings(0.f, 0.f, 1.f);
 		f.frame();
 		auto green = [&](unsigned x) { return f.pixels[(100 * kWidth + x) * 4 + 1]; };
@@ -387,6 +388,7 @@ namespace
 		f.frame();
 		CHECK(green(20) < 15 && green(26) > 230, "zero refraction leaves the line in place");
 		f.renderer.setGlassSettings(1.f, 1.f, 1.f);
+		f.renderer.setGlassReflection(0.55f);
 		f.renderer.setGlassBackdrop(scene);
 		CHECK(f.frame() == whole && red(0) == kBackground[0], "the host can draw its own background");
 		// The host background changes the blend. The stripe still adds
@@ -397,6 +399,12 @@ namespace
 		f.frame();
 		CHECK(f.frame() == 0, "a static glass scene needs no repaint");
 		const auto original = f.pixels;
+		f.renderer.setGlassReflection(0.55f);
+		CHECK(f.frame() == 0, "unchanged reflection preserves the cached frame");
+		f.renderer.setGlassReflection(1.f);
+		CHECK(f.frame() == whole && f.pixels != original, "changing reflection updates the glass");
+		f.renderer.setGlassReflection(0.55f);
+		CHECK(f.frame() == whole && f.pixels == original, "restoring reflection reproduces the frame");
 
 		auto* window = f.find("TestWindow");
 		if (!CHECK(window != nullptr, "glass: finds the first window"))
@@ -467,12 +475,24 @@ namespace
 		label->setAfterRenderCallback([&f](gui::WindowBase*, const gui::Rect&, const gui::Rect&) {
 			const gui::Color red(1.f, 0.f, 0.f, 1.f);
 			f.renderer.immediateFill(gui::Rect(37.f, 104.f, 47.f, 136.f), red);
+			// A blue stripe outside the left edge can only enter by reflection.
+			f.renderer.immediateFill(gui::Rect(21.f, 110.f, 25.f, 130.f), gui::Color(0.f, 0.f, 1.f, 1.f));
 			f.renderer.immediateFill(gui::Rect(106.f, 280.f, 116.f, 304.f), red);
 			f.renderer.immediateFill(gui::Rect(30.f, 166.f, 36.f, 184.f), red);
 		});
+		f.renderer.setGlassReflection(0.f);
 		auto pixel = [&](unsigned x, unsigned y, unsigned channel) { return f.pixels[(y * kWidth + x) * 4 + channel]; };
 		f.renderer.setGlassSettings(0.f, 0.f, 0.f);
 		f.frame();
+		const int edgeBlue = pixel(28, 120, 0);
+		const int centreBlue = pixel(60, 120, 0);
+		f.renderer.setGlassReflection(1.f);
+		f.frame();
+		CHECK(pixel(28, 120, 0) > edgeBlue + 80, "a glass button mirrors the blue stripe outside its edge");
+		CHECK(pixel(60, 120, 0) == centreBlue, "the reflection leaves the flat centre clear");
+		f.renderer.setGlassReflection(0.f);
+		f.frame();
+		CHECK(pixel(28, 120, 0) == edgeBlue, "zero reflection removes the mirrored stripe");
 		const int button = pixel(28, 120, 2);
 		const int edit = pixel(102, 292, 2);
 		const int box = pixel(28, 175, 2);

@@ -21,6 +21,8 @@ namespace gui
 			m_render.setGlassSettings(tint, blur, refraction);
 		}
 
+		void setGlassReflection(float strength) { m_render.setGlassReflection(strength); }
+
 		void drawImage(const Image* img, Rect& dest, Rect& clip, Color col, ImageOps h, ImageOps v)
 		{
 			assert(img);

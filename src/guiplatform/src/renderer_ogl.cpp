@@ -22,10 +22,10 @@ const char* vertex_shader_src =
 	"in vec2 a_texCoord;\n"
 	"in vec4 a_color;\n"
 	"in vec2 a_sdf;\n"
-	"uniform vec4 u_viewport; // width, height, glass blur, padding\n"
+	"uniform vec4 u_viewport; // width, height, glass blur, reflection\n"
 	"out vec4 v_fragmentColor;\n"
 	"out vec2 v_texCoord;\n"
-	"flat out vec3 v_sdf;\n"
+	"flat out vec4 v_sdf;\n"
 	"out vec4 v_screen;\n"
 
 	"void main()\n"
@@ -40,7 +40,7 @@ const char* vertex_shader_src =
 	"	// colours arrive as packed ARGB words: the bytes read b, g, r, a\n"
 	"	v_fragmentColor = a_color.bgra;\n"
 	"	v_texCoord = a_texCoord;\n"
-	"	v_sdf = vec3(a_sdf, u_viewport.z);\n"
+	"	v_sdf = vec4(a_sdf, u_viewport.zw);\n"
 	"	v_screen = vec4(a_position / u_viewport.xy, 1.0 / u_viewport.xy);\n"
 	"}\n";
 
@@ -50,7 +50,7 @@ const char* fragment_shader_src =
 	"\n"
 	"in vec4 v_fragmentColor;\n"
 	"in vec2 v_texCoord;\n"
-	"flat in vec3 v_sdf;\n"
+	"flat in vec4 v_sdf;\n"
 	"in vec4 v_screen;\n"
 	"uniform sampler2D Texture0;\n"
 	"uniform float u_flipGlass;\n"
@@ -119,7 +119,25 @@ const char* fragment_shader_src =
 	"			+ 0.15 * (textureLod(Texture0, uv + a, 0.0).rgb + textureLod(Texture0, uv - a, 0.0).rgb\n"
 	"			        + textureLod(Texture0, uv + b, 0.0).rgb + textureLod(Texture0, uv - b, 0.0).rgb);\n"
 	"	}\n"
-	"	// Two opposing reflections, with a dimmer contour between them.\n"
+	"	// Mirror the scene across the rounded edge. Soften along the\n"
+	"	// tangent and weight grazing angles more heavily (Schlick).\n"
+	"	float band = min(radius, 6.0);\n"
+	"	if (v_sdf.w > 0.0 && d < band)\n"
+	"	{\n"
+	"		vec2 mirrorUV = v_screen.xy + n * (1.5 * max(d, 0.0)) * v_screen.zw;\n"
+	"		vec2 along = vec2(-n.y, n.x) * v_screen.zw;\n"
+	"		if (u_flipGlass > 0.0)\n"
+	"		{\n"
+	"			mirrorUV.y = 1.0 - mirrorUV.y;\n"
+	"			along.y = -along.y;\n"
+	"		}\n"
+	"		vec3 reflected = 0.5 * textureLod(Texture0, mirrorUV, 0.0).rgb\n"
+	"			+ 0.25 * (textureLod(Texture0, mirrorUV + along, 0.0).rgb + textureLod(Texture0, mirrorUV - along, 0.0).rgb);\n"
+	"		float fresnel = 0.04 + 0.96 * pow(1.0 - cosI, 5.0);\n"
+	"		float weight = v_sdf.w * (0.5 + 0.5 * fresnel) * (1.0 - smoothstep(0.0, band, d));\n"
+	"		rgb += weight * (reflected - rgb * (0.15 + 0.85 * reflected));\n"
+	"	}\n"
+	"	// Directional glints define the silhouette even on a flat scene.\n"
 	"	float rim = 1.0 - smoothstep(0.0, 1.4, d);\n"
 	"	float axis = 0.5 * n.x + 0.8660254 * n.y;\n"
 	"	float facing = axis * axis;\n"
@@ -513,7 +531,7 @@ namespace gui
 			{
 
 				auto vp = getViewport();
-				const glm::vec4 viewport_size = { (float)vp.w, (float)vp.h, getGlassBlur(), 0.f };
+				const glm::vec4 viewport_size = { (float)vp.w, (float)vp.h, getGlassBlur(), getGlassReflection() };
 				m_shader->set("u_viewport", viewport_size);
 				m_shader->set("Texture0", (TextureOGL*)texture);
 
@@ -602,7 +620,7 @@ namespace gui
 			float scaleY = scale.height;
 
 			auto vp = getViewport();
-			const glm::vec4 viewport_size = { (float)vp.w, (float)vp.h, getGlassBlur(), 0.f };
+			const glm::vec4 viewport_size = { (float)vp.w, (float)vp.h, getGlassBlur(), getGlassReflection() };
 
 			//if(m_autoScale)
 			//{

@@ -599,19 +599,45 @@ void Renderer::setGlassSettings(float tint, float blur, float refraction)
 	invalidateDrawCaches();
 }
 
+void Renderer::setGlassReflection(float strength)
+{
+	if (!std::isfinite(strength))
+		return;
+	strength = std::clamp(strength, 0.f, 1.f);
+	if (m_render_device.getGlassReflection() == strength)
+		return;
+	m_render_device.m_glassReflection = strength;
+	invalidateDrawCaches();
+}
+
+// The shaders sample half the inset distance outside the rim, with
+// two more taps one unit either way along the tangent.
+static constexpr float reflectionBand = 6.f;
+
 void Renderer::beginGlassWindow(const Rect& visible)
 {
 	m_glassWindow = true;
 	const Rect bounds = m_transform ? m_transform->map(visible).getIntersection(m_transform->clip) : visible;
 	if (bounds.empty())
 		return;
-	// The backdrop alone needs no copy. Anything the UI has already
-	// painted here, including controls outside a frame, belongs in the lens.
+	// A neighbour can reflect in the edge without lying behind the
+	// window. Keep the denser blur for actual overlap.
+	const float outside = 0.5f * reflectionBand;
+	// A scaled or clipped pane can use the entire sampling offset.
+	const float reach = m_transform ? 1.5f * reflectionBand + 1.f : std::sqrt(outside * outside + 1.f);
+	const float pad = m_render_device.getGlassReflection() > 0.f ? reach + 0.5f / m_pixelScale : 0.f;
+	const Rect nearby(bounds.m_left - pad, bounds.m_top - pad, bounds.m_right + pad, bounds.m_bottom + pad);
 	const size_t sceneQuads = m_drawBackground ? 1 : 0;
-	bool covered = m_frameHasCallback;
-	for (size_t i = m_num_quads; !covered && i > sceneQuads; --i)
-		covered = !bounds.getIntersection(quadBounds(m_quads[i - 1])).empty();
-	m_captureGlass = m_sampleGlass = covered;
+	m_glassOverlap = m_frameHasCallback;
+	for (size_t i = m_num_quads; !m_glassOverlap && i > sceneQuads; --i)
+	{
+		const Rect behind = quadBounds(m_quads[i - 1]);
+		m_glassOverlap = !bounds.getIntersection(behind).empty();
+		if (!m_sampleGlass && !nearby.getIntersection(behind).empty())
+			m_sampleGlass = true;
+	}
+	m_sampleGlass = m_sampleGlass || m_glassOverlap;
+	m_captureGlass = m_sampleGlass;
 }
 
 void Renderer::beginBatching()
@@ -718,10 +744,11 @@ void Renderer::prepareGlass()
 			// The rotated overlap filter reaches 2.25 * (2 + .87)
 			// units per blur step. The smaller kernel uses four diagonals.
 			const float blur = q.sdfSoftness < 0.f ? 6.5f : (std::min)(3.f, -q.sdfEdge * 0.25f);
-			const float pad = blur * m_render_device.getGlassBlur() + 1.f / m_pixelScale;
+			// Include the full mirror offset and the tap along the tangent,
+			// even if the control is clipped or scaled.
+			const float mirror = m_render_device.getGlassReflection() > 0.f ? 1.5f * (std::min)(reflectionBand, -q.sdfEdge) + 1.f : 0.f;
+			const float pad = (std::max)(blur * m_render_device.getGlassBlur(), mirror) + 1.f / m_pixelScale;
 			Rect area = quadBounds(q);
-			// Each sliced cell bends towards the centre on each axis.
-			// Include the displaced pixels even for a partly clipped lens.
 			const Rect& uv = q.texPosition;
 			area.m_left -= pad + (uv.m_right > 0.f ? shift : 0.f);
 			area.m_top -= pad + (uv.m_bottom > 0.f ? shift : 0.f);
@@ -1099,7 +1126,7 @@ void Renderer::pushQuad(const QuadInfo& quad, Texture* texture, bool additive)
 	const bool sampleGlass = quad.sdfEdge < 0.f && (!m_glassWindow || m_sampleGlass);
 	// A negative shift selects the denser filter for overlapping text.
 	// Change the frame copy, leaving the window's cached quads untouched.
-	if (sampleGlass && m_glassWindow)
+	if (sampleGlass && m_glassWindow && m_glassOverlap)
 		m_quads[m_num_quads].sdfSoftness = -(std::max)(quad.sdfSoftness, 1e-6f);
 	bool needNewBatch = isFirstBatch || m_needToAddCallback || m_captureGlass;
 

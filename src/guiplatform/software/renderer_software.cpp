@@ -1174,10 +1174,12 @@ namespace gui
 				const auto& owner = t.texture->getRenderer();
 				const auto& vp = owner.getViewport();
 				const float blur = owner.getGlassBlur();
+				const float reflection = owner.getGlassReflection();
 				const int reach = 3 + (int)((std::max)(blur - 0.5f, 0.f));
 				const int side = 2 * reach + 1;
 				const float du = 1.f / (float)vp.w, dv = 1.f / (float)vp.h;
 				const float radius = -t.sdfEdge;
+				const float band = (std::min)(radius, 6.f);
 				const float shoulder = (std::min)(radius, 18.f + 0.18f * radius);
 				const float frost = blur * (std::min)(3.f, 0.25f * radius);
 				const float fu = frost * du, fv = frost * dv;
@@ -1217,7 +1219,8 @@ namespace gui
 					const float cosT = std::sqrt(1.f - sinT * sinT);
 					const float tangent = (sinI * cosT - cosI * sinT) / (cosI * cosT + sinI * sinT);
 					const float bend = std::abs(t.sdfSoftness) * (0.5f + 0.5f * slope) * ((2.f / std::sqrt(5.f)) * tangent);
-					const float u = ((float)(x + i) + 0.5f) / (float)target.width - nx * bend * du;
+					const float screenX = ((float)(x + i) + 0.5f) / (float)target.width;
+					const float u = screenX - nx * bend * du;
 					const float v = screenY - ny * bend * dv;
 					float rgb[3] = {};
 					if (blur == 0.f)
@@ -1253,7 +1256,25 @@ namespace gui
 						for (int ch = 0; ch < 3; ++ch)
 							rgb[ch] = 0.4f * unorm[centre[ch]] + 0.15f * (unorm[tl[ch]] + unorm[tr[ch]] + unorm[bl[ch]] + unorm[br[ch]]);
 					}
-					// Two opposing reflections, with a dimmer contour between them.
+					// Match the mirrored rim and grazing-angle weight in the GPU shaders.
+					if (reflection > 0.f && d < band)
+					{
+						const float offset = 1.5f * (std::max)(d, 0.f);
+						const float mx = screenX + nx * offset * du, my = screenY + ny * offset * dv;
+						const auto* centre = sample(nearest(mx, s.tw), nearest(my, s.th));
+						const auto* plus = sample(nearest(mx - ny * du, s.tw), nearest(my + nx * dv, s.th));
+						const auto* minus = sample(nearest(mx + ny * du, s.tw), nearest(my - nx * dv, s.th));
+						const float f = 1.f - cosI;
+						const float fresnel = 0.04f + 0.96f * f * f * f * f * f;
+						const float weight = reflection * (0.5f + 0.5f * fresnel) * (1.f - smooth(d / band));
+						for (int ch = 0; ch < 3; ++ch)
+						{
+							const float reflected = 0.5f * unorm[centre[ch]] + 0.25f * (unorm[plus[ch]] + unorm[minus[ch]]);
+							// Mostly screen blend so a dark reflection preserves the view through the glass.
+							rgb[ch] += weight * (reflected - rgb[ch] * (0.15f + 0.85f * reflected));
+						}
+					}
+					// Directional glints define the silhouette even on a flat scene.
 					const float rim = 1.f - smooth(d / 1.4f);
 					const float axis = 0.5f * nx + 0.8660254f * ny;
 					const float facing = axis * axis;

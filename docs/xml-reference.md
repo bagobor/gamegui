@@ -601,8 +601,9 @@ Drag a window in `guitest --scheme glass` to see the background bend at its edge
 Use **Glass settings** at the bottom of the gallery to tune the effect without reloading.
 **Transparency** controls the frame body from opaque to clear and scales the other glass
 tints with it. **Blur** and **Refraction** show percentages of the theme's blur radius
-and sampling offset. Drag the thumbs or use the mouse wheel. **Reset** restores 49%
-transparency, 100% blur and 100% refraction.
+and sampling offset. **Reflection** controls how much of the surrounding scene appears
+in the curved rim. Drag the thumbs or use the mouse wheel. **Reset** restores 49%
+transparency, 100% blur, 100% refraction and 55% reflection.
 
 In your game, choose `"glass"` when you construct `gui::System`. Before calling
 `System::draw()`, give the renderer a scene texture from the same device.
@@ -621,6 +622,11 @@ Use `renderer.setGlassSettings(tint, blur, refraction)` in C++ or
 `render:setGlassSettings(tint, blur, refraction)` in Luau. Each argument scales the
 corresponding material value. Use 0 to 2 for tint alpha and refraction, and 0 to 3
 for blur. Pass `(1, 1, 1)` to restore the imageset values.
+
+Use `renderer.setGlassReflection(strength)` in C++ or `render:setGlassReflection(strength)`
+in Luau. Set the strength between 0 and 1. The rim mirrors nearby pixels from the
+backdrop or previously drawn UI. The reflection fades toward the centre and cannot
+show objects outside the viewport. At zero, you still see the original edge highlights.
 
 Drag a slider to see the track bend through its thumb. Glass controls sample the
 UI beneath them before drawing their own shadows, outlines and fills. A button

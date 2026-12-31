@@ -105,6 +105,7 @@ type: RenderHelper
 ----------------------
 ###functions:
         - setGlassSettings(tint, blur, refraction)
+        - setGlassReflection(strength)
         - drawImage
         - drawText
 

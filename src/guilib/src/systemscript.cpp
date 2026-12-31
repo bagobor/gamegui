@@ -901,6 +901,7 @@ void System::makeLuaBinding(void)
 	luabridge::getGlobalNamespace(state)
 		.beginClass<RenderHelper>("RenderHelper")
 		.addFunction("setGlassSettings", &RenderHelper::setGlassSettings)
+		.addFunction("setGlassReflection", &RenderHelper::setGlassReflection)
 		.addFunction("drawImage", &RenderHelper::drawImage)
 		.addFunction("drawText", &RenderHelper::drawText)
 		.endClass();

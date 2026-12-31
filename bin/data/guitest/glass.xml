@@ -27,35 +27,46 @@
 		</Button>
 
 		<Label name="TransparencyLabel" file="base\label.xml">
-			<Properties><Area>20 55 146 18</Area><Formatting>LeftAligned</Formatting><Text>Transparency</Text></Properties>
+			<Properties><Area>20 55 109 18</Area><Formatting>LeftAligned</Formatting><Text>Transparency</Text></Properties>
 		</Label>
 		<Label name="TransparencyValue" file="base\label.xml">
-			<Properties><Area>176 55 62 18</Area><Formatting>RightAligned</Formatting><Forecolor>0 0.28 0.76 1</Forecolor></Properties>
+			<Properties><Area>135 55 48 18</Area><Formatting>RightAligned</Formatting><Forecolor>0 0.28 0.76 1</Forecolor></Properties>
 		</Label>
 		<Slider name="Transparency" file="base\slider.xml">
-			<Properties><Area>20 83 218 16</Area></Properties>
+			<Properties><Area>20 83 163 16</Area></Properties>
 			<Events><On_Tracked>GlassSettings.update(this.parent)</On_Tracked></Events>
 		</Slider>
 
 		<Label name="BlurLabel" file="base\label.xml">
-			<Properties><Area>276 55 146 18</Area><Formatting>LeftAligned</Formatting><Text>Blur</Text></Properties>
+			<Properties><Area>209 55 109 18</Area><Formatting>LeftAligned</Formatting><Text>Blur</Text></Properties>
 		</Label>
 		<Label name="BlurValue" file="base\label.xml">
-			<Properties><Area>432 55 62 18</Area><Formatting>RightAligned</Formatting><Forecolor>0 0.28 0.76 1</Forecolor></Properties>
+			<Properties><Area>324 55 48 18</Area><Formatting>RightAligned</Formatting><Forecolor>0 0.28 0.76 1</Forecolor></Properties>
 		</Label>
 		<Slider name="Blur" file="base\slider.xml">
-			<Properties><Area>276 83 218 16</Area></Properties>
+			<Properties><Area>209 83 163 16</Area></Properties>
 			<Events><On_Tracked>GlassSettings.update(this.parent)</On_Tracked></Events>
 		</Slider>
 
 		<Label name="RefractionLabel" file="base\label.xml">
-			<Properties><Area>532 55 146 18</Area><Formatting>LeftAligned</Formatting><Text>Refraction</Text></Properties>
+			<Properties><Area>398 55 109 18</Area><Formatting>LeftAligned</Formatting><Text>Refraction</Text></Properties>
 		</Label>
 		<Label name="RefractionValue" file="base\label.xml">
-			<Properties><Area>688 55 62 18</Area><Formatting>RightAligned</Formatting><Forecolor>0 0.28 0.76 1</Forecolor></Properties>
+			<Properties><Area>513 55 48 18</Area><Formatting>RightAligned</Formatting><Forecolor>0 0.28 0.76 1</Forecolor></Properties>
 		</Label>
 		<Slider name="Refraction" file="base\slider.xml">
-			<Properties><Area>532 83 218 16</Area></Properties>
+			<Properties><Area>398 83 163 16</Area></Properties>
+			<Events><On_Tracked>GlassSettings.update(this.parent)</On_Tracked></Events>
+		</Slider>
+
+		<Label name="ReflectionLabel" file="base\label.xml">
+			<Properties><Area>587 55 109 18</Area><Formatting>LeftAligned</Formatting><Text>Reflection</Text></Properties>
+		</Label>
+		<Label name="ReflectionValue" file="base\label.xml">
+			<Properties><Area>702 55 48 18</Area><Formatting>RightAligned</Formatting><Forecolor>0 0.28 0.76 1</Forecolor></Properties>
+		</Label>
+		<Slider name="Reflection" file="base\slider.xml">
+			<Properties><Area>587 83 163 16</Area></Properties>
 			<Events><On_Tracked>GlassSettings.update(this.parent)</On_Tracked></Events>
 		</Slider>
 	</Children>
