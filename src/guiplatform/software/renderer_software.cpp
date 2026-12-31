@@ -1175,6 +1175,8 @@ namespace gui
 				const auto& vp = owner.getViewport();
 				const float blur = owner.getGlassBlur();
 				const float reflection = owner.getGlassReflection();
+				const point pointer = owner.getGlassPointer();
+				const float invRadius = 1.f / RenderDevice::glassLightRadius;
 				const int reach = 3 + (int)((std::max)(blur - 0.5f, 0.f));
 				const int side = 2 * reach + 1;
 				const float du = 1.f / (float)vp.w, dv = 1.f / (float)vp.h;
@@ -1256,10 +1258,27 @@ namespace gui
 						for (int ch = 0; ch < 3; ++ch)
 							rgb[ch] = 0.4f * unorm[centre[ch]] + 0.15f * (unorm[tl[ch]] + unorm[tr[ch]] + unorm[bl[ch]] + unorm[br[ch]]);
 					}
+					// Use the same screen-space lights as the GPU shaders.
+					float gleam = 0.f, bias = 0.f, shift = 0.f;
+					if (reflection > 0.f && slope > 0.f)
+					{
+						const float px = screenX * vp.w, py = screenY * vp.h;
+						const float dx = (pointer.x - px) * invRadius, dy = (pointer.y - py) * invRadius;
+						const float falloff = (std::max)(0.f, 1.f - (dx * dx + dy * dy));
+						const float arc = dy * nx - dx * ny;
+						const float spot = falloff * falloff * (0.24f + 0.76f / (1.f + 34.f * arc * arc));
+						const float phase = (px + 0.65f * py) / 390.f - 0.055f * slope * (nx + 0.65f * ny);
+						const float sweep = 1.f - smooth((std::abs(phase - std::floor(phase) - 0.5f) - 0.035f) / 0.235f);
+						gleam = reflection * slope * slope * (1.18f * spot + 0.38f * sweep);
+						bias = 0.22f * falloff * falloff * std::clamp(4.f * arc, -1.f, 1.f);
+						shift = 0.58f * spot + 0.28f * sweep;
+					}
 					// Match the mirrored rim and grazing-angle weight in the GPU shaders.
 					if (reflection > 0.f && d < band)
 					{
-						const float offset = 1.5f * (std::max)(d, 0.f);
+						const float inset = (std::max)(d, 0.f);
+						const auto* edge = sample(nearest(screenX + nx * inset * du, s.tw), nearest(screenY + ny * inset * dv, s.th));
+						const float offset = 1.5f * inset;
 						const float mx = screenX + nx * offset * du, my = screenY + ny * offset * dv;
 						const auto* centre = sample(nearest(mx, s.tw), nearest(my, s.th));
 						const auto* plus = sample(nearest(mx - ny * du, s.tw), nearest(my + nx * dv, s.th));
@@ -1269,7 +1288,8 @@ namespace gui
 						const float weight = reflection * (0.5f + 0.5f * fresnel) * (1.f - smooth(d / band));
 						for (int ch = 0; ch < 3; ++ch)
 						{
-							const float reflected = 0.5f * unorm[centre[ch]] + 0.25f * (unorm[plus[ch]] + unorm[minus[ch]]);
+							const float mirrored = 0.5f * unorm[centre[ch]] + (0.25f + bias) * unorm[plus[ch]] + (0.25f - bias) * unorm[minus[ch]];
+							const float reflected = mirrored + shift * (unorm[edge[ch]] - mirrored);
 							// Mostly screen blend so a dark reflection preserves the view through the glass.
 							rgb[ch] += weight * (reflected - rgb[ch] * (0.15f + 0.85f * reflected));
 						}
@@ -1280,7 +1300,7 @@ namespace gui
 					const float facing = axis * axis;
 					const float lobe = facing * facing;
 					const float grazing = slope * slope * slope * slope;
-					const float shine = (std::min)(1.f, rim * (0.16f + 0.78f * lobe) + grazing * (0.07f + 0.14f * facing));
+					const float shine = (std::min)(1.f, rim * (0.16f + 0.78f * lobe) + grazing * (0.07f + 0.14f * facing) + gleam);
 					const float shade = 1.f - 0.32f * rim * (1.f - facing);
 					const float k = t.additive ? 1.f : 1.f - alpha;
 					const auto channel = [&](int src, int out, float ca, float cb, float cc) {

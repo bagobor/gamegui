@@ -624,9 +624,15 @@ corresponding material value. Use 0 to 2 for tint alpha and refraction, and 0 to
 for blur. Pass `(1, 1, 1)` to restore the imageset values.
 
 Use `renderer.setGlassReflection(strength)` in C++ or `render:setGlassReflection(strength)`
-in Luau. Set the strength between 0 and 1. The rim mirrors nearby pixels from the
-backdrop or previously drawn UI. The reflection fades toward the centre and cannot
-show objects outside the viewport. At zero, you still see the original edge highlights.
+in Luau. Set the strength between 0 and 1. Move the pointer along a curved edge
+to steer the glint and the mirrored colours. Drag a window to see a broader
+highlight sweep across it, even if you hold the same spot on the title bar.
+At zero, you still see the original static edge highlights.
+
+The rim mirrors nearby pixels from the backdrop or previously drawn UI.
+The reflection fades toward the centre and cannot show objects outside the
+viewport. `System::draw()` uses the pointer's GUI coordinates even when the
+host draws its own cursor. The lights stay still when the pointer and UI rest.
 
 Drag a slider to see the track bend through its thumb. Glass controls sample the
 UI beneath them before drawing their own shadows, outlines and fills. A button

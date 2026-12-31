@@ -4,6 +4,7 @@ layout(location = 0) in vec4 v_color;
 layout(location = 1) in vec2 v_texCoord;
 layout(location = 2) flat in vec4 v_sdf;
 layout(location = 3) in vec4 v_screen;
+layout(location = 4) in vec3 v_light;
 
 layout(set = 0, binding = 0) uniform sampler2D u_texture;
 
@@ -70,6 +71,15 @@ vec4 glass()
 			+ 0.15 * (textureLod(u_texture, uv + a, 0.0).rgb + textureLod(u_texture, uv - a, 0.0).rgb
 			        + textureLod(u_texture, uv + b, 0.0).rgb + textureLod(u_texture, uv - b, 0.0).rgb);
 	}
+	// The pointer lights a short arc of the rim. A second light stays
+	// in screen space so a pane sweeps through it even during a drag.
+	float falloff = max(0.0, 1.0 - dot(v_light.xy, v_light.xy));
+	float arc = v_light.y * n.x - v_light.x * n.y;
+	float spot = falloff * falloff * (0.24 + 0.76 / (1.0 + 34.0 * arc * arc));
+	float phase = fract(v_light.z - 0.055 * t * (n.x + 0.65 * n.y));
+	float sweep = 1.0 - smoothstep(0.035, 0.27, abs(phase - 0.5));
+	float gleam = v_sdf.w * t * t * (1.18 * spot + 0.38 * sweep);
+
 	// Mirror the scene across the rounded edge. Soften along the
 	// tangent and weight grazing angles more heavily (Schlick).
 	float band = min(radius, 6.0);
@@ -77,8 +87,14 @@ vec4 glass()
 	{
 		vec2 mirrorUV = v_screen.xy + n * (1.5 * max(d, 0.0)) * v_screen.zw;
 		vec2 along = vec2(-n.y, n.x) * v_screen.zw;
+		float bias = 0.22 * falloff * falloff * clamp(4.0 * arc, -1.0, 1.0);
 		vec3 reflected = 0.5 * textureLod(u_texture, mirrorUV, 0.0).rgb
-			+ 0.25 * (textureLod(u_texture, mirrorUV + along, 0.0).rgb + textureLod(u_texture, mirrorUV - along, 0.0).rgb);
+			+ (0.25 + bias) * textureLod(u_texture, mirrorUV + along, 0.0).rgb
+			+ (0.25 - bias) * textureLod(u_texture, mirrorUV - along, 0.0).rgb;
+		// Blend towards the edge as the light passes. Both samples
+		// stay within the same captured strip of the surrounding UI.
+		vec2 edgeUV = v_screen.xy + n * max(d, 0.0) * v_screen.zw;
+		reflected = mix(reflected, textureLod(u_texture, edgeUV, 0.0).rgb, 0.58 * spot + 0.28 * sweep);
 		float fresnel = 0.04 + 0.96 * pow(1.0 - cosI, 5.0);
 		float weight = v_sdf.w * (0.5 + 0.5 * fresnel) * (1.0 - smoothstep(0.0, band, d));
 		rgb += weight * (reflected - rgb * (0.15 + 0.85 * reflected));
@@ -89,7 +105,7 @@ vec4 glass()
 	float facing = axis * axis;
 	float lobe = facing * facing;
 	float grazing = t * t * t * t;
-	float shine = min(1.0, rim * (0.16 + 0.78 * lobe) + grazing * (0.07 + 0.14 * facing));
+	float shine = min(1.0, rim * (0.16 + 0.78 * lobe) + grazing * (0.07 + 0.14 * facing) + gleam);
 	float shade = 1.0 - 0.32 * rim * (1.0 - facing);
 	return v_color * vec4(mix(rgb * shade, vec3(1.0), shine), smoothstep(-0.5, 0.5, d));
 }

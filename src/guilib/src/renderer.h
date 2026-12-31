@@ -246,6 +246,8 @@ struct RenderDevice {
 	float getPixelScale() const { return m_pixelScale; }
 	float getGlassBlur() const { return m_glassBlur; }
 	float getGlassReflection() const { return m_glassReflection; }
+	point getGlassPointer() const { return m_glassPointer; }
+	static constexpr float glassLightRadius = 168.f;
 
 	// What changed since the last render(): set by the renderer just before
 	// each render(). A device that uses it puts it back to "everything,
@@ -296,6 +298,7 @@ private:
 	friend class Renderer;
 	float m_glassBlur = 1.f;
 	float m_glassReflection = 0.55f;
+	point m_glassPointer = point(-glassLightRadius, -glassLightRadius);
 
 	// The resource cache may create independent textures on different threads.
 	struct UpdateCounter
@@ -352,6 +355,9 @@ public:
 	void setGlassSettings(float tint, float blur, float refraction);
 	/// Strength of the mirrored scene along glass edges, from 0 to 1.
 	void setGlassReflection(float strength);
+	/// System calls this once per draw in GUI coordinates. The moving
+	/// light changes pixels without changing the cached glass geometry.
+	bool updateGlassPointer(point position);
 
 	void	drawLine(const Image& img, const vec2* p, size_t size, float z, const Rect& clip_rect, const Color& color, float width);
 

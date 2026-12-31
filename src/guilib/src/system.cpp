@@ -1887,14 +1887,17 @@ bool System::draw()
 	m_render.endBatching();
 
 	bool changed = m_drawCacheMode == DrawCacheOff || m_render.frameChanged();
+	// Hosts may use a native pointer instead of drawing the GUI cursor.
+	const point cursorPos = m_cursor.getPosition();
+	if (m_render.updateGlassPointer(m_cursor.hasPosition() ? cursorPos : point(-1.f, -1.f)))
+		changed = true;
 
 	// the cursor is drawn by render(), over the GUI
 	const bool cursorVisible = m_cursor.isVisible();
-	if (cursorVisible != m_drawnCursorVisible
-		|| (cursorVisible && (m_cursor.getPosition() != m_drawnCursorPos || m_cursor.getImage() != m_drawnCursorImage)))
+	if (cursorVisible != m_drawnCursorVisible || (cursorVisible && (cursorPos != m_drawnCursorPos || m_cursor.getImage() != m_drawnCursorImage)))
 		changed = true;
 	m_drawnCursorVisible = cursorVisible;
-	m_drawnCursorPos = m_cursor.getPosition();
+	m_drawnCursorPos = cursorPos;
 	m_drawnCursorImage = m_cursor.getImage();
 	// and so is the automation's highlight, or the last one's that left
 	if ((m_automation && m_automation->overlayChanged()) || m_overlayDropped)

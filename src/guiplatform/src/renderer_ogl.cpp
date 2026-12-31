@@ -27,6 +27,8 @@ const char* vertex_shader_src =
 	"out vec2 v_texCoord;\n"
 	"flat out vec4 v_sdf;\n"
 	"out vec4 v_screen;\n"
+	"out vec3 v_light;\n"
+	"uniform vec4 u_pointer;\n"
 
 	"void main()\n"
 	"{\n"
@@ -42,6 +44,7 @@ const char* vertex_shader_src =
 	"	v_texCoord = a_texCoord;\n"
 	"	v_sdf = vec4(a_sdf, u_viewport.zw);\n"
 	"	v_screen = vec4(a_position / u_viewport.xy, 1.0 / u_viewport.xy);\n"
+	"	v_light = vec3((u_pointer.xy - a_position) * u_pointer.z, dot(a_position, vec2(1.0, 0.65)) / 390.0);\n"
 	"}\n";
 
 
@@ -52,6 +55,7 @@ const char* fragment_shader_src =
 	"in vec2 v_texCoord;\n"
 	"flat in vec4 v_sdf;\n"
 	"in vec4 v_screen;\n"
+	"in vec3 v_light;\n"
 	"uniform sampler2D Texture0;\n"
 	"uniform float u_flipGlass;\n"
 	"out vec4 color;\n"
@@ -119,6 +123,15 @@ const char* fragment_shader_src =
 	"			+ 0.15 * (textureLod(Texture0, uv + a, 0.0).rgb + textureLod(Texture0, uv - a, 0.0).rgb\n"
 	"			        + textureLod(Texture0, uv + b, 0.0).rgb + textureLod(Texture0, uv - b, 0.0).rgb);\n"
 	"	}\n"
+	"	// The pointer lights a short arc of the rim. A second light stays\n"
+	"	// in screen space so a pane sweeps through it even during a drag.\n"
+	"	float falloff = max(0.0, 1.0 - dot(v_light.xy, v_light.xy));\n"
+	"	float arc = v_light.y * n.x - v_light.x * n.y;\n"
+	"	float spot = falloff * falloff * (0.24 + 0.76 / (1.0 + 34.0 * arc * arc));\n"
+	"	float phase = fract(v_light.z - 0.055 * t * (n.x + 0.65 * n.y));\n"
+	"	float sweep = 1.0 - smoothstep(0.035, 0.27, abs(phase - 0.5));\n"
+	"	float gleam = v_sdf.w * t * t * (1.18 * spot + 0.38 * sweep);\n"
+	"\n"
 	"	// Mirror the scene across the rounded edge. Soften along the\n"
 	"	// tangent and weight grazing angles more heavily (Schlick).\n"
 	"	float band = min(radius, 6.0);\n"
@@ -131,8 +144,15 @@ const char* fragment_shader_src =
 	"			mirrorUV.y = 1.0 - mirrorUV.y;\n"
 	"			along.y = -along.y;\n"
 	"		}\n"
+	"		float bias = 0.22 * falloff * falloff * clamp(4.0 * arc, -1.0, 1.0);\n"
 	"		vec3 reflected = 0.5 * textureLod(Texture0, mirrorUV, 0.0).rgb\n"
-	"			+ 0.25 * (textureLod(Texture0, mirrorUV + along, 0.0).rgb + textureLod(Texture0, mirrorUV - along, 0.0).rgb);\n"
+	"			+ (0.25 + bias) * textureLod(Texture0, mirrorUV + along, 0.0).rgb\n"
+	"			+ (0.25 - bias) * textureLod(Texture0, mirrorUV - along, 0.0).rgb;\n"
+	"		// Blend towards the edge as the light passes. Both samples\n"
+	"		// stay within the same captured strip of the surrounding UI.\n"
+	"		vec2 edgeUV = v_screen.xy + n * max(d, 0.0) * v_screen.zw;\n"
+	"		if (u_flipGlass > 0.0) edgeUV.y = 1.0 - edgeUV.y;\n"
+	"		reflected = mix(reflected, textureLod(Texture0, edgeUV, 0.0).rgb, 0.58 * spot + 0.28 * sweep);\n"
 	"		float fresnel = 0.04 + 0.96 * pow(1.0 - cosI, 5.0);\n"
 	"		float weight = v_sdf.w * (0.5 + 0.5 * fresnel) * (1.0 - smoothstep(0.0, band, d));\n"
 	"		rgb += weight * (reflected - rgb * (0.15 + 0.85 * reflected));\n"
@@ -143,7 +163,7 @@ const char* fragment_shader_src =
 	"	float facing = axis * axis;\n"
 	"	float lobe = facing * facing;\n"
 	"	float grazing = t * t * t * t;\n"
-	"	float shine = min(1.0, rim * (0.16 + 0.78 * lobe) + grazing * (0.07 + 0.14 * facing));\n"
+	"	float shine = min(1.0, rim * (0.16 + 0.78 * lobe) + grazing * (0.07 + 0.14 * facing) + gleam);\n"
 	"	float shade = 1.0 - 0.32 * rim * (1.0 - facing);\n"
 	"	return v_fragmentColor * vec4(mix(rgb * shade, vec3(1.0), shine), smoothstep(-0.5, 0.5, d));\n"
 	"}\n"
@@ -528,6 +548,8 @@ namespace gui
 			//glGenVertexArrays(1, &vao);
 
 			m_shader->begin();
+			const point pointer = getGlassPointer();
+			m_shader->set("u_pointer", glm::vec4(pointer.x, pointer.y, 1.f / glassLightRadius, 0.f));
 			{
 
 				auto vp = getViewport();
@@ -638,6 +660,8 @@ namespace gui
 
 			TextureOGL* snapshot = nullptr;
 			m_shader->begin();
+			const point pointer = getGlassPointer();
+			m_shader->set("u_pointer", glm::vec4(pointer.x, pointer.y, 1.f / glassLightRadius, 0.f));
 			for (std::size_t b = 0; b < num_batches; ++b)
 			{
 				const BatchInfo& batch = batches[b];

@@ -40,11 +40,14 @@ struct VertexOut {
 	float2 texCoord;
 	float4 sdf [[flat]];
 	float4 screen;
+	float3 light;
 };
 
 vertex VertexOut gui_vertex(VertexIn in [[stage_in]],
-                            constant float4& viewport [[buffer(1)]])
+                            constant float4* params [[buffer(1)]])
 {
+	const float4 viewport = params[0];
+	const float4 pointer = params[1];
 	VertexOut out;
 	out.position = float4(2.0 * in.position.x / viewport.x - 1.0,
 	                      1.0 - 2.0 * in.position.y / viewport.y,
@@ -53,6 +56,7 @@ vertex VertexOut gui_vertex(VertexIn in [[stage_in]],
 	out.texCoord = in.texCoord;
 	out.sdf = float4(in.sdf, viewport.zw);
 	out.screen = float4(in.position / viewport.xy, 1.0 / viewport.xy);
+	out.light = float3((pointer.xy - in.position) * pointer.z, dot(in.position, float2(1.0, 0.65)) / 390.0);
 	return out;
 }
 
@@ -117,6 +121,15 @@ static float4 glass(VertexOut in, texture2d<float> tex, sampler smp)
 			+ 0.15 * (tex.sample(smp, uv + a, level(0.0)).rgb + tex.sample(smp, uv - a, level(0.0)).rgb
 			        + tex.sample(smp, uv + b, level(0.0)).rgb + tex.sample(smp, uv - b, level(0.0)).rgb);
 	}
+	// The pointer lights a short arc of the rim. A second light stays
+	// in screen space so a pane sweeps through it even during a drag.
+	float falloff = max(0.0, 1.0 - dot(in.light.xy, in.light.xy));
+	float arc = in.light.y * n.x - in.light.x * n.y;
+	float spot = falloff * falloff * (0.24 + 0.76 / (1.0 + 34.0 * arc * arc));
+	float phase = fract(in.light.z - 0.055 * t * (n.x + 0.65 * n.y));
+	float sweep = 1.0 - smoothstep(0.035, 0.27, abs(phase - 0.5));
+	float gleam = in.sdf.w * t * t * (1.18 * spot + 0.38 * sweep);
+
 	// Mirror the scene across the rounded edge. Soften along the
 	// tangent and weight grazing angles more heavily (Schlick).
 	float band = min(radius, 6.0);
@@ -124,8 +137,14 @@ static float4 glass(VertexOut in, texture2d<float> tex, sampler smp)
 	{
 		float2 mirrorUV = in.screen.xy + n * (1.5 * max(d, 0.0)) * in.screen.zw;
 		float2 along = float2(-n.y, n.x) * in.screen.zw;
+		float bias = 0.22 * falloff * falloff * clamp(4.0 * arc, -1.0, 1.0);
 		float3 reflected = 0.5 * tex.sample(smp, mirrorUV, level(0.0)).rgb
-			+ 0.25 * (tex.sample(smp, mirrorUV + along, level(0.0)).rgb + tex.sample(smp, mirrorUV - along, level(0.0)).rgb);
+			+ (0.25 + bias) * tex.sample(smp, mirrorUV + along, level(0.0)).rgb
+			+ (0.25 - bias) * tex.sample(smp, mirrorUV - along, level(0.0)).rgb;
+		// Blend towards the edge as the light passes. Both samples
+		// stay within the same captured strip of the surrounding UI.
+		float2 edgeUV = in.screen.xy + n * max(d, 0.0) * in.screen.zw;
+		reflected = mix(reflected, tex.sample(smp, edgeUV, level(0.0)).rgb, 0.58 * spot + 0.28 * sweep);
 		float fresnel = 0.04 + 0.96 * pow(1.0 - cosI, 5.0);
 		float weight = in.sdf.w * (0.5 + 0.5 * fresnel) * (1.0 - smoothstep(0.0, band, d));
 		rgb += weight * (reflected - rgb * (0.15 + 0.85 * reflected));
@@ -136,7 +155,7 @@ static float4 glass(VertexOut in, texture2d<float> tex, sampler smp)
 	const float facing = axis * axis;
 	const float lobe = facing * facing;
 	const float grazing = t * t * t * t;
-	const float shine = min(1.0, rim * (0.16 + 0.78 * lobe) + grazing * (0.07 + 0.14 * facing));
+	const float shine = min(1.0, rim * (0.16 + 0.78 * lobe) + grazing * (0.07 + 0.14 * facing) + gleam);
 	const float shade = 1.0 - 0.32 * rim * (1.0 - facing);
 	return in.color * float4(mix(rgb * shade, float3(1.0), shine), smoothstep(-0.5, 0.5, d));
 }
@@ -688,7 +707,9 @@ namespace gui
 					boundPipeline = pipeline;
 				}
 				const RenderDevice::ViewPort& vp = owner.getViewport();
-				const float viewport[4] = { (float)vp.w, (float)vp.h, owner.getGlassBlur(), owner.getGlassReflection() };
+				const point pointer = owner.getGlassPointer();
+				const float viewport[8] = { (float)vp.w, (float)vp.h, owner.getGlassBlur(), owner.getGlassReflection(),
+					pointer.x, pointer.y, 1.f / RenderDevice::glassLightRadius, 0.f };
 				[encoder setVertexBytes:viewport length:sizeof(viewport) atIndex:VIEWPORT_BUFFER_INDEX];
 				if (!image)
 					image = static_cast<TextureMetal*>(texture)->bind(slots[slot].readers->versions, slots[slot].serial);

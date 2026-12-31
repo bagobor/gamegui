@@ -610,6 +610,31 @@ void Renderer::setGlassReflection(float strength)
 	invalidateDrawCaches();
 }
 
+bool Renderer::updateGlassPointer(point position)
+{
+	if (!m_frameBackdrop || m_render_device.getGlassReflection() <= 0.f)
+		return false;
+	const Size viewport = getViewportSize();
+	constexpr float radius = RenderDevice::glassLightRadius;
+	if (!(position.x >= 0.f && position.y >= 0.f && position.x < viewport.width && position.y < viewport.height))
+		position = point(-radius, -radius);
+
+	point& previous = m_render_device.m_glassPointer;
+	if (position == previous)
+		return false;
+
+	// Both footprints need repainting, even if the pointer jumped
+	// straight from one control to another between frames.
+	const Rect screen(point(0.f, 0.f), viewport);
+	auto damage = [&](point p) {
+		m_damage.add(screen.getIntersection(Rect(p.x - radius, p.y - radius, p.x + radius, p.y + radius)));
+	};
+	damage(previous);
+	damage(position);
+	previous = position;
+	return true;
+}
+
 // The shaders sample half the inset distance outside the rim, with
 // two more taps one unit either way along the tangent.
 static constexpr float reflectionBand = 6.f;

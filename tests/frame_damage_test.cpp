@@ -509,6 +509,73 @@ namespace
 		CHECK(pixel(28, 120, 2) == button && pixel(102, 292, 2) == edit, "removing the stripes updates cached lenses");
 	}
 
+	// Hide the cursor and move it without triggering hover events, so
+	// only the light can change the pixels on this flat backdrop.
+	void test_glass_motion()
+	{
+		Pair p(2.f, 2.f, "glass");
+		if (!CHECK(p.loaded() && p.full.find("TestWindow") && p.kept.find("TestWindow"), "glass motion: loads the first window"))
+			return;
+		p.both([](Fixture& f) {
+			f.stillGallery();
+			f.system.setShowCursor(false);
+			for (const auto& child : f.system.getRootWindow().getChildren())
+				if (child->getName() != "TestWindow")
+					child->setVisible(false);
+			const uint8_t scene[] = { 24, 24, 24, 255 };
+			f.renderer.setGlassBackdrop(f.renderer.createTexture(scene, sizeof(scene), 1, 1, gui::Texture::PF_RGBA8888), true);
+			f.renderer.setGlassReflection(1.f);
+			f.renderer.setOriginalSize(f.renderer.getViewportSize());
+			f.system.getCursor().setPosition(gui::point(60.f, 10.f));
+		});
+		p.frame("glass light at left");
+		p.frame("glass at rest");
+		auto& f = p.kept;
+		const size_t painted = f.painted;
+		p.frame("stationary light");
+		CHECK(f.painted == painted, "stationary glass and pointer skip repaint");
+
+		// Sample the top six GUI units of the rim in the 2x target.
+		auto rim = [&](unsigned x) {
+			int light = 0;
+			for (unsigned y = 20; y < 32; ++y)
+				light += f.pixels[(y * f.width + 2 * x) * 4 + 2];
+			return light;
+		};
+		const int left = rim(60), right = rim(280);
+		const size_t centre = (180 * f.width + 340) * 4;
+		const auto centreRed = f.pixels[centre + 2];
+		p.both([](Fixture& stage) { stage.system.getCursor().setPosition(gui::point(280.f, 10.f)); });
+		p.frame("glass light at right");
+		CHECK(f.system.lastDrawChanged() && f.painted > painted && f.painted - painted < (size_t)f.width * f.height,
+			"a hidden pointer still updates the affected glass region");
+		CHECK(rim(60) + 8 < left && rim(280) > right + 8, "the glint follows the pointer and clears its old location");
+		CHECK(f.pixels[centre + 2] == centreRed, "the glint leaves the flat centre unchanged");
+
+		// Move the window and pointer together over the same solid colour.
+		// A screen-space light changes the rim even at the same grab point.
+		std::vector<int> stationary;
+		for (unsigned x = 40; x < 300; ++x)
+			stationary.push_back(rim(x));
+		p.both([](Fixture& stage) {
+			stage.find("TestWindow")->setPosition(gui::point(280.f, 10.f));
+			stage.system.getCursor().setPosition(gui::point(550.f, 10.f));
+		});
+		p.frame("glass moves under the light");
+		bool shifted = false;
+		for (unsigned x = 40; x < 300; ++x)
+			shifted |= std::abs(rim(x + 270) - stationary[x - 40]) > 8;
+		CHECK(shifted, "moving the glass changes the light along its rim");
+
+		p.both([](Fixture& stage) { stage.renderer.setGlassReflection(0.f); });
+		p.frame("glass light off");
+		const auto off = f.pixels;
+		p.both([](Fixture& stage) { stage.system.getCursor().setPosition(gui::point(330.f, 10.f)); });
+		p.frame("pointer moves with reflections off");
+		CHECK(f.pixels == off && !f.system.lastDrawChanged(), "zero reflection disables pointer lighting");
+		CHECK(p.differ == 0, "moving glass lights match a full redraw at 2x");
+	}
+
 	void test_glass_damage()
 	{
 		Pair p(1.5f, 1.5f, "glass");
@@ -664,6 +731,7 @@ int main(int argc, char** argv)
 	test_full_repaints();
 	test_glass();
 	test_glass_controls();
+	test_glass_motion();
 	test_glass_damage();
 	test_hidden_track();
 	test_batches();

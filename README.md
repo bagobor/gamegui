@@ -54,8 +54,8 @@ rounded box is a button, a panel and a window.
 
 Run `guitest --scheme glass` and drag one window over another. Buttons and edit boxes refract
 the UI behind them. Drag a slider to see the track through its glass thumb.
-Use **Glass settings** at the bottom of the gallery to adjust transparency, blur, refraction and reflection
-as you drag. **Reset** restores the theme defaults.
+Move the pointer along a title bar to follow the highlight, then drag the window through the light.
+Use **Glass settings** at the bottom of the gallery to adjust transparency, blur, refraction and reflection. **Reset** restores the theme defaults.
 To use your own scene, [supply a backdrop texture](docs/xml-reference.md#glass).
 
 ![The same gallery with the bitmap skin](docs/images/gallery-classic.png)

@@ -32,6 +32,8 @@ namespace gui
 				float viewportSize[2];
 				float glassBlur;
 				float glassReflection;
+				float glassPointer[2];
+				float invLightRadius;
 			};
 
 			const char* resultString(VkResult r)
@@ -886,7 +888,9 @@ namespace gui
 			}
 
 			const RenderDevice::ViewPort& vp = owner.getViewport();
-			PushConstants pc = { { (float)vp.w, (float)vp.h }, owner.getGlassBlur(), owner.getGlassReflection() };
+			const point pointer = owner.getGlassPointer();
+			PushConstants pc = { { (float)vp.w, (float)vp.h }, owner.getGlassBlur(), owner.getGlassReflection(),
+				{ pointer.x, pointer.y }, 1.f / RenderDevice::glassLightRadius };
 			vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
 
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &set, 0, nullptr);
