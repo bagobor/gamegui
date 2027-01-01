@@ -3,6 +3,7 @@
 #include <guilib/src/system.h>
 #include <guilib/src/font.h>
 
+#include <memory>
 #include <unordered_set>
 #include <vector>
 
@@ -65,7 +66,8 @@ namespace gui
 		void free();
 
 	protected:
-		typedef std::vector<Imageset*> ImagesetVector;
+		// the glyph atlases; a ShelfAtlas points at the one it fills
+		using ImagesetVector = std::vector<std::unique_ptr<Imageset>>;
 		ImagesetVector m_glyphImages;
 
 		float m_ptSize;

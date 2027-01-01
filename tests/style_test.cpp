@@ -654,6 +654,41 @@ namespace
 			CHECK(f.shows(*b, "Forecolor", red), "and setVar restyles it");
 		}
 		{
+			// the engine keeps the styled windows in a list; a variable and
+			// resetAll walk it. Windows leave it from its ends and its middle.
+			Fixture f;
+			f.add(rule("Button", "<Forecolor>$accent</Forecolor>"));
+			f.system.styles().setVar("accent", "0 0 1 1");
+			gui::WindowBase* root = &f.system.getRootWindow();
+			gui::WindowBase* made[5];
+			for (int i = 0; i < 5; ++i)
+				made[i] = f.make("Button", ("b" + std::to_string(i)).c_str());
+			f.system.updateStyles();
+			const auto walked = [&](const char* colour) {
+				f.system.styles().setVar("accent", colour);
+				f.system.updateStyles();
+				for (gui::WindowBase* w : made)
+					if (w && !f.shows(*w, "Forecolor", colour))
+						return false;
+				f.system.styles().resetAll();
+				f.system.updateStyles();
+				return true;
+			};
+			const int order[] = { 4, 2, 0, 3, 1 }; // the newest, a middle one, the oldest, the rest
+			bool reached = walked("1 0 0 1");
+			for (int at : order)
+			{
+				root->remove(made[at]->ptr());
+				made[at] = nullptr;
+				reached = reached && walked(at % 2 ? "0 1 0 1" : "1 0 0 1") && walked("0 0 1 1");
+			}
+			CHECK(reached, "a variable reaches every styled window left as others are removed");
+			gui::WindowBase* late = f.make("Button", "late");
+			f.system.styles().setVar("accent", "1 0 0 1");
+			f.system.updateStyles();
+			CHECK(f.shows(*late, "Forecolor", red), "and a window styled after the list emptied");
+		}
+		{
 			Fixture f("styletest");
 			gui::WindowBase* b = f.make("Button", "b");
 			f.system.updateStyles();

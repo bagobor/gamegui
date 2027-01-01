@@ -281,6 +281,19 @@ namespace
 			"data: copies the bytes it is given");
 		gui::data none(nullptr, 0);
 		CHECK(none.ptr == nullptr && none.size == 0, "data: no bytes make an empty one");
+
+		// a host that read the bytes into its own block hands the block over
+		std::unique_ptr<char[]> block(new char[3]);
+		memcpy(block.get(), bytes, 3);
+		const char* const at = block.get();
+		gui::data taken(std::move(block), 3);
+		CHECK(taken.ptr == at && taken.size == 3 && !block, "data: takes a block over without a copy");
+		gui::data taken_none(std::unique_ptr<char[]>(), 3);
+		CHECK(taken_none.ptr == nullptr && taken_none.size == 0, "data: no block makes an empty one");
+
+		// the bytes are the object's own: no one points it at other bytes
+		CHECK(std::is_const<decltype(gui::data::ptr)>::value && std::is_const<decltype(gui::data::size)>::value,
+			"data: ptr and size stay as they were made");
 	}
 
 	void test_find_empty_path()

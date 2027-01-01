@@ -100,7 +100,7 @@ namespace gui
 		// the engine's list of windows with style data
 		WindowBase* owner = nullptr;
 		StyleData* prev = nullptr;
-		StyleData* next = nullptr;
+		std::unique_ptr<StyleData> next; // owned
 	};
 
 	namespace
@@ -186,6 +186,13 @@ namespace gui
 
 	StyleEngine::~StyleEngine()
 	{
+		// one entry at a time: a long list must not unwind through the stack
+		while (m_first)
+		{
+			m_first->owner->m_style = nullptr;
+			std::unique_ptr<StyleData> rest = std::move(m_first->next);
+			m_first = std::move(rest);
+		}
 	}
 
 	void StyleEngine::addLayer(const std::string& name, const std::string& after)
@@ -283,7 +290,7 @@ namespace gui
 		++m_generation;
 		m_matches.clear();
 		// a window with no style data matched no rule: no variable reaches it
-		for (StyleData* d = m_first; d; d = d->next)
+		for (StyleData* d = m_first.get(); d; d = d->next.get())
 			queue(*d->owner, true);
 	}
 
@@ -417,12 +424,13 @@ namespace gui
 	{
 		if (!wnd.m_style)
 		{
-			StyleData* d = new StyleData();
+			std::unique_ptr<StyleData> d = std::make_unique<StyleData>();
 			d->owner = &wnd;
-			d->next = m_first;
-			if (m_first) m_first->prev = d;
-			m_first = d;
-			wnd.m_style = d;
+			if (m_first)
+				m_first->prev = d.get();
+			d->next = std::move(m_first);
+			wnd.m_style = d.get();
+			m_first = std::move(d);
 		}
 		return *wnd.m_style;
 	}
@@ -431,11 +439,13 @@ namespace gui
 	{
 		StyleData* d = wnd.m_style;
 		if (!d) return;
-		if (d->prev) d->prev->next = d->next;
-		else m_first = d->next;
-		if (d->next) d->next->prev = d->prev;
-		delete d;
 		wnd.m_style = nullptr;
+		// the entry after takes this one's place; that frees this one
+		std::unique_ptr<StyleData>& place = d->prev ? d->prev->next : m_first;
+		std::unique_ptr<StyleData> rest = std::move(d->next);
+		if (rest)
+			rest->prev = d->prev;
+		place = std::move(rest);
 	}
 
 	void StyleEngine::release(WindowBase& wnd)
@@ -1006,7 +1016,7 @@ namespace gui
 	{
 		// a reset's handlers may destroy windows: each is held weakly
 		std::vector<std::weak_ptr<TreeNode<WindowBase> > > all;
-		for (StyleData* d = m_first; d; d = d->next)
+		for (StyleData* d = m_first.get(); d; d = d->next.get())
 			all.push_back(d->owner->weak_from_this());
 		for (const std::weak_ptr<TreeNode<WindowBase> >& w : all)
 			if (std::shared_ptr<TreeNode<WindowBase> > alive = w.lock())
