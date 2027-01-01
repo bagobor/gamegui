@@ -554,7 +554,8 @@ namespace gui
 				SolidTexels,
 			} solid;
 			uint8_t texel[4];			// what a SolidTexels triangle samples
-			int texelBox[4];			// its uniform texels: x first, x last, y first, y last
+			// Texels of the repeat tile or the uniform fill, inclusive.
+			int texelBox[4]; // x first, x last, y first, y last
 			float slackU, slackV;		// texelSlack() of its coordinates
 			// A distance field triangle that is not solid as a whole: draw()
 			// skips or fills the tiles of it where the field is past the
@@ -567,6 +568,7 @@ namespace gui
 			// Whether the per-pixel loop may take four pixels at a time.
 			bool vector;
 			bool additive;
+			bool tiled;
 			// A distance field triangle covers where the texture's alpha is
 			// above sdfEdge, fading over sdfSoftness either side; 0 marks an
 			// ordinary one. See QuadVertex.
@@ -653,7 +655,7 @@ namespace gui
 
 			// Sets one triangle of a quad up and queues it; positions are in pixels.
 			void setup(const float (&pos)[3][2], const Attributes (&attr)[3],
-				const TextureSoftware& tex, bool additive, float sdfEdge, float sdfSoftness)
+				const TextureSoftware& tex, bool additive, const QuadVertex& vertex, const QuadInfo::Tile& tile)
 			{
 				// Beyond 2^22 pixels the fixed-point edge products would
 				// overflow; NaN or infinite positions draw nothing.
@@ -709,19 +711,30 @@ namespace gui
 				t.flatColour = t.A.r == t.B.r && t.A.r == t.C.r && t.A.g == t.B.g && t.A.g == t.C.g
 					&& t.A.b == t.B.b && t.A.b == t.C.b && t.A.a == t.B.a && t.A.a == t.C.a;
 				t.additive = additive;
-				t.sdfEdge = sdfEdge;
-				t.sdfSoftness = sdfSoftness;
+				t.tiled = tile.width != 0;
+				t.sdfEdge = t.tiled ? 0.f : vertex.sdfEdge;
+				t.sdfSoftness = t.tiled ? 0.f : vertex.sdfSoftness;
+				if (t.tiled)
+				{
+					t.texelBox[0] = tile.x;
+					t.texelBox[1] = tile.x + tile.width - 1;
+					t.texelBox[2] = tile.y;
+					t.texelBox[3] = tile.y + tile.height - 1;
+				}
 				t.texture = &tex;
 				t.solid = Triangle::NotSolid;
 				if (solidFills && t.flatColour) {
-					if (sdfEdge > 0.f) {
+					if (t.sdfEdge > 0.f)
+					{
 						if (saturated(t))
 							t.solid = Triangle::SolidField;
-					} else if (uniformTexels(t)) {
+					}
+					else if (t.sdfEdge == 0.f && uniformTexels(t))
+					{
 						t.solid = Triangle::SolidTexels;
 					}
 				}
-				t.fieldTiles = solidFills && sdfEdge > 0.f && t.solid == Triangle::NotSolid;
+				t.fieldTiles = solidFills && t.sdfEdge > 0.f && t.solid == Triangle::NotSolid;
 				if (t.fieldTiles)
 					tex.alphaBlocks();
 				t.mask = nullptr;
@@ -871,8 +884,15 @@ namespace gui
 				const TextureSoftware& tex = *t.texture;
 				const int tw = (int)tex.m_width, th = (int)tex.m_height;
 				int x0, x1, y0, y1;
-				if (!nearestTexels((std::min)({ t.A.u, t.B.u, t.C.u }), (std::max)({ t.A.u, t.B.u, t.C.u }), tw, x0, x1)
-					|| !nearestTexels((std::min)({ t.A.v, t.B.v, t.C.v }), (std::max)({ t.A.v, t.B.v, t.C.v }), th, y0, y1))
+				// Repeats can reach any texel of the tile, but none outside it.
+				if (t.tiled)
+				{
+					x0 = t.texelBox[0];
+					x1 = t.texelBox[1];
+					y0 = t.texelBox[2];
+					y1 = t.texelBox[3];
+				}
+				else if (!nearestTexels((std::min)({ t.A.u, t.B.u, t.C.u }), (std::max)({ t.A.u, t.B.u, t.C.u }), tw, x0, x1) || !nearestTexels((std::min)({ t.A.v, t.B.v, t.C.v }), (std::max)({ t.A.v, t.B.v, t.C.v }), th, y0, y1))
 					return false;
 				// A minified texture would cost more to check than to draw.
 				if ((int64_t)(x1 - x0 + 1) * (y1 - y0 + 1) > (t.x1 - t.x0 + 1) * (t.y1 - t.y0 + 1))
@@ -901,16 +921,24 @@ namespace gui
 				Attributes A, B, C;
 				double invArea;
 				const uint8_t* texels;
-				int tw, th;
+				int tw, th; // sample bounds, local to the tile for repeats
+				int rowTexels; // stride of the full texture
 				int ri, bi;		// where red and blue go in the target
 				float fieldLo, fieldInvRange;
 				bool vector;	// four pixels at a time where it can
 			};
 
+			enum class Sampling
+			{
+				Texture,
+				Field,
+				Tile,
+			};
+
 #if GAMEGUI_SOFTWARE_NEON
 			// pixelRun() for a flat-coloured triangle, four pixels at a time;
 			// returns how many of the n pixels it drew (all but n % 4).
-			template <bool Field, bool Additive>
+			template <Sampling Mode, bool Additive>
 			static int64_t pixelRun4(const PixelSetup& s, uint8_t* dst, int64_t w0, int64_t w1,
 				int64_t dx0, int64_t dx1, int64_t n)
 			{
@@ -928,7 +956,7 @@ namespace gui
 				const float32x4_t Au = vdupq_n_f32(A.u), Bu = vdupq_n_f32(B.u), Cu = vdupq_n_f32(C.u);
 				const float32x4_t Av = vdupq_n_f32(A.v), Bv = vdupq_n_f32(B.v), Cv = vdupq_n_f32(C.v);
 				const float32x4_t ftw = vdupq_n_f32((float)s.tw), fth = vdupq_n_f32((float)s.th);
-				const int32x4_t tw = vdupq_n_s32(s.tw);
+				const int32x4_t tw = vdupq_n_s32(s.rowTexels);
 				const int32x4_t lastX = vdupq_n_s32(s.tw - 1), lastY = vdupq_n_s32(s.th - 1), zeroI = vdupq_n_s32(0);
 				const float32x4_t ca = vdupq_n_f32(A.a);
 				const bool swap = s.ri != 0;	// red goes in the third byte
@@ -949,13 +977,19 @@ namespace gui
 					e0lo = vaddq_s64(e0lo, step0); e0hi = vaddq_s64(e0hi, step0);
 					e1lo = vaddq_s64(e1lo, step1); e1hi = vaddq_s64(e1hi, step1);
 					const float32x4_t l2 = vsubq_f32(vsubq_f32(one, l0), l1);
-					const float32x4_t u = vfmaq_f32(vfmaq_f32(vmulq_f32(l1, Bu), l0, Au), l2, Cu);
-					const float32x4_t v = vfmaq_f32(vfmaq_f32(vmulq_f32(l1, Bv), l0, Av), l2, Cv);
+					float32x4_t u = vfmaq_f32(vfmaq_f32(vmulq_f32(l1, Bu), l0, Au), l2, Cu);
+					float32x4_t v = vfmaq_f32(vfmaq_f32(vmulq_f32(l1, Bv), l0, Av), l2, Cv);
+					if constexpr (Mode == Sampling::Tile)
+					{
+						u = vsubq_f32(u, vrndmq_f32(u));
+						v = vsubq_f32(v, vrndmq_f32(v));
+					}
 
 					uint32x4_t on;
 					float32x4_t ta, s0, s1, s2;
 					uint32x4_t full;	// the bytes of an opaque pixel
-					if constexpr (Field) {
+					if constexpr (Mode == Sampling::Field)
+					{
 						const float32x4_t px = vfmaq_f32(vdupq_n_f32(-0.5f), u, ftw);
 						const float32x4_t py = vfmaq_f32(vdupq_n_f32(-0.5f), v, fth);
 						const float32x4_t fx = vsubq_f32(px, vrndmq_f32(px)), fy = vsubq_f32(py, vrndmq_f32(py));
@@ -988,7 +1022,9 @@ namespace gui
 						ta = vmulq_f32(vmulq_f32(c, c), vfmaq_f32(vdupq_n_f32(3.f), c, vdupq_n_f32(-2.f)));
 						s0 = field0; s1 = field1; s2 = field2;
 						full = fieldOpaque;
-					} else {
+					}
+					else
+					{
 						const int32x4_t tx = clampTo(vcvtmq_s32_f32(vmulq_f32(u, ftw)), lastX);
 						const int32x4_t ty = clampTo(vcvtmq_s32_f32(vmulq_f32(v, fth)), lastY);
 						int32_t index[4];
@@ -1031,10 +1067,9 @@ namespace gui
 
 			// Samples and blends n pixels of a row, starting where the edge
 			// functions of a and b are w0 and w1. Each kind of triangle
-			// (distance field or texture, flat or interpolated colour, blend
-			// mode) gets its own copy, so the loop tests nothing that is the
-			// same for every pixel. The arithmetic is the same in every copy.
-			template <bool Field, bool Flat, bool Additive, bool Record = false>
+			// (sampling, colour and blend mode) gets its own copy, so the loop
+			// tests nothing that is the same for every pixel.
+			template <Sampling Mode, bool Flat, bool Additive, bool Record = false>
 			static void pixelRun(const PixelSetup& s, uint8_t* dst, int64_t w0, int64_t w1,
 				int64_t dx0, int64_t dx1, int64_t n, float* record)
 			{
@@ -1043,7 +1078,7 @@ namespace gui
 				const Attributes A = s.A, B = s.B, C = s.C;
 				const double invArea = s.invArea;
 				const uint8_t* const texels = s.texels;
-				const int tw = s.tw, th = s.th;
+				const int tw = s.tw, th = s.th, rowTexels = s.rowTexels;
 				const float ftw = (float)tw, fth = (float)th;
 				const int ri = s.ri, bi = s.bi;
 				const float fieldLo = s.fieldLo, fieldInvRange = s.fieldInvRange;
@@ -1054,7 +1089,7 @@ namespace gui
 #if GAMEGUI_SOFTWARE_NEON
 				if constexpr (Flat && !Record) {
 					if (s.vector) {
-						i = pixelRun4<Field, Additive>(s, dst, w0, w1, dx0, dx1, n);
+						i = pixelRun4<Mode, Additive>(s, dst, w0, w1, dx0, dx1, n);
 						w0 += i * dx0;
 						w1 += i * dx1;
 						dst += i * 4;
@@ -1068,11 +1103,17 @@ namespace gui
 					const float l1 = (float)((double)w1 * invArea);
 					const float l2 = 1.f - l0 - l1;
 
-					const float u = mulAdd(l2, C.u, mulAdd(l0, A.u, l1 * B.u));
-					const float v = mulAdd(l2, C.v, mulAdd(l0, A.v, l1 * B.v));
+					float u = mulAdd(l2, C.u, mulAdd(l0, A.u, l1 * B.u));
+					float v = mulAdd(l2, C.v, mulAdd(l0, A.v, l1 * B.v));
+					if constexpr (Mode == Sampling::Tile)
+					{
+						u -= std::floor(u);
+						v -= std::floor(v);
+					}
 					const uint8_t* tp;
 					float ta;	// the texture's alpha, or the field's coverage
-					if constexpr (Field) {
+					if constexpr (Mode == Sampling::Field)
+					{
 						// The field filtered bilinearly, as the GPU devices'
 						// shaders do by hand, then smoothstep around the edge.
 						const float px = mulAdd(u, ftw, -0.5f), py = mulAdd(v, fth, -0.5f);
@@ -1099,12 +1140,14 @@ namespace gui
 						tp = kWhite;
 						if constexpr (Record)
 							record[i] = ta;
-					} else {
+					}
+					else
+					{
 						int tx = (int)std::floor(u * ftw);
 						int ty = (int)std::floor(v * fth);
 						tx = tx < 0 ? 0 : (tx >= tw ? tw - 1 : tx);
 						ty = ty < 0 ? 0 : (ty >= th ? th - 1 : ty);
-						tp = texels + ((size_t)ty * tw + tx) * 4;
+						tp = texels + ((size_t)ty * rowTexels + tx) * 4;
 						if (!tp[3])
 							continue;	// a clear texel leaves the pixel as it is
 						ta = unorm[tp[3]];
@@ -1149,15 +1192,16 @@ namespace gui
 
 			using PixelRunFn = void (*)(const PixelSetup&, uint8_t*, int64_t, int64_t, int64_t, int64_t, int64_t, float*);
 
-			static PixelRunFn pixelRunFor(bool field, bool flat, bool additive)
+			template <Sampling Mode>
+			static PixelRunFn pixelRunFor(bool flat, bool additive)
 			{
-				static const PixelRunFn runs[8] = {
-					pixelRun<false, false, false>, pixelRun<false, false, true>,
-					pixelRun<false, true, false>, pixelRun<false, true, true>,
-					pixelRun<true, false, false>, pixelRun<true, false, true>,
-					pixelRun<true, true, false>, pixelRun<true, true, true>,
+				static const PixelRunFn runs[4] = {
+					pixelRun<Mode, false, false>,
+					pixelRun<Mode, false, true>,
+					pixelRun<Mode, true, false>,
+					pixelRun<Mode, true, true>,
 				};
-				return runs[(field ? 4 : 0) + (flat ? 2 : 0) + (additive ? 1 : 0)];
+				return runs[(flat ? 2 : 0) + (additive ? 1 : 0)];
 			}
 
 			// Blends n pixels of a flat-coloured distance field triangle
@@ -1387,12 +1431,21 @@ namespace gui
 				pixels.invArea = invArea;
 				pixels.texels = texels;
 				pixels.tw = tw; pixels.th = th;
+				pixels.rowTexels = tw;
+				if (t.tiled)
+				{
+					pixels.texels += ((size_t)t.texelBox[2] * tw + t.texelBox[0]) * 4;
+					pixels.tw = t.texelBox[1] - t.texelBox[0] + 1;
+					pixels.th = t.texelBox[3] - t.texelBox[2] + 1;
+				}
 				pixels.ri = ri; pixels.bi = bi;
 				pixels.fieldLo = fieldLo; pixels.fieldInvRange = fieldInvRange;
 				pixels.vector = t.vector;
-				const PixelRunFn run = pixelRunFor(field, flat, additive);
+				const PixelRunFn run = field ? pixelRunFor<Sampling::Field>(flat, additive)
+					: t.tiled                ? pixelRunFor<Sampling::Tile>(flat, additive)
+											 : pixelRunFor<Sampling::Texture>(flat, additive);
 				CoverageMask* const mask = t.mask;
-				const PixelRunFn record = additive ? pixelRun<true, true, true, true> : pixelRun<true, true, false, true>;
+				const PixelRunFn record = additive ? pixelRun<Sampling::Field, true, true, true> : pixelRun<Sampling::Field, true, false, true>;
 				const auto replay = additive ? maskRun<true> : maskRun<false>;
 
 				// A field triangle's tiles of kTileRows x kTileColumns pixels,
@@ -1455,7 +1508,8 @@ namespace gui
 				// functions at t.x0 are row0 and row1.
 				const auto span = [&](int64_t y, int64_t lo, int64_t hi) {
 					uint8_t* dst = target.pixels + (size_t)y * pitch + (size_t)(t.x0 + lo) * 4;
-					if (solid && (t.solid == Triangle::SolidField || uniformRow(lo, hi))) {
+					if (solid && (t.solid == Triangle::SolidField || t.tiled || uniformRow(lo, hi)))
+					{
 						fillSolid(dst, hi - lo + 1);
 						return;
 					}
@@ -1651,12 +1705,9 @@ namespace gui
 					return false;
 				if (t.solid == Triangle::SolidField)
 					return true;
-				// Texel triangles fill all their rows when the uniform texels
-				// are the whole texture, as clamping keeps every sample on it.
+				// Clamping keeps every sample inside the texture or repeat tile.
 				const TextureSoftware& tex = *t.texture;
-				return t.solid == Triangle::SolidTexels && t.texel[3] == 255
-					&& t.texelBox[0] == 0 && t.texelBox[1] == (int)tex.m_width - 1
-					&& t.texelBox[2] == 0 && t.texelBox[3] == (int)tex.m_height - 1;
+				return t.solid == Triangle::SolidTexels && t.texel[3] == 255 && (t.tiled || (t.texelBox[0] == 0 && t.texelBox[1] == (int)tex.m_width - 1 && t.texelBox[2] == 0 && t.texelBox[3] == (int)tex.m_height - 1));
 			}
 
 			// Records the quad whose triangles were just queued at first and
@@ -1792,6 +1843,9 @@ namespace gui
 
 				for (size_t q = 0; q < count; ++q, v += platform_common::VERTICES_PER_QUAD)
 				{
+					const auto tile = QuadInfo::unpackTile(v[0].sdfEdge, v[0].sdfSoftness);
+					if (tile.width && (tile.x + (unsigned)tile.width > tex.m_width || tile.y + (unsigned)tile.height > tex.m_height))
+						continue;
 					float pos[4][2];
 					Attributes attr[4];
 					for (int i = 0; i < 4; ++i) {
@@ -1803,10 +1857,10 @@ namespace gui
 					const float t0[3][2] = { { pos[0][0], pos[0][1] }, { pos[2][0], pos[2][1] }, { pos[1][0], pos[1][1] } };
 					const Attributes a0[3] = { attr[0], attr[2], attr[1] };
 					const size_t first = queue.size();
-					setup(t0, a0, tex, additive, v[0].sdfEdge, v[0].sdfSoftness);
+					setup(t0, a0, tex, additive, v[0], tile);
 					const float t1[3][2] = { { pos[1][0], pos[1][1] }, { pos[2][0], pos[2][1] }, { pos[3][0], pos[3][1] } };
 					const Attributes a1[3] = { attr[1], attr[2], attr[3] };
-					setup(t1, a1, tex, additive, v[0].sdfEdge, v[0].sdfSoftness);
+					setup(t1, a1, tex, additive, v[0], tile);
 					if (solidFills && queue.size() == first + 2)
 						addOccluder(pos, first);
 				}

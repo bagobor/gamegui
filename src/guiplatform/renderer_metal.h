@@ -91,6 +91,7 @@ namespace gui
 			TexturePtr createTexture(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) override;
 			TexturePtr createTexture(const std::string& filename) override;
 
+			bool supportsTiledQuads() const override { return true; }
 			void renderImmediate(const QuadInfo& q, Texture* texture, bool isAdditive) override;
 			void render(const Batches& batches, const Quads& quads, size_t num_batches, Size scale) override;
 

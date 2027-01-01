@@ -9,6 +9,8 @@
 #include "imagesetmanager.h"
 
 #include <atomic>
+#include <cstdint>
+#include <cstring>
 #include <functional>
 
 // Keeps a function out of line. For a rare path beside a hot one: inlined, its
@@ -67,8 +69,36 @@ struct QuadInfo
 	float				sdfEdge;
 	float				sdfSoftness;
 
-	//todo: remove from quad structure
-	//Texture*	texture;
+	// Tiled quads store the atlas rectangle in the two distance-field
+	// slots. texPosition counts repeats. The tag keeps both floats finite
+	// and outside the range of distance-field edges, so the cache can
+	// compare them as usual and the GPU can read the same bits.
+	struct Tile
+	{
+		uint16_t x, y, width, height;
+	};
+	static constexpr unsigned MaxTileExtent = 1u << 14;
+
+	static float packTileAxis(uint16_t origin, uint16_t length)
+	{
+		// Each axis has a 14-bit origin and a 14-bit length minus one.
+		const uint32_t bits = 0x60000000u | ((uint32_t(length) - 1u) << 14) | origin;
+		float value;
+		std::memcpy(&value, &bits, sizeof(value));
+		return value;
+	}
+
+	// A zero width identifies a non-tiled quad.
+	static Tile unpackTile(float edge, float softness)
+	{
+		uint32_t x, y;
+		std::memcpy(&x, &edge, sizeof(x));
+		if ((x >> 28) != 6u)
+			return {};
+		std::memcpy(&y, &softness, sizeof(y));
+		constexpr unsigned mask = MaxTileExtent - 1;
+		return { uint16_t(x & mask), uint16_t(y & mask), uint16_t(((x >> 14) & mask) + 1), uint16_t(((y >> 14) & mask) + 1) };
+	}
 
 	__inline bool operator<(const QuadInfo& other) const
 	{
@@ -224,6 +254,10 @@ struct RenderDevice {
 	};
 
 	virtual ~RenderDevice() {}
+
+	// Devices that understand QuadInfo::unpackTile can draw a repeated image
+	// in one quad. Other devices receive individual clipped tiles.
+	virtual bool supportsTiledQuads() const { return false; }
 
 	virtual TexturePtr createTexture(const void* data, size_t size, unsigned int width, unsigned int height, Texture::PixelFormat format) = 0;
 	virtual TexturePtr createTexture(const std::string& filename) = 0;
@@ -486,17 +520,18 @@ public:
 	const RenderDevice& renderDevice() const { return m_render_device; }
 
 protected:
-	inline void addQuad(const Rect& r, const Rect& tr, float z, const RenderImageInfo& img, const ColorRect& colours) {
+	inline void addQuad(const Rect& r, const Rect& tr, float z, const RenderImageInfo& img, const ColorRect& colours, QuadInfo::Tile tile = {})
+	{
 		vec2 p[4];
 		p[0].x	= p[2].x = r.m_left;
 		p[0].y	= p[1].y = r.m_top;
 		p[1].x	= p[3].x = r.m_right;
 		p[2].y	= p[3].y = r.m_bottom;
 
-		addQuad(p[0], p[1], p[2], p[3], tr, z, img, colours);
+		addQuad(p[0], p[1], p[2], p[3], tr, z, img, colours, tile);
 	}
 
-	void addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec2& p3, const Rect& tex_rect, float z, const RenderImageInfo& img, const ColorRect& colours);
+	void addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec2& p3, const Rect& tex_rect, float z, const RenderImageInfo& img, const ColorRect& colours, QuadInfo::Tile tile = {});
 	// where every quad goes: drawn now when not queueing, into the capture
 	// that is on, or batched into the frame
 	void emitQuad(const QuadInfo& q, Texture* texture, bool additive);

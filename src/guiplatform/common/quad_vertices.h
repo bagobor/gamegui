@@ -25,9 +25,12 @@ namespace gui
 			// field, and the shader covers it where it is above the edge,
 			// fading over the softness either side. An edge of 0 marks an
 			// ordinary quad, drawn as colour times texture.
+			// Tiled quads use these two slots for the atlas rectangle.
 			float sdfEdge;
 			float sdfSoftness;
 		};
+
+		static_assert(sizeof(QuadVertex) == 28, "Keep the shared vertex stride at 28 bytes");
 
 		enum
 		{

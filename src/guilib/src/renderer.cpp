@@ -172,52 +172,49 @@ void Renderer::immediateFill(const Rect& dest, const Color& color)
 
 void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect& clip_rect,const ColorRect& colors, ImageOps horz, ImageOps vert)
 {
-	Size imgSz = img.size();
-
-	// a distance field shape is made to be stretched: tiles of it would
-	// repeat its corners
-	if (img.hasFieldLayers())
-		horz = vert = ImageOps::Stretch;
-
-	unsigned int horzTiles = 1;
-	unsigned int vertTiles = 1;
-
-	float xpos = dest_rect.m_left;
-	float ypos = dest_rect.m_top;
-
-	switch (horz)
-    {
-	case ImageOps::Tile:
-		// an image without a width has no tiles to count
-		if(dest_rect.getWidth() <= 0.f || !(imgSz.width > 0.f))
-			return;
-		horzTiles = (unsigned int)((dest_rect.getWidth() + (imgSz.width - 1)) / imgSz.width);
-		break;
-	case ImageOps::Stretch:
-	default:
-		imgSz.width = dest_rect.getWidth();
-		break;
-	}
-
-	switch (vert)
-    {
-	case ImageOps::Tile:
-		if(dest_rect.getHeight() <= 0.f || !(imgSz.height > 0.f))
-			return;
-		vertTiles = (unsigned int)((dest_rect.getHeight() + (imgSz.height - 1)) / imgSz.height);
-		break;
-	case ImageOps::Stretch:
-	default:
-		imgSz.height = dest_rect.getHeight();
-		break;
-	}
-
-	// perform final rendering (actually is now a caching of the images which will be drawn)
-    Rect finalRect;
-    Rect finalClipper(clip_rect.getIntersection(dest_rect));
-	// nothing drawn lies inside an empty clip
+	Rect finalClipper(clip_rect.getIntersection(dest_rect));
 	if (finalClipper.empty())
-        return;
+		return;
+
+	// A distance field shape stretches as a whole so its corners never repeat.
+	const bool tileX = horz == ImageOps::Tile && !img.hasFieldLayers();
+	const bool tileY = vert == ImageOps::Tile && !img.hasFieldLayers();
+	const Size& fullSz = img.size();
+	const Size imgSz(tileX ? fullSz.width : dest_rect.getWidth(), tileY ? fullSz.height : dest_rect.getHeight());
+	if (!(imgSz.width > 0.f && imgSz.height > 0.f))
+		return;
+
+	// Repeat a complete atlas rectangle in the sampler. A gradient restarts
+	// on each tile, and cropped or overlapping parts need their own geometry.
+	const bool repeats = dest_rect.getWidth() > imgSz.width || dest_rect.getHeight() > imgSz.height;
+	if (repeats && img.count() == 1 && !img.hasBleed() && colors.isMonochromatic() && m_render_device.supportsTiledQuads())
+	{
+		const RenderImageInfo info = img.getRenderInfo(0);
+		const Rect& src = info.pixel_rect;
+		if (!info.texture)
+			return;
+		const Size& atlas = info.texture->getSize();
+		const auto texel = [](float n) { return n >= 0.f && n <= QuadInfo::MaxTileExtent && n == std::floor(n); };
+		const bool complete = info.offset + info.crop == point() && src.getSize() == fullSz && !src.empty();
+		const bool inBounds = src.m_right <= atlas.width && src.m_bottom <= atlas.height;
+		if (complete && inBounds && texel(src.m_left) && texel(src.m_top) && texel(src.m_right) && texel(src.m_bottom))
+		{
+			// Discard whole repeats before the clip so a long scrolled list
+			// keeps the same sub-tile precision as a short one.
+			const float u = (float)(std::fmod((double)finalClipper.m_left - dest_rect.m_left, imgSz.width) / imgSz.width);
+			const float v = (float)(std::fmod((double)finalClipper.m_top - dest_rect.m_top, imgSz.height) / imgSz.height);
+			const Rect uv(u, v, u + finalClipper.getWidth() / imgSz.width, v + finalClipper.getHeight() / imgSz.height);
+			addQuad(finalClipper, uv, z, info, colors,
+				{ (uint16_t)src.m_left, (uint16_t)src.m_top, (uint16_t)fullSz.width, (uint16_t)fullSz.height });
+			return;
+		}
+	}
+
+	const unsigned horzTiles = tileX ? (unsigned)((dest_rect.getWidth() + (imgSz.width - 1)) / imgSz.width) : 1;
+	const unsigned vertTiles = tileY ? (unsigned)((dest_rect.getHeight() + (imgSz.height - 1)) / imgSz.height) : 1;
+	const float xpos = dest_rect.m_left;
+	const float ypos = dest_rect.m_top;
+	Rect finalRect;
 
 	if (img.hasBleed())
 		finalClipper = applyBleed(img.bleed(), dest_rect, finalClipper);
@@ -228,7 +225,6 @@ void Renderer::draw(const Image& img, const Rect& dest_rect, float z, const Rect
     // outside its own rectangle: what its sub-images overhang, and an
     // allowance for rounding. A tile nearer to the clip than that is drawn,
     // and clipped, as before.
-    const Size& fullSz = img.size();
     bool cull = (horzTiles > 1 || vertTiles > 1) && imgSz.width > 0.f && imgSz.height > 0.f
         && fullSz.width > 0.f && fullSz.height > 0.f;
     float pad = 1.f;
@@ -733,7 +729,8 @@ void Renderer::fillQuad(QuadInfo& quad, const Rect& rc, const Rect& uv, float z,
 	quad.sdfSoftness	= m_sdfSoftness;
 }
 
-void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec2& p3, const Rect& tex_rect, float z, const RenderImageInfo& img, const ColorRect& colors) {
+void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec2& p3, const Rect& tex_rect, float z, const RenderImageInfo& img, const ColorRect& colors, QuadInfo::Tile tile)
+{
 	QuadInfo quad;
 
 	quad.positions[0].x = p0.x;
@@ -765,8 +762,8 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 		}
 	}
 	quad.isAdditiveBlend = img.isAdditiveBlend;
-	quad.sdfEdge = m_sdfEdge;
-	quad.sdfSoftness = m_sdfSoftness;
+	quad.sdfEdge = tile.width ? QuadInfo::packTileAxis(tile.x, tile.width) : m_sdfEdge;
+	quad.sdfSoftness = tile.width ? QuadInfo::packTileAxis(tile.y, tile.height) : m_sdfSoftness;
 
 	if (m_transform)
 	{

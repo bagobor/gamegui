@@ -74,6 +74,15 @@ fragment float4 gui_fragment(VertexOut in [[stage_in]],
                              texture2d<float> tex [[texture(0)]],
                              sampler smp [[sampler(0)]])
 {
+	// See QuadInfo::packTileAxis in renderer.h.
+	const uint2 bits = as_type<uint2>(in.sdf.xy);
+	if ((bits.x >> 28) == 6u)
+	{
+		const uint2 origin = bits & 0x3fffu;
+		const uint2 size = ((bits >> 14) & 0x3fffu) + 1u;
+		const uint2 offset = min(uint2(fract(in.texCoord) * float2(size)), size - 1u);
+		return in.color * tex.read(origin + offset);
+	}
 	if (in.sdf.x > 0.0)
 	{
 		// distance field: cover above the edge, fading over the softness
