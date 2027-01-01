@@ -66,6 +66,8 @@ namespace
 		SubImage r = b;
 		r.m_fieldBox = lerp(a.m_fieldBox, b.m_fieldBox, t);
 		r.m_color = lerp(a.m_color, b.m_color, t);
+		r.m_glass = lerp(a.m_glass, b.m_glass, t);
+		r.m_refraction = lerp(a.m_refraction, b.m_refraction, t);
 
 		const TextEffects& ea = a.m_effects;
 		const TextEffects& eb = b.m_effects;
@@ -82,6 +84,7 @@ namespace
 	{
 		SubImage r = a;
 		r.m_color = faded(a.m_color, k);
+		r.m_glass *= k;
 		r.m_effects.shadowColor = faded(a.m_effects.shadowColor, k);
 		r.m_effects.glowColor = faded(a.m_effects.glowColor, k);
 		r.m_effects.outlineColor = faded(a.m_effects.outlineColor, k);

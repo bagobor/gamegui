@@ -147,10 +147,17 @@ void Renderer::drawFieldLayer(const RenderImageInfo& info, const Size& img_size,
 	const float saved_edge = m_sdfEdge;
 	const float saved_softness = m_sdfSoftness;
 
+	const bool hasGlass = layer.m_glass > 0.f && m_frameBackdrop && slice.m_left > 0.f && slice_texels.m_left > 0.f && slice_texels.m_top > 0.f;
+	enum class Pass
+	{
+		Field,
+		Lens,
+		Tint
+	};
+
 	// one pass over the field: covers what lies within 'distance' of the
 	// shape, fading over 'softness' either side of that line
-	auto pass = [&](const Color& colour, const point& offset, float distance, float softness)
-	{
+	auto pass = [&](const Color& colour, const point& offset, float distance, float softness, Pass kind = Pass::Field) {
 		// when the shape is tiny aa outgrows the field: keep the edge inside it
 		float d = (std::max)((std::min)((std::max)(distance, 0.f) / upt, max_texels - aa), 0.f);
 		float w = (std::max)((std::max)(softness, 0.f) / upt, aa);
@@ -158,6 +165,22 @@ void Renderer::drawFieldLayer(const RenderImageInfo& info, const Size& img_size,
 
 		m_sdfEdge = (128.f - d * 128.f / spread) / 255.f;
 		m_sdfSoftness = w * per_texel;
+		RenderImageInfo source = info;
+		const float radius = slice.m_left * fit;
+		if (kind == Pass::Lens)
+		{
+			source.texture = m_frameBackdrop.get();
+			m_sdfEdge = -radius;
+			m_sdfSoftness = layer.m_refraction * fit * m_glassRefraction;
+		}
+		else if (kind == Pass::Tint && hasGlass)
+		{
+			// Fade the tint in from the rim, leaving the bevel clear.
+			// Keep the clear edge narrow even on a large circular lens.
+			const float bevel = (std::min)(0.13f, 2.25f * per_texel / upt) * layer.m_glass;
+			m_sdfEdge += bevel;
+			m_sdfSoftness = (std::max)(m_sdfSoftness, bevel);
+		}
 		const ColorRect tint(
 			modulate(colour, colors.m_top_left), modulate(colour, colors.m_top_right),
 			modulate(colour, colors.m_bottom_left), modulate(colour, colors.m_bottom_right));
@@ -192,16 +215,32 @@ void Renderer::drawFieldLayer(const RenderImageInfo& info, const Size& img_size,
 					ay.tex[j] + (final_rect.m_top - dest.m_top) * tex_per_unit_y,
 					ax.tex[i + 1] + (final_rect.m_right - dest.m_right) * tex_per_unit_x,
 					ay.tex[j + 1] + (final_rect.m_bottom - dest.m_bottom) * tex_per_unit_y);
-				tex_rect *= info.texture->getSize();
+				if (kind == Pass::Lens)
+				{
+					// The sliced circle repeats its centre along each flat
+					// side. Relative to that centre the UV is the lens normal
+					// times the distance from the flat part of the lens.
+					const float cx = (src.m_left + src.m_right) * 0.5f;
+					const float cy = (src.m_top + src.m_bottom) * 0.5f;
+					tex_rect.offset(point(-cx, -cy));
+					tex_rect.scale(Size(slice_texels.m_left, slice_texels.m_top));
+					tex_rect *= radius;
+				}
+				else
+					tex_rect *= info.texture->getSize();
 
 				final_rect.m_left += nudge;
 				final_rect.m_top += nudge;
 				final_rect.m_right += nudge;
 				final_rect.m_bottom += nudge;
-				addQuad(final_rect, tex_rect, z, info, tint);
+				addQuad(final_rect, tex_rect, z, source, tint);
 			}
 		}
 	};
+
+	// The capture must precede even the first shadow quad. Save that
+	// boundary in the draw cache so replay sees the same layer order.
+	m_startsGlass = hasGlass;
 
 	// as text draws its effects: shadow, glow, outline, then the shape
 	const TextEffects& fx = layer.m_effects;
@@ -219,9 +258,18 @@ void Renderer::drawFieldLayer(const RenderImageInfo& info, const Size& img_size,
 	}
 	if (fx.hasOutline())
 		pass(fx.outlineColor, none, outline, 0.f);
+	if (hasGlass)
+		pass(Color(1.f, 1.f, 1.f, layer.m_glass), none, 0.f, 0.f, Pass::Lens);
 	if (layer.m_color.getAlpha() > 0.f)
-		pass(layer.m_color, none, 0.f, 0.f);
+	{
+		Color fill = layer.m_color;
+		if (layer.m_glass > 0.f && m_glassTint != 1.f)
+			fill.setAlpha((std::min)(1.f, fill.getAlpha() * m_glassTint));
+		if (fill.getAlpha() > 0.f)
+			pass(fill, none, 0.f, 0.f, Pass::Tint);
+	}
 
+	m_startsGlass = false;
 	m_sdfEdge = saved_edge;
 	m_sdfSoftness = saved_softness;
 }

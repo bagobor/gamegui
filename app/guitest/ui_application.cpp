@@ -5,6 +5,8 @@
 
 #include "ime.h"
 
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -22,6 +24,49 @@ using namespace gui;
 
 namespace
 {
+	// A static scene for the glass sample. Curved bands give the lenses
+	// something to bend when you drag a window across the gallery.
+	TexturePtr glassScene(Renderer& renderer)
+	{
+		constexpr unsigned w = 1536, h = 1152;
+		std::vector<unsigned char> rgba(w * h * 4);
+		for (unsigned x = 0; x < w; ++x)
+		{
+			const float u = (float)x / w;
+			const float wave = 0.26f + 0.15f * std::cos(5.4f * u + 0.6f);
+			const float swell = 0.32f + 0.21f * std::sin(5.8f * u - 1.6f);
+			for (unsigned y = 0; y < h; ++y)
+			{
+				const float v = (float)y / h;
+				float r = 35.f + 95.f * u, g = 66.f, b = 180.f;
+				auto wash = [&](float red, float green, float blue, float amount) {
+					const float a = std::clamp(amount, 0.f, 1.f);
+					r += (red - r) * a;
+					g += (green - g) * a;
+					b += (blue - b) * a;
+				};
+				const float d = v - wave, e = v - swell;
+				wash(60, 226, 249, 1.f - 4.f * std::abs(d + 0.07f));
+				wash(239, 156, 230, 1.7f * u - 3.f * v);
+				wash(28, 53, 183, (d + 0.018f) * 32.f);
+				wash(190, 248, 255, 0.85f - 80.f * std::abs(d + 0.021f));
+				wash(0, 194, 226, 1.f - 7.f * std::abs(d - 0.12f));
+				wash(255, 144, 134, (0.6f - u) * 2.5f - 6.f * std::abs(e + 0.05f));
+				wash(177, 135, 254, 1.f - 5.f * std::abs(e + 0.015f));
+				wash(35, 41, 150, e * 18.f);
+				wash(144, 190, 255, 0.48f - 54.f * std::abs(e - 0.035f));
+				wash(15, 87, 167, 1.f - 5.f * std::abs(e - 0.13f));
+				wash(8, 22, 58, (v - 0.38f) * 2.8f);
+				auto* pixel = &rgba[(y * w + x) * 4];
+				pixel[0] = (unsigned char)r;
+				pixel[1] = (unsigned char)g;
+				pixel[2] = (unsigned char)b;
+				pixel[3] = 255;
+			}
+		}
+		return renderer.createTexture(rgba.data(), rgba.size(), w, h, Texture::PF_RGBA8888);
+	}
+
 	/// The system clipboard, through GLFW.
 	struct GlfwClipboard : gui::clipboard
 	{
@@ -141,6 +186,9 @@ void ApplicationGUI::createGUISystem()
 	// units: let the fonts rasterise their glyphs at that density.
 	if (width() > 0)
 		m_render->setPixelScale((float)framebufferWidth() / (float)width());
+
+	if (m_scheme == "glass")
+		m_render->setGlassBackdrop(glassScene(*m_render), true);
 
 	m_automation.reset();
 	if(m_system)
@@ -943,6 +991,16 @@ void ApplicationGUI::load(const std::string& xml)
 {
 	if(!m_system) return;
 	m_system->loadXml(xml);
+	if (m_scheme == "glass" && xml == "guitest/test.xml")
+	{
+		if (auto* controls = m_system->loadXml(m_system->getRootWindow(), "guitest/glass.xml"))
+		{
+			// Apply the bottom anchor now that the panel has a parent.
+			controls->onMoved();
+			if (auto* examples = m_system->find("SkinFields"))
+				examples->setVisible(false);
+		}
+	}
 	applyStill();
 }
 

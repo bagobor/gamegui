@@ -347,8 +347,13 @@ gui:loadWindow(gui.tooltip, "guitest/tooltip.xml")
 
 ### `render`
 
-The global `render` draws directly, which is only useful inside an `On_Draw` handler. `On_Draw`
-runs after the window and its children have been drawn. Positions are in root coordinates.
+Call `render:setGlassSettings(tint, blur, refraction)` from an input handler to adjust
+[glass](xml-reference.md#glass) on the next frame. Pass `(1, 1, 1)` to reset all three multipliers.
+Use `render:setGlassReflection(strength)` to adjust the mirrored rim independently
+from 0 (off) to 1 (full strength). The default is 0.55.
+
+Use the drawing methods inside `On_Draw`, after the window and its children have drawn.
+Positions are in root coordinates.
 
 | Method | Does |
 | --- | --- |

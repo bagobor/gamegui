@@ -463,10 +463,7 @@ namespace
 		for (int i = 0; i < 4; ++i)
 			if (a.positions[i].x != b.positions[i].x || a.positions[i].y != b.positions[i].y)
 				return false;
-		return a.z == b.z && a.texPosition == b.texPosition
-			&& a.topLeftCol == b.topLeftCol && a.topRightCol == b.topRightCol
-			&& a.bottomLeftCol == b.bottomLeftCol && a.bottomRightCol == b.bottomRightCol
-			&& a.sdfEdge == b.sdfEdge && a.sdfSoftness == b.sdfSoftness;
+		return a.z == b.z && a.texPosition == b.texPosition && a.topLeftCol == b.topLeftCol && a.topRightCol == b.topRightCol && a.bottomLeftCol == b.bottomLeftCol && a.bottomRightCol == b.bottomRightCol && a.sdfEdge == b.sdfEdge && a.sdfSoftness == b.sdfSoftness && a.startsGlass == b.startsGlass;
 	}
 }
 
@@ -576,10 +573,106 @@ void Renderer::clearRenderList(void)
 	m_num_batches = 0;
 }
 
+void Renderer::setGlassBackdrop(const TexturePtr& scene, bool drawBackground)
+{
+	if (scene && &scene->getRenderer() != &m_render_device)
+		return;
+	if (m_glassBackdrop == scene && m_drawBackground == drawBackground)
+		return;
+	m_glassBackdrop = scene;
+	m_drawBackground = drawBackground;
+	invalidateDrawCaches();
+}
+
+void Renderer::setGlassSettings(float tint, float blur, float refraction)
+{
+	if (!std::isfinite(tint) || !std::isfinite(blur) || !std::isfinite(refraction))
+		return;
+	tint = std::clamp(tint, 0.f, 2.f);
+	blur = std::clamp(blur, 0.f, 3.f);
+	refraction = std::clamp(refraction, 0.f, 2.f);
+	if (m_glassTint == tint && m_render_device.getGlassBlur() == blur && m_glassRefraction == refraction)
+		return;
+	m_glassTint = tint;
+	m_render_device.m_glassBlur = blur;
+	m_glassRefraction = refraction;
+	invalidateDrawCaches();
+}
+
+void Renderer::setGlassReflection(float strength)
+{
+	if (!std::isfinite(strength))
+		return;
+	strength = std::clamp(strength, 0.f, 1.f);
+	if (m_render_device.getGlassReflection() == strength)
+		return;
+	m_render_device.m_glassReflection = strength;
+	invalidateDrawCaches();
+}
+
+bool Renderer::updateGlassPointer(point position)
+{
+	if (!m_frameBackdrop || m_render_device.getGlassReflection() <= 0.f)
+		return false;
+	const Size viewport = getViewportSize();
+	constexpr float radius = RenderDevice::glassLightRadius;
+	if (!(position.x >= 0.f && position.y >= 0.f && position.x < viewport.width && position.y < viewport.height))
+		position = point(-radius, -radius);
+
+	point& previous = m_render_device.m_glassPointer;
+	if (position == previous)
+		return false;
+
+	// Both footprints need repainting, even if the pointer jumped
+	// straight from one control to another between frames.
+	const Rect screen(point(0.f, 0.f), viewport);
+	auto damage = [&](point p) {
+		m_damage.add(screen.getIntersection(Rect(p.x - radius, p.y - radius, p.x + radius, p.y + radius)));
+	};
+	damage(previous);
+	damage(position);
+	previous = position;
+	return true;
+}
+
+// The shaders sample half the inset distance outside the rim, with
+// two more taps one unit either way along the tangent.
+static constexpr float reflectionBand = 6.f;
+
+void Renderer::beginGlassWindow(const Rect& visible)
+{
+	m_glassWindow = true;
+	const Rect bounds = m_transform ? m_transform->map(visible).getIntersection(m_transform->clip) : visible;
+	if (bounds.empty())
+		return;
+	// A neighbour can reflect in the edge without lying behind the
+	// window. Keep the denser blur for actual overlap.
+	const float outside = 0.5f * reflectionBand;
+	// A scaled or clipped pane can use the entire sampling offset.
+	const float reach = m_transform ? 1.5f * reflectionBand + 1.f : std::sqrt(outside * outside + 1.f);
+	const float pad = m_render_device.getGlassReflection() > 0.f ? reach + 0.5f / m_pixelScale : 0.f;
+	const Rect nearby(bounds.m_left - pad, bounds.m_top - pad, bounds.m_right + pad, bounds.m_bottom + pad);
+	const size_t sceneQuads = m_drawBackground ? 1 : 0;
+	m_glassOverlap = m_frameHasCallback;
+	for (size_t i = m_num_quads; !m_glassOverlap && i > sceneQuads; --i)
+	{
+		const Rect behind = quadBounds(m_quads[i - 1]);
+		m_glassOverlap = !bounds.getIntersection(behind).empty();
+		if (!m_sampleGlass && !nearby.getIntersection(behind).empty())
+			m_sampleGlass = true;
+	}
+	m_sampleGlass = m_sampleGlass || m_glassOverlap;
+	m_captureGlass = m_sampleGlass;
+}
+
 void Renderer::beginBatching()
 {
 	m_needToAddCallback = false;
 	clearRenderList();
+
+	// Keep the texture alive until the batches that reference it are gone.
+	m_frameBackdrop = m_glassBackdrop;
+	endGlassWindow();
 
 	// Paint over last frame's uncached draws even when none follow.
 	// A callback could have drawn anywhere.
@@ -602,6 +695,16 @@ void Renderer::beginBatching()
 		m_damage.setFull();
 	}
 	m_inLooseRun = false;
+	if (m_drawBackground && m_frameBackdrop && viewport.width > 0.f && viewport.height > 0.f)
+	{
+		// A change to the scene or viewport already damages the whole frame.
+		RenderImageInfo scene{};
+		scene.texture = m_frameBackdrop.get();
+		QuadInfo quad;
+		fillQuad(quad, Rect(point(0.f, 0.f), viewport), Rect(0.f, 0.f, 1.f, 1.f),
+			GuiZInitialValue, scene, ColorRect(Color(1.f, 1.f, 1.f, 1.f)));
+		pushQuad(quad, scene.texture, false);
+	}
 }
 
 void Renderer::endBatching()
@@ -639,6 +742,79 @@ void Renderer::endBatching()
 	}
 	m_needToAddCallback = false;
 	m_batches[m_num_batches - 1].callbackInfo = m_callbackInfo;
+	if (m_frameBackdrop)
+		prepareGlass();
+}
+
+// Resolve captures after batching, when the device-space transforms and
+// clips are known. A frame's caption and body share one pre-shadow image.
+void Renderer::prepareGlass()
+{
+	BatchInfo* capture = nullptr;
+	bool any = false;
+	for (size_t i = 0; i < m_num_batches; ++i)
+	{
+		BatchInfo& batch = m_batches[i];
+		if (batch.captureGlass)
+		{
+			capture = &batch;
+			any = false;
+		}
+		if (!capture || !batch.sampleGlass)
+			continue;
+		for (size_t j = 0; j < batch.numQuads; ++j)
+		{
+			const QuadInfo& q = m_quads[batch.startQuad + j];
+			const float shift = std::abs(q.sdfSoftness);
+			// The rotated overlap filter reaches 2.25 * (2 + .87)
+			// units per blur step. The smaller kernel uses four diagonals.
+			const float blur = q.sdfSoftness < 0.f ? 6.5f : (std::min)(3.f, -q.sdfEdge * 0.25f);
+			// Include the full mirror offset and the tap along the tangent,
+			// even if the control is clipped or scaled.
+			const float mirror = m_render_device.getGlassReflection() > 0.f ? 1.5f * (std::min)(reflectionBand, -q.sdfEdge) + 1.f : 0.f;
+			const float pad = (std::max)(blur * m_render_device.getGlassBlur(), mirror) + 1.f / m_pixelScale;
+			Rect area = quadBounds(q);
+			const Rect& uv = q.texPosition;
+			area.m_left -= pad + (uv.m_right > 0.f ? shift : 0.f);
+			area.m_top -= pad + (uv.m_bottom > 0.f ? shift : 0.f);
+			area.m_right += pad + (uv.m_left < 0.f ? shift : 0.f);
+			area.m_bottom += pad + (uv.m_top < 0.f ? shift : 0.f);
+			unite(capture->glassRegion, area, any);
+		}
+	}
+
+	// Neighbouring controls can reuse a capture if no intervening draw
+	// touched the pixels the next lens needs. Keep the copied area local.
+	BatchInfo* previous = nullptr;
+	for (size_t i = 0; i < m_num_batches; ++i)
+	{
+		BatchInfo& batch = m_batches[i];
+		if (batch.captureGlass && batch.glassRegion.empty())
+			batch.captureGlass = false;
+		if (batch.captureGlass)
+		{
+			if (previous && batch.startQuad - previous->startQuad < 256)
+			{
+				const Rect& area = batch.glassRegion;
+				Rect combined = previous->glassRegion;
+				bool valid = true;
+				unite(combined, area, valid);
+				auto pixels = [](const Rect& r) { return r.getWidth() * r.getHeight(); };
+				bool share = pixels(combined) <= 1.5f * (pixels(previous->glassRegion) + pixels(area));
+				for (size_t j = previous->startQuad; share && j < batch.startQuad; ++j)
+					share = quadBounds(m_quads[j]).getIntersection(area).empty();
+				if (share)
+				{
+					previous->glassRegion = combined;
+					batch.captureGlass = false;
+				}
+			}
+			if (batch.captureGlass)
+				previous = &batch;
+		}
+		if (batch.callbackInfo.afterRenderCallback)
+			previous = nullptr;
+	}
 }
 
 
@@ -767,6 +943,7 @@ void Renderer::addQuad(const vec2& p0, const vec2& p1, const vec2& p2, const vec
 	quad.isAdditiveBlend = img.isAdditiveBlend;
 	quad.sdfEdge = m_sdfEdge;
 	quad.sdfSoftness = m_sdfSoftness;
+	quad.startsGlass = m_startsGlass;
 
 	if (m_transform)
 	{
@@ -909,6 +1086,7 @@ bool Renderer::transformQuad(QuadInfo& q) const
 
 void Renderer::emitQuad(const QuadInfo& quad, Texture* texture, bool additive)
 {
+	m_startsGlass = false;
 	// if not queering, render directly (as in, right now!)
 	if (!m_isQueueing)
 	{
@@ -968,11 +1146,19 @@ void Renderer::pushQuad(const QuadInfo& quad, Texture* texture, bool additive)
 
 	const bool isFirstBatch = m_num_quads == 0;
 
-	bool needNewBatch = isFirstBatch || m_needToAddCallback;
+	if (!m_glassWindow && quad.startsGlass)
+		m_captureGlass = true;
+	const bool sampleGlass = quad.sdfEdge < 0.f && (!m_glassWindow || m_sampleGlass);
+	// A negative shift selects the denser filter for overlapping text.
+	// Change the frame copy, leaving the window's cached quads untouched.
+	if (sampleGlass && m_glassWindow && m_glassOverlap)
+		m_quads[m_num_quads].sdfSoftness = -(std::max)(quad.sdfSoftness, 1e-6f);
+	bool needNewBatch = isFirstBatch || m_needToAddCallback || m_captureGlass;
 
 	if (!isFirstBatch) {
 		needNewBatch |= ((m_num_quads - batches[m_num_batches - 1].startQuad + 1)*VERTEX_PER_QUAD >= VERTEXBUFFER_CAPACITY);
 		needNewBatch |= batches[m_num_batches - 1].texture != texture;
+		needNewBatch |= batches[m_num_batches - 1].sampleGlass != sampleGlass;
 		needNewBatch |= batches[m_num_batches - 1].isAdditiveBlend != additive;
 	}
 
@@ -996,6 +1182,11 @@ void Renderer::pushQuad(const QuadInfo& quad, Texture* texture, bool additive)
 		batches[m_num_batches].startQuad = m_num_quads;
 		batches[m_num_batches].numQuads = 0;
 		batches[m_num_batches].isAdditiveBlend = additive;
+		if (m_captureGlass)
+			batches[m_num_batches].glassRegion = Rect();
+		batches[m_num_batches].captureGlass = m_captureGlass;
+		batches[m_num_batches].sampleGlass = sampleGlass;
+		m_captureGlass = false;
 
 		++m_num_batches;
 	}

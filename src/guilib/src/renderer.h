@@ -59,11 +59,16 @@ struct QuadInfo
 	unsigned long		bottomLeftCol;
 	unsigned long		bottomRightCol;
 	bool				isAdditiveBlend;
+	// The first visible quad of a glass layer, before its shadow or outline.
+	bool startsGlass = false;
 
 	// A distance-field quad (text effects) reads the texture's alpha as the
 	// distance to a glyph's outline: 0.5 on it, more inside. It covers the
 	// distances above sdfEdge, blending over sdfSoftness either side, in its
 	// colour. sdfEdge 0 marks an ordinary quad: colour times texture.
+	// For glass, sdfEdge is the negative corner radius and sdfSoftness
+	// the displacement in GUI units. texPosition gives the offset from
+	// the nearest point on the inset rectangle. Bind the scene as the texture.
 	float				sdfEdge;
 	float				sdfSoftness;
 
@@ -125,6 +130,11 @@ struct BatchInfo
 	bool isAdditiveBlend;
 
 	RenderCallbackInfo callbackInfo;
+	// Capture this region of the colour target before drawing the surface.
+	// Lens batches use that snapshot until the next capture.
+	bool captureGlass = false;
+	bool sampleGlass = false;
+	Rect glassRegion;
 };
 
 // The quads one window's render() made, kept so that the next frame can draw
@@ -234,6 +244,10 @@ struct RenderDevice {
 	// device pixels per GUI unit: quads are aligned to this grid
 	void setPixelScale(float scale) { m_pixelScale = scale > 0.f ? scale : 1.f; }
 	float getPixelScale() const { return m_pixelScale; }
+	float getGlassBlur() const { return m_glassBlur; }
+	float getGlassReflection() const { return m_glassReflection; }
+	point getGlassPointer() const { return m_glassPointer; }
+	static constexpr float glassLightRadius = 168.f;
 
 	// What changed since the last render(): set by the renderer just before
 	// each render(). A device that uses it puts it back to "everything,
@@ -281,6 +295,11 @@ protected:
 	unsigned m_vertexReuses = 0;
 
 private:
+	friend class Renderer;
+	float m_glassBlur = 1.f;
+	float m_glassReflection = 0.55f;
+	point m_glassPointer = point(-glassLightRadius, -glassLightRadius);
+
 	// The resource cache may create independent textures on different threads.
 	struct UpdateCounter
 	{
@@ -316,12 +335,29 @@ typedef std::shared_ptr<RenderDevice> RenderDevicePtr;
 class  Renderer
 {
 	friend TextureCache;
+	friend class WindowBase;
+	void beginGlassWindow(const Rect& visible);
+	void endGlassWindow() { m_glassWindow = m_captureGlass = m_sampleGlass = false; }
+	void prepareGlass();
 	Renderer& operator=(const Renderer&);
 public:
 	Renderer(RenderDevice& render_device, filesystem_ptr fs);
 	virtual ~Renderer();
 
 	void addCallback( AfterRenderCallbackFunc callback,WindowBase* window, const Rect& dest, const Rect& clip);
+
+	/// Set before batching. Glass layers sample this top-left-origin scene
+	/// texture across the viewport. Pass true to also draw it under the UI.
+	/// With no texture, controls keep their translucent fills and effects.
+	void setGlassBackdrop(const TexturePtr& scene, bool drawBackground = false);
+	/// Multipliers for the skin's tint alpha, blur radius and edge shift.
+	/// Use (1, 1, 1) to restore the imageset values.
+	void setGlassSettings(float tint, float blur, float refraction);
+	/// Strength of the mirrored scene along glass edges, from 0 to 1.
+	void setGlassReflection(float strength);
+	/// System calls this once per draw in GUI coordinates. The moving
+	/// light changes pixels without changing the cached glass geometry.
+	bool updateGlassPointer(point position);
 
 	void	drawLine(const Image& img, const vec2* p, size_t size, float z, const Rect& clip_rect, const Color& color, float width);
 
@@ -519,6 +555,15 @@ protected:
 
 protected:
 	TextureCache m_texmanager;
+	TexturePtr m_glassBackdrop, m_frameBackdrop;
+	float m_glassTint = 1.f;
+	float m_glassRefraction = 1.f;
+	bool m_drawBackground = false;
+	bool m_glassWindow = false;
+	bool m_glassOverlap = false;
+	bool m_startsGlass = false;
+	bool m_captureGlass = false;
+	bool m_sampleGlass = false;
 
 	Quads m_quads;
 	Batches m_batches;

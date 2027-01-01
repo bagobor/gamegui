@@ -20,6 +20,7 @@ Cursor::~Cursor()
 void Cursor::setPosition(point pt)
 {
 	m_cursorPos = pt;
+	m_hasPosition = true;
 }
 
 point Cursor::getPosition() const

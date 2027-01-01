@@ -7,15 +7,21 @@
 layout(location = 0) in vec2 a_position;
 layout(location = 1) in vec2 a_texCoord;
 layout(location = 2) in vec4 a_color;
-layout(location = 3) in vec2 a_sdf;     // distance field edge and softness; 0 for ordinary quads
+layout(location = 3) in vec2 a_sdf;     // positive edge for fields, negative radius for glass
 
 layout(push_constant) uniform PushConstants {
 	vec2 viewportSize;
+	float glassBlur;
+	float glassReflection;
+	vec2 glassPointer;
+	float invLightRadius;
 } pc;
 
 layout(location = 0) out vec4 v_color;
 layout(location = 1) out vec2 v_texCoord;
-layout(location = 2) flat out vec2 v_sdf;
+layout(location = 2) flat out vec4 v_sdf;
+layout(location = 3) out vec4 v_screen;
+layout(location = 4) out vec3 v_light;
 
 void main()
 {
@@ -26,5 +32,7 @@ void main()
 		1.0);
 	v_color = a_color.bgra;
 	v_texCoord = a_texCoord;
-	v_sdf = a_sdf;
+	v_sdf = vec4(a_sdf, pc.glassBlur, pc.glassReflection);
+	v_screen = vec4(a_position / pc.viewportSize, 1.0 / pc.viewportSize);
+	v_light = vec3((pc.glassPointer - a_position) * pc.invLightRadius, dot(a_position, vec2(1.0, 0.65)) / 390.0);
 }

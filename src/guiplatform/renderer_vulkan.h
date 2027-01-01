@@ -63,6 +63,12 @@ namespace gui
 			/// this index. extent: the framebuffer size in pixels, used for
 			/// the viewport and scissor the GUI sets.
 			void beginFrame(VkCommandBuffer cmd, uint32_t frame_index, VkExtent2D extent);
+			/// Optional after beginFrame(). To refract earlier windows, use a
+			/// single-subpass render pass with one stored colour attachment
+			/// (TRANSFER_SRC, mip and layer zero). Supply a compatible LOAD
+			/// pass with initial layout COLOR_ATTACHMENT_OPTIMAL. Both passes
+			/// must end in finalLayout. The GUI can end and resume the pass.
+			void setGlassTarget(VkImage image, VkFormat format, VkFramebuffer framebuffer, VkRenderPass loadPass, VkImageLayout finalLayout);
 			/// Submit pending texture copies. Check isValid() before submitting
 			/// the host frame. If it fails, discard the frame and rebuild the device.
 			void endFrame();

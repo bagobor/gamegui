@@ -104,6 +104,8 @@ type: LogHelper - available through the global variable 'log'
 type: RenderHelper
 ----------------------
 ###functions:
+        - setGlassSettings(tint, blur, refraction)
+        - setGlassReflection(strength)
         - drawImage
         - drawText
 

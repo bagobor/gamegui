@@ -102,14 +102,20 @@ namespace
 			m_encoder = [m_cmd renderCommandEncoderWithDescriptor:pass];
 
 			if (auto device = m_renderDevice.lock())
+			{
 				device->beginFrame((__bridge void*)m_cmd, (__bridge void*)m_encoder);
+				device->setGlassTarget((__bridge void*)m_drawable.texture);
+			}
 			return true;
 		}
 
 		bool endFrame(bool present, std::vector<unsigned char>* pixels) override
 		{
 			if (auto device = m_renderDevice.lock())
+			{
+				m_encoder = (__bridge id<MTLRenderCommandEncoder>)device->currentEncoder();
 				device->endFrame();
+			}
 			[m_encoder endEncoding];
 
 			id<MTLBuffer> readback = nil;

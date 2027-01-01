@@ -16,7 +16,10 @@ namespace gui
 	{
 		m_data.swap(data);
 		for (const SubImage& sub : m_data)
+		{
 			m_hasFieldLayers = m_hasFieldLayers || sub.isField();
+			m_hasGlassLayers = m_hasGlassLayers || sub.m_glass > 0.f;
+		}
 	}
 
 	Image::Image() : m_parent(nullptr)
@@ -210,6 +213,20 @@ namespace gui
 								if (sub.m_slice.m_top <= 0.f) sub.m_slice.m_top = sub.m_sliceTexels.m_top = 0.f;
 								if (sub.m_slice.m_right <= 0.f) sub.m_slice.m_right = sub.m_sliceTexels.m_right = 0.f;
 								if (sub.m_slice.m_bottom <= 0.f) sub.m_slice.m_bottom = sub.m_sliceTexels.m_bottom = 0.f;
+							}
+
+							const float glass = rectnode["glass"].as_float();
+							if (glass > 0.f)
+							{
+								const float r = sub.m_slice.m_left;
+								if (r > 0.f && sub.m_slice == Rect(r, r, r, r) && rectnode["sliceTexels"].empty())
+								{
+									sub.m_glass = (std::min)(glass, 1.f);
+									const float shift = rectnode["refraction"].as_float();
+									sub.m_refraction = shift > 0.f ? (std::min)(shift, 2.f * r) : 0.f;
+								}
+								else
+									sys.logEvent(log::warning, "Glass on '" + imgname + "' needs a uniform slice and no sliceTexels.");
 							}
 
 							if (!rectnode["color"].empty())

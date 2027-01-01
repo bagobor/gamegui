@@ -79,6 +79,10 @@ namespace gui
 			unsigned m_keptVersion = 0;
 			float m_keptScaleX = 0.f, m_keptScaleY = 0.f, m_keptPixelScale = 0.f;
 			size_t m_keptDraws = 0;
+
+		private:
+			std::unique_ptr<TextureOGL> m_glassSnapshot;
+			TextureOGL* captureGlass(const BatchInfo& batch, Size scale);
 		};
 	}
 }

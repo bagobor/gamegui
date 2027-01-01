@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "scriptbinding.h"
 #include "window.h"
+#include "framewindow.h"
 #include "styleengine.h"
 
 #include "utils.h"
@@ -1670,7 +1671,15 @@ void WindowBase::drawBody(const point& offset, const Rect& clip, const Rect* ble
 	// children are still visited: they clip to this window, so each of
 	// them takes this same way out.
 	if (!cliprect.empty() || (textEffects() && !textEffectsClip(destrect).empty()))
+	{
+		// Decide overlap in paint order, including when replaying a cached frame.
+		const bool glassFrame = renderer.m_frameBackdrop && dynamic_cast<FrameWindow*>(this);
+		if (glassFrame)
+			renderer.beginGlassWindow(cliprect);
 		drawSelf(destrect, cliprect);
+		if (glassFrame)
+			renderer.endGlassWindow();
+	}
 	else
 		m_drawCache.clear();
 	m_invalidated = false;
