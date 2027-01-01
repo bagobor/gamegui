@@ -9,7 +9,9 @@
 #include "windowhandle.h"
 
 #include <cstring>
+#include <memory>
 #include <unordered_set>
+#include <utility>
 
 namespace gui
 {
@@ -59,24 +61,39 @@ namespace gui
 
 	extern log s_null_log;
 
-	/// A block of bytes a filesystem read. It owns ptr, which must come
-	/// from new char[], as the copying constructor allocates it.
+	/// A block of bytes a filesystem read. It owns the bytes: ptr and size
+	/// are set as it is made and stay as they are.
 	struct data {
-		void* ptr = nullptr;
-		size_t size = 0;
+		void* const ptr = nullptr;
+		const size_t size = 0;
 
 		data() = default;
 		/// Copies count bytes; none make an empty block.
 		data(const void* bytes, size_t count)
+			: data(copyOf(bytes, count), count)
+		{}
+		/// Takes over a block of count bytes the host read into; no block, or
+		/// no bytes, make an empty one.
+		data(std::unique_ptr<char[]> bytes, size_t count)
+			: ptr(count ? bytes.get() : nullptr)
+			, size(ptr ? count : 0)
+			, m_bytes(std::move(bytes))
 		{
-			if (!bytes || !count) return;
-			ptr = new char[count];
-			size = count;
-			memcpy(ptr, bytes, count);
 		}
 		data(const data&) = delete;
 		data& operator=(const data&) = delete;
-		~data() { delete [] static_cast<char*>(ptr); }
+
+	private:
+		static std::unique_ptr<char[]> copyOf(const void* bytes, size_t count)
+		{
+			if (!bytes || !count)
+				return nullptr;
+			std::unique_ptr<char[]> copy(new char[count]);
+			memcpy(copy.get(), bytes, count);
+			return copy;
+		}
+
+		std::unique_ptr<char[]> m_bytes;
 	};
 
 	typedef std::shared_ptr<data> data_ptr;

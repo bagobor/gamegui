@@ -227,7 +227,9 @@ namespace gui
 		std::unordered_map<const void*, std::vector<std::string> > m_chains;	// by props class record
 		std::unordered_set<std::string> m_warned;	// declarations whose value a property could not read
 		std::unordered_map<std::string, std::string> m_vars;
-		StyleData* m_first = nullptr;	// the windows with style data, linked through it
+		// the windows with style data: a list that owns each entry through
+		// the one before it
+		std::unique_ptr<StyleData> m_first;
 		// windows to resolve in the order they came, and whether each needs
 		// a new match; a destroyed window's entry is left null
 		struct Queued

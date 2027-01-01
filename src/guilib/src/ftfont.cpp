@@ -139,8 +139,8 @@ const Image* FreeTypeFont::addToShelf(ShelfAtlas& atlas, const uint8_t* pixels, 
 		size = std::min(size, max_size);
 		atlas = ShelfAtlas();
 		atlas.size = size;
-		atlas.images = new Imageset(format == Texture::PF_A8 ? "glyphfallbackset" : "glyphcolourset");
-		m_glyphImages.push_back(atlas.images);
+		m_glyphImages.push_back(std::make_unique<Imageset>(format == Texture::PF_A8 ? "glyphfallbackset" : "glyphcolourset"));
+		atlas.images = m_glyphImages.back().get();
 		atlas.pixels.assign((size_t)size * size * texel, 0);
 		atlas.x = atlas.y = atlas.shelf = pad;
 	}
@@ -599,46 +599,45 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
             continue;
         }
 
-        Imageset* is = new Imageset (field ? "glyphfieldset" : "glyphimgset");
-        m_glyphImages.push_back (is);
+		m_glyphImages.push_back(std::make_unique<Imageset>(field ? "glyphfieldset" : "glyphimgset"));
+		Imageset* is = m_glyphImages.back().get();
 
-        std::vector<uint8_t> atlas ((size_t)size * size, 0);
-        for (size_t i = first; i < first + count; ++i)
-        {
-            const RenderedGlyph& g = rendered [i];
-            for (unsigned int row = 0; row < g.height; ++row)
-                memcpy (&atlas [(size_t)(g.y + row) * size + g.x], &g.pixels [(size_t)row * g.width], g.width);
+		std::vector<uint8_t> atlas((size_t)size * size, 0);
+		for (size_t i = first; i < first + count; ++i)
+		{
+			const RenderedGlyph& g = rendered[i];
+			for (unsigned int row = 0; row < g.height; ++row)
+				memcpy(&atlas[(size_t)(g.y + row) * size + g.x], &g.pixels[(size_t)row * g.width], g.width);
 
-            const Rect src ((float)g.x, (float)g.y, (float)(g.x + g.width), (float)(g.y + g.height));
-            SubImage info;
-            info.m_src = src;
-            Image::SubImages data;
-            data.push_back (info);
-            const std::string name = std::to_string (g.index);
-            is->DefineImage (name, src.getSize (), data);
-            const Image* img = is->GetImage (name);
-            assert (img);
+			const Rect src((float)g.x, (float)g.y, (float)(g.x + g.width), (float)(g.y + g.height));
+			SubImage info;
+			info.m_src = src;
+			Image::SubImages data;
+			data.push_back(info);
+			const std::string name = std::to_string(g.index);
+			is->DefineImage(name, src.getSize(), data);
+			const Image* img = is->GetImage(name);
+			assert(img);
 
-            FontGlyph& glyph = *findGlyph (g.index);
-            if (field)
-            {
-                // The glyph image is placed by its bearings; the field's
-                // bitmap reaches past them by its spread.
-                const float left = g.left - g.bearingX;
-                const float top = -g.top + g.bearingY;
-                glyph.setDistanceField (img, Rect (left * to_units, top * to_units,
-                    (left + g.width) * to_units, (top + g.height) * to_units));
-            }
-            else
-            {
-                glyph.setOffsetX (g.bearingX * to_units);
-                glyph.setOffsetY (-g.bearingY * to_units);
-                glyph.setAdvance (g.advance * to_units);
-                // the image keeps the size of its texels; the glyph carries the size in GUI units
-                glyph.setImage (img);
-                glyph.SetSize (g.width * to_units, g.height * to_units);
-            }
-        }
+			FontGlyph& glyph = *findGlyph(g.index);
+			if (field)
+			{
+				// The glyph image is placed by its bearings; the field's
+				// bitmap reaches past them by its spread.
+				const float left = g.left - g.bearingX;
+				const float top = -g.top + g.bearingY;
+				glyph.setDistanceField(img, Rect(left * to_units, top * to_units, (left + g.width) * to_units, (top + g.height) * to_units));
+			}
+			else
+			{
+				glyph.setOffsetX(g.bearingX * to_units);
+				glyph.setOffsetY(-g.bearingY * to_units);
+				glyph.setAdvance(g.advance * to_units);
+				// the image keeps the size of its texels; the glyph carries the size in GUI units
+				glyph.setImage(img);
+				glyph.SetSize(g.width * to_units, g.height * to_units);
+			}
+		}
 		is->AppendTexture(m_render.createTexture(atlas.data(), atlas.size(), size, size, Texture::PF_A8));
 		first += count;
 	}
@@ -647,7 +646,7 @@ void FreeTypeFont::rasterizeGlyphs (const std::vector<uint32_t>& glyphs, bool fi
 size_t FreeTypeFont::memoryUsage() const
 {
 	size_t bytes = Font::memoryUsage() + sizeof(FreeTypeFont) - sizeof(Font);
-	for (const Imageset* is : m_glyphImages)
+	for (const std::unique_ptr<Imageset>& is : m_glyphImages)
 	{
 		bytes += is->memoryUsage();
 		// glyph atlases are made directly, so the texture cache never sees them
@@ -686,17 +685,10 @@ void FreeTypeFont::free ()
 	m_systemFonts.clear();
 	m_nowhere.clear();
 
-	ImagesetVector::iterator i = m_glyphImages.begin();
-	ImagesetVector::iterator end = m_glyphImages.end();
-	while(i!=end)
-	{
-		delete (*i);
-		++i;
-	}
-    m_glyphImages.clear();
+	m_glyphImages.clear();
 
-    FT_Done_Face (m_fontFace);
-    m_fontFace = nullptr;
+	FT_Done_Face(m_fontFace);
+	m_fontFace = nullptr;
 
 	m_font_data.reset();
 }

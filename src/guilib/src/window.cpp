@@ -1851,10 +1851,6 @@ point WindowBase::transformToRootCoord(const point& local)
 
 void WindowBase::subscribeNamedEvent(std::string name, WindowBase* source, luabridge::LuaRef script_callback)
 {
-	//if (!script_callback) return;
-	//luabind::call_function<void>(std::ref(script_callback));
-	//	return; //nothing to do!
-	// http://stackoverflow.com/questions/11529883/callback-to-lua-member-function/11529955#11529955
 	if (name.empty()) return;
 
 	// subscribing a name again replaces its handler
